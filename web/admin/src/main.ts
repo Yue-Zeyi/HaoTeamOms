@@ -25,3 +25,9 @@ app.use(globalComponents);
 app.use(directive);
 
 app.mount('#app');
+
+// 启动即拉取品牌信息，写入浏览器标题与 favicon。
+// 放在 mount 之后：store 已注册，且不阻塞首屏渲染。
+// 登录页没有 navbar，若不在这里触发，未登录时标题会是 index.html 的静态值。
+import { useBrandStore } from '@/store/modules/brand';
+useBrandStore().load();

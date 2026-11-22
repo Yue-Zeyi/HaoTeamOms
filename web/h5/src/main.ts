@@ -40,12 +40,32 @@ app.use(router);
 app.use(Vant);
 app.mount('#app');
 
+/**
+ * 把站点配置应用到浏览器：标题 + favicon
+ * 后台「系统设置 → 基础信息」改完即时生效，游客刷新即可看到新标题/图标。
+ * favicon 用 site_logo；换图后靠 ?v= 时间戳绕过浏览器缓存。
+ */
+function applySiteBrand(cfg: Record<string, any>) {
+  if (cfg?.site_name) document.title = String(cfg.site_name);
+
+  const logo = String(cfg?.site_logo || '/storage/brand/logo.png');
+  const href = `${logo}${logo.includes('?') ? '&' : '?'}v=${Date.now()}`;
+  let link = document.querySelector<HTMLLinkElement>('link[rel~="icon"]');
+  if (!link) {
+    link = document.createElement('link');
+    link.rel = 'icon';
+    document.head.appendChild(link);
+  }
+  link.href = href;
+  link.removeAttribute('type');
+}
+
 // 标题等站点配置异步刷新（后台改完即时生效）
 // 从 URL 取店铺标识码 ?u=，带店铺信息时优先用该用户的配置
 const bootPromo = new URLSearchParams(location.search).get('u') ?? '';
 fetchSiteConfig(bootPromo || undefined).then((cfg) => {
-  if (cfg?.site_name) {
-    document.title = String(cfg.site_name);
+  if (cfg) {
+    applySiteBrand(cfg);
     window.__SITE_CONFIG__ = cfg;
   }
 });

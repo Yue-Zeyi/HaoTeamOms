@@ -6,6 +6,8 @@ interface BrandState {
   siteUrl: string;
   h5Footer: string;
   loaded: boolean;
+  /** logo 版本号：换图后 +1，用于给 favicon URL 加参数绕过浏览器缓存 */
+  logoVersion: number;
 }
 
 /**
@@ -24,6 +26,7 @@ export const useBrandStore = defineStore('brand', {
     siteUrl: '',
     h5Footer: '',
     loaded: false,
+    logoVersion: 0,
   }),
 
   getters: {
@@ -41,6 +44,36 @@ export const useBrandStore = defineStore('brand', {
   },
 
   actions: {
+    /**
+     * 把品牌信息应用到浏览器（标题 + favicon）
+     *
+     * 只改 Pinia 是不够的：页面内文案会变，但浏览器标签页标题、
+     * 收藏夹图标仍是静态 index.html 里写死的值，运营改完会觉得「没生效」。
+     */
+    applyToDocument() {
+      const name = this.siteName || '号卡极团Mini';
+      // 标题：路由守卫/页面切换如果自己改过 title，这里以品牌名为准重设一次
+      document.title = name;
+
+      // favicon 用站点 logo（浏览器会自动缩放，PNG 也可作为 icon）
+      const logo = this.siteLogo || '/storage/brand/logo.png';
+      const links = Array.from(
+        document.querySelectorAll<HTMLLinkElement>('link[rel~="icon"]'),
+      );
+      if (links.length === 0) {
+        const link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+        links.push(link);
+      }
+      links.forEach((link) => {
+        // 加版本参数，避免浏览器缓存旧图标
+        link.href = `${logo}${logo.includes('?') ? '&' : '?'}v=${this.logoVersion}`;
+        // 清掉 type，交给浏览器按实际内容识别
+        link.removeAttribute('type');
+      });
+    },
+
     async load(force = false) {
       if (this.loaded && !force) return;
       try {
@@ -54,20 +87,25 @@ export const useBrandStore = defineStore('brand', {
           this.siteUrl = String(json.data.site_url ?? '');
           this.h5Footer = String(json.data.h5_footer ?? '');
           this.loaded = true;
+          this.applyToDocument();
           return;
         }
       } catch {
         // 静默，用默认值
       }
       this.loaded = true;
+      this.applyToDocument();
     },
 
     setBrand(siteName: string, siteLogo: string, siteUrl = '', h5Footer = '') {
+      // logo 换了就递增版本，favicon URL 随之变化，浏览器才肯重新拉图
+      if (this.siteLogo !== siteLogo) this.logoVersion += 1;
       this.siteName = siteName;
       this.siteLogo = siteLogo;
       if (siteUrl !== '') this.siteUrl = siteUrl;
       this.h5Footer = h5Footer;
       this.loaded = true;
+      this.applyToDocument();
     },
   },
 });
