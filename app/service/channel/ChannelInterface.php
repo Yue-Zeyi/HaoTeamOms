@@ -1,0 +1,104 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service\channel;
+
+/**
+ * 渠道适配器统一契约（多上游核心，见 AGENTS.md 四）
+ *
+ * 约定：
+ * - 所有出站请求的日志由 AbstractChannel 统一落 channel_logs
+ * - 状态字典映射（上游状态 → 本地状态）由各适配器自行维护
+ * - 方法入参/出参使用标准化数组，键名见各方法注释，渠道差异全部收敛在适配器内
+ */
+interface ChannelInterface
+{
+    /**
+     * 拉取上游产品列表
+     * 出参：['list' => 上游原始产品数组, 'total' => int]
+     */
+    public function queryProducts(int $page, int $pageSize = 20, array $filters = []): array;
+
+    /**
+     * 上游产品原始结构 → 本地产品草稿字段（导入用）
+     * 出参键：product_type/title/subtitle/operator/contract_period/age_min/age_max/rebate_type/
+     *         upstream_commission/settlement_note/location_desc/delivery_method/
+     *         need_select_number/need_sms_code/need_idcard_photos/need_photo4/photo4_title/photo4_prompt/
+     *         channel_product_code/is_sku/cover_img/detail_images/upstream_raw
+     */
+    public function normalizeProduct(array $raw): array;
+
+    /**
+     * 获取产品多规格列表
+     * 出参：[['id'=>.., 'name'=>.., 'commission'=>.., 'is_default'=>bool], ...]
+     */
+    public function getSkuList(string $productCode): array;
+
+    /**
+     * 获取可选号码
+     * 出参：手机号字符串数组
+     */
+    public function selectNumbers(string $productCode, string $province, string $city, int $page = 1, string $searchName = ''): array;
+
+    /**
+     * 提交订单（提单）
+     * 入参标准化键：api_order_id/product_code/receiver_name/receiver_phone/receiver_idcard/
+     *   receiver_province/receiver_city/receiver_district/receiver_address/
+     *   select_number?/photos?{idcard_front,idcard_back,idcard_hand,photo4: url}/product_sku_id?
+     * 出参：['ok' => bool, 'upstream_order_no' => ?string, 'error' => ?string, 'raw' => array]
+     */
+    public function submitOrder(array $order): array;
+
+    /**
+     * 批量查询上游订单（对账/补偿，单次 ≤50）
+     * 出参：[apiOrderId => [status,number_status,financial_status,financial_reason,express,express_no,remark,
+     *                          activation_time,recharge_amount,iccid,channel_order_no]]（查不到的键缺失）
+     */
+    public function queryOrders(array $apiOrderIds): array;
+
+    /**
+     * 重传三照/第四照
+     * 入参：orderNumber + photos{picFaceUrl,picBackUrl,picHandUrl,fourPhotos?}（均为外链 URL）
+     */
+    public function resendPhotos(string $orderNumber, array $photos): bool;
+
+    /**
+     * 解析订单回调参数 → 标准化结构；apiKey 校验失败返回 null
+     * 出参键：api_order_id/channel_order_no/status(本地状态)/upstream_order_status/
+     *         number_status/financial_status/financial_reason/express/express_no/
+     *         select_number/remark/activation_time/recharge_amount/iccid
+     */
+    public function parseOrderCallback(array $params): ?array;
+
+    /**
+     * 解析商品上下架回调；非法返回 null
+     * 出参：['channel_product_code' => .., 'upstream_status' => 1|2]
+     */
+    public function parseProductCallback(array $params): ?array;
+
+    /** 当前渠道配置的 apiKey 是否与回调/请求携带的一致 */
+    public function verifyApiKey(string $apiKey): bool;
+
+    /** 适配器显示名（渠道表单下拉用） */
+    public static function adapterName(): string;
+
+    /** 适配器简短说明（渠道表单提示用） */
+    public static function adapterDescription(): string;
+
+    /**
+     * 该适配器需要的凭证/配置字段声明（后台"新增渠道"表单据此动态生成）
+     *
+     * 返回数组，每项：
+     *   key      string  存储键（存 channels.credentials JSON）
+     *   label    string  表单标签
+     *   hint     string  字段说明（可空）
+     *   type     string  控件类型：text | password | url | textarea | number | select
+     *   required bool    是否必填
+     *   secret   bool    是否敏感（脱敏展示、编辑留空不改）
+     *   default  mixed   默认值（可空）
+     *   options  array   type=select 时的选项 [{label, value}]
+     *
+     * 示例（广梦云）：app_id + api_key + base_url + (可选) promo_code
+     */
+    public static function credentialsSchema(): array;
+}

@@ -1,0 +1,410 @@
+-- =====================================================================
+-- ownka.com 自营号卡推广订单管理系统 建表脚本
+-- 环境：MySQL 8.0 / InnoDB / utf8mb4_unicode_ci
+-- 依据：docs/design/数据表设计.md（定稿）
+-- =====================================================================
+
+SET NAMES utf8mb4;
+SET FOREIGN_KEY_CHECKS = 0;
+
+-- ------------------------------------------------------------------
+-- 1. admins 管理员
+-- ------------------------------------------------------------------
+CREATE TABLE `admins` (
+  `id`            INT UNSIGNED     NOT NULL AUTO_INCREMENT,
+  `username`      VARCHAR(50)      NOT NULL                COMMENT '登录名',
+  `password_hash` VARCHAR(255)     NOT NULL                COMMENT 'password_hash() 产物',
+  `name`          VARCHAR(50)      NOT NULL DEFAULT ''     COMMENT '显示名',
+  `role`          VARCHAR(20)      NOT NULL DEFAULT 'super' COMMENT '旧角色字段，已由 is_super + admin_permissions 取代',
+  `is_super`      TINYINT          NOT NULL DEFAULT 0      COMMENT '1=超级管理员，绕过权限校验',
+  `status`        TINYINT          NOT NULL DEFAULT 1      COMMENT '1启用 0禁用',
+  `shop_code`     VARCHAR(16)      NULL                    COMMENT '店铺标识码（专属推广链接 ?u=，一对一人人有）',
+  `shop_config`   JSON             NULL                    COMMENT 'C 端展示覆盖（site_name/shop_logo/contact/service_qr/notice/slogan），空则回落主系统',
+  `token_version` INT UNSIGNED     NOT NULL DEFAULT 0      COMMENT '改密/禁用/改权限时+1，旧 Token 立即失效',
+  `created_by`    INT UNSIGNED     NULL                    COMMENT '创建人 admin_id',
+  `last_login_at` DATETIME         NULL,
+  `last_login_ip` VARCHAR(45)      NULL,
+  `created_at`    DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_username` (`username`),
+  UNIQUE KEY `uk_shop_code` (`shop_code`),
+  KEY `idx_status` (`status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '管理员';
+
+-- ------------------------------------------------------------------
+-- 1.5 admin_permissions 管理员权限绑定（按用户直接授权，无角色表）
+-- ------------------------------------------------------------------
+CREATE TABLE `admin_permissions` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`   INT UNSIGNED NOT NULL,
+  `permission` VARCHAR(50)  NOT NULL                COMMENT '权限点，如 order.refund',
+  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_admin_perm` (`admin_id`, `permission`),
+  KEY `idx_permission` (`permission`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '管理员权限绑定';
+
+-- ------------------------------------------------------------------
+-- 1.6 sales_channels 销售渠道（推广来源）
+-- ------------------------------------------------------------------
+CREATE TABLE `sales_channels` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `code`       VARCHAR(32)  NOT NULL                COMMENT '链接标识，唯一 [a-z0-9_-]，创建后不可改',
+  `name`       VARCHAR(50)  NOT NULL                COMMENT '渠道名称，如 小红书-官方号',
+  `platform`   VARCHAR(20)  NULL                    COMMENT 'xiaohongshu/douyin/kuaishou/wechat/other',
+  `owner_id`   INT UNSIGNED NULL                    COMMENT '负责人 admin_id（业绩归属，可空）',
+  `remark`     VARCHAR(255) NULL,
+  `status`     TINYINT      NOT NULL DEFAULT 1      COMMENT '1启用 0停用',
+  `sort`       INT          NOT NULL DEFAULT 0,
+  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_code` (`code`),
+  KEY `idx_status_sort` (`status`, `sort`),
+  KEY `idx_owner` (`owner_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '销售渠道（推广来源，与用户店铺标识是两个独立维度）';
+
+-- ------------------------------------------------------------------
+-- 1.7 poster_templates 海报模板（每个用户可上传自己的底图并框选区域）
+-- ------------------------------------------------------------------
+CREATE TABLE `poster_templates` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `owner_id`   INT UNSIGNED NOT NULL                COMMENT '归属用户 admin_id',
+  `type`       TINYINT      NOT NULL                COMMENT '1=店铺海报 2=产品海报',
+  `name`       VARCHAR(50)  NOT NULL                COMMENT '模板名称',
+  `bg_image`   VARCHAR(255) NOT NULL                COMMENT '底图 URL',
+  `bg_width`   SMALLINT UNSIGNED NULL               COMMENT '底图原始宽',
+  `bg_height`  SMALLINT UNSIGNED NULL               COMMENT '底图原始高',
+  `qr_box`     JSON         NOT NULL                COMMENT '二维码区域 {x,y,w,h} 均为 0-1 比例',
+  `img_box`    JSON         NULL                    COMMENT '产品主图区域（仅产品海报）',
+  `fill_mode`  VARCHAR(10)  NOT NULL DEFAULT 'contain' COMMENT '主图填充方式 contain=完整显示 cover=填满裁切',
+  `is_default` TINYINT      NOT NULL DEFAULT 0      COMMENT '该用户该类型的默认模板',
+  `status`     TINYINT      NOT NULL DEFAULT 1      COMMENT '1启用 0停用',
+  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_owner_type` (`owner_id`, `type`, `status`),
+  KEY `idx_owner_default` (`owner_id`, `type`, `is_default`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '海报模板（用户自定义底图与区域）';
+
+-- ------------------------------------------------------------------
+-- 2. products 产品
+-- ------------------------------------------------------------------
+CREATE TABLE `products` (
+  `id`                   INT UNSIGNED    NOT NULL AUTO_INCREMENT,
+  `product_type`         VARCHAR(20)     NOT NULL DEFAULT 'sim' COMMENT 'sim号卡 broadband宽带 可扩展',
+  `title`                VARCHAR(100)    NOT NULL               COMMENT '展示标题',
+  `subtitle`             VARCHAR(200)    NOT NULL DEFAULT ''    COMMENT '资费摘要',
+  `selling_points`       JSON            NULL                   COMMENT '卖点数组',
+  `operator`             VARCHAR(10)     NULL                   COMMENT 'mobile/unicom/telecom/broadcast',
+  `cover_img`            VARCHAR(255)    NULL                   COMMENT '封面图',
+  `detail_images`        JSON            NULL                   COMMENT '详情图数组',
+  `sort`                 INT             NOT NULL DEFAULT 0     COMMENT '排序权重',
+  `sold_count`           INT             NOT NULL DEFAULT 0     COMMENT '销量冗余',
+  `monthly_fee`          DECIMAL(6,2)    NULL                   COMMENT '每月月租',
+  `data_general`         VARCHAR(50)     NULL                   COMMENT '通用流量展示串',
+  `data_directional`     VARCHAR(50)     NULL                   COMMENT '定向流量展示串',
+  `voice_minutes`        VARCHAR(50)     NULL                   COMMENT '通话分钟展示串',
+  `contract_period`      VARCHAR(50)     NULL                   COMMENT '合约期',
+  `age_min`              SMALLINT        NULL                   COMMENT '下单年龄下限',
+  `age_max`              SMALLINT        NULL                   COMMENT '下单年龄上限',
+  `rebate_type`          TINYINT         NULL                   COMMENT '结算模式 1月返 2秒返',
+  `settlement_note`      VARCHAR(255)    NULL                   COMMENT '结算规则说明',
+  `channel_note`         VARCHAR(255)    NULL                   COMMENT '渠道备注（内部使用）',
+  `sale_price`           DECIMAL(10,2)   NOT NULL DEFAULT 0     COMMENT '销售价格（0=免费申领）',
+  `verify_mode`          TINYINT         NOT NULL DEFAULT 0     COMMENT '下单验证方式 0无 1短信验证码 2三要素核验 3两者都要',
+  `upstream_commission`  DECIMAL(10,2)   NULL                   COMMENT '佣金快照',
+  `source_type`          TINYINT         NOT NULL DEFAULT 1     COMMENT '1纯本地 2上游导入',
+  `channel_id`           INT UNSIGNED    NULL                   COMMENT '来源渠道',
+  `channel_product_code` VARCHAR(50)     NULL                   COMMENT '上游产品编码',
+  `upstream_raw`         JSON            NULL                   COMMENT '上游原始返回快照',
+  `upstream_status`      TINYINT         NULL                   COMMENT '上游在售标记 1在售 2下架',
+  `location_desc`        VARCHAR(100)    NULL                   COMMENT '归属地说明快照',
+  `need_select_number`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否选号',
+  `need_sms_code`        TINYINT         NOT NULL DEFAULT 0     COMMENT '是否短信验证码',
+  `need_idcard_photos`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否三照',
+  `need_photo4`          TINYINT         NOT NULL DEFAULT 0     COMMENT '是否第四照',
+  `photo4_title`         VARCHAR(100)    NULL                   COMMENT '第四照标题',
+  `photo4_prompt`        VARCHAR(255)    NULL                   COMMENT '第四照提示',
+  `service_regions`      JSON            NULL                   COMMENT '可发地区 {"省":[市...]}, NULL/[]=全国',
+  `activation_desc`      TEXT            NULL                   COMMENT '激活说明',
+  `first_charge_desc`    TEXT            NULL                   COMMENT '首充说明',
+  `delivery_desc`        TEXT            NULL                   COMMENT '发货/安装说明',
+  `detail_content`       MEDIUMTEXT      NULL                   COMMENT '详情图文（富文本 HTML）',
+  `delivery_method`      VARCHAR(50)     NULL                   COMMENT '配送方式',
+  `status`               TINYINT         NOT NULL DEFAULT 0     COMMENT '0草稿 1上架 2下架',
+  `auto_push`            TINYINT         NOT NULL DEFAULT 0     COMMENT '自动推单，V1留字段',
+  `take_down_time`       DATETIME        NULL                   COMMENT '定时下架',
+  `created_at`           DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`           DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_status_sort` (`status`, `sort`),
+  KEY `idx_type_status` (`product_type`, `status`),
+  KEY `idx_channel_product_code` (`channel_product_code`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '产品';
+
+-- ------------------------------------------------------------------
+-- 3. orders 订单
+-- ------------------------------------------------------------------
+CREATE TABLE `orders` (
+  `id`                     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_no`               VARCHAR(32)     NOT NULL               COMMENT '订单号 YYMMDD+当日序号',
+  `product_id`             INT UNSIGNED    NOT NULL,
+  `channel_id`             INT UNSIGNED    NULL                   COMMENT '纯本地单 NULL',
+  `channel_order_no`       VARCHAR(50)     NULL                   COMMENT '上游单号',
+  `product_snapshot`       JSON            NULL                   COMMENT '下单时产品快照',
+  `commission`             DECIMAL(10,2)   NULL                   COMMENT '下单时佣金快照',
+  `rebate_type`            TINYINT         NULL                   COMMENT '下单时结算模式快照',
+  `receiver_name`          VARCHAR(50)     NOT NULL               COMMENT '申请人=收件人',
+  `receiver_phone`         VARCHAR(20)     NOT NULL               COMMENT '明文，查单用',
+  `receiver_idcard_cipher` VARBINARY(512)  NULL                   COMMENT '身份证 AES-256-GCM 密文',
+  `receiver_idcard_hash`   CHAR(64)        NULL                   COMMENT '身份证 HMAC-SHA256',
+  `receiver_province`      VARCHAR(20)     NOT NULL DEFAULT ''    COMMENT '收货省',
+  `receiver_city`          VARCHAR(50)     NOT NULL DEFAULT ''    COMMENT '收货市',
+  `receiver_district`      VARCHAR(50)     NOT NULL DEFAULT ''    COMMENT '收货区县',
+  `receiver_address`       VARCHAR(255)    NOT NULL DEFAULT ''    COMMENT '详细地址',
+  `select_number`          VARCHAR(20)     NULL                   COMMENT '所选号码',
+  `photos`                 JSON            NULL                   COMMENT '材料照片 {type:{file,token,size}}',
+  `push_status`            TINYINT         NOT NULL DEFAULT 0     COMMENT '0未推 1已推 2推送失败',
+  `push_count`             TINYINT         NOT NULL DEFAULT 0,
+  `status`                 TINYINT         NOT NULL DEFAULT 1     COMMENT '1待处理 2已提交 3已完成 4订单失败 5异常',
+  `reject_reason`          VARCHAR(255)    NULL                   COMMENT '驳回/失败原因',
+  `ship_status`            TINYINT         NULL                   COMMENT '1未发货 2已发货 3已签收',
+  `active_status`          TINYINT         NULL                   COMMENT '1未激活 2已激活',
+  `charge_status`          TINYINT         NULL                   COMMENT '1未充值 2已充值',
+  `number_status`          TINYINT         NULL                   COMMENT '1未激活 2已激活 3激活且充值',
+  `financial_status`       TINYINT         NULL                   COMMENT '1待结算 2已结算 3数据修正 4拒绝结算',
+  `financial_reason`       VARCHAR(255)    NULL,
+  `express_company`        VARCHAR(50)     NULL,
+  `express_no`             VARCHAR(50)     NULL,
+  `iccid`                  VARCHAR(30)     NULL,
+  `activation_time`        DATETIME        NULL                   COMMENT '号码激活时间',
+  `recharge_amount`        DECIMAL(10,2)   NULL                   COMMENT '首充金额',
+  `pay_status`             TINYINT         NOT NULL DEFAULT 1     COMMENT '支付状态 0待支付 1已支付 2已退款 3支付失败（免费单直接为1）',
+  `pay_amount`             DECIMAL(10,2)   NOT NULL DEFAULT 0     COMMENT '应付金额（0=免费单）',
+  `pay_method`             VARCHAR(20)     NULL                   COMMENT 'alipay/wxpay/epay/free',
+  `pay_transaction_id`     VARCHAR(64)     NULL                   COMMENT '支付平台交易号（支付宝trade_no/微信transaction_id/易支付trade_no）',
+  `pay_time`               DATETIME        NULL                   COMMENT '支付时间',
+  `source`                 VARCHAR(50)     NULL                   COMMENT '推广来源标识（销售渠道 code，未匹配时保留原值）',
+  `promo_channel_id`       INT UNSIGNED    NULL                   COMMENT '销售渠道ID',
+  `promo_channel_name`     VARCHAR(50)     NULL                   COMMENT '下单时渠道名称快照',
+  `promo_user_id`          INT UNSIGNED    NULL                   COMMENT '推广用户ID（?u= 店铺标识码解析）',
+  `promo_user_name`        VARCHAR(50)     NULL                   COMMENT '推广用户名快照',
+  `promo_user_code`        VARCHAR(16)     NULL                   COMMENT '推广用户店铺标识码快照',
+  `admin_note`             TEXT            NULL                   COMMENT '内部备注',
+  `create_ip`              VARCHAR(45)     NULL                   COMMENT '下单IP',
+  `create_ua`              VARCHAR(255)    NULL                   COMMENT '下单UA',
+  `submitted_at`           DATETIME        NULL,
+  `completed_at`           DATETIME        NULL                   COMMENT '发货时间（首次变为已发货）',
+  `created_at`             DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`             DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order_no` (`order_no`),
+  KEY `idx_status_created` (`status`, `created_at`),
+  KEY `idx_receiver_phone` (`receiver_phone`),
+  KEY `idx_idcard_hash` (`receiver_idcard_hash`),
+  KEY `idx_create_ip` (`create_ip`),
+  KEY `idx_channel_order_no` (`channel_order_no`),
+  KEY `idx_product` (`product_id`),
+  KEY `idx_promo_channel` (`promo_channel_id`, `created_at`),
+  KEY `idx_promo_user` (`promo_user_id`, `created_at`),
+  KEY `idx_ship_status` (`ship_status`),
+  KEY `idx_active_status` (`active_status`),
+  KEY `idx_charge_status` (`charge_status`)
+) ENGINE = InnoDB AUTO_INCREMENT = 10000 DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单';
+
+-- ------------------------------------------------------------------
+-- 4. order_pushes 推送记录
+-- ------------------------------------------------------------------
+CREATE TABLE `order_pushes` (
+  `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id`     BIGINT UNSIGNED NOT NULL,
+  `push_no`      TINYINT         NOT NULL DEFAULT 1     COMMENT '第几次推送',
+  `api_order_id` VARCHAR(50)     NOT NULL               COMMENT '上游单号 {order_id}-{push_no}',
+  `payload`      JSON            NULL                   COMMENT '请求快照（身份证打码）',
+  `response`     JSON            NULL,
+  `status`       TINYINT         NOT NULL DEFAULT 0     COMMENT '0待推 1已提交 2提交失败',
+  `error_msg`    VARCHAR(255)    NULL,
+  `pushed_at`    DATETIME        NULL,
+  `created_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_api_order_id` (`api_order_id`),
+  KEY `idx_order_push` (`order_id`, `push_no`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单推送记录';
+
+-- ------------------------------------------------------------------
+-- 5. order_events 订单事件（只增不改）
+-- ------------------------------------------------------------------
+CREATE TABLE `order_events` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id`   BIGINT UNSIGNED NOT NULL,
+  `type`       VARCHAR(30)     NOT NULL               COMMENT 'h5_create/push/callback/reconcile/manual/photo_resend',
+  `title`      VARCHAR(100)    NOT NULL               COMMENT '人话标题',
+  `content`    JSON            NULL                   COMMENT '明细',
+  `operator`   VARCHAR(50)     NOT NULL DEFAULT 'system' COMMENT '用户名/system/h5',
+  `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_order` (`order_id`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单事件时间线';
+
+-- ------------------------------------------------------------------
+-- 6. blacklists 黑名单
+-- ------------------------------------------------------------------
+CREATE TABLE `blacklists` (
+  `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `type`         TINYINT      NOT NULL                COMMENT '1手机号(明文) 2身份证(哈希) 3IP',
+  `value`        VARCHAR(64)  NOT NULL                COMMENT '手机号/IP明文或身份证HMAC',
+  `value_masked` VARCHAR(64)  NOT NULL DEFAULT ''     COMMENT '打码展示',
+  `reason`       VARCHAR(255) NULL,
+  `operator`     VARCHAR(50)  NOT NULL DEFAULT ''     COMMENT '操作管理员',
+  `status`       TINYINT      NOT NULL DEFAULT 1      COMMENT '1生效 0已解除',
+  `created_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_type_value` (`type`, `value`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '黑名单';
+
+-- ------------------------------------------------------------------
+-- 7. channels 渠道
+-- ------------------------------------------------------------------
+CREATE TABLE `channels` (
+  `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `code`           VARCHAR(30)  NOT NULL                COMMENT '适配器代码（同适配器可多账户）',
+  `callback_token` VARCHAR(64)  NULL                    COMMENT '回调路径标识，每账户唯一',
+  `name`           VARCHAR(50)  NOT NULL                COMMENT '账户名称，如「卡业联盟-主账户」',
+  `credentials`    JSON         NULL                    COMMENT '对接凭证（按适配器 schema 存，如 app_id/api_key/base_url）',
+  `api_key`        VARCHAR(128) NULL                    COMMENT '旧字段，保留兼容（新数据存 credentials）',
+  `back_url`       VARCHAR(255) NULL                    COMMENT '提交给上游的回调地址（上游据此签发凭证）',
+  `extra`          JSON         NULL                    COMMENT '渠道特有配置（非凭证类）',
+  `status`         TINYINT      NOT NULL DEFAULT 1,
+  `created_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_callback_token` (`callback_token`),
+  KEY `idx_code` (`code`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '上游渠道账户（一个适配器可配多个账户）';
+
+-- ------------------------------------------------------------------
+-- 8. channel_logs 渠道日志（30天清理）
+-- ------------------------------------------------------------------
+CREATE TABLE `channel_logs` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `channel_id` INT UNSIGNED    NULL,
+  `direction`  TINYINT         NOT NULL               COMMENT '1出站 2入站回调',
+  `api_path`   VARCHAR(100)    NOT NULL DEFAULT '',
+  `request`    JSON            NULL,
+  `response`   JSON            NULL,
+  `cost_ms`    INT             NULL,
+  `source_ip`  VARCHAR(45)     NULL,
+  `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_channel_created` (`channel_id`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '渠道日志';
+
+-- ------------------------------------------------------------------
+-- 8.5 audit_logs 系统操作日志（后台操作 / 登录 / 支付 / 风控）
+-- ------------------------------------------------------------------
+CREATE TABLE `audit_logs` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `category`    VARCHAR(20)     NOT NULL DEFAULT 'system'  COMMENT '分类：auth/admin/order/product/channel/pay/risk/setting/system',
+  `action`      VARCHAR(50)     NOT NULL DEFAULT ''        COMMENT '动作标识，如 order.push',
+  `title`       VARCHAR(100)    NOT NULL DEFAULT ''        COMMENT '人类可读标题，如「推送订单到上游」',
+  `detail`      JSON            NULL                       COMMENT '明细（变更前后值等）',
+  `admin_id`    INT UNSIGNED    NULL                       COMMENT '操作管理员 ID（0/空=系统）',
+  `admin_name`  VARCHAR(50)     NULL                       COMMENT '操作人名字快照',
+  `target_type` VARCHAR(20)     NULL                       COMMENT '对象类型：order/product/channel/...',
+  `target_id`   BIGINT          NULL                       COMMENT '对象 ID',
+  `order_no`    VARCHAR(32)     NULL                       COMMENT '关联订单号（便于按单追查）',
+  `ip`          VARCHAR(45)     NULL,
+  `ua`          VARCHAR(255)    NULL,
+  `level`       TINYINT         NOT NULL DEFAULT 1         COMMENT '1信息 2警告 3错误',
+  `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_cat_created` (`category`, `created_at`),
+  KEY `idx_admin` (`admin_id`, `created_at`),
+  KEY `idx_target` (`target_type`, `target_id`),
+  KEY `idx_order_no` (`order_no`),
+  KEY `idx_created` (`created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '系统操作日志';
+
+-- ------------------------------------------------------------------
+-- 8.6 apizes_logs ApiZes 第三方接口调用日志（在网/三要素/短信/物流）
+-- ------------------------------------------------------------------
+CREATE TABLE `apizes_logs` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `api`         VARCHAR(40)     NOT NULL DEFAULT ''    COMMENT '接口标识：real_online/real_three/send_sms/express/balance',
+  `api_path`    VARCHAR(100)    NOT NULL DEFAULT ''    COMMENT '实际请求路径',
+  `scene`       VARCHAR(40)     NOT NULL DEFAULT ''    COMMENT '调用场景：verify/order_query/setting_test',
+  `request`     JSON            NULL                   COMMENT '请求参数（手机号/身份证已打码）',
+  `response`    JSON            NULL                   COMMENT '响应原文',
+  `ok`          TINYINT         NOT NULL DEFAULT 0     COMMENT '1成功 0失败',
+  `http_code`   INT             NULL,
+  `cost_ms`     INT             NULL,
+  `points`      DECIMAL(10,2)   NOT NULL DEFAULT 0     COMMENT '消耗积分（按接口定价估算）',
+  `error_msg`   VARCHAR(255)    NULL,
+  `order_id`    INT UNSIGNED    NULL                   COMMENT '关联订单（订单页查询时）',
+  `operator`    VARCHAR(50)     NULL                   COMMENT '操作人（后台查询）/system/h5',
+  `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_api_created` (`api`, `created_at`),
+  KEY `idx_scene_created` (`scene`, `created_at`),
+  KEY `idx_ok` (`ok`, `created_at`),
+  KEY `idx_order` (`order_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'ApiZes 接口调用日志';
+
+-- ------------------------------------------------------------------
+-- 9. verify_records 验证记录（短信验证码 / 三要素核验）
+-- ------------------------------------------------------------------
+CREATE TABLE `verify_records` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `type`       TINYINT         NOT NULL               COMMENT '1短信验证码 2三要素核验',
+  `mobile`     VARCHAR(20)     NOT NULL DEFAULT ''    COMMENT '手机号（明文）',
+  `target`     VARCHAR(200)    NOT NULL DEFAULT ''    COMMENT '被验证对象（三要素=姓名+证件哈希）',
+  `code`       VARCHAR(10)     NULL                   COMMENT '验证码（仅短信类型）',
+  `result`     TINYINT         NULL                   COMMENT '1通过 0未通过 NULL待验证',
+  `cost`       DECIMAL(10,4)   NOT NULL DEFAULT 0     COMMENT '接口消耗积分',
+  `biz_id`     VARCHAR(64)     NULL                   COMMENT '上游 bizId',
+  `raw`        JSON            NULL                   COMMENT '上游原始响应',
+  `ip`         VARCHAR(45)     NULL,
+  `expire_at`  DATETIME        NULL                   COMMENT '验证码过期时间',
+  `used_at`    DATETIME        NULL                   COMMENT '核销时间（一次性）',
+  `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_mobile_type` (`mobile`, `type`, `created_at`),
+  KEY `idx_expire` (`expire_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '验证记录';
+
+-- ------------------------------------------------------------------
+-- 10. settings 系统设置 KV
+-- ------------------------------------------------------------------
+CREATE TABLE `settings` (
+  `id`         INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `s_key`      VARCHAR(50)  NOT NULL,
+  `s_value`    TEXT         NULL,
+  `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_s_key` (`s_key`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '系统设置';
+
+-- ------------------------------------------------------------------
+-- 初始数据
+-- ------------------------------------------------------------------
+-- 默认管理员 admin / admin123（首次登录后立即改密）
+INSERT INTO `admins` (`username`, `password_hash`, `name`, `role`, `is_super`) VALUES
+('admin', '$2y$10$VZ..muluqNvKHEdiKnbnZu5pOeyzcdRjYDwekGssoygdNNlnfesDi', '超级管理员', 'super', 1);
+
+-- 默认配置
+INSERT INTO `settings` (`s_key`, `s_value`) VALUES
+('order_limit_rules', '{"enabled":true,"phone_per_day":3,"idcard_per_day":2,"ip_per_hour":5,"ip_per_day":10}'),
+('site_name', '"号卡极团Mini"'),
+-- 系统默认 logo（可后台替换；文件在 public/storage/brand/logo.png）
+('site_logo', '"\/storage\/brand\/logo.png"'),
+-- 海报底图与二维码位置（坐标用 0-1 比例，换底图不用改代码）
+('poster_config', '{"shop_bg":"\/storage\/poster\/shop-default.png","product_bg":"\/storage\/poster\/product-default.png","shop_qr":{"x":0.241,"y":0.343,"w":0.515,"h":0.362},"product_qr":{"x":0.011,"y":0.742,"w":0.354,"h":0.250},"product_img":{"x":0.05,"y":0.03,"w":0.9,"h":0.66}}'),
+('site_contact', '""'),
+('apizes_config', '{"enabled":false,"base_url":"","uid":"","secret_key":""}'),
+('pay_config', '{"alipay":{"enabled":false},"wxpay":{"enabled":false},"epay":{"enabled":false}}');
+
+SET FOREIGN_KEY_CHECKS = 1;

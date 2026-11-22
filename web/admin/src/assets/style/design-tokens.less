@@ -1,0 +1,230 @@
+/**
+ * 项目设计规范层（所有管理端页面统一视觉）
+ * 覆盖 Arco 默认值，保持与 arco-design-pro 风格一致但更规整
+ */
+
+// ===== 设计令牌 =====
+@page-padding-x: 20px;
+@page-padding-b: 20px;
+@space-block: 16px;
+
+// ===== 页面容器 =====
+.container {
+  padding: 0 @page-padding-x @page-padding-b;
+}
+
+// 区块间距工具类
+.mt8 { margin-top: 8px; }
+.mt16 { margin-top: @space-block; }
+.mb8 { margin-bottom: 8px; }
+.mb12 { margin-bottom: 12px; }
+.mb16 { margin-bottom: @space-block; }
+
+// ===== 卡片 =====
+// Arco 卡片默认无阴影、圆角 2px，统一为 8px + 轻阴影更现代
+// 统一卡片外观：无论是否 :bordered，都保持「1px 边框 + 8px 圆角 + 轻阴影」
+// - :bordered="false" 时 Arco 不输出 arco-card-bordered → 需在此补齐边框
+// - 带 arco-card-bordered 时 Arco 用 --color-neutral-3 → 需用同等特异度覆盖成 --color-border-1
+.arco-card,
+.arco-card.arco-card-bordered {
+  border: 1px solid var(--color-border-1);
+  border-radius: var(--border-radius-none);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+
+  .arco-card-header {
+    height: auto;
+    min-height: 56px;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .arco-card-header-title {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 15px;
+  }
+
+}
+
+// 统一所有卡片 body 内边距：Arco 默认 16px，项目统一 20px。
+// Arco 样式在项目样式之后加载且特异度相同，必须用 !important 压过。
+.arco-card > .arco-card-body {
+  padding: 20px !important;
+}
+
+// 卡片头部右侧操作区（#extra 槽）垂直居中
+.arco-card-header-extra {
+  display: flex;
+  align-items: center;
+}
+
+// ===== 查询表单区 =====
+// 统一「字段标签在上、控件在下」的查询条，底部留出呼吸空间
+.page-query {
+  .arco-form-item {
+    margin-bottom: @space-block;
+  }
+  .arco-form-item-label-col {
+    padding-bottom: 6px;
+    line-height: 20px;
+  }
+  .arco-form-item-label {
+    color: var(--color-text-2);
+    font-size: 13px;
+  }
+  // 按钮组：与输入框底边对齐
+  .page-query-actions {
+    display: flex;
+    align-items: flex-end;
+
+    .arco-form-item {
+      margin-bottom: @space-block;
+    }
+  }
+}
+
+// ===== 表格 =====
+.arco-table {
+  // 表头更沉稳
+  .arco-table-th {
+    color: var(--color-text-2);
+    font-weight: 500;
+    font-size: 13px;
+    background: var(--color-fill-1);
+  }
+  // 行悬停更明显
+  .arco-table-tr:hover .arco-table-td {
+    background: var(--color-fill-1);
+  }
+  .arco-table-td {
+    font-size: 13px;
+  }
+}
+
+// 表格密度与行高（更紧凑专业）
+.arco-table {
+  .arco-table-td {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .arco-table-th {
+    padding-top: 11px;
+    padding-bottom: 11px;
+  }
+  // 双行单元格行高收紧
+  .arco-table-td .cell-title,
+  .arco-table-td .cell-main {
+    line-height: 19px;
+  }
+  .arco-table-td .cell-sub {
+    margin-top: 1px;
+    line-height: 17px;
+  }
+}
+
+// 表格内次要文本/等宽文本
+.cell-sub {
+  color: var(--color-text-3);
+  font-size: 12px;
+  line-height: 18px;
+}
+.cell-main {
+  color: var(--color-text-1);
+  line-height: 20px;
+}
+.cell-mono {
+  font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: -0.2px;
+}
+.cell-price {
+  color: rgb(var(--red-6));
+  font-weight: 600;
+}
+
+// ===== 页面内 Tabs（订单状态切换） =====
+.page-tabs {
+  margin-bottom: 4px;
+  .arco-tabs-header-nav::before {
+    display: none;
+  }
+}
+
+// ===== 统计卡 =====
+.stat-card {
+  .arco-card-body {
+    padding: 18px 20px;
+  }
+  .stat-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .stat-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+    color: #fff;
+    border-radius: 10px;
+  }
+  .stat-value {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 26px;
+    line-height: 30px;
+  }
+  .stat-label {
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+}
+
+// ===== 空状态 =====
+.page-empty {
+  padding: 32px 0;
+  color: var(--color-text-3);
+  font-size: 13px;
+  text-align: center;
+}
+
+// ===== 覆盖 Arco 组件圆角（用变量优先级最高，能穿透 scoped）=====
+// 关键：Arco 的 .arco-card 用 var(--border-radius-none) 设圆角，
+// 而它的样式在项目样式之后加载 —— 直接写 .arco-card{border-radius} 会被覆盖。
+// 因此改覆盖「变量」本身，Arco 的规则自然生效，所有卡片圆角统一。
+body {
+  --border-radius-none: 8px;      // .arco-card 默认圆角（含 :bordered="false"）
+  --border-radius-small: 8px;     // .arco-card-bordered
+  --border-radius-medium: 8px;
+  --border-radius-large: 10px;
+  --border-radius-circle: 50%;
+}
+
+// 卡片头部下沿不需要圆角（与 body 拼接）
+.arco-card .arco-card-header {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+
+// ===== 官方范式工具栏图标（与 arco-pro search-table 一致）=====
+.action-icon {
+  display: flex;
+  align-items: center;
+  margin-left: 12px;
+  color: var(--color-text-2);
+  cursor: pointer;
+
+  &:hover {
+    color: rgb(var(--arcoblue-6));
+  }
+}
+
+// 表格内操作按钮（官方 type=text size=small 风格）
+.arco-table-td .arco-btn-text {
+  padding: 0 4px;
+}

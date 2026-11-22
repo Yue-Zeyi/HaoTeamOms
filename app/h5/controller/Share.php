@@ -1,0 +1,122 @@
+<?php
+declare(strict_types=1);
+
+namespace app\h5\controller;
+
+use app\BaseController;
+use app\service\SettingService;
+use think\facade\Db;
+use think\Request;
+
+/**
+ * C 端：分享海报配置
+ *
+ * 海报由前端 Canvas 合成（底图 + 二维码 + 产品主图），后端只提供：
+ *   - 底图 URL
+ *   - 二维码/主图的位置（0-1 比例，换底图不用改代码）
+ *   - 可选的销售渠道列表（该用户名下的）
+ */
+class Share extends BaseController
+{
+    /** 默认坐标（settings 未配置时兜底） */
+    private const DEFAULTS = [
+        'shop_bg'     => '/storage/poster/shop-default.png',
+        'product_bg'  => '/storage/poster/product-default.png',
+        'shop_qr'     => ['x' => 0.266, 'y' => 0.348, 'w' => 0.452, 'h' => 0.318],
+        'product_qr'  => ['x' => 0.042, 'y' => 0.742, 'w' => 0.245, 'h' => 0.178],
+        'product_img' => ['x' => 0.05,  'y' => 0.03,  'w' => 0.90,  'h' => 0.66],
+    ];
+
+    /**
+     * GET /h5/share/config?u=s1
+     * 返回底图、坐标、可选渠道、店铺链接
+     */
+    public function config(Request $request)
+    {
+        $cfg = SettingService::get('poster_config', []);
+        if (!is_array($cfg) || $cfg === []) {
+            $cfg = self::DEFAULTS;
+        }
+        // 与默认值深度合并，保证新增子键有默认
+        $cfg = array_replace_recursive(self::DEFAULTS, $cfg);
+
+        $siteUrl = rtrim((string) SettingService::get('site_url', ''), '/');
+        if ($siteUrl === '') {
+            $siteUrl = $request->domain();
+        }
+
+        // 当前用户（?u=）
+        $shopCode = strtolower(trim((string) $request->get('u', '')));
+        $owner = null;
+        if ($shopCode !== '' && preg_match('/^[a-z0-9_-]{1,16}$/', $shopCode)) {
+            $owner = Db::name('admins')
+                ->where('shop_code', $shopCode)
+                ->field('id, name, status')
+                ->find();
+            if ($owner && (int) $owner['status'] !== 1) {
+                $owner = null;
+            }
+        }
+
+        // 该用户名下的销售渠道（用于海报切换）
+        $channels = [];
+        if ($owner) {
+            $channels = Db::name('sales_channels')
+                ->where('owner_id', (int) $owner['id'])
+                ->where('status', 1)
+                ->field('id, code, name')
+                ->order('sort', 'desc')->order('id', 'desc')
+                ->select()->toArray();
+            foreach ($channels as &$c) {
+                $c['id'] = (int) $c['id'];
+            }
+        }
+
+        // 店铺信息（海报上可展示店名）
+        $shopName = (string) SettingService::get('site_name', '');
+        if ($owner) {
+            $override = Db::name('admins')->where('id', (int) $owner['id'])->value('shop_config');
+            $o = is_string($override) ? (json_decode($override, true) ?: []) : [];
+            if (!empty($o['site_name'])) {
+                $shopName = (string) $o['site_name'];
+            }
+        }
+
+        return json_ok([
+            'base'       => $siteUrl,
+            'shop_name'  => $shopName,
+            'owner_name' => $owner ? (string) $owner['name'] : '',
+            'owner_code' => $owner ? $shopCode : '',
+            'channels'   => $channels,
+            'poster'     => [
+                'shop_bg'     => (string) $cfg['shop_bg'],
+                'product_bg'  => (string) $cfg['product_bg'],
+                'shop_qr'     => array_map('floatval', $cfg['shop_qr']),
+                'product_qr'  => array_map('floatval', $cfg['product_qr']),
+                'product_img' => array_map('floatval', $cfg['product_img']),
+            ],
+        ]);
+    }
+
+    /**
+     * GET /h5/share/product?id=8&u=s1
+     * 产品海报需要的数据（产品名/主图/价格 + 落地链接）
+     */
+    public function product(Request $request)
+    {
+        $id = (int) $request->get('id', 0);
+        $row = Db::name('products')->where('id', $id)->where('status', 1)
+            ->field('id, title, subtitle, cover_img, sale_price, monthly_fee, product_type')
+            ->find();
+        if (!$row) {
+            return json_fail(404, '产品不存在或已下架');
+        }
+        return json_ok([
+            'id'           => (int) $row['id'],
+            'title'        => (string) $row['title'],
+            'cover_img'    => (string) ($row['cover_img'] ?? ''),
+            'monthly_fee'  => $row['monthly_fee'],
+            'product_type' => (string) $row['product_type'],
+        ]);
+    }
+}

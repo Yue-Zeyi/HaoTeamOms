@@ -1,0 +1,1297 @@
+<template>
+  <div class="container">
+    <Breadcrumb :items="['menu.products']" />
+    <a-card class="general-card">
+      <QueryFilter
+        :model="queryForm"
+        :items="queryItems"
+        @search="load"
+        @reset="resetQuery"
+      />
+      <a-divider style="margin: 4px 0 12px 0" />
+      <a-row style="margin-bottom: 12px">
+        <a-col :span="12">
+          <a-space>
+            <a-button type="primary" @click="openEdit()">
+              <template #icon><icon-plus /></template>
+              新建产品
+            </a-button>
+            <a-button @click="openImport">
+              <template #icon><icon-cloud-download /></template>
+              从上游导入
+            </a-button>
+          </a-space>
+        </a-col>
+        <a-col :span="12" style="display: flex; align-items: center; justify-content: end">
+          <a-tooltip content="刷新">
+            <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
+          </a-tooltip>
+        </a-col>
+      </a-row>
+      <!-- ===== 卡片网格布局 ===== -->
+      <a-spin :loading="loading" style="width: 100%">
+        <div class="product-grid">
+          <div v-for="p in list" :key="p.id" class="product-card">
+            <!-- 上半：封面 + 核心信息 -->
+            <div class="card-main">
+              <div class="card-cover">
+                <img v-if="p.cover_img" :src="p.cover_img" alt="" />
+                <div v-else class="cover-empty"><icon-image /></div>
+                <span class="card-id">#{{ p.id }}</span>
+              </div>
+              <div class="card-info">
+                <div class="card-title" :title="p.title">{{ p.title }}</div>
+                <div class="card-sub">{{ p.subtitle || '—' }}</div>
+                <div class="card-tags">
+                  <a-tag v-for="pt in (p.selling_points || []).slice(0, 3)" :key="pt" size="small" color="arcoblue">
+                    {{ pt }}
+                  </a-tag>
+                  <a-tag v-if="p.rebateText" size="small" color="orange">{{ p.rebateText }}</a-tag>
+                </div>
+                <div class="card-meta">
+                  <span class="meta-label">推广佣金</span>
+                  <span class="meta-commission">¥{{ p.upstream_commission || '0.00' }}</span>
+                </div>
+                <div class="card-meta">
+                  <span class="meta-label">商品价格</span>
+                  <span v-if="Number(p.sale_price) > 0" class="meta-price">¥{{ Number(p.sale_price).toFixed(2) }}</span>
+                  <span v-else class="meta-free">免费下单</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 中部：状态与编码 -->
+            <div class="card-row">
+              <span class="meta-label">运营商</span>
+              <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')">{{ p.operatorText }}</a-tag>
+              <span v-else class="meta-dim">—</span>
+              <span class="sep" />
+              <span class="meta-label">渠道</span>
+              <span class="meta-dim">{{ p.channelName || '本地' }}</span>
+            </div>
+            <div class="card-row">
+              <span class="meta-label">渠道编码</span>
+              <span class="meta-code">{{ p.channel_product_code || '—' }}</span>
+              <a-link v-if="p.activation_desc || p.first_charge_desc" class="card-link" @click="openEdit(p)">
+                <template #icon><icon-file /></template>
+                产品资料
+              </a-link>
+            </div>
+            <div class="card-row">
+              <span class="meta-label">下单验证</span>
+              <span v-if="Number(p.verify_mode) === 0" class="meta-dim">无需验证</span>
+              <a-tag v-else size="small" color="purple">{{ verifyModeText(p.verify_mode) }}</a-tag>
+              <span class="sep" />
+              <span class="meta-label">办理材料</span>
+              <span class="meta-dim">{{ materialText(p) }}</span>
+            </div>
+            <div v-if="p.channel_note" class="card-note">
+              <icon-info-circle /> {{ p.channel_note }}
+            </div>
+
+            <!-- 底部：操作 -->
+            <div class="card-actions">
+              <a-space :size="6">
+                <a-button size="mini" class="op-btn" @click="openEdit(p)">编辑</a-button>
+                <a-button size="mini" class="op-btn op-green" @click="openShare(p)">推广</a-button>
+                <a-dropdown trigger="click">
+                  <a-button size="mini" class="op-btn op-gray">更多<icon-down :size="12" /></a-button>
+                  <template #content>
+                    <a-doption @click="openEdit(p)">编辑产品</a-doption>
+                    <a-doption v-if="p.status !== 1" @click="toggle(p, 1)">上架</a-doption>
+                    <a-doption v-else @click="toggle(p, 2)">下架</a-doption>
+                    <a-doption divided @click="confirmRemove(p)">
+                      <span class="op-danger">删除产品</span>
+                    </a-doption>
+                  </template>
+                </a-dropdown>
+              </a-space>
+              <a-space :size="6">
+                <a-tag :color="statusColor(p.status)">{{ p.statusText }}</a-tag>
+                <a-tag v-if="p.upstream_status === 2" color="red" size="small">上游下架</a-tag>
+                <a-button v-if="p.status !== 1" size="mini" class="op-btn op-primary" @click="toggle(p, 1)">上架</a-button>
+                <a-button v-else size="mini" class="op-btn" @click="toggle(p, 2)">下架</a-button>
+              </a-space>
+            </div>
+          </div>
+        </div>
+        <div v-if="!list.length && !loading" class="page-empty">暂无产品，点击「新建产品」或「从上游导入」</div>
+      </a-spin>
+
+      <!-- 分页 -->
+      <div class="card-pager">
+        <a-pagination
+          :total="pagination.total"
+          :current="pagination.current"
+          :page-size="pagination.pageSize"
+          :page-size-options="[12, 24, 48]"
+          show-total
+          show-jumper
+          show-page-size
+          @change="onPage"
+          @page-size-change="onPageSizeChange"
+        />
+      </div>
+    </a-card>
+
+    <!-- 编辑/新建产品抽屉（Tab 分组） -->
+    <a-drawer
+      v-model:visible="editVisible"
+      :width="820"
+      :title="form.id ? `编辑产品 #${form.id}` : '新建产品'"
+      :mask-closable="false"
+    >
+      <a-tabs v-model:active-key="formTab" type="line" size="large">
+        <!-- ========== Tab1 基础信息 ========== -->
+        <a-tab-pane key="basic" title="基础信息">
+          <a-form :model="form" layout="vertical" class="form-block">
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item label="产品类型" required field="product_type">
+                  <a-radio-group v-model="form.product_type" type="button">
+                    <a-radio value="sim">号卡</a-radio>
+                    <a-radio value="broadband">宽带</a-radio>
+                  </a-radio-group>
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="运营商" field="operator">
+                  <a-select v-model="form.operator" allow-clear placeholder="宽带可不选">
+                    <a-option value="mobile">移动</a-option>
+                    <a-option value="unicom">联通</a-option>
+                    <a-option value="telecom">电信</a-option>
+                    <a-option value="broadcast">广电</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-form-item label="产品标题" required field="title">
+              <a-input v-model="form.title" :max-length="100" show-word-limit placeholder="如：电信太原白虹卡39元包150G" />
+            </a-form-item>
+            <a-form-item label="资费摘要（卡片副标题）" field="subtitle">
+              <a-input v-model="form.subtitle" :max-length="200" show-word-limit placeholder="如：39元包150G通用+300分钟" />
+            </a-form-item>
+            <a-form-item label="卖点标签（回车添加，最多 6 个）" field="selling_points">
+              <a-input-tag v-model="form.selling_points" placeholder="如：19元192G，回车添加" :max-tag-count="6" allow-clear />
+            </a-form-item>
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item label="排序权重（大在前）" field="sort">
+                  <a-input-number v-model="form.sort" :min="0" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="上架状态" field="status">
+                  <a-radio-group v-model="form.status" type="button">
+                    <a-radio :value="0">草稿</a-radio>
+                    <a-radio :value="1">上架</a-radio>
+                    <a-radio :value="2">下架</a-radio>
+                  </a-radio-group>
+                </a-form-item>
+              </a-col>
+            </a-row>
+
+            <a-divider orientation="left">来源与上游</a-divider>
+            <a-alert v-if="!channelOptions.length" class="mb16" type="warning">
+              还没有可用的上游渠道账户，请先到「对接渠道」新增并启用
+            </a-alert>
+            <a-form-item
+              label="上游渠道"
+              field="channel_id"
+              extra="选择后该产品下单会推送至此上游账户；留空表示纯本地产品（不推上游）"
+            >
+              <a-select
+                v-model="form.channel_id"
+                :options="channelOptions"
+                placeholder="纯本地产品（不推上游）"
+                allow-clear
+                allow-search
+                @change="onChannelChange"
+              />
+            </a-form-item>
+            <a-form-item
+              label="上游产品编码"
+              field="channel_product_code"
+              :extra="form.channel_id
+                ? '该产品在上游的商品编码，提单时按此编码下单（必填）'
+                : '选择上游渠道后填写；纯本地产品无需填'"
+            >
+              <a-input
+                v-model="form.channel_product_code"
+                :max-length="50"
+                :disabled="!form.channel_id"
+                :placeholder="form.channel_id ? '如上游商品编码' : '请先选择上游渠道'"
+                allow-clear
+              />
+            </a-form-item>
+          </a-form>
+        </a-tab-pane>
+
+        <!-- ========== Tab2 套餐与价格 ========== -->
+        <a-tab-pane key="package" title="套餐与价格">
+          <a-form :model="form" layout="vertical" class="form-block">
+            <a-divider orientation="left">套餐参数</a-divider>
+            <a-row :gutter="16">
+              <a-col :span="8">
+                <a-form-item label="月租（元）" field="monthly_fee">
+                  <a-input-number v-model="form.monthly_fee" :min="0" :precision="2" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item :label="isBbForm ? '宽带速率' : '通用流量'" field="data_general">
+                  <a-input v-model="form.data_general" :placeholder="isBbForm ? '如 1000M' : '如 192G'" />
+                </a-form-item>
+              </a-col>
+              <template v-if="!isBbForm">
+                <a-col :span="8">
+                  <a-form-item label="定向流量" field="data_directional">
+                    <a-input v-model="form.data_directional" placeholder="如 30G" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="通话分钟" field="voice_minutes">
+                    <a-input v-model="form.voice_minutes" placeholder="如 100分钟" />
+                  </a-form-item>
+                </a-col>
+              </template>
+              <a-col v-else :span="16">
+                <a-form-item label="附加说明" field="data_directional" extra="宽带可选：如「送IPTV」「含光猫」">
+                  <a-input v-model="form.data_directional" placeholder="如 送IPTV + 光猫" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="合约期" field="contract_period">
+                  <a-input v-model="form.contract_period" placeholder="如 6个月" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item :label="isBbForm ? '安装方式' : '配送方式'" field="delivery_method">
+                  <a-input v-model="form.delivery_method" :placeholder="isBbForm ? '如 上门安装' : '如 京东'" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="下单年龄下限" field="age_min">
+                  <a-input-number v-model="form.age_min" :min="16" :max="80" style="width: 100%" placeholder="如 18" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="下单年龄上限" field="age_max">
+                  <a-input-number v-model="form.age_max" :min="16" :max="85" style="width: 100%" placeholder="如 70" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+
+            <a-divider orientation="left">销售价格</a-divider>
+            <a-form-item label="商品价格（元，0 = 免费申领）" field="sale_price" extra="大于 0 时 C 端下单需先支付，支付成功才推送上游">
+              <a-input-number v-model="form.sale_price" :min="0" :precision="2" style="width: 240px" />
+            </a-form-item>
+
+            <a-divider orientation="left">佣金结算</a-divider>
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item label="结算模式" field="rebate_type">
+                  <a-select v-model="form.rebate_type" allow-clear placeholder="本地产品可不填">
+                    <a-option :value="1">月返</a-option>
+                    <a-option :value="2">秒返</a-option>
+                  </a-select>
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="佣金（元）" field="upstream_commission" extra="导入时为上游快照，可按实际结算调整">
+                  <a-input-number v-model="form.upstream_commission" :min="0" :precision="2" style="width: 100%" placeholder="如 125.00" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-form-item label="结算规则说明" field="settlement_note">
+              <a-input v-model="form.settlement_note" :max-length="255" show-word-limit />
+            </a-form-item>
+            <a-form-item label="渠道备注（内部使用）" field="channel_note">
+              <a-input v-model="form.channel_note" :max-length="255" show-word-limit placeholder="如：仅工作日发货、需提前报备" />
+            </a-form-item>
+          </a-form>
+        </a-tab-pane>
+
+        <!-- ========== Tab3 办理要求 ========== -->
+        <a-tab-pane key="require" title="办理要求">
+          <a-form :model="form" layout="vertical" class="form-block">
+            <a-divider orientation="left">下单验证方式</a-divider>
+            <a-form-item field="verify_mode" extra="开启后 C 端下单需先完成对应验证；选择「短信验证码」即启用短信校验，无需额外开关">
+              <a-radio-group v-model="form.verify_mode" type="button">
+                <a-radio :value="0">无需验证</a-radio>
+                <a-radio :value="1">短信验证码</a-radio>
+                <a-radio :value="2">三要素核验</a-radio>
+                <a-radio :value="3">两者都要</a-radio>
+              </a-radio-group>
+            </a-form-item>
+
+            <a-divider orientation="left">办理材料</a-divider>
+            <a-row :gutter="16">
+              <a-col v-if="!isBbForm" :span="8">
+                <a-form-item label="需要选号" field="need_select_number">
+                  <a-switch v-model="form.need_select_number" :checked-value="1" :unchecked-value="0" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item :label="isBbForm ? '身份证明照片' : '三照（人像/国徽/手持）'" field="need_idcard_photos">
+                  <a-switch v-model="form.need_idcard_photos" :checked-value="1" :unchecked-value="0" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="第四照" field="need_photo4">
+                  <a-switch v-model="form.need_photo4" :checked-value="1" :unchecked-value="0" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+            <a-row v-if="form.need_photo4 === 1" :gutter="16">
+              <a-col :span="12">
+                <a-form-item label="第四照标题" field="photo4_title">
+                  <a-input v-model="form.photo4_title" placeholder="如 公安码截图" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="第四照提示" field="photo4_prompt">
+                  <a-input v-model="form.photo4_prompt" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+
+            <a-divider orientation="left">可发地区</a-divider>
+            <a-form-item field="service_regions" extra="全部不选 = 全国可发；勾省 = 全省；展开勾市 = 精确到市">
+              <RegionTreeSelect v-model="form.service_regions" />
+            </a-form-item>
+          </a-form>
+        </a-tab-pane>
+
+        <!-- ========== Tab4 图片与文案 ========== -->
+        <!-- ========== Tab4 封面图 ========== -->
+        <a-tab-pane key="cover" title="封面图">
+          <a-form :model="form" layout="vertical" class="form-block">
+            <a-form-item label="产品封面（C 端卡片主图）" field="cover_img"
+              extra="建议 1:1 或 4:3，小于 2MB。C 端产品列表与详情页顶部使用">
+              <div class="img-uploader">
+                <a-upload :custom-request="uploadCover" :show-file-list="false" accept="image/*">
+                  <template #upload-button>
+                    <div class="cover-box">
+                      <img v-if="form.cover_img" :src="form.cover_img" alt="" />
+                      <div v-else class="cover-add">
+                        <icon-plus />
+                        <span>上传封面</span>
+                      </div>
+                    </div>
+                  </template>
+                </a-upload>
+                <a-button v-if="form.cover_img" size="mini" type="text" status="danger" @click="form.cover_img = ''">
+                  移除
+                </a-button>
+              </div>
+            </a-form-item>
+          </a-form>
+        </a-tab-pane>
+
+        <!-- ========== Tab5 激活与首充 ========== -->
+        <a-tab-pane key="guide" title="激活与首充">
+          <a-form :model="form" layout="vertical" class="form-block">
+            <a-form-item label="激活说明" field="activation_desc" extra="C 端详情页「激活说明」区块">
+              <RichEditor v-model="form.activation_desc" :height="260" />
+            </a-form-item>
+            <a-form-item label="首充说明" field="first_charge_desc" extra="C 端详情页「首充说明」区块">
+              <RichEditor v-model="form.first_charge_desc" :height="260" />
+            </a-form-item>
+          </a-form>
+        </a-tab-pane>
+
+        <!-- ========== Tab6 详情图文 ========== -->
+        <a-tab-pane key="detail" title="详情图文">
+          <a-form :model="form" layout="vertical" class="form-block">
+            <a-form-item label="详情正文" field="detail_content"
+              extra="C 端详情页正文，可插入图片、表格等富文本内容">
+              <RichEditor v-model="form.detail_content" :height="420" />
+            </a-form-item>
+          </a-form>
+        </a-tab-pane>
+
+      </a-tabs>
+
+      <!-- 用 drawer 原生 footer：内容区自动让出底部空间，不会遮挡编辑器 -->
+      <template #footer>
+        <a-space>
+          <a-button @click="editVisible = false">取消</a-button>
+          <a-button type="primary" :loading="saving" @click="submit">保存</a-button>
+        </a-space>
+      </template>
+    </a-drawer>
+
+    <!-- 上游导入弹窗 -->
+    <a-modal v-model:visible="importVisible" width="860px" title="从上游导入产品">
+      <a-space class="mb8" wrap>
+        <a-select v-model="importChannelId" style="width: 200px" placeholder="选择渠道">
+          <a-option v-for="c in channels" :key="c.id" :value="c.id">{{ c.name }}（{{ c.code }}）</a-option>
+        </a-select>
+        <a-button type="primary" :disabled="!importChannelId" @click="loadImport(1)">拉取在售产品</a-button>
+      </a-space>
+      <a-table :data="importList" :loading="importLoading" row-key="channel_product_code" :pagination="importPagination" @page-change="loadImport">
+        <template #columns>
+          <a-table-column title="编码" data-index="channel_product_code" :width="80" />
+          <a-table-column title="产品">
+            <template #cell="{ record }">
+              <div class="prod-title">{{ record.title }}</div>
+              <div class="prod-sub">{{ record.subtitle }}</div>
+            </template>
+          </a-table-column>
+          <a-table-column title="佣金" :width="80">
+            <template #cell="{ record }">¥{{ record.upstream_commission ?? '-' }}</template>
+          </a-table-column>
+          <a-table-column title="结算" :width="70">
+            <template #cell="{ record }">{{ rebateLabel(record.rebate_type) }}</template>
+          </a-table-column>
+          <a-table-column title="材料" :width="100">
+            <template #cell="{ record }">
+              <a-space wrap size="mini">
+                <a-tag v-if="record.need_select_number === 1" size="small">选号</a-tag>
+                <a-tag v-if="record.need_idcard_photos === 1" size="small" color="orange">三照</a-tag>
+                <a-tag v-if="record.need_photo4 === 1" size="small" color="purple">四照</a-tag>
+              </a-space>
+            </template>
+          </a-table-column>
+          <a-table-column title="操作" :width="120">
+            <template #cell="{ record }">
+              <a-button v-if="record.imported" size="mini" disabled>已导入</a-button>
+              <a-button v-else size="mini" type="primary" :loading="importingCode === record.channel_product_code" @click="doImport(record)">
+                导入
+              </a-button>
+            </template>
+          </a-table-column>
+        </template>
+      </a-table>
+    </a-modal>
+
+    <!-- ============ 推广：链接 + 海报（同页，渠道选一次） ============ -->
+    <a-modal
+      v-model:visible="shareVisible"
+      :title="`推广产品：${shareProduct?.title || ''}`"
+      :width="900"
+      :footer="false"
+      unmount-on-close
+    >
+      <SharePoster
+        v-if="shareCfg && shareProduct"
+        :template="currentTpl"
+        :product-img="shareProduct.cover_img || ''"
+        :base-link="shareProductLink"
+        :channels="shareChannels"
+        :show-channel="true"
+        :allow-adjust="true"
+        :templates="productTemplates"
+        :allow-tpl-manage="true"
+        storage-key="poster-box-product"
+        @edit-template="(t: any) => openTplEditor(t)"
+      />
+      <a-spin v-else style="width: 100%; padding: 40px 0" />
+    </a-modal>
+
+    <!-- 产品海报模板编辑器 -->
+    <a-modal
+      v-model:visible="tplEditorVisible"
+      :title="editingTpl ? '编辑海报模板' : '新建海报模板'"
+      :width="920"
+      :footer="false"
+      unmount-on-close
+    >
+      <TemplateEditor
+        v-if="tplEditorVisible"
+        :type="2"
+        :template="editingTpl"
+        :initial-bg="shareCfg?.poster.product_bg"
+        @saved="onTplSaved"
+        @cancel="tplEditorVisible = false"
+      />
+    </a-modal>
+  </div>
+</template>
+
+<script lang="ts" setup>
+  import { computed, onMounted, reactive, ref } from 'vue';
+  import SharePoster from '@/components/share-poster/index.vue';
+  import TemplateEditor from '@/components/share-poster/template-editor.vue';
+  import { getShareConfig, getShareProduct, getPosterTemplates, ShareConfig, PosterTemplate } from '@/api/share';
+  import { Message, Modal } from '@arco-design/web-vue';
+  import {
+    getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus,
+    getImportList, importProduct, getChannels, ChannelRow, ProductRow, ImportDraft,
+  } from '@/api/channel';
+  import RegionTreeSelect from './RegionTreeSelect.vue';
+
+  const list = ref<ProductRow[]>([]);
+  const channels = ref<ChannelRow[]>([]);
+  /** 上游渠道账户下拉（只列启用的） */
+  const channelOptions = computed(() =>
+    channels.value
+      .filter((c) => c.status === 1)
+      .map((c) => ({ label: `${c.name}（${c.adapter_name || c.code}）`, value: c.id }))
+  );
+
+  /** 切换渠道：清空上游编码（换了渠道编码必然不同）；清空则表示转纯本地 */
+  const onChannelChange = () => {
+    form.value.channel_product_code = '';
+  };
+  const loading = ref(true);
+  const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
+  const queryForm = reactive<Record<string, any>>({
+    title: '',
+    productCode: '',
+    status: undefined,
+    productType: undefined,
+    operator: undefined,
+    rebateType: undefined,
+    needPhoto: undefined,
+    needSelect: undefined,
+    sourceType: undefined,
+    upstreamStatus: undefined,
+    feeMin: undefined,
+    feeMax: undefined,
+    commissionMin: undefined,
+    commissionMax: undefined,
+  });
+
+  const queryItems = computed(() => [
+    { field: 'title', label: '产品标题', type: 'input' as const, placeholder: '产品标题', primary: true },
+    { field: 'productCode', label: '上游编码', type: 'input' as const, placeholder: '上游产品编码' },
+    {
+      field: 'status', label: '上架状态', type: 'select' as const, primary: true,
+      options: [{ label: '草稿', value: 0 }, { label: '上架', value: 1 }, { label: '下架', value: 2 }],
+    },
+    {
+      field: 'productType', label: '产品类型', type: 'select' as const,
+      options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }],
+    },
+    {
+      field: 'operator', label: '运营商', type: 'select' as const,
+      options: [
+        { label: '移动', value: 'mobile' }, { label: '联通', value: 'unicom' },
+        { label: '电信', value: 'telecom' }, { label: '广电', value: 'broadcast' },
+      ],
+    },
+    {
+      field: 'rebateType', label: '结算模式', type: 'select' as const,
+      options: [{ label: '月返', value: 1 }, { label: '秒返', value: 2 }],
+    },
+    {
+      field: 'needPhoto', label: '三照要求', type: 'select' as const,
+      options: [{ label: '需要三照', value: 1 }, { label: '无需三照', value: 0 }],
+    },
+    {
+      field: 'needSelect', label: '选号要求', type: 'select' as const,
+      options: [{ label: '需要选号', value: 1 }, { label: '无需选号', value: 0 }],
+    },
+    {
+      field: 'sourceType', label: '来源', type: 'select' as const,
+      options: [{ label: '本地创建', value: 1 }, { label: '上游导入', value: 2 }],
+    },
+    {
+      field: 'upstreamStatus', label: '上游状态', type: 'select' as const,
+      options: [{ label: '上游在售', value: 1 }, { label: '上游已下架', value: 2 }],
+    },
+    { field: 'feeMin', label: '月租下限', type: 'input' as const, placeholder: '月租下限' },
+    { field: 'feeMax', label: '月租上限', type: 'input' as const, placeholder: '月租上限' },
+    { field: 'commissionMin', label: '佣金下限', type: 'input' as const, placeholder: '佣金下限' },
+    { field: 'commissionMax', label: '佣金上限', type: 'input' as const, placeholder: '佣金上限' },
+  ]);
+  const pagination = reactive({
+    total: 0, current: 1, pageSize: 15,
+    showTotal: true, showJumper: true, showPageSize: true,
+    pageSizeOptions: [10, 15, 20, 50],
+  });
+
+  const editVisible = ref(false);
+  const formTab = ref('basic');
+  const saving = ref(false);
+  const form = ref<Record<string, any>>({});
+
+  /** 当前编辑的是否为宽带（决定套餐参数/办理材料的字段语义） */
+  const isBbForm = computed(() => form.value.product_type === 'broadband');
+
+  const importVisible = ref(false);
+  const importChannelId = ref<number>();
+  const importList = ref<ImportDraft[]>([]);
+  const importLoading = ref(false);
+  const importingCode = ref('');
+  const importPagination = reactive({ total: 0, current: 1, pageSize: 10, showTotal: true });
+
+  // 可发地区文本
+  const regionText = (record: any): string => {
+    const r = record.service_regions;
+    if (!r || typeof r !== 'object') return '';
+    const provinces = Object.keys(r);
+    if (!provinces.length) return '';
+    return provinces.map((p) => {
+      const cities = r[p];
+      return Array.isArray(cities) && cities.length ? `${p}(${cities.join('、')})` : p;
+    }).join('，');
+  };
+
+  const opLabel = (v: string) => ({ mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' } as Record<string, string>)[v] ?? v;
+  const opColor = (v: string) => ({ mobile: 'blue', unicom: 'red', telecom: 'green', broadcast: 'purple' } as Record<string, string>)[v] ?? 'gray';
+  const rebateLabel = (v: number | null) => (v === 1 ? '月返' : v === 2 ? '秒返' : '-');
+  const statusLabel = (v: number) => ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[v] ?? v;
+  const statusColor = (v: number) => ({ 0: 'gray', 1: 'green', 2: 'orange' } as Record<number, string>)[v] ?? 'gray';
+
+  const verifyModeText = (v: number | string) =>
+    ({ 0: '无需验证', 1: '短信验证', 2: '三要素', 3: '短信+三要素' } as Record<number, string>)[Number(v)] ?? '无需验证';
+
+  /** 卡片「办理材料」摘要 */
+  const materialText = (p: Record<string, any>) => {
+    const parts: string[] = [];
+    if (Number(p.need_select_number) === 1) parts.push('选号');
+    if (Number(p.need_idcard_photos) === 1) parts.push('三照');
+    if (Number(p.need_photo4) === 1) parts.push('第四照');
+    if (Number(p.need_sms_code) === 1) parts.push('短信码');
+    return parts.length ? parts.join(' / ') : '无';
+  };
+
+  const load = async () => {
+    loading.value = true;
+    try {
+      const res = await getProductList({
+        page: pagination.current,
+        pageSize: pagination.pageSize,
+        title: queryForm.title || undefined,
+        productCode: queryForm.productCode || undefined,
+        status: queryForm.status,
+        product_type: queryForm.productType,
+        operator: queryForm.operator,
+        rebateType: queryForm.rebateType,
+        needPhoto: queryForm.needPhoto,
+        needSelect: queryForm.needSelect,
+        sourceType: queryForm.sourceType,
+        upstreamStatus: queryForm.upstreamStatus,
+        feeMin: queryForm.feeMin || undefined,
+        feeMax: queryForm.feeMax || undefined,
+        commissionMin: queryForm.commissionMin || undefined,
+        commissionMax: queryForm.commissionMax || undefined,
+      });
+      list.value = res.data.list ?? [];
+      pagination.total = res.data.total ?? 0;
+    } finally {
+      loading.value = false;
+    }
+  };
+
+  const onPage = (page: number) => {
+    pagination.current = page;
+    load();
+  };
+  const onPageSizeChange = (size: number) => {
+    pagination.pageSize = size;
+    pagination.current = 1;
+    load();
+  };
+  const resetQuery = () => {
+    Object.assign(queryForm, {
+      title: '', productCode: '', status: undefined, productType: undefined, operator: undefined,
+      rebateType: undefined, needPhoto: undefined, needSelect: undefined,
+      sourceType: undefined, upstreamStatus: undefined,
+      feeMin: undefined, feeMax: undefined, commissionMin: undefined, commissionMax: undefined,
+    });
+    pagination.current = 1;
+    load();
+  };
+
+  const blankForm = () => ({
+    product_type: 'sim', title: '', subtitle: '', operator: null, cover_img: '',
+    selling_points: [] as string[], detail_images: [] as string[], sort: 0,
+    monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
+    contract_period: '', age_min: null, age_max: null,
+    rebate_type: null, settlement_note: '', channel_note: '',
+    need_select_number: 0, need_sms_code: 0, need_idcard_photos: 0, need_photo4: 0,
+    channel_id: null, channel_product_code: '',
+    photo4_title: '', photo4_prompt: '',
+    service_regions: null as Record<string, string[]> | null,
+    activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '',
+    status: 0,
+  });
+
+  const openEdit = async (row?: ProductRow) => {
+    if (row) {
+      const res = await getProductDetail(row.id);
+      const d = res.data;
+      form.value = {
+        ...blankForm(),
+        ...d,
+        selling_points: Array.isArray(d.selling_points) ? d.selling_points : [],
+        detail_images: Array.isArray(d.detail_images) ? d.detail_images : [],
+        service_regions: d.service_regions && typeof d.service_regions === 'object' ? d.service_regions : null,
+        upstream_commission: d.upstream_commission,
+      };
+    } else {
+      form.value = blankForm();
+    }
+    editVisible.value = true;
+  };
+
+  const submit = async () => {
+    saving.value = true;
+    try {
+      await saveProduct(form.value);
+      Message.success('保存成功');
+      editVisible.value = false;
+      await load();
+    } catch {
+      /* interceptor 提示 */
+    } finally {
+      saving.value = false;
+    }
+  };
+
+  const toggle = async (row: ProductRow, status: number) => {
+    await setProductStatus(row.id, status);
+    Message.success(status === 1 ? '已上架' : '已下架');
+    await load();
+  };
+
+  const confirmRemove = (row: ProductRow) => {
+    Modal.confirm({
+      title: '删除产品',
+      content: `确认删除「${row.title}」？有订单的产品不可删除，建议改为下架。`,
+      okButtonProps: { status: 'danger' },
+      onOk: () => remove(row),
+    });
+  };
+  const openDetailView = (row: ProductRow) => {
+    openEdit(row);
+  };
+  void openDetailView;
+
+  const remove = async (row: ProductRow) => {
+    try {
+      await deleteProduct(row.id);
+      Message.success('已删除');
+      await load();
+    } catch {
+      /* 提示 */
+    }
+  };
+
+  // ===== 图片上传 =====
+  const uploadImage = async (file: File, scene = 'products'): Promise<string> => {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('scene', scene);
+    const token = localStorage.getItem('token') ?? '';
+    const resp = await fetch('/admin/upload/image', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: fd,
+    });
+    const json = await resp.json();
+    if (json.code !== 0) throw new Error(json.msg || '上传失败');
+    return json.data.url as string;
+  };
+
+  const uploadCover = (opt: any) => {
+    const file = opt.fileItem?.file as File;
+    if (!file) return { abort: () => undefined };
+    uploadImage(file)
+      .then((url) => {
+        form.value.cover_img = url;
+        Message.success('封面上传成功');
+        opt.onSuccess?.({});
+      })
+      .catch((e: Error) => {
+        Message.error(e.message);
+        opt.onError?.(e);
+      });
+    return { abort: () => undefined };
+  };
+
+
+
+  const loadChannels = async () => {
+    if (channels.value.length) return;
+    try {
+      const res = await getChannels();
+      channels.value = res.data.list ?? [];
+    } catch {
+      /* 静默 */
+    }
+  };
+
+  const openImport = async () => {
+    importVisible.value = true;
+    await loadChannels();
+    if (channels.value.length === 1) {
+      importChannelId.value = channels.value[0].id;
+    }
+  };
+
+  const loadImport = async (page = 1) => {
+    if (!importChannelId.value) return;
+    importLoading.value = true;
+    importPagination.current = page;
+    try {
+      const res = await getImportList({ channelId: importChannelId.value, page });
+      importList.value = res.data.list ?? [];
+      importPagination.total = res.data.total ?? 0;
+    } catch {
+      /* interceptor 提示（上游失败） */
+    } finally {
+      importLoading.value = false;
+    }
+  };
+
+  const doImport = async (row: ImportDraft) => {
+    importingCode.value = row.channel_product_code;
+    try {
+      await importProduct(importChannelId.value!, row.channel_product_code);
+      Message.success(`已导入：${row.title}（草稿状态，请编辑后上架）`);
+      row.imported = true;
+      await load();
+    } catch {
+      /* 提示 */
+    } finally {
+      importingCode.value = '';
+    }
+  };
+
+  /** 复制文本（product 页原本没有该工具） */
+  const copyText = async (text: string, label = '内容') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      Message.success(`${label}已复制`);
+    } catch {
+      Message.error('复制失败，请手动选择');
+    }
+  };
+
+  /* ---------------- 推广（链接 + 海报） ---------------- */
+  const shareVisible = ref(false);
+  const shareProduct = ref<any>(null);
+  const shareCfg = ref<ShareConfig | null>(null);
+
+  const shareChannels = computed(() => shareCfg.value?.channels ?? []);
+
+  /**
+   * 产品推广链接（基础链接，只带 ?u=）
+   * 渠道参数 ?c= 由 SharePoster 组件按当前选中渠道自行拼接，
+   * 这样渠道只需在组件里选一次，链接与二维码同步变化。
+   */
+  const shareProductLink = computed(() => {
+    if (!shareProduct.value) return '';
+    const base = shareCfg.value?.base || location.origin;
+    const code = shareCfg.value?.owner_code;
+    return `${base}/site/product/${shareProduct.value.id}${code ? `?u=${code}` : ''}`;
+  });
+
+  /* ---------------- 产品海报模板 ---------------- */
+  const productTemplates = ref<PosterTemplate[]>([]);
+  const currentTpl = ref<PosterTemplate | null>(null);
+  const tplEditorVisible = ref(false);
+  const editingTpl = ref<PosterTemplate | null>(null);
+
+  const loadProductTemplates = async () => {
+    try {
+      const r = await getPosterTemplates(2);
+      productTemplates.value = r.list;
+      currentTpl.value = r.list.find((t) => t.is_default) ?? r.list[0] ?? null;
+    } catch {
+      /* 忽略 */
+    }
+  };
+
+  const openTplEditor = (tpl?: PosterTemplate | null) => {
+    editingTpl.value = tpl && !tpl.is_system ? tpl : null;
+    tplEditorVisible.value = true;
+  };
+
+  const onTplSaved = async () => {
+    tplEditorVisible.value = false;
+    await loadProductTemplates();
+    if (productTemplates.value.length > 1) {
+      currentTpl.value = productTemplates.value[1];
+    }
+  };
+
+  const openShare = async (p: any) => {
+    shareVisible.value = true;
+    shareProduct.value = null;
+    try {
+      const [prod, cfg] = await Promise.all([
+        getShareProduct(p.id),
+        getShareConfig(),
+      ]);
+      shareProduct.value = prod;
+      shareCfg.value = cfg;
+      if (!productTemplates.value.length) await loadProductTemplates();
+    } catch (e: any) {
+      Message.error(e?.message || '推广信息加载失败');
+    }
+  };
+
+  onMounted(async () => {
+    await load();
+    await loadChannels();
+  });
+</script>
+
+<script lang="ts">
+  export default { name: 'ProductList' };
+</script>
+
+<style scoped lang="less">
+
+  // ===== 操作按钮（参考极团：彩色胶囊）=====
+  .op-btn {
+    height: 26px;
+    padding: 0 10px;
+    color: rgb(var(--arcoblue-6)) !important;
+    font-size: 13px;
+    line-height: 26px;
+    background: rgba(var(--arcoblue-6), 0.09) !important;
+    border: none !important;
+    border-radius: 4px;
+
+    &:hover {
+      color: rgb(var(--arcoblue-7)) !important;
+      background: rgba(var(--arcoblue-6), 0.16) !important;
+    }
+  }
+
+  // 绿色（详情类）
+  .op-green {
+    color: rgb(var(--green-6)) !important;
+    background: rgba(var(--green-6), 0.09) !important;
+
+    &:hover {
+      color: rgb(var(--green-7)) !important;
+      background: rgba(var(--green-6), 0.16) !important;
+    }
+  }
+
+  // 灰色（更多/次要）
+  .op-gray {
+    color: rgb(var(--gray-9)) !important;
+    background: var(--color-fill-2) !important;
+
+    &:hover {
+      color: rgb(var(--gray-10)) !important;
+      background: var(--color-fill-3) !important;
+    }
+  }
+
+  // 红色（危险操作）
+  .op-danger-btn {
+    color: rgb(var(--red-6)) !important;
+    background: rgba(var(--red-6), 0.09) !important;
+
+    &:hover {
+      color: rgb(var(--red-7)) !important;
+      background: rgba(var(--red-6), 0.16) !important;
+    }
+  }
+
+  .op-primary {
+    font-weight: 500;
+  }
+
+  .op-danger {
+    color: rgb(var(--red-6));
+  }
+
+  // 按钮组间距
+  :deep(.arco-table-td) .arco-space {
+    flex-wrap: nowrap;
+    gap: 6px !important;
+  }
+
+  .op-btn {
+    padding: 0 6px;
+    font-size: 13px;
+    color: rgb(var(--arcoblue-6));
+
+    &:hover {
+      color: rgb(var(--arcoblue-7));
+      background: rgb(var(--arcoblue-1));
+    }
+  }
+  .op-primary { font-weight: 500; }
+  .op-danger { color: rgb(var(--red-6)); }
+  .nowrap { white-space: nowrap; }
+  .note-ellipsis {
+    display: block;
+    overflow: hidden;
+    max-width: 140px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  :deep(.arco-table-td) {
+    vertical-align: middle;
+    word-break: keep-all;
+  }
+  .action-icon {
+    display: flex;
+    align-items: center;
+    margin-left: 12px;
+    color: var(--color-text-2);
+    cursor: pointer;
+
+    &:hover { color: rgb(var(--arcoblue-6)); }
+  }
+  .cover-placeholder {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    color: var(--color-text-4);
+    font-size: 18px;
+    background: var(--color-fill-1);
+    border-radius: 4px;
+  }
+  .nowrap { white-space: nowrap; }
+  .note-ellipsis {
+    display: block;
+    overflow: hidden;
+    max-width: 140px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .price { color: rgb(var(--red-6)); font-weight: 500; }
+  .prod-title { font-weight: 500; color: var(--color-text-1); }
+  .prod-sub { font-size: 12px; color: var(--color-text-3); }
+
+  // ===== 产品表单 =====
+  .form-block {
+    padding: 4px 2px 70px;
+  }
+
+
+  // ===== 产品表单 =====
+  .form-block {
+    padding: 4px 2px 70px;
+  }
+
+
+  // ===== 图片上传 =====
+  .img-uploader {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .cover-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 96px;
+    height: 96px;
+    overflow: hidden;
+    background: var(--color-fill-1);
+    border: 1px dashed var(--color-border-2);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: border-color 0.2s;
+
+    &:hover { border-color: rgb(var(--arcoblue-5)); }
+
+    img { width: 100%; height: 100%; object-fit: cover; }
+  }
+
+  .cover-add {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  // ===== 产品卡片网格 =====
+  .product-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: 14px;
+
+    @media (max-width: 768px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .product-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+    transition: box-shadow 0.2s, border-color 0.2s;
+
+    &:hover {
+      border-color: rgb(var(--arcoblue-5));
+      box-shadow: 0 2px 12px rgba(22, 93, 255, 0.08);
+    }
+  }
+
+  .card-main {
+    display: flex;
+    gap: 12px;
+  }
+
+  .card-cover {
+    position: relative;
+    flex-shrink: 0;
+    width: 88px;
+    height: 88px;
+    overflow: hidden;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  .cover-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    color: var(--color-text-4);
+    font-size: 24px;
+  }
+
+  .card-id {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    padding: 0 5px;
+    color: #fff;
+    font-size: 11px;
+    background: rgba(0, 0, 0, 0.55);
+    border-radius: 3px;
+  }
+
+  .card-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .card-title {
+    overflow: hidden;
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 20px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .card-sub {
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--color-text-3);
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .card-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+    min-height: 22px;
+  }
+
+  .card-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  .meta-label {
+    flex-shrink: 0;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .meta-commission {
+    color: rgb(var(--red-6));
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .meta-price {
+    color: rgb(var(--orange-6));
+    font-weight: 600;
+  }
+
+  .meta-free {
+    color: rgb(var(--green-6));
+  }
+
+  .meta-dim {
+    overflow: hidden;
+    color: var(--color-text-2);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .meta-code {
+    color: var(--color-text-2);
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 12px;
+  }
+
+  .card-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--color-border-1);
+    font-size: 12px;
+  }
+
+  .sep {
+    width: 1px;
+    height: 10px;
+    margin: 0 4px;
+    background: var(--color-border-2);
+  }
+
+  .card-link {
+    margin-left: auto;
+    font-size: 12px;
+  }
+
+  .card-note {
+    display: flex;
+    gap: 4px;
+    align-items: flex-start;
+    padding: 6px 8px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 17px;
+    background: var(--color-fill-1);
+    border-radius: 4px;
+  }
+
+  .card-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 8px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  .card-pager {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 16px;
+  }
+</style>

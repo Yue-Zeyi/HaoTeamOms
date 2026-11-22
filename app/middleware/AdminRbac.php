@@ -1,0 +1,95 @@
+<?php
+declare(strict_types=1);
+
+namespace app\middleware;
+
+use app\service\Rbac;
+use think\exception\HttpResponseException;
+use think\Request;
+use think\Response;
+
+/**
+ * 管理端权限校验（挂在 AdminAuth 之后）
+ *
+ * 只拦「写操作/高危动作」——列表类 GET 由控制器内 `Rbac::guard()` 判定 view 权限，
+ * 避免把几十个 list 接口都堆进映射表。
+ *
+ * ⚠️ 新增写接口时必须在此登记（AGENTS.md「权限点同步准则」），
+ *    未登记的接口默认**仅需登录**即可调用。
+ */
+class AdminRbac
+{
+    /**
+     * 接口动作（小写）→ 权限点
+     * 键为 pathinfo 末段，值为 Rbac::PERMISSIONS 中的权限点。
+     */
+    private const MAP = [
+        // 用户管理
+        'admin/save'            => 'admin.write',
+        'admin/del'             => 'admin.write',
+        'admin/status'          => 'admin.write',
+        'admin/resetpassword'   => 'admin.write',
+        'admin/permissions'     => 'admin.write',
+
+        // 产品
+        'product/save'          => 'product.write',
+        'product/status'        => 'product.write',
+        'product/del'           => 'product.del',
+        'product/import'        => 'product.import',
+
+        // 订单
+        'order/update'          => 'order.edit',
+        'order/note'            => 'order.note',
+        'order/push'            => 'order.push',
+        'order/cancel'          => 'order.cancel',
+        'order/setexpress'      => 'order.express',
+        'order/markactivated'   => 'order.activate',
+        'order/resendphotos'    => 'order.resend_photo',
+        'order/refund'          => 'order.refund',
+        'order/export'          => 'order.export',
+        'order/blacklist'       => 'order.blacklist',
+
+        // 销售渠道
+        'sales/save'            => 'sales.write',
+        'sales/status'          => 'sales.write',
+        'sales/del'             => 'sales.del',
+
+        // 上游渠道
+        'channel/save'          => 'channel.write',
+        'channel/status'        => 'channel.write',
+        'channel/test'          => 'channel.test',
+        'channel/del'           => 'channel.del',
+
+        // 风控
+        'blacklist/add'         => 'risk.write',
+        'blacklist/fromorder'   => 'risk.write',
+        'blacklist/toggle'      => 'risk.write',
+        'blacklist/del'         => 'risk.write',
+
+        // 系统设置
+        'setting/save'          => 'setting.write',
+    ];
+
+    public function handle(Request $request, \Closure $next): Response
+    {
+        // 超管绕过
+        if (!empty($request->isSuper)) {
+            return $next($request);
+        }
+
+        $path = strtolower(trim($request->pathinfo(), '/'));
+        // 去掉应用前缀后匹配
+        $action = preg_replace('#^admin/#', '', $path);
+        $permission = self::MAP[$action] ?? null;
+
+        if ($permission !== null && !Rbac::can((int) $request->adminId, $permission)) {
+            \app\service\AuditLog::warn($request, 'rbac.denied', '权限不足被拦截', [
+                'permission' => $permission,
+                'path'       => $path,
+            ], ['category' => 'system']);
+            throw new HttpResponseException(json_fail(403, '没有该操作权限，请联系管理员开通'));
+        }
+
+        return $next($request);
+    }
+}

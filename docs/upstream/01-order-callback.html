@@ -1,0 +1,106 @@
+<h1 id="h1--api-"><a name="卡业联盟API文档" class="reference-link"></a><span class="header-link octicon octicon-link"></span>卡业联盟API文档</h1><p><strong>解释说明：</strong></p>
+<ol>
+<li><p>apiOrderId唯一性强调：</p>
+<p>提单后无法再次提交，如需重提请变化apiOrderId</p>
+</li><li><p>api_key的获取：</p>
+<p>请提供一个回调地址（backURL并允许跨域），我们将为你创建一个提单权限，并生成提单密钥，每次进行提单操作时将其以参数（api_key）的形式进行携带</p>
+</li><li><p>回调地址说明：</p>
+<p>在提单成功后，我们将以POST请求的形式向你所提供的(backURL)发送回调信息，发送内容如下：</p>
+</li></ol>
+<pre><code class="hljs apache">   <span class="hljs-attribute">apiKey</span>：<span class="hljs-string">"YqsvF8XXXXXXXLW4u9X"</span>
+   <span class="hljs-attribute">apiOrderId</span>：<span class="hljs-string">"85896412545786322584"</span>, 
+   <span class="hljs-attribute">orderNumber</span>：<span class="hljs-string">"700102987698716273"</span>, 
+   <span class="hljs-attribute">orderStatus</span>：<span class="hljs-number">4</span>,  
+   <span class="hljs-attribute">express</span>：<span class="hljs-string">"京东配送"</span>,  
+   <span class="hljs-attribute">expressNumber</span>：<span class="hljs-string">"JD73137012843162"</span>,  
+   <span class="hljs-attribute">selectNumber</span>：<span class="hljs-string">"158****014"</span>,  
+   <span class="hljs-attribute">numberStatus</span>：<span class="hljs-number">1</span>, 
+   <span class="hljs-attribute">remark</span>：<span class="hljs-string">"该身份证号核验失败"</span>,  
+   <span class="hljs-attribute">financialStatus</span>：<span class="hljs-number">4</span>,  
+   <span class="hljs-attribute">financialReason</span>：<span class="hljs-string">"不符合结算条件"</span>,  
+   <span class="hljs-attribute">activationTime</span>：<span class="hljs-string">"2024-07-03 21:45:58"</span>,  
+   <span class="hljs-attribute">rechargeAmount</span>：<span class="hljs-number">100</span>, 
+   <span class="hljs-attribute">iccid</span>：<span class="hljs-string">"8986012580107512690"</span>,  
+</code></pre><table>
+<thead>
+<tr>
+<th>字段</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>apiKey</td>
+<td>apiKey(string)</td>
+<td>本系统内提供的apiKey</td>
+</tr>
+<tr>
+<td>apiOrderId</td>
+<td>订单编号(string)</td>
+<td>提单时的订单编号</td>
+</tr>
+<tr>
+<td>orderStatus</td>
+<td>订单状态(number)</td>
+<td>1:待开卡 2:开卡中 3:已发货 4:开卡失败 5:三照异常</td>
+</tr>
+<tr>
+<td>express</td>
+<td>配送方式(string)</td>
+<td></td>
+</tr>
+<tr>
+<td>expressNumber</td>
+<td>物流单号(string)</td>
+<td></td>
+</tr>
+<tr>
+<td>selectNumber</td>
+<td>开卡号码(string)</td>
+<td></td>
+</tr>
+<tr>
+<td>numberStatus</td>
+<td>号码状态(number)</td>
+<td>1:未激活 2:已激活 3:激活且充值</td>
+</tr>
+<tr>
+<td>remark</td>
+<td>备注(string)</td>
+<td></td>
+</tr>
+<tr>
+<td>orderNumber</td>
+<td>系统内订单编号(string)</td>
+<td></td>
+</tr>
+<tr>
+<td>financialStatus</td>
+<td>财务状态(number)</td>
+<td>1:待结算 2:已结算 3:数据修正 4:拒接结算</td>
+</tr>
+<tr>
+<td>financialReason</td>
+<td>财务原因(string)</td>
+<td></td>
+</tr>
+<tr>
+<td>activationTime</td>
+<td>激活时间(string)</td>
+<td>2024-07-03 21:45:58</td>
+</tr>
+<tr>
+<td>rechargeAmount</td>
+<td>充值金额(number)</td>
+<td>100</td>
+</tr>
+<tr>
+<td>iccid</td>
+<td>iccid(string)</td>
+<td>8986012580107512690</td>
+</tr>
+</tbody>
+</table>
+<p>   收到回调信息后请返回”OK”字符，此时我们将停止发送回调，如果未向我们返回该字符，我们将每间隔5秒左右继续以POST请求的形式发送回调信息，连续发送三次，三次后无论是否返回”OK”字符我们都将停止发送。</p>
+<hr>

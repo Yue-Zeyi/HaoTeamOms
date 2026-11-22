@@ -1,0 +1,302 @@
+<template>
+  <div>
+    <van-nav-bar title="订单支付" left-arrow @click-left="onBack" />
+    <div class="pay-page">
+      <div class="amount-box">
+        <div class="amount-label">应付金额</div>
+        <div class="amount-value"><span class="yuan">¥</span>{{ amountText }}</div>
+        <div class="order-no">订单号 {{ orderNo }}</div>
+      </div>
+
+      <!-- 已支付 -->
+      <div v-if="paid" class="paid-box">
+        <van-icon name="checked" color="#07c160" size="64" />
+        <div class="paid-title">支付成功</div>
+        <div class="paid-sub">订单已提交运营商审核</div>
+        <div class="pay-actions">
+          <van-button type="danger" round block @click="$router.replace({ name: 'result', params: { orderNo } })">
+            查看订单
+          </van-button>
+        </div>
+      </div>
+
+      <!-- 扫码支付 -->
+      <div v-else-if="stage === 'qrcode'" class="qr-box">
+        <div class="qr-title">请使用{{ qrChannelName }}扫码支付</div>
+        <div class="qr-wrap">
+          <canvas ref="qrCanvas" width="220" height="220"></canvas>
+        </div>
+        <div class="qr-hint">支付完成后自动跳转，请勿关闭页面</div>
+        <van-button plain round type="danger" style="margin-top: 16px" @click="resetToMethods">
+          换个支付方式
+        </van-button>
+      </div>
+
+      <!-- 选择支付方式：只有支付宝 / 微信两个 -->
+      <template v-else>
+        <div v-if="methods.length" class="methods">
+          <div
+            v-for="m in methods"
+            :key="m.code"
+            class="method-card"
+            :class="{ active: method === m.code }"
+            @click="method = m.code"
+          >
+            <van-icon :name="m.icon" :color="m.color" size="30" />
+            <div class="method-info">
+              <div class="method-name">{{ m.name }}</div>
+              <div class="method-sub">{{ m.providerText }}</div>
+            </div>
+            <van-icon
+              :name="method === m.code ? 'checked' : 'circle'"
+              :color="method === m.code ? '#e8542a' : '#c8c9cc'"
+              size="20"
+            />
+          </div>
+        </div>
+
+        <div v-if="!methods.length" class="empty-tip">暂无可用的支付通道，请联系客服</div>
+
+        <div class="pay-actions">
+          <van-button
+            type="danger"
+            round
+            block
+            :loading="paying"
+            :disabled="!methods.length"
+            @click="doPay"
+          >
+            立即支付 {{ amountText }}
+          </van-button>
+          <van-button plain round block style="margin-top: 12px" @click="$router.push({ name: 'home' })">
+            稍后支付
+          </van-button>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+
+<script lang="ts" setup>
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+  import { useRoute, useRouter } from 'vue-router';
+  import { showToast, showLoadingToast, closeToast } from 'vant';
+  import QRCode from 'qrcode';
+  import { payMethods, payCreate, payStatus, PayMethod } from '../api';
+
+  const route = useRoute();
+  const router = useRouter();
+  const orderNo = route.params.orderNo as string;
+
+  type Stage = 'methods' | 'qrcode';
+  const stage = ref<Stage>('methods');
+
+  const methods = ref<PayMethod[]>([]);
+  const method = ref('');
+  const amount = ref(0);
+  const paid = ref(false);
+  const paying = ref(false);
+  const env = ref('mobile');
+
+  const qrContent = ref('');
+  const qrChannel = ref('');
+  const qrCanvas = ref<HTMLCanvasElement | null>(null);
+
+  let pollTimer: number | undefined;
+
+  const amountText = computed(() => Number(amount.value || 0).toFixed(2));
+  const qrChannelName = computed(() => (qrChannel.value === 'wxpay' ? '微信' : '支付宝'));
+
+
+  const stopPoll = () => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = undefined;
+    }
+  };
+
+  const startPoll = () => {
+    stopPoll();
+    pollTimer = window.setInterval(async () => {
+      try {
+        const res = await payStatus(orderNo);
+        if (res.data.paid) {
+          paid.value = true;
+          stopPoll();
+        }
+      } catch {
+        /* 静默 */
+      }
+    }, 2000);
+  };
+
+  const detectEnv = (): string => {
+    const ua = navigator.userAgent.toLowerCase();
+    if (ua.includes('micromessenger')) return 'wechat';
+    if (/ipad|tablet|(android(?!.*mobile))/i.test(ua)) return 'pc';
+    if (/mobile|iphone|ipod|android|blackberry/i.test(ua)) return 'mobile';
+    return 'pc';
+  };
+
+  const load = async () => {
+    try {
+      const res = await payMethods(orderNo, detectEnv());
+      methods.value = res.data.methods ?? [];
+      env.value = res.data.env ?? 'mobile';
+      if (res.data.order) {
+        amount.value = res.data.order.pay_amount;
+        paid.value = res.data.order.pay_status === 1;
+      }
+      if (methods.value.length) method.value = methods.value[0].code;
+    } catch (e: any) {
+      showToast(e.message || '加载失败');
+    }
+  };
+
+  const resetToMethods = () => {
+    stage.value = 'methods';
+    qrContent.value = '';
+    load();
+  };
+
+  const doPay = async () => {
+    if (!method.value) {
+      showToast('请选择支付方式');
+      return;
+    }
+    paying.value = true;
+    showLoadingToast({ message: '正在创建支付…', forbidClick: true });
+    try {
+      const res = await payCreate(orderNo, method.value, env.value);
+      closeToast();
+      const d = res.data;
+
+      switch (d.pay_type) {
+        case 'redirect':
+          // 跳转第三方收银台；返回后靠轮询同步
+          window.location.href = d.pay_url as string;
+          startPoll();
+          break;
+
+        case 'qrcode':
+          qrContent.value = d.qr_content || '';
+          qrChannel.value = (method.value.split(':')[0]) || '';
+          stage.value = 'qrcode';
+          // 等 canvas 渲染后再画二维码
+          await nextTick();
+          if (qrCanvas.value && qrContent.value) {
+            await QRCode.toCanvas(qrCanvas.value, qrContent.value, { width: 220, margin: 1 });
+          }
+          startPoll();
+          break;
+
+        case 'jsapi': {
+          // 微信内 JSAPI 调起
+          const p = d.jsapi_params || {};
+          const jsApiFn = (window as any).WeixinJSBridge;
+          if (jsApiFn) {
+            jsApiFn.invoke('getBrandWCPayRequest', p, (r: any) => {
+              if (r.err_msg === 'get_brand_wcpay_request:ok') {
+                paid.value = true;
+              } else {
+                showToast('支付未完成');
+              }
+            });
+          } else {
+            showToast('请在微信内打开以完成支付');
+          }
+          startPoll();
+          break;
+        }
+
+        case 'paid_sync':
+          paid.value = true;
+          break;
+
+        case 'app':
+          showToast('请在 App 内完成支付');
+          break;
+
+        default:
+          showToast('该支付方式暂不支持，请换一种');
+      }
+    } catch (e: any) {
+      closeToast();
+      showToast(e.message || '支付创建失败');
+    } finally {
+      paying.value = false;
+    }
+  };
+
+  const onBack = () => router.back();
+
+  onMounted(async () => {
+    await load();
+    startPoll();
+  });
+
+  onBeforeUnmount(stopPoll);
+</script>
+
+<style scoped>
+.pay-page { min-height: 100vh; background: #f4f5f7; padding-bottom: 24px; }
+
+/* 金额区 */
+.amount-box {
+  padding: 26px 16px 22px;
+  text-align: center;
+  background: linear-gradient(135deg, #1d2b4a, #35507f);
+  color: #fff;
+}
+.amount-label { font-size: 11.5px; color: rgba(255, 255, 255, 0.7); }
+.amount-value {
+  margin-top: 6px;
+  font-size: 34px; font-weight: 700; letter-spacing: -0.8px;
+  color: #fff;
+}
+.yuan { font-size: 18px; margin-right: 2px; opacity: 0.85; }
+.order-no { margin-top: 8px; font-size: 11px; color: rgba(255, 255, 255, 0.6); }
+
+.pay-actions { padding: 20px 16px 0; }
+.empty-tip { padding: 24px 16px; text-align: center; font-size: 12.5px; color: #969799; }
+
+/* 已支付 */
+.paid-box {
+  display: flex; flex-direction: column; align-items: center;
+  margin: 12px; padding: 34px 20px 26px;
+  border-radius: 12px; background: #fff;
+}
+.paid-title { margin-top: 14px; font-size: 17px; font-weight: 600; color: #1a1a1a; }
+.paid-sub { margin-top: 6px; font-size: 12px; color: #969799; }
+
+/* 二维码 */
+.qr-box {
+  display: flex; flex-direction: column; align-items: center;
+  margin: 12px; padding: 26px 16px 24px;
+  border-radius: 12px; background: #fff;
+}
+.qr-title { font-size: 14px; font-weight: 600; color: #1a1a1a; margin-bottom: 16px; }
+.qr-wrap { padding: 12px; background: #fff; border-radius: 8px; border: 1px solid #f2f3f5; }
+.qr-hint { margin-top: 14px; font-size: 11.5px; color: #969799; }
+
+/* 支付方式 */
+.methods { padding: 12px 12px 0; }
+.method-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  margin-bottom: 10px;
+  background: #fff;
+  border: 1.5px solid transparent;
+  border-radius: 12px;
+  transition: border-color .15s, background .15s;
+}
+.method-card.active {
+  border-color: #e8542a;
+  background: rgba(232, 84, 42, 0.04);
+}
+.method-info { flex: 1; min-width: 0; }
+.method-name { font-size: 14.5px; font-weight: 600; color: #1a1a1a; }
+.method-sub { margin-top: 2px; font-size: 11px; color: #969799; }
+</style>

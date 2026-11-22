@@ -1,0 +1,318 @@
+<?php
+declare(strict_types=1);
+
+namespace app\admin\controller;
+
+use app\BaseController;
+use think\facade\Db;
+use think\Request;
+
+/**
+ * 系统设置（KV）
+ * 展示类配置键白名单：新增展示项先在此登记（AGENTS.md 品牌可配置原则）
+ */
+class Setting extends BaseController
+{
+    /** 允许后台写入的配置键 */
+    public const ALLOW_KEYS = [
+        'apizes_config',
+        'pay_config',
+        'site_url',
+        'site_name',
+        'site_logo',
+        'site_contact',
+        'site_service_qr',
+        'h5_notice',
+        'h5_footer',
+        'h5_banner',
+        'h5_slogan',
+        'order_limit_rules',
+        'sms_config',
+    ];
+
+    /** GET /admin/setting/all */
+    public function all()
+    {
+        $rows  = Db::name('settings')->whereIn('s_key', self::ALLOW_KEYS)->column('s_value', 's_key');
+        $config = [];
+        foreach (self::ALLOW_KEYS as $key) {
+            $stored  = isset($rows[$key]) ? (json_decode($rows[$key], true) ?? '') : null;
+            $default = $this->defaultOf($key);
+            // 数组类配置与默认值深度合并，保证新增子键有默认值
+            if (is_array($default)) {
+                $config[$key] = is_array($stored) ? array_replace_recursive($default, $stored) : $default;
+            } else {
+                $config[$key] = $stored ?? $default;
+            }
+        }
+        return json_ok($config);
+    }
+
+    /**
+     * GET /admin/setting/brand  品牌展示信息（免登录）
+     * 登录页、navbar、footer 用；只暴露展示类字段
+     */
+    public function brand()
+    {
+        $keys = ['site_name', 'site_logo', 'site_url', 'h5_footer'];
+        $rows = Db::name('settings')->whereIn('s_key', $keys)->column('s_value', 's_key');
+        $out = [];
+        foreach ($keys as $k) {
+            $raw = $rows[$k] ?? null;
+            $out[$k] = $raw === null ? '' : (json_decode($raw, true) ?? '');
+        }
+        return json_ok($out);
+    }
+
+    /** POST /admin/setting/save  body: {key1: value1, ...} */
+    public function save(Request $request)
+    {
+        $data = $request->post();
+        if (!is_array($data) || $data === []) {
+            return json_fail(422, '没有需要保存的配置');
+        }
+
+        foreach ($data as $key => $value) {
+            if (!in_array($key, self::ALLOW_KEYS, true)) {
+                return json_fail(422, "不允许的配置键: {$key}");
+            }
+            if (in_array($key, ['order_limit_rules', 'apizes_config', 'pay_config', 'sms_config'], true) && !is_array($value)) {
+                return json_fail(422, "{$key} 必须为对象");
+            }
+            if ($key === 'apizes_config') {
+                if (!empty($value['enabled'])) {
+                    foreach (['base_url', 'uid', 'secret_key'] as $f) {
+                        if (empty($value[$f])) {
+                            return json_fail(422, "启用 ApiZes 时必须填写 {$f}");
+                        }
+                    }
+                }
+                // 过滤未知键，避免误存
+                $value = array_intersect_key($value, array_flip(['enabled', 'base_url', 'uid', 'secret_key', 'sign_type', 'timeout']));
+            }
+            if ($key === 'pay_config') {
+                try {
+                    $value = $this->normalizePayConfig($value);
+                } catch (\InvalidArgumentException $e) {
+                    return json_fail(422, $e->getMessage());
+                }
+            }
+            if ($key === 'sms_config') {
+                $value = array_intersect_key($value, array_flip([
+                    'provider', 'sign_name', 'template_code', 'code_length', 'expire_seconds', 'daily_limit',
+                ]));
+            }
+            // 存库统一 JSON 编码，REPLACE INTO 按 s_key 唯一键 upsert
+            Db::name('settings')->replace(true)->insert([
+                's_key'   => $key,
+                's_value' => json_encode($value, JSON_UNESCAPED_UNICODE),
+            ]);
+        }
+        \app\service\SettingService::flush();
+
+        // 审计：记录改了哪些配置键（值已在中间件层脱敏，这里只记键名）
+        \app\service\AuditLog::write($request, 'setting.save', '修改系统配置', [
+            'keys' => array_keys($data),
+        ], ['category' => 'setting', 'target_type' => 'setting']);
+
+        return json_ok();
+    }
+
+    /**
+     * POST /admin/setting/testApizes 测试 ApiZes 连通性（查余额，免费接口）
+     */
+    public function testApizes()
+    {
+        try {
+            $client = \app\service\SettingService::apiZes('setting_test', 0, (string) request()->adminName);
+            $res = $client->balance();
+            return json_ok([
+                'ok'      => true,
+                'balance' => $res['balance'],
+                'msg'     => '连接正常，当前积分余额：' . $res['balance'],
+            ]);
+        } catch (\Throwable $e) {
+            return json_ok(['ok' => false, 'msg' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * 支付配置结构规整
+     *
+     * 结构：
+     *   gateways  = { alipay: ''|'alipay'|'epay', wxpay: ''|'wxpay'|'epay' }   支付方式→网关
+     *   alipay    = { 凭证..., methods: {wap:true,...} }                       官方支付宝凭证+能力
+     *   wxpay     = { 凭证..., methods: {...} }                                官方微信凭证+能力
+     *   epay      = { 凭证... }                                                易支付凭证（无能力勾选）
+     *
+     * 通道 enabled 由 gateways 反推，不再接受前端传值。
+     */
+    private function normalizePayConfig(array $in): array
+    {
+        $allowed = [
+            'alipay' => ['app_id', 'private_key', 'public_key', 'gateway', 'methods'],
+            'wxpay'  => [
+                'version', 'app_id', 'mch_id', 'api_key', 'api_v3_key',
+                'serial_no', 'private_key', 'platform_public_key', 'methods',
+            ],
+            'epay'   => [
+                'version', 'api_base', 'gateway', 'pid', 'key',
+                'private_key', 'platform_public_key', 'sub_appid',
+            ],
+        ];
+
+        // ---- 1. 网关选择 ----
+        $gateways = [];
+        foreach (array_keys(\app\service\pay\PayCapabilities::CHANNELS) as $pm) {
+            $g = (string) ($in['gateways'][$pm] ?? '');
+            if ($g === 'off') {
+                $g = '';
+            }
+            // 校验：官方通道只能服务同名支付方式，易支付两者都行
+            if ($g !== '' && !in_array($g, ['alipay', 'wxpay', 'epay'], true)) {
+                $g = '';
+            }
+            if ($g !== 'epay' && $g !== '' && $g !== $pm) {
+                $g = '';
+            }
+            $gateways[$pm] = $g;
+        }
+        $out = ['gateways' => $gateways];
+
+        // ---- 2. 各通道凭证 + 能力 ----
+        foreach ($allowed as $provider => $keys) {
+            $src = is_array($in[$provider] ?? null) ? $in[$provider] : [];
+            $row = [];
+            foreach ($keys as $k) {
+                if ($k === 'methods') {
+                    // 只有官方通道需要能力勾选；易支付不保存
+                    if ($provider === 'epay') {
+                        continue;
+                    }
+                    $supported = array_keys(\app\service\pay\PayCapabilities::PROVIDER_SCENES[$provider] ?? []);
+                    $picked = is_array($src['methods'] ?? null) ? $src['methods'] : [];
+                    $m = [];
+                    foreach ($picked as $scene => $on) {
+                        if (!in_array($scene, $supported, true)) {
+                            continue;
+                        }
+                        $m[$scene] = (bool) $on;
+                    }
+                    $row['methods'] = $m;
+                    continue;
+                }
+                if (!array_key_exists($k, $src)) {
+                    continue;
+                }
+                $v = $src[$k];
+                $row[$k] = is_bool($v) ? $v : (is_string($v) ? trim($v) : $v);
+            }
+
+            $row = array_replace($this->defaultPayChannel($provider), $row);
+            // enabled 由网关推导
+            $row['enabled'] = in_array($provider, $gateways, true);
+
+            // 被使用的通道校验必填
+            if ($row['enabled']) {
+                $missing = $this->missingPayFields($provider, $row);
+                if ($missing !== []) {
+                    throw new \InvalidArgumentException(
+                        (\app\service\pay\PayCapabilities::PROVIDER_LABELS[$provider] ?? $provider)
+                        . ' 正在使用中，需填写：' . implode('、', $missing)
+                    );
+                }
+                // 官方通道至少要勾一个能力（易支付不需要）
+                if ($provider !== 'epay' && empty(array_filter($row['methods'] ?? []))) {
+                    throw new \InvalidArgumentException(
+                        (\app\service\pay\PayCapabilities::PROVIDER_LABELS[$provider] ?? $provider)
+                        . ' 正在使用中，请至少勾选一个支付能力'
+                    );
+                }
+            }
+            $out[$provider] = $row;
+        }
+
+        return $out;
+    }
+
+    /** 通道默认结构 */
+    private function defaultPayChannel(string $channel): array
+    {
+        $defaults = $this->defaultOf('pay_config');
+        return (array) ($defaults[$channel] ?? []);
+    }
+
+    /**
+     * 启用通道时必填字段
+     * 按版本区分：易支付 V2 需私钥+平台公钥，V1 只需 key；微信 V3 需 V3 密钥与私钥
+     */
+    private function missingPayFields(string $channel, array $row): array
+    {
+        $labels = [
+            'app_id' => 'APPID', 'mch_id' => '商户号', 'api_key' => 'API密钥',
+            'api_v3_key' => 'APIv3密钥', 'serial_no' => '证书序列号',
+            'private_key' => '应用私钥', 'public_key' => '平台公钥',
+            'platform_public_key' => '平台公钥', 'pid' => '商户PID', 'key' => '商户密钥',
+        ];
+        $need = match ($channel) {
+            'alipay' => ['app_id', 'private_key', 'public_key'],
+            'wxpay'  => ($row['version'] ?? 'v3') === 'v3'
+                ? ['app_id', 'mch_id', 'api_v3_key', 'serial_no', 'private_key', 'platform_public_key']
+                : ['app_id', 'mch_id', 'api_key'],
+            'epay'   => ($row['version'] ?? 'v2') === 'v2'
+                ? ['pid', 'private_key', 'platform_public_key']
+                : ['pid', 'key'],
+            default  => [],
+        };
+        $missing = [];
+        foreach ($need as $f) {
+            if (empty($row[$f])) {
+                $missing[] = $labels[$f] ?? $f;
+            }
+        }
+        return $missing;
+    }
+
+    private function defaultOf(string $key): mixed
+    {
+        return match ($key) {
+            'order_limit_rules' => [
+                'enabled' => true, 'phone_per_day' => 3, 'idcard_per_day' => 2,
+                'ip_per_hour' => 5, 'ip_per_day' => 10,
+            ],
+            'site_url' => 'http://127.0.0.1:8300',
+            'apizes_config' => [
+                'enabled' => false, 'base_url' => '', 'uid' => '', 'secret_key' => '',
+                'sign_type' => 'hmac-sha256', 'timeout' => 20,
+            ],
+            'pay_config' => [
+                // 支付方式 → 网关（'' 关闭 / 官方通道 / epay）
+                'gateways' => ['alipay' => '', 'wxpay' => ''],
+                'alipay'  => [
+                    'enabled' => false, 'app_id' => '', 'private_key' => '', 'public_key' => '',
+                    'gateway' => 'https://openapi.alipay.com/gateway.do',
+                    // 官方通道的能力勾选（电脑优先 page、手机优先 wap、都没勾回退 native）
+                    'methods' => ['wap' => true, 'page' => true, 'native' => false, 'jsapi' => false, 'app' => false],
+                ],
+                'wxpay'   => [
+                    'enabled' => false, 'version' => 'v3',
+                    'app_id' => '', 'mch_id' => '', 'api_key' => '',
+                    'api_v3_key' => '', 'serial_no' => '', 'private_key' => '', 'platform_public_key' => '',
+                    'methods' => ['native' => true, 'h5' => true, 'jsapi' => false, 'app' => false],
+                ],
+                // 易支付无能力勾选：上游按设备自动适配
+                'epay'    => [
+                    'enabled' => false, 'version' => 'v2',
+                    'api_base' => 'https://pay.v8jisu.cn', 'gateway' => '',
+                    'pid' => '', 'key' => '', 'private_key' => '', 'platform_public_key' => '',
+                    'sub_appid' => '',
+                ],
+            ],
+            'sms_config' => [
+                'provider' => 'apizes', 'sign_name' => '', 'template_code' => '',
+                'code_length' => 6, 'expire_seconds' => 300, 'daily_limit' => 5,
+            ],
+            default => '',
+        };
+    }
+}

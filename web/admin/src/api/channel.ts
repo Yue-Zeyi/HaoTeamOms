@@ -1,0 +1,176 @@
+import axios from 'axios';
+
+// ---------- 渠道 ----------
+/** 适配器声明的一个凭证字段 */
+export interface CredentialField {
+  key: string;
+  label: string;
+  type: 'text' | 'password' | 'url' | 'textarea' | 'number' | 'select';
+  required?: boolean;
+  secret?: boolean;
+  hint?: string;
+  default?: any;
+  options?: Array<{ label: string; value: any }>;
+}
+
+/** 适配器（上游类型）及其凭证 schema */
+export interface ChannelAdapter {
+  code: string;
+  name: string;
+  description: string;
+  credentials: CredentialField[];
+}
+
+export interface ChannelRow {
+  id: number;
+  code: string;
+  name: string;
+  /** 回调路径标识，每账户唯一 */
+  callback_token?: string | null;
+  /** 后端生成的回调路径（不含域名），如 /callback/channel/xxx/order */
+  callback_url?: string | null;
+  /** 该账户所属适配器的凭证 schema */
+  schema?: CredentialField[];
+  /** 脱敏后的凭证值（secret 字段为掩码，另有 {key}_set 标记是否已配置） */
+  credentials_masked?: Record<string, any>;
+  back_url: string | null;
+  extra: Record<string, any>;
+  status: number;
+  product_count: number;
+  /** 关联订单数 */
+  order_count?: number;
+  /** 适配器展示名 */
+  adapter_name?: string;
+  /** 必填凭证是否齐全 */
+  credentials_ready?: boolean;
+  /** 最近一次调用时间 */
+  last_call_at?: string | null;
+  last_call_path?: string | null;
+  /** 1 出站 / 2 入站 */
+  last_call_direction?: number | null;
+  /** 近 7 天调用次数 */
+  calls_7d?: number;
+}
+
+export interface ChannelStats {
+  total: number;
+  enabled: number;
+  disabled: number;
+  products: number;
+  orders: number;
+  not_ready: number;
+}
+
+export function getChannels() {
+  return axios.get<{ list: ChannelRow[]; adapters: ChannelAdapter[]; stats: ChannelStats }>(
+    '/admin/channel/list'
+  );
+}
+
+export function saveChannel(data: Record<string, any>) {
+  return axios.post<{ id: number; callback_token: string; callback_url: string }>(
+    '/admin/channel/save',
+    data
+  );
+}
+
+/** 列表内开关：启用/停用渠道账户 */
+export function setChannelStatus(id: number, status: number) {
+  return axios.post('/admin/channel/status', { id, status });
+}
+
+export function deleteChannel(id: number) {
+  return axios.post('/admin/channel/del', { id });
+}
+
+export function testChannel(id: number) {
+  return axios.post<{ ok: boolean; cost_ms: number; msg: string }>('/admin/channel/test', { id });
+}
+
+// ---------- 产品 ----------
+export interface ProductRow {
+  id: number;
+  product_type: string;
+  title: string;
+  subtitle: string;
+  operator: string | null;
+  cover_img: string;
+  selling_points: string[];
+  monthly_fee: string | null;
+  rebate_type: number | null;
+  upstream_commission: string | null;
+  channel_note?: string | null;
+  channelName?: string;
+  source_type: number;
+  channel_id: number | null;
+  channel_product_code: string | null;
+  status: number;
+  upstream_status: number | null;
+  sort: number;
+  sold_count: number;
+  created_at: string;
+  imported?: boolean;
+  [key: string]: any;
+}
+
+export function getProductList(params: Record<string, any>) {
+  return axios.get<{ list: ProductRow[]; total: number; page: number; pageSize: number }>(
+    '/admin/product/list',
+    { params }
+  );
+}
+
+export function getProductDetail(id: number) {
+  return axios.get<ProductRow>('/admin/product/detail', { params: { id } });
+}
+
+export function saveProduct(data: Record<string, any>) {
+  return axios.post<{ id: number }>('/admin/product/save', data);
+}
+
+export function deleteProduct(id: number) {
+  return axios.post('/admin/product/del', { id });
+}
+
+export function setProductStatus(id: number, status: number) {
+  return axios.post('/admin/product/status', { id, status });
+}
+
+/** 上游产品（标准化草稿） */
+export interface ImportDraft {
+  channel_product_code: string;
+  title: string;
+  subtitle: string;
+  operator: string | null;
+  rebate_type: number | null;
+  upstream_commission: number | null;
+  need_select_number: number;
+  need_idcard_photos: number;
+  need_photo4: number;
+  cover_img: string | null;
+  imported?: boolean;
+  [key: string]: any;
+}
+
+export function getImportList(params: { channelId: number; page: number; pageSize?: number }) {
+  return axios.get<{ list: ImportDraft[]; total: number; page: number }>(
+    '/admin/product/importList',
+    { params: { channel_id: params.channelId, page: params.page, pageSize: params.pageSize } }
+  );
+}
+
+export function importProduct(channelId: number, productCode: string) {
+  return axios.post<{ id: number; title: string }>('/admin/product/import', {
+    channel_id: channelId,
+    product_code: productCode,
+  });
+}
+
+// ---------- 系统设置 ----------
+export function getSettings() {
+  return axios.get<Record<string, any>>('/admin/setting/all');
+}
+
+export function saveSettings(data: Record<string, any>) {
+  return axios.post('/admin/setting/save', data);
+}

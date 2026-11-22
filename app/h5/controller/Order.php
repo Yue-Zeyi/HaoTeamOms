@@ -1,0 +1,137 @@
+<?php
+declare(strict_types=1);
+
+namespace app\h5\controller;
+
+use app\BaseController;
+use app\service\OrderService;
+use app\service\RiskService;
+use RuntimeException;
+use think\facade\Db;
+use think\Request;
+
+/**
+ * C 端：下单与查单（免登录）
+ */
+class Order extends BaseController
+{
+    /** POST /h5/order/submit 提交订单 */
+    public function submit(Request $request)
+    {
+        $data = $request->only([
+            'product_id', 'receiver_name', 'receiver_phone', 'receiver_idcard',
+            'receiver_province', 'receiver_city', 'receiver_district', 'receiver_address',
+            'select_number', 'photos', 'source', 'promo_user', 'sms_code', 'verify_token',
+        ]);
+
+        try {
+            validate([
+                'product_id|产品'     => 'require',
+                'receiver_name|姓名'  => 'require|max:50',
+                'receiver_phone|手机号' => 'require|mobile',
+                'receiver_province|省份' => 'require',
+                'receiver_city|城市'   => 'require',
+                'receiver_address|详细地址' => 'require|max:255',
+            ])->check($data);
+        } catch (\think\exception\ValidateException $e) {
+            return json_fail(422, $e->getError());
+        }
+        $data['ip'] = $request->ip();
+
+        try {
+            $order = OrderService::createFromH5($data, (string) $request->header('user-agent', ''));
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+
+        // 免费单：已支付等价态，立即推上游；付费单等支付回调推
+        $pushMsg = '';
+        if (!$order['need_pay']) {
+            $push = OrderService::autoPushAfterPaid((int) $order['id']);
+            if (!$push['ok'] && $push['msg'] !== '无需推送') {
+                $pushMsg = '（上游推送失败，稍后自动重试或联系客服）';
+            }
+        }
+
+        return json_ok([
+            'order_no'   => $order['order_no'],
+            'status'     => $order['status'],
+            'statusText' => OrderService::STATUS_LABELS[$order['status']],
+            'need_pay'   => $order['need_pay'],
+            'pay_amount' => $order['pay_amount'],
+            'msg'        => ($order['need_pay'] ? '订单已创建，请完成支付' : '下单成功，请耐心等待审核发货') . $pushMsg,
+        ]);
+    }
+
+    /** GET /h5/order/query?phone= 按手机号查全部订单（只查此手机号） */
+    public function query(Request $request)
+    {
+        $phone = preg_replace('/\D/', '', (string) $request->get('phone', ''));
+        if (strlen($phone) !== 11) {
+            return json_fail(422, '请输入正确的手机号');
+        }
+
+        // 查单自身限频：同 IP 每分钟 10 次（防遍历手机号）
+        $ip = $request->ip();
+        $cacheKey = 'h5query:' . $ip . ':' . intdiv(time(), 60);
+        $count = (int) \think\facade\Cache::store('file')->get($cacheKey, 0);
+        if ($count >= 10) {
+            return json_fail(429, '查询过于频繁，请稍后再试');
+        }
+        \think\facade\Cache::store('file')->set($cacheKey, $count + 1, 60);
+
+        $rows = Db::name('orders')
+            ->where('receiver_phone', $phone)
+            ->order('id', 'desc')
+            ->limit(20)
+            ->field('id, order_no, product_snapshot, select_number, status, express_company, express_no, '
+                . 'number_status, activation_time, created_at')
+            ->select()
+            ->each(function (&$row) {
+                $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
+                $row['product_title'] = (string) ($snapshot['title'] ?? '');
+                unset($row['product_snapshot']);
+                $row['statusText']  = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
+                $row['numberText']  = $row['number_status'] !== null
+                    ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';
+                return $row;
+            });
+
+        return json_ok(['list' => $rows, 'total' => count($rows)]);
+    }
+
+    /** GET /h5/order/progress?orderNo=&phone= 单笔订单进度（含时间线） */
+    public function progress(Request $request)
+    {
+        $orderNo = trim((string) $request->get('orderNo', ''));
+        $phone   = preg_replace('/\D/', '', (string) $request->get('phone', ''));
+        if ($orderNo === '' || strlen($phone) !== 11) {
+            return json_fail(422, '参数不完整');
+        }
+
+        $order = Db::name('orders')
+            ->where('order_no', $orderNo)
+            ->where('receiver_phone', $phone)
+            ->field('order_no, status, select_number, receiver_phone, express_company, express_no, number_status, '
+                . 'activation_time, recharge_amount, reject_reason, created_at, submitted_at, completed_at, product_snapshot')
+            ->find();
+        if (!$order) {
+            return json_fail(404, '未找到该订单');
+        }
+
+        $snapshot = is_string($order['product_snapshot']) ? (json_decode($order['product_snapshot'], true) ?: []) : [];
+        unset($order['product_snapshot']);
+        $order['product_title'] = (string) ($snapshot['title'] ?? '');
+        $order['statusText']    = OrderService::STATUS_LABELS[(int) $order['status']] ?? '';
+        $order['numberText']    = $order['number_status'] !== null
+            ? (OrderService::NUMBER_STATUS_LABELS[(int) $order['number_status']] ?? '') : '';
+
+        $events = Db::name('order_events')
+            ->where('order_id', Db::name('orders')->where('order_no', $orderNo)->value('id'))
+            ->order('id', 'asc')
+            ->field('title, created_at')
+            ->select();
+
+        return json_ok(['order' => $order, 'events' => $events]);
+    }
+}

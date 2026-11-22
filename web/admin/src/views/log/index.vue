@@ -1,0 +1,579 @@
+<template>
+  <div class="container">
+    <Breadcrumb :items="['menu.log']" />
+    <a-card class="general-card" :bordered="false">
+      <a-tabs v-model:active-key="tab" type="line" size="large">
+        <!-- ============ 操作日志（人在后台做了什么）============ -->
+        <a-tab-pane key="audit" title="操作日志">
+          <QueryFilter
+            :model="query"
+            :items="queryItems"
+            @search="reload"
+            @reset="resetQuery"
+          />
+          <a-divider style="margin: 4px 0 12px 0" />
+
+          <a-row style="margin-bottom: 16px">
+            <a-col :span="16">
+              <span class="hint">
+                记录后台所有写操作（登录、订单处理、产品、渠道、配置、退款等），敏感字段已脱敏
+              </span>
+            </a-col>
+            <a-col :span="8" class="toolbar-right">
+              <a-tooltip content="刷新">
+                <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
+              </a-tooltip>
+            </a-col>
+          </a-row>
+
+          <a-table
+            :data="list"
+            :loading="loading"
+            row-key="id"
+            :pagination="pagination"
+            :bordered="false"
+            :size="tableSize"
+            :scroll="{ x: '100%' }"
+            @page-change="onPage"
+            @page-size-change="onPageSize"
+          >
+            <template #columns>
+              <a-table-column title="ID" data-index="id" :width="80" />
+              <a-table-column title="分类" :width="110">
+                <template #cell="{ record }">
+                  <a-tag :color="catColor(record.category)" size="small">{{ record.categoryText }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="级别" :width="80">
+                <template #cell="{ record }">
+                  <a-tag :color="levelColor(record.level)" size="small">{{ record.levelText }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="操作内容" :width="220">
+                <template #cell="{ record }">
+                  <div class="cell-title">{{ record.title }}</div>
+                  <div class="cell-sub mono">{{ record.action }}</div>
+                </template>
+              </a-table-column>
+              <a-table-column title="关联订单" :width="140">
+                <template #cell="{ record }">
+                  <span v-if="record.order_no" class="mono copyable" @click="copyText(record.order_no)">
+                    {{ record.order_no }}
+                  </span>
+                  <span v-else class="sub">-</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="对象" :width="130">
+                <template #cell="{ record }">
+                  <span v-if="record.target_type" class="mono">
+                    {{ record.target_type }}#{{ record.target_id ?? '-' }}
+                  </span>
+                  <span v-else class="sub">-</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="操作人" :width="120">
+                <template #cell="{ record }">
+                  {{ record.admin_name || 'system' }}
+                </template>
+              </a-table-column>
+              <a-table-column title="IP" data-index="ip" :width="130">
+                <template #cell="{ record }">
+                  <span class="mono">{{ record.ip || '-' }}</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="时间" data-index="created_at" :width="165" />
+              <a-table-column title="操作" :width="80" fixed="right" align="center">
+                <template #cell="{ record }">
+                  <a-button size="mini" @click="openDetail(record)">详情</a-button>
+                </template>
+              </a-table-column>
+            </template>
+          </a-table>
+        </a-tab-pane>
+
+        <!-- ============ ApiZes 日志 ============ -->
+        <a-tab-pane key="apizes" title="ApiZes 日志">
+          <a-row :gutter="16" class="mini-stats">
+            <a-col :span="6"><div class="mini-stat"><span class="mini-label">总调用</span><span class="mini-value">{{ azStats.total ?? 0 }}</span></div></a-col>
+            <a-col :span="6"><div class="mini-stat"><span class="mini-label">成功 / 失败</span><span class="mini-value"><span class="ok">{{ azStats.ok ?? 0 }}</span> / <span class="fail">{{ azStats.fail ?? 0 }}</span></span></div></a-col>
+            <a-col :span="6"><div class="mini-stat"><span class="mini-label">累计积分</span><span class="mini-value">{{ azStats.points ?? 0 }}</span></div></a-col>
+            <a-col :span="6"><div class="mini-stat"><span class="mini-label">平均耗时</span><span class="mini-value">{{ azStats.avg_ms ?? 0 }} ms</span></div></a-col>
+          </a-row>
+
+          <QueryFilter
+            :model="azQuery"
+            :items="azQueryItems"
+            @search="azReload"
+            @reset="azReset"
+          />
+          <a-divider style="margin: 4px 0 12px 0" />
+
+          <a-table
+            :data="azList"
+            :loading="azLoading"
+            row-key="id"
+            :pagination="azPagination"
+            :bordered="false"
+            :size="tableSize"
+            :scroll="{ x: '100%' }"
+            @page-change="azOnPage"
+            @page-size-change="azOnPageSize"
+          >
+            <template #columns>
+              <a-table-column title="ID" data-index="id" :width="70" />
+              <a-table-column title="接口" :width="120">
+                <template #cell="{ record }">
+                  <a-tag :color="apiColor(record.api)" size="small">{{ azApiOptions[record.api] || record.api }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="场景" :width="110">
+                <template #cell="{ record }">
+                  <span class="sub">{{ azSceneOptions[record.scene] || record.scene || '-' }}</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="结果" :width="80" align="center">
+                <template #cell="{ record }">
+                  <a-tag :color="record.ok ? 'green' : 'red'" size="small">{{ record.ok ? '成功' : '失败' }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="耗时" :width="90" align="center">
+                <template #cell="{ record }">
+                  <span v-if="record.cost_ms !== null" :class="{ fail: record.cost_ms > 3000 }">{{ record.cost_ms }} ms</span>
+                  <span v-else>-</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="积分" :width="80" align="center">
+                <template #cell="{ record }">
+                  <span>{{ Number(record.points) || 0 }}</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="请求参数" :width="220">
+                <template #cell="{ record }">
+                  <a-typography-text class="mono-sm" ellipsis :content="record.request || '-'">{{ record.request || '-' }}</a-typography-text>
+                </template>
+              </a-table-column>
+              <a-table-column title="错误信息">
+                <template #cell="{ record }">
+                  <span v-if="record.error_msg" class="fail">{{ record.error_msg }}</span>
+                  <span v-else class="sub">-</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="订单" :width="100">
+                <template #cell="{ record }">
+                  <span v-if="record.order_id" class="mono">#{{ record.order_id }}</span>
+                  <span v-else class="sub">-</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="操作人" :width="100">
+                <template #cell="{ record }">{{ record.operator || '-' }}</template>
+              </a-table-column>
+              <a-table-column title="时间" data-index="created_at" :width="165" />
+              <a-table-column title="操作" :width="80" fixed="right" align="center">
+                <template #cell="{ record }">
+                  <a-button size="mini" @click="openAzDetail(record)">详情</a-button>
+                </template>
+              </a-table-column>
+            </template>
+          </a-table>
+        </a-tab-pane>
+
+        <!-- ============ 上游日志（与上游的请求/响应原文）============ -->
+        <a-tab-pane key="channel" title="上游日志">
+          <ChannelLogTable />
+        </a-tab-pane>
+      </a-tabs>
+    </a-card>
+
+    <!-- ApiZes 调用详情 -->
+    <a-drawer v-model:visible="azDetailVisible" width="720px" title="ApiZes 调用详情" :footer="false">
+      <template v-if="azDetail">
+        <a-descriptions :column="2" size="medium" bordered>
+          <a-descriptions-item label="接口">{{ azApiOptions[azDetail.api] || azDetail.api }}</a-descriptions-item>
+          <a-descriptions-item label="场景">{{ azSceneOptions[azDetail.scene] || azDetail.scene || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="结果">
+            <a-tag :color="azDetail.ok ? 'green' : 'red'">{{ azDetail.ok ? '成功' : '失败' }}</a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item label="HTTP 状态">{{ azDetail.http_code ?? '-' }}</a-descriptions-item>
+          <a-descriptions-item label="耗时">{{ azDetail.cost_ms }} ms</a-descriptions-item>
+          <a-descriptions-item label="消耗积分">{{ Number(azDetail.points) || 0 }}</a-descriptions-item>
+          <a-descriptions-item label="关联订单">{{ azDetail.order_id ? '#' + azDetail.order_id : '-' }}</a-descriptions-item>
+          <a-descriptions-item label="操作人">{{ azDetail.operator || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="请求路径" :span="2">
+            <span class="mono">{{ azDetail.api_path }}</span>
+          </a-descriptions-item>
+          <a-descriptions-item v-if="azDetail.error_msg" label="错误信息" :span="2">
+            <span class="fail">{{ azDetail.error_msg }}</span>
+          </a-descriptions-item>
+          <a-descriptions-item label="时间" :span="2">{{ azDetail.created_at }}</a-descriptions-item>
+        </a-descriptions>
+        <a-divider orientation="left">请求参数（已脱敏）</a-divider>
+        <pre class="json-block">{{ formatJson(azDetail.request) }}</pre>
+        <a-divider orientation="left">响应原文</a-divider>
+        <pre class="json-block">{{ formatJson(azDetail.response) }}</pre>
+      </template>
+    </a-drawer>
+
+    <!-- 操作日志详情 -->
+    <a-drawer v-model:visible="detailVisible" width="720px" title="操作日志详情" :footer="false">
+      <template v-if="detail">
+        <a-descriptions :column="2" size="medium" bordered>
+          <a-descriptions-item label="分类">{{ detail.categoryText }}</a-descriptions-item>
+          <a-descriptions-item label="级别">{{ detail.levelText }}</a-descriptions-item>
+          <a-descriptions-item label="标题" :span="2">{{ detail.title }}</a-descriptions-item>
+          <a-descriptions-item label="动作" :span="2">
+            <span class="mono">{{ detail.action }}</span>
+          </a-descriptions-item>
+          <a-descriptions-item label="操作人">{{ detail.admin_name || 'system' }}</a-descriptions-item>
+          <a-descriptions-item label="操作人ID">{{ detail.admin_id ?? '-' }}</a-descriptions-item>
+          <a-descriptions-item label="关联订单">
+            <span class="mono">{{ detail.order_no || '-' }}</span>
+          </a-descriptions-item>
+          <a-descriptions-item label="对象">
+            <span class="mono">{{ detail.target_type ? `${detail.target_type}#${detail.target_id}` : '-' }}</span>
+          </a-descriptions-item>
+          <a-descriptions-item label="IP">{{ detail.ip || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="时间">{{ detail.created_at }}</a-descriptions-item>
+          <a-descriptions-item label="User-Agent" :span="2">
+            <span class="ua">{{ detail.ua || '-' }}</span>
+          </a-descriptions-item>
+        </a-descriptions>
+
+        <a-divider orientation="left">明细</a-divider>
+        <pre class="json-block">{{ formatDetail(detail.detail) }}</pre>
+      </template>
+    </a-drawer>
+  </div>
+</template>
+
+<script lang="ts" setup>
+  import { computed, onMounted, reactive, ref, watch } from 'vue';
+  import { Message } from '@arco-design/web-vue';
+  import axios from 'axios';
+  import ChannelLogTable from '@/components/channel-log-table.vue';
+
+  const tab = ref('audit');
+  const loading = ref(false);
+  const detailVisible = ref(false);
+  const detail = ref<Record<string, any> | null>(null);
+  const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
+
+  // ===== ApiZes 日志 =====
+  const azList = ref<Array<Record<string, any>>>([]);
+  const azStats = ref<Record<string, any>>({});
+  const azLoading = ref(false);
+  const azApiOptions = ref<Record<string, string>>({});
+  const azSceneOptions = ref<Record<string, string>>({});
+  const azQuery = reactive<Record<string, any>>({ api: undefined, scene: undefined, ok: undefined, keyword: '', dateRange: [] });
+  const azPagination = reactive({
+    total: 0, current: 1, pageSize: 20,
+    showTotal: true, showJumper: true, showPageSize: true,
+    pageSizeOptions: [20, 50, 100],
+  });
+  /** ApiZes 筛选项（与其它页面统一用 QueryFilter 渲染） */
+  const azQueryItems = computed(() => [
+    { field: 'keyword', label: '关键词', type: 'input' as const, placeholder: '错误信息 / 参数' },
+    {
+      field: 'api', label: '接口', type: 'select' as const,
+      options: Object.entries(azApiOptions.value).map(([v, l]) => ({ label: String(l), value: v })),
+    },
+    {
+      field: 'scene', label: '场景', type: 'select' as const,
+      options: Object.entries(azSceneOptions.value).map(([v, l]) => ({ label: String(l), value: v })),
+    },
+    {
+      field: 'ok', label: '结果', type: 'select' as const,
+      options: [{ label: '成功', value: 1 }, { label: '失败', value: 0 }],
+    },
+    { field: 'dateRange', label: '时间范围', type: 'range' as const },
+  ]);
+
+  const azDetailVisible = ref(false);
+  const azDetail = ref<Record<string, any> | null>(null);
+
+  const apiColor = (api: string) =>
+    ({ real_online: 'arcoblue', real_three: 'purple', send_sms: 'orange', express: 'green', balance: 'gray' } as Record<string, string>)[api] ?? 'gray';
+
+  const azLoad = async () => {
+    azLoading.value = true;
+    try {
+      const res = await axios.get('/admin/log/apizes', {
+        params: {
+          page: azPagination.current,
+          pageSize: azPagination.pageSize,
+          api: azQuery.api,
+          scene: azQuery.scene,
+          ok: azQuery.ok,
+          keyword: azQuery.keyword || undefined,
+          dateStart: azQuery.dateRange?.[0],
+          dateEnd: azQuery.dateRange?.[1],
+        },
+      });
+      const d = res.data;
+      azList.value = d.list ?? [];
+      azPagination.total = d.total ?? 0;
+      azStats.value = d.stats ?? {};
+      azApiOptions.value = d.apiOptions ?? {};
+      azSceneOptions.value = d.sceneOptions ?? {};
+    } finally {
+      azLoading.value = false;
+    }
+  };
+  const azReload = () => { azPagination.current = 1; azLoad(); };
+  const azOnPage = (p: number) => { azPagination.current = p; azLoad(); };
+  const azOnPageSize = (s: number) => { azPagination.pageSize = s; azPagination.current = 1; azLoad(); };
+  const azReset = () => {
+    Object.assign(azQuery, { api: undefined, scene: undefined, ok: undefined, keyword: '', dateRange: [] });
+    azReload();
+  };
+  const openAzDetail = (row: Record<string, any>) => {
+    azDetail.value = row;
+    azDetailVisible.value = true;
+  };
+  const formatJson = (v: any) => {
+    if (!v) return '（无）';
+    try {
+      return JSON.stringify(typeof v === 'string' ? JSON.parse(v) : v, null, 2);
+    } catch {
+      return String(v);
+    }
+  };
+
+  const list = ref<Array<Record<string, any>>>([]);
+  const categories = ref<Record<string, string>>({});
+  const levels = ref<Record<number, string>>({});
+  const total = ref(0);
+
+  const pagination = reactive({
+    total: 0, current: 1, pageSize: 20,
+    showTotal: true, showJumper: true, showPageSize: true,
+    pageSizeOptions: [20, 50, 100],
+  });
+
+  const query = reactive<Record<string, any>>({
+    category: undefined,
+    level: undefined,
+    keyword: '',
+    adminName: '',
+    orderNo: '',
+    ip: '',
+    dateRange: [],
+  });
+
+  const queryItems = computed(() => [
+    { field: 'keyword', label: '关键词', type: 'input' as const, placeholder: '标题 / 订单号' },
+    { field: 'adminName', label: '操作人', type: 'input' as const, placeholder: '操作人' },
+    {
+      field: 'category', label: '分类', type: 'select' as const,
+      options: Object.entries(categories.value).map(([v, l]) => ({ label: l, value: v })),
+    },
+    {
+      field: 'level', label: '级别', type: 'select' as const,
+      options: [{ label: '信息', value: 1 }, { label: '警告', value: 2 }, { label: '错误', value: 3 }],
+    },
+    { field: 'orderNo', label: '订单号', type: 'input' as const, placeholder: '完整订单号' },
+    { field: 'ip', label: 'IP', type: 'input' as const, placeholder: 'IP 地址' },
+    { field: 'dateRange', label: '时间范围', type: 'range' as const },
+  ]);
+
+  const catColor = (c: string) =>
+    ({
+      auth: 'arcoblue', admin: 'purple', order: 'green', product: 'cyan',
+      channel: 'orange', pay: 'red', risk: 'gold', setting: 'magenta', system: 'gray',
+    } as Record<string, string>)[c] ?? 'gray';
+
+  const levelColor = (l: number) =>
+    ({ 1: 'gray', 2: 'orange', 3: 'red' } as Record<number, string>)[l] ?? 'gray';
+
+  const load = async () => {
+    loading.value = true;
+    try {
+      const res = await axios.get('/admin/log/audit', {
+        params: {
+          page: pagination.current,
+          pageSize: pagination.pageSize,
+          category: query.category,
+          level: query.level,
+          keyword: query.keyword || undefined,
+          adminName: query.adminName || undefined,
+          orderNo: query.orderNo || undefined,
+          ip: query.ip || undefined,
+          dateStart: query.dateRange?.[0],
+          dateEnd: query.dateRange?.[1],
+        },
+      });
+      const d = res.data;
+      list.value = d.list ?? [];
+      total.value = d.total ?? 0;
+      pagination.total = d.total ?? 0;
+      categories.value = d.categories ?? {};
+      levels.value = d.levels ?? {};
+    } finally {
+      loading.value = false;
+    }
+  };
+
+  const reload = () => {
+    pagination.current = 1;
+    load();
+  };
+
+  const onPage = (p: number) => {
+    pagination.current = p;
+    load();
+  };
+  const onPageSize = (s: number) => {
+    pagination.pageSize = s;
+    pagination.current = 1;
+    load();
+  };
+
+  const resetQuery = () => {
+    Object.assign(query, {
+      category: undefined, level: undefined, keyword: '',
+      adminName: '', orderNo: '', ip: '', dateRange: [],
+    });
+    reload();
+  };
+
+  const openDetail = async (row: Record<string, any>) => {
+    detailVisible.value = true;
+    detail.value = null;
+    try {
+      const res = await axios.get('/admin/log/auditDetail', { params: { id: row.id } });
+      detail.value = res.data;
+    } catch {
+      detailVisible.value = false;
+    }
+  };
+
+  const formatDetail = (d: any) => (d ? JSON.stringify(d, null, 2) : '（无明细）');
+
+  const copyText = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      Message.success('已复制');
+    } catch {
+      /* 忽略 */
+    }
+  };
+
+  watch(tab, (v) => {
+    if (v === 'apizes' && !azList.value.length) azLoad();
+  });
+
+  onMounted(load);
+</script>
+
+<script lang="ts">
+  export default { name: 'SystemLog' };
+</script>
+
+<style scoped lang="less">
+  .hint {
+    color: var(--color-text-3);
+    font-size: 13px;
+  }
+
+  .toolbar-right {
+    display: flex;
+    align-items: center;
+    justify-content: end;
+  }
+
+  .action-icon {
+    display: flex;
+    padding: 4px;
+    cursor: pointer;
+
+    &:hover {
+      color: rgb(var(--arcoblue-6));
+    }
+  }
+
+  .cell-title {
+    color: var(--color-text-1);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .cell-sub {
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  .mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+
+  .copyable {
+    cursor: pointer;
+
+    &:hover {
+      color: rgb(var(--arcoblue-6));
+    }
+  }
+
+  .sub {
+    color: var(--color-text-3);
+  }
+
+  .ua {
+    color: var(--color-text-3);
+    font-size: 12px;
+    word-break: break-all;
+  }
+
+  .mini-stats {
+    margin-bottom: 16px;
+  }
+
+  .mini-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 16px;
+    background: var(--color-fill-1);
+    border-radius: 8px;
+  }
+
+  .mini-label {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .mini-value {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 18px;
+  }
+
+  .ok {
+    color: rgb(var(--green-6));
+  }
+
+  .fail {
+    color: rgb(var(--red-6));
+  }
+
+  .mono-sm {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+  }
+
+  .json-block {
+    padding: 12px 16px;
+    margin: 0;
+    overflow-x: auto;
+    color: var(--color-text-1);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.7;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+    white-space: pre-wrap;
+    word-break: break-all;
+  }
+</style>

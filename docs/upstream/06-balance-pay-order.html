@@ -1,0 +1,39 @@
+<h2 id="h2-u5DE5u5177u7BB1u4F59u989Du652Fu4ED8u8BA2u5355u63A5u53E3"><a name="工具箱余额支付订单接口" class="reference-link"></a><span class="header-link octicon octicon-link"></span>工具箱余额支付订单接口</h2><p>接口地址：<a href="https://server.gantanhao.com/api/api/payOrder">https://server.gantanhao.com/api/api/payOrder</a><br>使用前请预充值工具箱余额<br>请求方式：POST</p>
+<p>请求格式：Content-Type：application/json</p>
+<p>携带参数：</p>
+<table>
+<thead>
+<tr>
+<th>参数名称</th>
+<th>案例</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>api_key</td>
+<td>YqxvF8kjjsfdshbLW4u9X</td>
+<td>string(必传)</td>
+<td>密钥</td>
+</tr>
+<tr>
+<td>orderNumber</td>
+<td>1</td>
+<td>string(必传)</td>
+<td>本系统订单编号</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="lang-json">// 成功响应结果
+{
+    "code": 200,
+    "msg": "支付成功",
+    "result": [
+        {
+            "newBalance": "10.5"//支付后剩余工具箱余额
+        },
+
+    ]
+}
+</code></pre>

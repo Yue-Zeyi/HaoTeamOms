@@ -1,0 +1,65 @@
+<h2 id="h2-u8BA2u5355u67E5u8BE2u63A5u53E3"><a name="订单查询接口" class="reference-link"></a><span class="header-link octicon octicon-link"></span>订单查询接口</h2><p>接口地址：<a href="https://server.gantanhao.com/api/api/selectOrder">https://server.gantanhao.com/api/api/selectOrder</a></p>
+<p>请求方式：POST</p>
+<p>请求格式：Content-Type：application/json</p>
+<p>携带参数：</p>
+<table>
+<thead>
+<tr>
+<th>参数名称</th>
+<th>案例</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>api_key</td>
+<td>YqxvF8kjjsfdshbLW4u91</td>
+<td>string(必传)</td>
+<td>密钥</td>
+</tr>
+<tr>
+<td>apiOrderId</td>
+<td>111111111,22222222</td>
+<td>string(选填)</td>
+<td>订单编号（唯一）支持批量查询，英文,分割最多一次查询50个订单</td>
+</tr>
+<tr>
+<td>phone</td>
+<td>收件号码</td>
+<td>string(选填)</td>
+<td>收件人手机号 如订单编号同时传入 订单编号优先</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="lang-json hljs"><span class="hljs-comment">// 成功响应结果</span>
+{
+    <span class="hljs-attr">"code"</span>: <span class="hljs-number">200</span>,
+    <span class="hljs-attr">"msg"</span>: <span class="hljs-string">"查询成功"</span>,
+    <span class="hljs-attr">"result"</span>: {
+        <span class="hljs-attr">"orderNumber"</span>: <span class="hljs-string">"081230593864656604"</span>,   <span class="hljs-comment">// 本系统内订单编号</span>
+        <span class="hljs-attr">"entryTime"</span>: <span class="hljs-string">"2024-08-02 13:57:25"</span>, <span class="hljs-comment">// 订单生成时间</span>
+        <span class="hljs-attr">"lastTime"</span>: <span class="hljs-string">"2024-08-02 13:57:25"</span>,  <span class="hljs-comment">// 订单最后更新时间</span>
+        <span class="hljs-attr">"fahuohsTime"</span>: <span class="hljs-literal">null</span>,     <span class="hljs-comment">// 发货耗时</span>
+        <span class="hljs-attr">"orderStatus"</span>: <span class="hljs-number">4</span>,  <span class="hljs-comment">// 订单状态：1待开卡 2开卡中 3已发货 4开卡失败 5三照异常</span>
+        <span class="hljs-attr">"numberStatus"</span>: <span class="hljs-number">1</span>, <span class="hljs-comment">// 号码状态 1未激活 2已激活 3激活且充值</span>
+        <span class="hljs-attr">"activationTime"</span>: <span class="hljs-literal">null</span>, <span class="hljs-comment">// 号码激活时间</span>
+        <span class="hljs-attr">"financialStatus"</span>: <span class="hljs-number">3</span>,  <span class="hljs-comment">// 财务状态 1待结算 2已结算 3数据修正 4拒绝结算</span>
+        <span class="hljs-attr">"financialReason"</span>: <span class="hljs-literal">null</span>,  <span class="hljs-comment">// 财务原因</span>
+        <span class="hljs-attr">"recipientName"</span>: <span class="hljs-string">"张三"</span>, <span class="hljs-comment">// 收件人姓名</span>
+        <span class="hljs-attr">"recipientPhone"</span>: <span class="hljs-string">"176*****429"</span>,<span class="hljs-comment">// 收件人电话</span>
+        <span class="hljs-attr">"recipientIdCard"</span>: <span class="hljs-string">"371********919"</span>,<span class="hljs-comment">// 收件人身份证号</span>
+        <span class="hljs-attr">"recipientAddress"</span>: <span class="hljs-string">"北京市-北京市-东城区"</span>,<span class="hljs-comment">// 收件人地址</span>
+        <span class="hljs-attr">"recipientDetailAddress"</span>: <span class="hljs-string">"河北省-唐山市-路北区"</span>,<span class="hljs-comment">// 收件人详细地址</span>
+        <span class="hljs-attr">"rechargeAmount"</span>: <span class="hljs-literal">null</span>,  <span class="hljs-comment">// 充值金额</span>
+        <span class="hljs-attr">"productionNumber"</span>: <span class="hljs-string">""</span>,  <span class="hljs-comment">// 开卡号码</span>
+        <span class="hljs-attr">"deliveryMethod"</span>: <span class="hljs-string">""</span>, <span class="hljs-comment">// 配送方式</span>
+        <span class="hljs-attr">"expressNumber"</span>: <span class="hljs-string">""</span>,  <span class="hljs-comment">// 物流单号</span>
+        <span class="hljs-attr">"remark"</span>: <span class="hljs-string">"2024-07-12开卡失败：同一证件15天内存在未激活订单，请尽快交付处理"</span>,
+        <span class="hljs-attr">"downOrderNumber"</span>: <span class="hljs-string">"11111111111111"</span>,  <span class="hljs-comment">// 外部订单号</span>
+        <span class="hljs-attr">"picFace"</span>: <span class="hljs-literal">null</span>,  <span class="hljs-comment">// 身份证人像面</span>
+        <span class="hljs-attr">"picBack"</span>: <span class="hljs-literal">null</span>,  <span class="hljs-comment">// 身份证国徽面</span>
+        <span class="hljs-attr">"picHand"</span>: <span class="hljs-literal">null</span>   <span class="hljs-comment">// 手持身份证照片</span>
+    }
+}
+</code></pre>

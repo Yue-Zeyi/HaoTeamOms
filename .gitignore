@@ -1,0 +1,48 @@
+# ===== 依赖 =====
+/vendor
+node_modules/
+composer.phar
+
+# 注意：composer.lock 必须提交，才能保证各环境依赖版本一致
+
+# ===== 环境与密钥 =====
+.env
+.env.local
+*.pem
+*.key
+
+# ===== 运行时 =====
+/runtime
+*.log
+.DS_Store
+Thumbs.db
+
+# ===== 安装锁（每台服务器安装后生成，不纳入版本控制）=====
+/install/install.lock
+
+# ===== 编辑器 =====
+/.idea
+/.vscode
+/.settings
+/.buildpath
+/.project
+*.swp
+
+# ===== 前端构建产物 =====
+# 由构建命令生成，不提交以免仓库堆积大量 hash chunk。
+# 若部署方式是「拉代码即用」，把下面三行注释掉。
+/public/manage
+/public/site
+/public/index.html
+
+# ===== 本地临时/调试产物 =====
+/_tmp_*
+/gui-test-screenshots
+*.bak
+
+# ===== 用户上传的运行时数据（体积大、含隐私，不入库）=====
+# 系统资源（默认 logo / 海报底图）保留在 brand、poster 目录，正常提交
+/public/storage/products/*
+/public/storage/photos/*
+/public/storage/photos_tmp/*
+!/public/storage/*/.gitkeep

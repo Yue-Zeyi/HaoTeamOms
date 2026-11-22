@@ -1,0 +1,171 @@
+<template>
+  <div class="result">
+    <van-nav-bar title="提交结果" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.push({ name: 'home' })" />
+
+    <section class="hero">
+      <div class="hero-icon">
+        <van-icon name="passed" size="34" />
+      </div>
+      <h1 class="hero-title">申请提交成功</h1>
+      <p class="hero-sub">{{ detail?.order?.status === 5 ? '订单已提交，待客服协助处理' : '运营商将在 1 个工作日内审核' }}</p>
+
+      <div class="hero-no" @click="copyNo">
+        <span class="no-label">订单号</span>
+        <span class="no-value">{{ orderNo }}</span>
+        <van-icon name="records" size="13" />
+      </div>
+    </section>
+
+    <section class="next-card">
+      <h2 class="next-title">接下来</h2>
+      <div class="next-list">
+        <div v-for="(s, i) in nextSteps" :key="s.title" class="next-item">
+          <span class="next-idx">{{ i + 1 }}</span>
+          <div>
+            <b>{{ s.title }}</b>
+            <p>{{ s.desc }}</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section v-if="detail?.order" class="info-card">
+      <div class="info-row">
+        <span>办理产品</span>
+        <b>{{ detail.order.product_title }}</b>
+      </div>
+      <div class="info-row">
+        <span>下单手机号</span>
+        <b>{{ detail.order.receiver_phone || maskedPhone }}</b>
+      </div>
+      <div class="info-row">
+        <span>当前状态</span>
+        <b>{{ detail.order.statusText }}</b>
+      </div>
+    </section>
+
+    <div class="actions">
+      <van-button plain round block class="act-ghost" @click="$router.push({ name: 'query' })">
+        查看办理进度
+      </van-button>
+      <van-button type="danger" round block class="act-main" @click="$router.push({ name: 'home' })">
+        继续挑选号卡
+      </van-button>
+    </div>
+
+    <footer class="foot">
+      <p>请保持电话畅通，快递员派送时会与您联系</p>
+      <p>号卡激活后的资费与网络由运营商提供</p>
+    </footer>
+  </div>
+</template>
+
+<script lang="ts" setup>
+  import { computed, onMounted, ref } from 'vue';
+  import { useRoute } from 'vue-router';
+  import { showToast } from 'vant';
+  import { orderProgress } from '../api';
+
+  const route = useRoute();
+  const orderNo = route.params.orderNo as string;
+  const detail = ref<any>(null);
+  const phone = ref('');
+
+  const maskedPhone = computed(() => (phone.value ? `${phone.value.slice(0, 3)}****${phone.value.slice(-4)}` : '—'));
+
+  const nextSteps = [
+    { title: '运营商审核', desc: '核验实名信息与办理资格，通常在 1 个工作日内完成' },
+    { title: '发货配送', desc: '审核通过后安排发货，可在订单查询中查看物流单号' },
+    { title: '激活使用', desc: '签收后按随卡说明激活，注意首充档位与激活时限' },
+  ];
+
+  const copyNo = async () => {
+    try {
+      await navigator.clipboard.writeText(orderNo);
+      showToast('订单号已复制');
+    } catch {
+      showToast('复制失败，请手动记录');
+    }
+  };
+
+  onMounted(async () => {
+    document.title = '提交成功';
+    // 结果页轻提示：尝试取一次进度（手机号未知时静默失败）
+    try {
+      phone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
+      if (phone.value) detail.value = (await orderProgress(orderNo, phone.value)).data;
+    } catch {
+      /* 静默 */
+    }
+  });
+</script>
+
+<style scoped>
+.result { min-height: 100vh; background: #f4f5f7; padding-bottom: 28px; }
+
+.hero {
+  padding: 26px 20px 22px;
+  background: linear-gradient(135deg, #0f9462, #12b76a 70%, #22c47c);
+  color: #fff;
+  text-align: center;
+}
+.hero-icon {
+  width: 60px; height: 60px; margin: 0 auto;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.2);
+}
+.hero-title { margin: 12px 0 0; font-size: 19px; font-weight: 700; }
+.hero-sub { margin: 6px 0 0; font-size: 11.5px; color: rgba(255, 255, 255, 0.82); }
+.hero-no {
+  display: inline-flex; align-items: center; gap: 6px;
+  margin-top: 14px; padding: 7px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 11.5px;
+}
+.no-label { color: rgba(255, 255, 255, 0.72); }
+.no-value { font-weight: 600; letter-spacing: 0.5px; font-variant-numeric: tabular-nums; }
+
+.next-card, .info-card {
+  margin: 10px 12px 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: #fff;
+}
+.next-title {
+  margin: 0 0 12px;
+  font-size: 14px; font-weight: 600; color: #1a1a1a;
+  display: flex; align-items: center; gap: 6px;
+}
+.next-title::before {
+  content: ''; width: 3px; height: 13px; border-radius: 2px;
+  background: linear-gradient(180deg, #e8542a, #f0932b);
+}
+.next-list { display: flex; flex-direction: column; gap: 12px; }
+.next-item { display: flex; gap: 9px; }
+.next-idx {
+  flex: 0 0 18px; width: 18px; height: 18px; margin-top: 1px;
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 600;
+  color: #fff; background: #c8cdd6;
+}
+.next-item:first-child .next-idx { background: #12b76a; }
+.next-item b { font-size: 12.5px; font-weight: 600; color: #1a1a1a; }
+.next-item p { margin: 2px 0 0; font-size: 11px; line-height: 16px; color: #969799; }
+
+.info-row {
+  display: flex; justify-content: space-between; gap: 14px;
+  padding: 6px 0;
+  font-size: 12px; color: #969799;
+}
+.info-row b { font-weight: 500; color: #323233; text-align: right; }
+
+.actions { display: flex; flex-direction: column; gap: 10px; padding: 18px 16px 0; }
+.act-ghost { height: 42px; font-size: 13.5px; color: #646566; border-color: #dcdee0; }
+.act-main { height: 42px; font-size: 14px; font-weight: 600; border: 0; }
+
+.foot { padding: 18px 24px 0; text-align: center; }
+.foot p { margin: 0; font-size: 10px; line-height: 16px; color: #b6bac2; }
+</style>

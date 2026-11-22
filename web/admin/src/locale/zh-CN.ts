@@ -1,0 +1,33 @@
+import localeMessageBox from '@/components/message-box/locale/zh-CN';
+import localeLogin from '@/views/login/locale/zh-CN';
+import localeSettings from './zh-CN/settings';
+
+export default {
+  'menu.dashboard': '数据概览',
+  'menu.admin': '用户管理',
+  'menu.admin.list': '用户列表',
+  'menu.users': '用户管理',
+  'menu.users.list': '用户列表',
+  'menu.sales': '销售渠道',
+  'menu.sales.list': '渠道列表',
+  'menu.orders': '订单管理',
+  'menu.orders.list': '订单列表',
+  'menu.products': '产品管理',
+  'menu.products.list': '产品列表',
+  'menu.channels': '对接渠道',
+  'menu.channels.list': '渠道列表',
+  'menu.risk': '风控管理',
+  'menu.log': '系统日志',
+  'menu.risk.blacklist': '黑名单',
+  'menu.log.channel': '渠道日志',
+  'menu.settings': '系统设置',
+  'menu.settings.base': '基础配置',
+  'navbar.docs': '文档中心',
+  'navbar.action.locale': '切换为中文',
+  ...localeSettings,
+  ...localeMessageBox,
+  ...localeLogin,
+  // 系统品牌文案（覆盖脚手架默认值）
+  'login.form.title': '号卡极团Mini',
+  'login.form.subTitle': '自营号卡推广 · 订单管理',
+};

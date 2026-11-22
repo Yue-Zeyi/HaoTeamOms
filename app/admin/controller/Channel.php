@@ -1,0 +1,289 @@
+<?php
+declare(strict_types=1);
+
+namespace app\admin\controller;
+
+use app\BaseController;
+use app\service\channel\ChannelManager;
+use app\service\http\ChannelHttpException;
+use think\facade\Db;
+use think\Request;
+
+/**
+ * 渠道管理
+ */
+class Channel extends BaseController
+{
+    /** GET /admin/channel/list */
+    public function list()
+    {
+        $rows = Db::name('channels')->order('id', 'asc')->select()->each(function (&$row) {
+            $code  = (string) $row['code'];
+            $creds = ChannelManager::decodeCredentials($row);
+            $schema = ChannelManager::schemaOf($code);
+
+            // 回传脱敏后的凭证（secret 类脱敏；非 secret 明文回显供编辑）
+            $maskedCreds = [];
+            foreach ($schema as $field) {
+                $key = $field['key'];
+                $val = $creds[$key] ?? '';
+                if (!empty($field['secret'])) {
+                    $maskedCreds[$key] = $val !== '' ? $this->maskKey((string) $val) : '';
+                    $maskedCreds[$key . '_set'] = $val !== ''; // 前端据此显示"已配置"
+                } else {
+                    $maskedCreds[$key] = $val;
+                }
+            }
+            $row['credentials_masked'] = $maskedCreds;
+            $row['schema'] = $schema;
+            unset($row['credentials'], $row['api_key']);
+
+            $row['product_count'] = Db::name('products')->where('channel_id', $row['id'])->count();
+            $row['order_count']   = Db::name('orders')->where('channel_id', $row['id'])->count();
+            $row['extra'] = is_string($row['extra']) ? (json_decode($row['extra'], true) ?: (object) []) : (object) [];
+            $row['callback_url'] = $row['callback_token']
+                ? '/callback/channel/' . $row['callback_token'] . '/order' : null;
+
+            // 适配器展示名
+            $cls = \app\service\channel\ChannelManager::class;
+            $adapters = $cls::adaptersWithSchema();
+            $adapterName = '';
+            foreach ($adapters as $a) {
+                if ($a['code'] === $code) { $adapterName = $a['name']; break; }
+            }
+            $row['adapter_name'] = $adapterName ?: $code;
+
+            // 凭证是否完整（按 schema 必填项判断）
+            $credsReady = true;
+            foreach ($schema as $field) {
+                if (!empty($field['required']) && (($creds[$field['key']] ?? '') === '')) {
+                    $credsReady = false;
+                    break;
+                }
+            }
+            $row['credentials_ready'] = $credsReady;
+
+            // 最近一次调用（出站/入站都算）
+            $lastLog = Db::name('channel_logs')->where('channel_id', $row['id'])
+                ->order('id', 'desc')->field('created_at, direction, api_path')->find();
+            $row['last_call_at'] = $lastLog['created_at'] ?? null;
+            $row['last_call_path'] = $lastLog['api_path'] ?? null;
+            $row['last_call_direction'] = $lastLog['direction'] ?? null;
+
+            // 近 7 天调用量与失败率（出站请求）
+            $since = date('Y-m-d H:i:s', time() - 7 * 86400);
+            $row['calls_7d'] = Db::name('channel_logs')->where('channel_id', $row['id'])
+                ->where('created_at', '>=', $since)->count();
+
+            return $row;
+        });
+        // 统计（转数组后计算，避免 Collection 方法差异）
+        $arr = $rows->toArray();
+        $stats = [
+            'total'     => count($arr),
+            'enabled'   => 0,
+            'disabled'  => 0,
+            'products'  => 0,
+            'orders'    => 0,
+            'not_ready' => 0,
+        ];
+        foreach ($arr as $r) {
+            if ((int) $r['status'] === 1) {
+                $stats['enabled']++;
+            } else {
+                $stats['disabled']++;
+            }
+            $stats['products'] += (int) $r['product_count'];
+            $stats['orders']   += (int) $r['order_count'];
+            if (empty($r['credentials_ready'])) {
+                $stats['not_ready']++;
+            }
+        }
+
+        return json_ok([
+            'list'     => $rows,
+            'adapters' => ChannelManager::adaptersWithSchema(),
+            'stats'    => $stats,
+        ]);
+    }
+
+    /**
+     * POST /admin/channel/save 新增或编辑（同一适配器可配多个账户）
+     * body: {id?, code, name, status, back_url?, credentials:{按 schema 的键值}}
+     *
+     * credentials 的敏感字段留空 = 不修改（沿用已存的）
+     */
+    public function save(Request $request)
+    {
+        $data = $request->only(['id', 'code', 'name', 'back_url', 'status', 'credentials']);
+
+        $rules = [
+            'code' => 'require|alphaDash|max:30',
+            'name' => 'require|max:50',
+        ];
+        try {
+            validate($rules)->check($data);
+        } catch (\think\exception\ValidateException $e) {
+            return json_fail(422, $e->getError());
+        }
+        $code = (string) $data['code'];
+        if (!ChannelManager::isSupported($code)) {
+            return json_fail(422, '不支持的渠道代码: ' . $code . '，可选: ' . implode('/', ChannelManager::supportedCodes()));
+        }
+
+        $id = (int) ($data['id'] ?? 0);
+        $isNew = $id <= 0;
+
+        // 账户名查重（同一适配器下账户名不可重复，避免混淆）
+        $nameDup = Db::name('channels')
+            ->where('code', $code)
+            ->where('name', (string) $data['name'])
+            ->when($id > 0, fn($q) => $q->where('id', '<>', $id))
+            ->count();
+        if ($nameDup > 0) {
+            return json_fail(422, '同一渠道下已存在同名账户');
+        }
+
+        // 合并凭证：编辑时敏感字段留空则沿用旧值
+        $incoming = is_array($data['credentials'] ?? null) ? $data['credentials'] : [];
+        $existing = [];
+        if ($id > 0) {
+            $old = Db::name('channels')->where('id', $id)->find();
+            if (!$old) {
+                return json_fail(404, '渠道账户不存在');
+            }
+            $existing = ChannelManager::decodeCredentials($old);
+        }
+        $secretKeys = ChannelManager::secretKeysOf($code);
+        $merged = [];
+        foreach ($incoming as $k => $v) {
+            // 敏感字段传空 = 不改
+            if (in_array($k, $secretKeys, true) && ($v === '' || $v === null)) {
+                if (isset($existing[$k])) {
+                    $merged[$k] = $existing[$k];
+                }
+                continue;
+            }
+            $merged[$k] = $v;
+        }
+        // 保留旧值里本次表单没提交的键（如切换版本时）
+        foreach ($existing as $k => $v) {
+            if (!array_key_exists($k, $merged) && !array_key_exists($k, $incoming)) {
+                $merged[$k] = $v;
+            }
+        }
+        $creds = ChannelManager::normalizeCredentials($code, $merged);
+
+        // 必填校验
+        $errors = ChannelManager::validateCredentials($code, $creds);
+        if ($errors !== []) {
+            return json_fail(422, implode('；', $errors));
+        }
+
+        $row = [
+            'code'        => $code,
+            'name'        => (string) $data['name'],
+            'back_url'    => trim((string) ($data['back_url'] ?? '')) ?: null,
+            'status'      => (int) ($data['status'] ?? 1),
+            'credentials' => json_encode($creds, JSON_UNESCAPED_UNICODE),
+        ];
+
+        if ($id > 0) {
+            Db::name('channels')->where('id', $id)->update($row);
+        } else {
+            $row['callback_token'] = ChannelManager::genCallbackToken();
+            $id = (int) Db::name('channels')->insertGetId($row);
+        }
+
+        $channel = Db::name('channels')->where('id', $id)->find();
+        \app\service\AuditLog::write($request, $isNew ? 'channel.create' : 'channel.update',
+            $isNew ? '新增渠道账户' : '编辑渠道账户', [
+                'name' => (string) $row['name'], 'code' => $code,
+                'callback_url' => '/callback/channel/' . ($channel['callback_token'] ?? '') . '/order',
+            ], ['category' => 'channel', 'target_type' => 'channel', 'target_id' => $id]);
+
+        return json_ok([
+            'id'             => $id,
+            'callback_token' => $channel['callback_token'],
+            'callback_url'   => '/callback/channel/' . $channel['callback_token'] . '/order',
+        ]);
+    }
+
+    /** POST /admin/channel/del（产品引用时拒绝） */
+    public function del(Request $request)
+    {
+        $id = (int) $request->post('id', 0);
+        $used = Db::name('products')->where('channel_id', $id)->count();
+        if ($used > 0) {
+            return json_fail(422, "该渠道下有 {$used} 个产品引用，禁止删除");
+        }
+        $name = (string) Db::name('channels')->where('id', $id)->value('name');
+        Db::name('channels')->where('id', $id)->delete();
+        \app\service\AuditLog::write($request, 'channel.delete', '删除渠道账户', ['name' => $name],
+            ['category' => 'channel', 'target_type' => 'channel', 'target_id' => $id, 'level' => 2]);
+        return json_ok();
+    }
+
+    /**
+     * POST /admin/channel/test  连通测试（真实请求上游：查询1个产品）
+     * body: id
+     */
+    public function test(Request $request)
+    {
+        $id  = (int) $request->post('id', 0);
+        try {
+            $channel = ChannelManager::makeById($id);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+
+        $start = microtime(true);
+        try {
+            $res = $channel->queryProducts(1, 1);
+            $cost = (int) round((microtime(true) - $start) * 1000);
+            return json_ok([
+                'ok'         => true,
+                'cost_ms'    => $cost,
+                'product_total' => $res['total'],
+                'msg'        => "连接正常，上游在售产品 {$res['total']} 个",
+            ]);
+        } catch (ChannelHttpException $e) {
+            $cost = (int) round((microtime(true) - $start) * 1000);
+            return json_ok([
+                'ok'      => false,
+                'cost_ms' => $cost,
+                'msg'     => '连接失败: ' . $e->getMessage(),
+            ]);
+        }
+    }
+
+    /** api_key 脱敏：前4后4 */
+    private function maskKey(string $key): string
+    {
+        $len = mb_strlen($key);
+        if ($len <= 8) {
+            return str_repeat('*', $len);
+        }
+        return mb_substr($key, 0, 4) . str_repeat('*', $len - 8) . mb_substr($key, -4);
+    }
+
+    /** POST /admin/channel/status  body: {id, status}  列表内开关直接切换 */
+    public function status(Request $request)
+    {
+        $id  = (int) $request->post('id', 0);
+        $status = (int) $request->post('status', 0);
+        if (!in_array($status, [0, 1], true)) {
+            return json_fail(422, 'status 仅支持 0停用 1启用');
+        }
+        $row = Db::name('channels')->where('id', $id)->field('id, name')->find();
+        if (!$row) {
+            return json_fail(404, '渠道账户不存在');
+        }
+        Db::name('channels')->where('id', $id)->update(['status' => $status]);
+        \app\service\AuditLog::write($request, 'channel.status',
+            $status === 1 ? '启用渠道账户' : '停用渠道账户',
+            ['name' => (string) $row['name']],
+            ['category' => 'channel', 'target_type' => 'channel', 'target_id' => $id]);
+        return json_ok();
+    }
+}

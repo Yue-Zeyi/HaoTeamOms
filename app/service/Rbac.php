@@ -1,0 +1,188 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service;
+
+use think\facade\Db;
+
+/**
+ * 权限点字典与判定
+ *
+ * 设计：**不设角色表**，按用户直接绑定权限点（admin_permissions）。
+ * 超级管理员（admins.is_super = 1）绕过所有权限校验。
+ *
+ * ⚠️ 新增功能模块时必须同步在此登记权限点（AGENTS.md「权限点同步准则」）：
+ *    1) 在 self::PERMISSIONS 里加 `模块.动作` 与中文标签
+ *    2) 在 AdminRbac::MAP 里登记写操作接口 → 权限点
+ *    3) 前端路由 meta.permission 填上对应 view 权限点
+ *    4) 老用户需要补授权时，用 `power` 页勾选或执行 scripts/grant-permission.php
+ */
+class Rbac
+{
+    /**
+     * 全部权限点
+     * 结构：权限点 => [group 模块名, label 中文动作, high 高危(红色标记)]
+     *
+     * 顺序即前端渲染顺序，按左侧菜单顺序排列。
+     */
+    public const PERMISSIONS = [
+        // 数据概览
+        'dashboard.view'        => ['group' => '数据概览', 'label' => '查看数据概览', 'high' => false],
+
+        // 用户管理
+        'admin.view'            => ['group' => '用户管理', 'label' => '查看用户列表', 'high' => false],
+        'admin.write'           => ['group' => '用户管理', 'label' => '新增/编辑用户、重置密码', 'high' => true],
+
+        // 产品管理
+        'product.view'          => ['group' => '产品管理', 'label' => '查看产品', 'high' => false],
+        'product.write'         => ['group' => '产品管理', 'label' => '新增/编辑产品、上下架', 'high' => false],
+        'product.del'           => ['group' => '产品管理', 'label' => '删除产品', 'high' => true],
+        'product.import'        => ['group' => '产品管理', 'label' => '从上游导入产品', 'high' => false],
+
+        // 订单管理
+        'order.view'            => ['group' => '订单管理', 'label' => '查看订单（仅自己推广的）', 'high' => false],
+        'order.view.all'        => ['group' => '订单管理', 'label' => '查看全系统订单（不限归属）', 'high' => true],
+        'order.edit'            => ['group' => '订单管理', 'label' => '编辑订单信息', 'high' => false],
+        'order.note'            => ['group' => '订单管理', 'label' => '填写内部备注', 'high' => false],
+        'order.push'            => ['group' => '订单管理', 'label' => '推送/重推上游', 'high' => false],
+        'order.cancel'          => ['group' => '订单管理', 'label' => '取消订单', 'high' => true],
+        'order.express'         => ['group' => '订单管理', 'label' => '填写物流单号', 'high' => false],
+        'order.activate'        => ['group' => '订单管理', 'label' => '标记已激活', 'high' => false],
+        'order.resend_photo'    => ['group' => '订单管理', 'label' => '重传照片', 'high' => false],
+        'order.refund'          => ['group' => '订单管理', 'label' => '发起退款', 'high' => true],
+        'order.export'          => ['group' => '订单管理', 'label' => '导出订单', 'high' => false],
+        'order.blacklist'       => ['group' => '订单管理', 'label' => '从订单拉黑客户', 'high' => false],
+
+        // 销售渠道
+        'sales.view'            => ['group' => '销售渠道', 'label' => '查看销售渠道（仅自己）', 'high' => false],
+        'sales.view.all'        => ['group' => '销售渠道', 'label' => '查看所有人的销售渠道', 'high' => true],
+        'sales.write'           => ['group' => '销售渠道', 'label' => '新增/编辑渠道、启停', 'high' => false],
+        'sales.del'             => ['group' => '销售渠道', 'label' => '删除销售渠道', 'high' => true],
+
+        // 渠道管理（上游）
+        'channel.view'          => ['group' => '渠道管理', 'label' => '查看上游渠道', 'high' => false],
+        'channel.write'         => ['group' => '渠道管理', 'label' => '新增/编辑渠道、启停', 'high' => true],
+        'channel.del'           => ['group' => '渠道管理', 'label' => '删除上游渠道', 'high' => true],
+        'channel.test'          => ['group' => '渠道管理', 'label' => '连通测试', 'high' => false],
+        'channel.log'           => ['group' => '渠道管理', 'label' => '查看上游请求日志', 'high' => false],
+
+        // 系统日志
+        'log.view'              => ['group' => '系统日志', 'label' => '查看系统日志', 'high' => false],
+
+        // 风控管理
+        'risk.view'             => ['group' => '风控管理', 'label' => '查看黑名单', 'high' => false],
+        'risk.write'            => ['group' => '风控管理', 'label' => '新增/解除黑名单', 'high' => false],
+
+        // 系统设置
+        'setting.view'          => ['group' => '系统设置', 'label' => '查看系统设置', 'high' => false],
+        'setting.write'         => ['group' => '系统设置', 'label' => '修改系统设置（含支付密钥）', 'high' => true],
+    ];
+
+    /** 内存缓存：一次请求内只查一次 */
+    private static array $cache = [];
+
+    /** 取某管理员的权限点列表 */
+    public static function of(int $adminId): array
+    {
+        if (isset(self::$cache[$adminId])) {
+            return self::$cache[$adminId];
+        }
+        $isSuper = (int) Db::name('admins')->where('id', $adminId)->value('is_super');
+        if ($isSuper === 1) {
+            // 超管：返回全部已知权限点，前端勾选界面才能全亮
+            return self::$cache[$adminId] = array_keys(self::PERMISSIONS);
+        }
+        $list = Db::name('admin_permissions')
+            ->where('admin_id', $adminId)
+            ->column('permission');
+        // 过滤掉已不存在的权限点（代码删了某项能力后残留的授权）
+        $list = array_values(array_filter($list, fn($p) => isset(self::PERMISSIONS[$p])));
+        return self::$cache[$adminId] = $list;
+    }
+
+    /** 判定单个权限点 */
+    public static function can(int $adminId, string $permission): bool
+    {
+        if ($adminId <= 0) {
+            return false;
+        }
+        return in_array($permission, self::of($adminId), true);
+    }
+
+    /** 判定任一权限点 */
+    public static function canAny(int $adminId, array $permissions): bool
+    {
+        $own = self::of($adminId);
+        foreach ($permissions as $p) {
+            if (in_array($p, $own, true)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 全量字典（前端渲染分组勾选框） */
+    public static function groups(): array
+    {
+        $out = [];
+        foreach (self::PERMISSIONS as $code => $meta) {
+            $out[$meta['group']][] = [
+                'code'  => $code,
+                'label' => $meta['label'],
+                'high'  => $meta['high'],
+            ];
+        }
+        return $out;
+    }
+
+    /** 清空缓存（改权限后同请求内需要重新判定时用） */
+    public static function flush(?int $adminId = null): void
+    {
+        if ($adminId === null) {
+            self::$cache = [];
+        } else {
+            unset(self::$cache[$adminId]);
+        }
+    }
+
+    /** 覆盖写入某管理员的权限（先删后插） */
+    public static function sync(int $adminId, array $permissions): void
+    {
+        $perms = [];
+        foreach ($permissions as $p) {
+            $p = (string) $p;
+            if (isset(self::PERMISSIONS[$p])) {
+                $perms[$p] = true;   // 去重
+            }
+        }
+        Db::name('admin_permissions')->where('admin_id', $adminId)->delete();
+        if ($perms) {
+            $rows = [];
+            $now = date('Y-m-d H:i:s');
+            foreach (array_keys($perms) as $p) {
+                $rows[] = ['admin_id' => $adminId, 'permission' => $p, 'created_at' => $now];
+            }
+            Db::name('admin_permissions')->insertAll($rows);
+        }
+        self::flush($adminId);
+    }
+
+    /**
+     * 控制器内联校验：默认拒绝
+     * 用法：if ($deny = \app\service\Rbac::guard($request, 'order.view')) return $deny;
+     */
+    public static function guard(\think\Request $request, string $permission): ?\think\Response\Json
+    {
+        if (!empty($request->isSuper)) {
+            return null;
+        }
+        if (self::can((int) $request->adminId, $permission)) {
+            return null;
+        }
+        \app\service\AuditLog::warn($request, 'rbac.denied', '权限不足被拦截', [
+            'permission' => $permission,
+            'path'       => $request->pathinfo(),
+        ], ['category' => 'system']);
+        return json_fail(403, '没有该操作权限，请联系管理员开通');
+    }
+}

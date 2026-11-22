@@ -1,0 +1,209 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service\channel;
+
+use app\service\channel\gantanhao\GantanhaoChannel;
+use app\service\channel\haoka172\Haoka172Channel;
+use app\service\channel\guangmeng\GuangmengChannel;
+use app\service\channel\haoyi\HaoyiChannel;
+use app\service\channel\kaye\KayeChannel;
+use InvalidArgumentException;
+use think\facade\Db;
+
+/**
+ * 渠道适配器工厂：按 channels 表记录实例化对应适配器
+ * 新增上游：实现 ChannelInterface + 在此注册映射即可，业务层零改动
+ */
+class ChannelManager
+{
+    /** 适配器注册表：code → 实现类 */
+    private const ADAPTERS = [
+        'kaye'      => KayeChannel::class,
+        'guangmeng' => GuangmengChannel::class,
+        'haoyi'     => HaoyiChannel::class,
+        'gantanhao' => GantanhaoChannel::class,
+        'haoka172'  => Haoka172Channel::class,
+    ];
+
+    public static function isSupported(string $code): bool
+    {
+        return isset(self::ADAPTERS[$code]);
+    }
+
+    /** 支持的适配器代码列表（渠道管理表单用） */
+    public static function supportedCodes(): array
+    {
+        return array_keys(self::ADAPTERS);
+    }
+
+    /** 由 channels 表行记录构建适配器实例 */
+    public static function make(array $channel): ChannelInterface
+    {
+        $code = (string) ($channel['code'] ?? '');
+        $cls  = self::ADAPTERS[$code] ?? throw new InvalidArgumentException("未知渠道适配器: {$code}");
+
+        return new $cls(
+            (int) ($channel['id'] ?? 0),
+            $code,
+            self::decodeCredentials($channel),
+        );
+    }
+
+    /** 渠道凭证（channels.credentials JSON，兼容旧 api_key/extra 字段） */
+    public static function decodeCredentials(array $channel): array
+    {
+        $creds = $channel['credentials'] ?? null;
+        if (is_string($creds)) {
+            $creds = json_decode($creds, true) ?: [];
+        } elseif (!is_array($creds)) {
+            $creds = [];
+        }
+
+        // 兼容旧数据：api_key 列 + extra.base_url
+        if (empty($creds['api_key']) && !empty($channel['api_key'])) {
+            $creds['api_key'] = (string) $channel['api_key'];
+        }
+        $extra = $channel['extra'] ?? null;
+        if (is_string($extra)) {
+            $extra = json_decode($extra, true) ?: [];
+        }
+        if (empty($creds['base_url']) && is_array($extra) && !empty($extra['base_url'])) {
+            $creds['base_url'] = (string) $extra['base_url'];
+        }
+        return $creds;
+    }
+
+    /** 适配器凭证 schema（后台表单渲染用） */
+    public static function schemaOf(string $code): array
+    {
+        $cls = self::ADAPTERS[$code] ?? null;
+        return $cls ? $cls::credentialsSchema() : [];
+    }
+
+    /** 全部适配器及其凭证 schema（渠道表单用） */
+    public static function adaptersWithSchema(): array
+    {
+        $out = [];
+        foreach (self::ADAPTERS as $code => $cls) {
+            $out[] = [
+                'code'        => $code,
+                'name'        => $cls::adapterName(),
+                'description' => $cls::adapterDescription(),
+                'credentials' => $cls::credentialsSchema(),
+            ];
+        }
+        return $out;
+    }
+
+    /**
+     * 按 schema 校验凭证必填项
+     * @return string[] 错误信息列表（空数组表示通过）
+     */
+    public static function validateCredentials(string $code, array $creds): array
+    {
+        $errors = [];
+        foreach (self::schemaOf($code) as $field) {
+            if (empty($field['required'])) {
+                continue;
+            }
+            $val = $creds[$field['key']] ?? null;
+            if ($val === null || $val === '' || (is_array($val) && $val === [])) {
+                $errors[] = '请填写' . $field['label'];
+            }
+        }
+        return $errors;
+    }
+
+    /**
+     * 按 schema 过滤凭证键（防止前端塞入无关字段）
+     * 空白值用 default 兜底，不写入空串
+     */
+    public static function normalizeCredentials(string $code, array $creds): array
+    {
+        $out = [];
+        foreach (self::schemaOf($code) as $field) {
+            $key = $field['key'];
+            $val = $creds[$key] ?? null;
+            if ($val === null || $val === '') {
+                if (array_key_exists('default', $field) && $field['default'] !== '') {
+                    $out[$key] = $field['default'];
+                }
+                continue;
+            }
+            $out[$key] = is_string($val) ? trim($val) : $val;
+        }
+        return $out;
+    }
+
+    /** 未填写时会脱敏的敏感字段（编辑时留空表示不修改） */
+    public static function secretKeysOf(string $code): array
+    {
+        $keys = [];
+        foreach (self::schemaOf($code) as $field) {
+            if (!empty($field['secret'])) {
+                $keys[] = $field['key'];
+            }
+        }
+        return $keys;
+    }
+
+    /** 按渠道 ID 构建（启用状态校验） */
+    public static function makeById(int $channelId): ChannelInterface
+    {
+        $channel = Db::name('channels')->where('id', $channelId)->where('status', 1)->find()
+            ?? throw new InvalidArgumentException("渠道不存在或已停用: #{$channelId}");
+        return self::make($channel);
+    }
+
+    /**
+     * 按渠道代码构建（仅兼容脚本/调试场景）
+     *
+     * 注意：一个 code 可能有多个账户，此方法只取第一条。
+     * 业务代码请用 makeById（订单推送）或 makeByToken（回调）。
+     *
+     * @deprecated
+     */
+    public static function makeByCode(string $code): ?ChannelInterface
+    {
+        if (!self::isSupported($code)) {
+            return null;
+        }
+        $channel = Db::name('channels')->where('code', $code)->where('status', 1)->order('id', 'asc')->find();
+        if (!$channel) {
+            return null;
+        }
+        return self::make($channel);
+    }
+
+    /**
+     * 按回调 token 构建（回调处理用）
+     *
+     * 一个适配器（code）可对应多个上游账户，每个账户有自己的 api_key 与回调路径。
+     * 回调 URL 形如 /callback/channel/{callback_token}/order，用 token 精确定位账户，
+     * 再由适配器用自己的 api_key 校验回调合法性。
+     */
+    public static function makeByToken(string $token): ?ChannelInterface
+    {
+        if ($token === '') {
+            return null;
+        }
+        $channel = Db::name('channels')
+            ->where('callback_token', $token)
+            ->where('status', 1)
+            ->find();
+        if (!$channel || !self::isSupported((string) $channel['code'])) {
+            return null;
+        }
+        return self::make($channel);
+    }
+
+    /** 生成唯一回调 token（24 位十六进制，不可猜测） */
+    public static function genCallbackToken(): string
+    {
+        do {
+            $token = bin2hex(random_bytes(12));
+        } while (Db::name('channels')->where('callback_token', $token)->count() > 0);
+        return $token;
+    }
+}

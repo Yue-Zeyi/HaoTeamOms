@@ -1,0 +1,319 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service\pay;
+
+use app\service\SettingService;
+use RuntimeException;
+use think\facade\Db;
+
+/**
+ * 支付调度
+ *
+ * 对外只有两种支付方式：`alipay`（支付宝）、`wxpay`（微信）。
+ * 每种方式由后台 pay_config.routes 绑定到「通道 + 场景」，
+ * 未绑定时按已启用通道 + 运行环境自动挑选。
+ *
+ * 约定：
+ *   - 订单表自带 pay_* 字段，不另建支付表（1 订单 1 支付）
+ *   - 支付成功后调 OrderService::pushToChannel() 推上游
+ *   - 回调金额必须与 orders.pay_amount 严格相等
+ *   - `pay_transaction_id` = 支付平台交易号（支付宝 trade_no / 微信 transaction_id / 易支付 trade_no）
+ *   - **不存"商户单号"**：out_trade_no 就是我方 order_no，单独存一份属冗余
+ */
+class PayService
+{
+    /** 通道（服务商）标签 */
+    public const PROVIDER_LABELS = [
+        'alipay' => '支付宝官方',
+        'wxpay'  => '微信支付官方',
+        'epay'   => '易支付',
+    ];
+
+    /** 兼容旧名（订单列表等调用） */
+    public const CHANNEL_LABELS = self::PROVIDER_LABELS;
+
+    public const STATUS_LABELS = [
+        0 => '待支付',
+        1 => '已支付',
+        2 => '已退款',
+        3 => '支付失败',
+    ];
+
+    /** 支付方式（对外）标签 */
+    public const METHOD_LABELS = [
+        'alipay' => '支付宝',
+        'wxpay'  => '微信支付',
+        'free'   => '免费',
+    ];
+
+    /**
+     * 构造通道客户端
+     * @param string $provider 通道：alipay / wxpay / epay
+     */
+    public static function make(string $provider): PayInterface
+    {
+        $cfg = SettingService::payConfig();
+        if (!in_array($provider, ['alipay', 'wxpay', 'epay'], true)) {
+            throw new RuntimeException('未知支付通道');
+        }
+        $c = (array) ($cfg[$provider] ?? []);
+        if (empty($c['enabled'])) {
+            throw new RuntimeException(self::PROVIDER_LABELS[$provider] . ' 未启用');
+        }
+        return match ($provider) {
+            'epay'   => new EpayClient($c),
+            'alipay' => new AlipayClient($c),
+            'wxpay'  => new WxpayClient($c),
+        };
+    }
+
+    /** C 端可选支付方式（最多两个：支付宝 / 微信） */
+    public static function availableMethods(string $env = 'mobile'): array
+    {
+        return PayCapabilities::availableMethods(SettingService::payConfig(), $env);
+    }
+
+    /**
+     * 解析某支付方式本次要用的实现
+     * @return array{provider:string, scene:string, code:string}
+     */
+    public static function resolveRoute(string $payMethod, string $env): array
+    {
+        return PayCapabilities::resolve(SettingService::payConfig(), $payMethod, $env);
+    }
+
+    /**
+     * 为订单发起支付
+     *
+     * @param string $payMethod 对外支付方式：alipay / wxpay
+     * @return array 通道返回的统一结构（含 pay_type）+ channel/scene/provider
+     */
+    public static function create(int $orderId, string $payMethod, string $clientIp, array $extra = []): array
+    {
+        $order = Db::name('orders')->where('id', $orderId)->find();
+        if (!$order) {
+            throw new RuntimeException('订单不存在');
+        }
+        if ((int) $order['pay_status'] === 1) {
+            throw new RuntimeException('订单已支付，无需重复支付');
+        }
+        $amount = (float) $order['pay_amount'];
+        if ($amount <= 0) {
+            throw new RuntimeException('该订单无需支付');
+        }
+        if (!in_array($payMethod, ['alipay', 'wxpay'], true)) {
+            throw new RuntimeException('不支持的支付方式');
+        }
+
+        $env = (string) ($extra['env'] ?? 'mobile');
+        $route = self::resolveRoute($payMethod, $env);
+        $provider = $route['provider'];
+        $scene = $route['scene'];
+
+        // 易支付用 type 区分支付宝/微信（同一通道服务两个入口）
+        if ($provider === 'epay') {
+            $epayCfg = (array) (SettingService::payConfig()['epay'] ?? []);
+            $epayCfg['type'] = $payMethod;
+            $client = new EpayClient($epayCfg);
+        } else {
+            $client = self::make($provider);
+        }
+
+        // 易支付：method=web + device，由上游按设备返回 pay_type（jump/qrcode/jsapi/html）
+        $sceneExtra = $extra;
+        if ($provider === 'epay') {
+            $sceneExtra['device'] = match ($env) {
+                'pc'     => 'pc',
+                'wechat' => 'wechat',
+                default  => 'mobile',
+            };
+        } elseif ($env !== '') {
+            $sceneExtra['device'] = $env === 'pc' ? 'pc' : 'mobile';
+        }
+
+        $result = $client->create([
+            'order_no' => (string) $order['order_no'],
+            'amount'   => $amount,
+            'subject'  => '号卡办理 ' . $order['order_no'],
+            'ip'       => $clientIp,
+        ], $scene, $sceneExtra);
+
+        Db::name('orders')->where('id', $orderId)->update([
+            'pay_method' => $payMethod,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        // 条码支付同步成功：直接标记已支付
+        if (!empty($result['paid'])) {
+            self::markPaid(
+                (string) $order['order_no'],
+                $payMethod,
+                $amount,
+                (string) ($result['transaction_id'] ?? ''),
+                $result['raw'] ?? [],
+                $provider,
+            );
+        }
+
+        return $result + [
+            'method'   => $payMethod,
+            'channel'  => $provider,
+            'scene'    => $scene,
+            'provider' => self::PROVIDER_LABELS[$provider] ?? $provider,
+        ];
+    }
+
+    /**
+     * 标记已支付（幂等）→ 支付成功后再推上游
+     */
+    public static function markPaid(
+        string $orderNo,
+        string $payMethod,
+        float $amount,
+        string $transactionId,
+        array $raw = [],
+        string $provider = ''
+    ): array {
+        $order = Db::name('orders')->where('order_no', $orderNo)->find();
+        if (!$order) {
+            return ['ok' => false, 'msg' => '订单不存在', 'pushed' => false];
+        }
+        if ((int) $order['pay_status'] === 1) {
+            return ['ok' => true, 'msg' => '已处理', 'pushed' => false];
+        }
+        if (abs((float) $order['pay_amount'] - $amount) > 0.01) {
+            return ['ok' => false, 'msg' => '支付金额与订单不一致', 'pushed' => false];
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $affected = Db::name('orders')
+            ->where('id', (int) $order['id'])
+            ->where('pay_status', 0)
+            ->update([
+                'pay_status'         => 1,
+                'pay_time'           => $now,
+                'pay_method'         => $payMethod,
+                // 支付平台交易号（out_trade_no 就是我方 order_no，无需再存一份）
+                'pay_transaction_id' => $transactionId,
+                'updated_at'         => $now,
+            ]);
+        if ($affected === 0) {
+            return ['ok' => true, 'msg' => '已处理', 'pushed' => false];
+        }
+
+        \app\service\OrderService::addEvent((int) $order['id'], 'pay_success', '支付成功', [
+            'method'         => self::METHOD_LABELS[$payMethod] ?? $payMethod,
+            'provider'       => self::PROVIDER_LABELS[$provider] ?? $provider,
+            'amount'         => $amount,
+            'transaction_id' => $transactionId,
+            'raw'            => $raw,
+        ], 'pay');
+
+        // 支付成功 → 推上游
+        $pushed = false;
+        try {
+            $baseUrl = (string) SettingService::get('site_url', '');
+            $res = \app\service\OrderService::pushToChannel((int) $order['id'], $baseUrl, 'pay');
+            $pushed = (bool) ($res['ok'] ?? false);
+        } catch (\Throwable $e) {
+            Db::name('orders')->where('id', (int) $order['id'])->update([
+                'status' => 5, 'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            \app\service\OrderService::addEvent((int) $order['id'], 'push_fail', '支付后推送上游失败', [
+                'error' => $e->getMessage(),
+            ], 'pay');
+        }
+
+        return ['ok' => true, 'msg' => 'ok', 'pushed' => $pushed];
+    }
+
+    /**
+     * 发起退款
+     *
+     * @return array{ok:bool, msg:string}
+     */
+    public static function refund(int $orderId, float $amount, string $reason, string $operator): array
+    {
+        $order = Db::name('orders')->where('id', $orderId)->find();
+        if (!$order) {
+            return ['ok' => false, 'msg' => '订单不存在'];
+        }
+        if ((int) $order['pay_status'] !== 1) {
+            return ['ok' => false, 'msg' => '只有「已支付」的订单可以退款'];
+        }
+        $paid = (float) $order['pay_amount'];
+        if ($paid <= 0) {
+            return ['ok' => false, 'msg' => '免费订单无需退款'];
+        }
+        if ($amount <= 0 || $amount > $paid + 0.001) {
+            return ['ok' => false, 'msg' => '退款金额需在 0 ~ ' . number_format($paid, 2) . ' 之间'];
+        }
+
+        $payMethod = (string) $order['pay_method'];
+        $cfg = SettingService::payConfig();
+        try {
+            $route = PayCapabilities::resolve($cfg, $payMethod, 'pc');
+        } catch (RuntimeException $e) {
+            return ['ok' => false, 'msg' => '找不到可用的退款通道：' . $e->getMessage()];
+        }
+
+        try {
+            if ($route['provider'] === 'epay') {
+                $epayCfg = (array) ($cfg['epay'] ?? []);
+                $epayCfg['enabled'] = true;
+                $epayCfg['type'] = $payMethod;
+                $client = new EpayClient($epayCfg);
+            } else {
+                $client = self::make($route['provider']);
+            }
+        } catch (RuntimeException $e) {
+            return ['ok' => false, 'msg' => $e->getMessage()];
+        }
+
+        $refundNo = 'R' . $order['order_no'] . substr((string) time(), -6);
+        try {
+            $res = $client->refund([
+                'order_no'       => (string) $order['order_no'],
+                'amount'         => $amount,
+                'total'          => $paid,
+                'transaction_id' => (string) ($order['pay_transaction_id'] ?? ''),
+                'reason'         => $reason,
+                'refund_no'      => $refundNo,
+            ]);
+        } catch (\Throwable $e) {
+            return ['ok' => false, 'msg' => '退款失败：' . $e->getMessage()];
+        }
+
+        if (!$res['ok']) {
+            \app\service\OrderService::addEvent($orderId, 'refund_fail', '退款失败', [
+                'amount' => $amount, 'reason' => $reason, 'msg' => $res['msg'] ?? '', 'raw' => $res['raw'] ?? [],
+            ], $operator);
+            return ['ok' => false, 'msg' => (string) ($res['msg'] ?? '退款失败')];
+        }
+
+        // 全额退款 → 标记已退款；部分退款保持已支付
+        $isFull = abs($amount - $paid) < 0.01;
+        $update = ['updated_at' => date('Y-m-d H:i:s')];
+        if ($isFull) {
+            $update['pay_status'] = 2;
+        }
+        Db::name('orders')->where('id', $orderId)->update($update);
+
+        \app\service\OrderService::addEvent($orderId, 'refund', $isFull ? '全额退款成功' : '部分退款成功', [
+            'amount'    => $amount,
+            'refund_no' => $refundNo,
+            'provider'  => $route['provider'],
+            'reason'    => $reason,
+            'refund_id' => $res['refund_id'] ?? '',
+        ], $operator);
+
+        return ['ok' => true, 'msg' => (string) ($res['msg'] ?? '退款成功')];
+    }
+
+    /** 支付方式展示名 */
+    public static function methodLabel(?string $method): string
+    {
+        return self::METHOD_LABELS[(string) $method] ?? '';
+    }
+}

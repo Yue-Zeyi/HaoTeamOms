@@ -1,0 +1,57 @@
+:root {
+  /* 品牌主色：与店铺头图、卡片强调色一致 */
+  --brand: #e8542a;
+  --brand-dark: #d14420;
+
+  /* 覆盖 Vant 4 主题变量（按钮/单选/复选/标签/加载统一跟随品牌色） */
+  --van-primary-color: #e8542a;
+  --van-danger-color: #e8542a;
+  --van-button-primary-background: #e8542a;
+  --van-button-primary-border-color: #e8542a;
+  --van-button-danger-background: #e8542a;
+  --van-button-danger-border-color: #e8542a;
+  --van-checkbox-checked-icon-color: #e8542a;
+  --van-radio-checked-icon-color: #e8542a;
+  --van-switch-on-background: #e8542a;
+  --van-tag-primary-color: #e8542a;
+  --van-loading-spinner-color: #e8542a;
+  --van-tabs-bottom-bar-color: #e8542a;
+  --van-nav-bar-icon-color: #1d2b4a;
+  --van-nav-bar-text-color: #1d2b4a;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #f4f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.page { padding: 12px; padding-bottom: 70px; }
+.price { color: var(--brand); font-weight: 600; }
+
+.point-tag {
+  display: inline-block;
+  margin: 2px 6px 2px 0;
+  padding: 1px 7px;
+  font-size: 11px;
+  color: #e8542a;
+  background: rgba(232, 84, 42, 0.07);
+  border: 1px solid rgba(232, 84, 42, 0.18);
+  border-radius: 3px;
+}
+.card-title { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+.card-sub { font-size: 12px; color: #969799; margin: 0; }
+.spec-grid { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.spec-item {
+  font-size: 11px;
+  color: #646566;
+  background: #f2f3f5;
+  border-radius: 3px;
+  padding: 2px 6px;
+}
+.empty-tip { text-align: center; color: #969799; padding: 40px 0; font-size: 13px; }
+.notice-block { font-size: 13px; color: #646566; white-space: pre-wrap; word-break: break-all; }

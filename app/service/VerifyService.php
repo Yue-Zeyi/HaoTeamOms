@@ -1,0 +1,221 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service;
+
+use RuntimeException;
+use think\facade\Db;
+
+/**
+ * 下单前置验证：短信验证码 / 三要素核验
+ *
+ * 产品 verify_mode:
+ *   0 无需验证 | 1 短信验证码 | 2 三要素核验 | 3 两者都要
+ *
+ * 流程：
+ *   1) C 端调 sendSms    → 生成 code，落 verify_records(type=1)，调 ApiZes 发短信
+ *   2) C 端调 checkThree → 调 ApiZes 核验，通过则落 verify_records(type=2, result=1)，返回 verify_token
+ *   3) 提交订单          → 校验 code / verify_token 有效并标记 used_at
+ *
+ * token 用 HMAC 签发，无需额外存储：base64(phone|expire|hmac)
+ */
+class VerifyService
+{
+    public const MODE_NONE  = 0;
+    public const MODE_SMS   = 1;
+    public const MODE_THREE = 2;
+    public const MODE_BOTH  = 3;
+
+    private const TYPE_SMS   = 1;
+    private const TYPE_THREE = 2;
+
+    public const MODE_LABELS = [
+        0 => '无需验证',
+        1 => '短信验证码',
+        2 => '三要素核验',
+        3 => '短信+三要素',
+    ];
+
+    /** 短信验证码 TTL（秒） */
+    public static function smsTtl(): int
+    {
+        $sec = (int) (SettingService::get('sms_config', [])['expire_seconds'] ?? 300);
+        return $sec > 0 ? $sec : 300;
+    }
+
+    public static function codeLength(): int
+    {
+        $len = (int) (SettingService::get('sms_config', [])['code_length'] ?? 6);
+        return $len >= 4 && $len <= 8 ? $len : 6;
+    }
+
+    public static function dailyLimit(): int
+    {
+        $n = (int) (SettingService::get('sms_config', [])['daily_limit'] ?? 5);
+        return $n > 0 ? $n : 5;
+    }
+
+    /**
+     * 发送短信验证码
+     * @return array{ok:bool, ttl:int, msg:string}
+     */
+    public static function sendSms(string $mobile, string $ip): array
+    {
+        if (!preg_match('/^1[3-9]\d{9}$/', $mobile)) {
+            throw new RuntimeException('手机号格式不正确');
+        }
+
+        // 每日上限
+        $today = date('Y-m-d 00:00:00');
+        $sent = Db::name('verify_records')
+            ->where('type', self::TYPE_SMS)
+            ->where('mobile', $mobile)
+            ->where('created_at', '>=', $today)
+            ->count();
+        if ($sent >= self::dailyLimit()) {
+            throw new RuntimeException('该手机号今日验证码次数已达上限');
+        }
+
+        // 60 秒内不允许重发
+        $last = Db::name('verify_records')
+            ->where('type', self::TYPE_SMS)
+            ->where('mobile', $mobile)
+            ->order('id', 'desc')
+            ->value('created_at');
+        if ($last && strtotime((string) $last) > time() - 60) {
+            throw new RuntimeException('发送过于频繁，请 60 秒后再试');
+        }
+
+        $len  = self::codeLength();
+        $code = str_pad((string) random_int(0, (int) str_repeat('9', $len)), $len, '0', STR_PAD_LEFT);
+        $ttl  = self::smsTtl();
+
+        $bizId = '';
+        try {
+            $client = SettingService::apiZes('verify', 0, 'h5');
+            $res    = $client->sendSms($mobile, $code);
+            $bizId  = $res['bizId'];
+            if (!$res['ok']) {
+                throw new RuntimeException('短信发送失败：' . json_encode($res['raw'], JSON_UNESCAPED_UNICODE));
+            }
+        } catch (RuntimeException $e) {
+            // 记录失败，便于后台排查
+            Db::name('verify_records')->insert([
+                'type' => self::TYPE_SMS, 'mobile' => $mobile, 'target' => '', 'code' => $code,
+                'result' => 0, 'cost' => 4, 'biz_id' => '', 'ip' => $ip,
+                'raw' => json_encode(['error' => $e->getMessage()], JSON_UNESCAPED_UNICODE),
+                'expire_at' => date('Y-m-d H:i:s', time() + $ttl),
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+            throw $e;
+        }
+
+        Db::name('verify_records')->insert([
+            'type' => self::TYPE_SMS, 'mobile' => $mobile, 'target' => '', 'code' => $code,
+            'result' => 1, 'cost' => 4, 'biz_id' => $bizId, 'ip' => $ip,
+            'raw' => json_encode(['ok' => true], JSON_UNESCAPED_UNICODE),
+            'expire_at' => date('Y-m-d H:i:s', time() + $ttl),
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return ['ok' => true, 'ttl' => $ttl, 'msg' => '验证码已发送'];
+    }
+
+    /**
+     * 校验短信验证码（不消费，提交订单时统一消费）
+     */
+    public static function checkSms(string $mobile, string $code): bool
+    {
+        if ($code === '') {
+            return false;
+        }
+        $row = Db::name('verify_records')
+            ->where('type', self::TYPE_SMS)
+            ->where('mobile', $mobile)
+            ->whereNull('used_at')
+            ->where('expire_at', '>', date('Y-m-d H:i:s'))
+            ->order('id', 'desc')
+            ->find();
+        return $row !== null && hash_equals((string) $row['code'], $code);
+    }
+
+    /** 消费验证码（下单成功后调用） */
+    public static function consumeSms(string $mobile): void
+    {
+        Db::name('verify_records')
+            ->where('type', self::TYPE_SMS)
+            ->where('mobile', $mobile)
+            ->whereNull('used_at')
+            ->update(['used_at' => date('Y-m-d H:i:s')]);
+    }
+
+    /**
+     * 三要素核验
+     * @return array{passed:bool, token:string, msg:string}
+     */
+    public static function checkThree(string $realName, string $idCard, string $mobile, string $ip): array
+    {
+        if ($realName === '' || $idCard === '' || $mobile === '') {
+            throw new RuntimeException('姓名 / 身份证 / 手机号 不能为空');
+        }
+        $client = SettingService::apiZes('verify', 0, 'h5');
+        $res    = $client->realThree($realName, $idCard, $mobile);
+        $passed = $res['passed'];
+
+        Db::name('verify_records')->insert([
+            'type' => self::TYPE_THREE, 'mobile' => $mobile,
+            'target' => $realName . '|' . substr_replace($idCard, str_repeat('*', 12), 3, 12),
+            'code' => null, 'result' => $passed ? 1 : 0, 'cost' => 14, 'biz_id' => '',
+            'ip' => $ip,
+            'raw' => json_encode($res['raw'], JSON_UNESCAPED_UNICODE),
+            'expire_at' => date('Y-m-d H:i:s', time() + 1800),
+            'created_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        if (!$passed) {
+            return ['passed' => false, 'token' => '', 'msg' => '三要素核验未通过，请核对姓名、身份证与手机号'];
+        }
+        return ['passed' => true, 'token' => self::signToken($mobile, $idCard), 'msg' => '核验通过'];
+    }
+
+    /** 签发三要素通过凭证（30 分钟有效） */
+    public static function signToken(string $mobile, string $idCard): string
+    {
+        $exp  = time() + 1800;
+        $body = $mobile . '|' . strtoupper(substr($idCard, 0, 6) . substr($idCard, -4)) . '|' . $exp;
+        $sig  = hash_hmac('sha256', $body, self::tokenKey());
+        return base64_encode($body . '|' . $sig);
+    }
+
+    /** 校验三要素凭证 */
+    public static function verifyToken(string $token, string $mobile, string $idCard): bool
+    {
+        $raw = base64_decode($token, true);
+        if ($raw === false) {
+            return false;
+        }
+        $parts = explode('|', $raw);
+        if (count($parts) !== 4) {
+            return false;
+        }
+        [$tMobile, $idPart, $exp, $sig] = $parts;
+        if ((int) $exp < time()) {
+            return false;
+        }
+        $expect = hash_hmac('sha256', $tMobile . '|' . $idPart . '|' . $exp, self::tokenKey());
+        if (!hash_equals($expect, $sig)) {
+            return false;
+        }
+        if ($tMobile !== $mobile) {
+            return false;
+        }
+        return $idPart === strtoupper(substr($idCard, 0, 6) . substr($idCard, -4));
+    }
+
+    private static function tokenKey(): string
+    {
+        $cfg = (array) SettingService::get('apizes_config', []);
+        $key = (string) ($cfg['secret_key'] ?? '');
+        return $key !== '' ? $key : (string) env('APP_KEY', 'ownka-verify-key');
+    }
+}

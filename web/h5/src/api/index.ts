@@ -1,0 +1,330 @@
+import axios from 'axios';
+
+/** 后端统一响应信封 */
+export interface HttpResponse<T = unknown> {
+  code: number;
+  msg: string;
+  data: T;
+}
+
+// C 端接口不走 token；code != 0 统一抛错由页面 catch 提示
+const http = axios.create({ baseURL: '', timeout: 20000 });
+http.interceptors.response.use(
+  (resp) => {
+    const res = resp.data as HttpResponse;
+    if (res.code !== 0) {
+      return Promise.reject(new Error(res.msg || '请求失败'));
+    }
+    return res;
+  },
+  (err) => {
+    const msg = err?.response?.data?.msg || err?.message || '网络请求失败';
+    return Promise.reject(new Error(msg));
+  },
+);
+
+export interface SiteConfig {
+  site_name?: string;
+  site_logo?: string;
+  site_contact?: string;
+  site_service_qr?: string;
+  site_url?: string;
+  h5_slogan?: string;
+  h5_notice?: string;
+  h5_footer?: string;
+  /** 在售产品数（后端真实统计） */
+  product_count?: number;
+  /** 店铺主人名字（?u= 解析出的推广员） */
+  shop_owner_name?: string;
+  /** 店铺标识码 */
+  shop_owner_code?: string;
+}
+
+declare global {
+  interface Window {
+    __SITE_CONFIG__?: SiteConfig;
+  }
+}
+
+/**
+ * 拉取站点配置
+ * @param shopCode 推广用户店铺标识码（?u=）；传了就返回该用户的店铺信息，
+ *                 未配置的项由后端自动回落主系统
+ */
+export async function fetchSiteConfig(shopCode?: string): Promise<SiteConfig | null> {
+  try {
+    const res = await http.get<never, HttpResponse<SiteConfig>>('/h5/config', {
+      params: shopCode ? { u: shopCode } : undefined,
+    });
+    return res.data;
+  } catch {
+    return null;
+  }
+}
+
+export interface ProductCard {
+  id: number;
+  product_type: string;
+  title: string;
+  subtitle: string;
+  selling_points: string[];
+  operator: string | null;
+  cover_img: string | null;
+  monthly_fee: string | null;
+  data_general: string | null;
+  data_directional: string | null;
+  voice_minutes: string | null;
+  contract_period: string | null;
+  delivery_method: string | null;
+  age_min: number | null;
+  age_max: number | null;
+  sold_count: number;
+  location_desc: string | null;
+  /** 商品价格（0 = 免费） */
+  sale_price: number;
+  need_select_number: number;
+  need_idcard_photos: number;
+  need_photo4: number;
+  verify_mode: number;
+}
+
+export interface ProductDetail extends ProductCard {
+  detail_images: string[];
+  activation_desc: string | null;
+  first_charge_desc: string | null;
+  delivery_desc: string | null;
+  forbidden_text: string | null;
+  need_sms_code: number;
+  photo4_title: string | null;
+  photo4_prompt: string | null;
+  service_regions: Record<string, string[]> | null;
+  /** 详情图文 HTML */
+  detail_content: string;
+}
+
+export interface ProductListQuery {
+  page?: number;
+  pageSize?: number;
+  operator?: string;
+  productType?: string;
+  keyword?: string;
+  /** 特惠：no_photo / select_number / no_verify / free */
+  feature?: string;
+  /** 综合 default / 最新 new / 月租 price / 流量 data */
+  sort?: string;
+  province?: string;
+  city?: string;
+}
+
+export function getProductList(params: ProductListQuery = {}) {
+  return http.get<never, HttpResponse<{ list: ProductCard[]; total: number; page: number }>>(
+    '/h5/product/list',
+    { params: { pageSize: 10, ...params } },
+  );
+}
+
+export function getProductDetail(id: number | string) {
+  return http.get<never, HttpResponse<ProductDetail>>('/h5/product/detail', { params: { id } });
+}
+
+export function getNumbers(productId: number | string, province: string, city: string, page = 1, search = '') {
+  return http.get<never, HttpResponse<{ list: string[]; page: number }>>('/h5/number/list', {
+    params: { productId, province, city, page, search },
+  });
+}
+
+export function uploadImage(file: File) {
+  const form = new FormData();
+  form.append('file', file);
+  return http.post<never, HttpResponse<{ token: string; preview: string }>>('/h5/upload/image', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+}
+
+export interface OrderSubmitInput {
+  product_id: number;
+  receiver_name: string;
+  receiver_phone: string;
+  receiver_idcard: string;
+  receiver_province: string;
+  receiver_city: string;
+  receiver_district: string;
+  receiver_address: string;
+  select_number?: string;
+  photos?: Record<string, string>;
+  source?: string;
+  sms_code?: string;
+  verify_token?: string;
+}
+
+export interface SubmitResult {
+  order_no: string;
+  status: number;
+  statusText: string;
+  need_pay: boolean;
+  pay_amount: number;
+  msg: string;
+}
+
+export function submitOrder(data: OrderSubmitInput) {
+  return http.post<never, HttpResponse<SubmitResult>>('/h5/order/submit', data);
+}
+
+/** 发送短信验证码 */
+export function sendSmsCode(productId: number, mobile: string) {
+  return http.post<never, HttpResponse<{ ok: boolean; ttl: number; msg: string }>>('/h5/verify/sendSms', {
+    product_id: productId,
+    mobile,
+  });
+}
+
+/** 三要素核验 */
+export function checkThree(productId: number, realName: string, idCard: string, mobile: string) {
+  return http.post<never, HttpResponse<{ passed: boolean; token: string; msg: string }>>('/h5/verify/three', {
+    product_id: productId,
+    real_name: realName,
+    id_card: idCard,
+    mobile,
+  });
+}
+
+// ---------- 支付 ----------
+/** 对外支付方式：只有 alipay / wxpay 两个 */
+export interface PayMethod {
+  /** alipay | wxpay */
+  code: string;
+  name: string;
+  icon: string;
+  color: string;
+  /** 实际通道：alipay / wxpay / epay */
+  provider: string;
+  scene: string;
+  /** 通道展示名，如「易支付 · 跳转支付」 */
+  providerText: string;
+}
+
+export interface PayOrderBrief {
+  order_no: string;
+  pay_status: number;
+  pay_amount: number;
+  pay_method: string | null;
+  pay_time: string | null;
+}
+
+/** 发起支付的返回（pay_type 决定前端如何渲染） */
+export interface PayCreateResult {
+  ok: boolean;
+  method: string;
+  channel: string;
+  scene: string;
+  provider: string;
+  /** redirect=跳转 | qrcode=展示二维码 | jsapi=调起微信 | app=原生App | paid_sync=已同步支付 | html */
+  pay_type: 'redirect' | 'qrcode' | 'jsapi' | 'app' | 'paid_sync' | 'html';
+  pay_url?: string;
+  qr_content?: string;
+  jsapi_params?: Record<string, any>;
+  app_params?: Record<string, any>;
+  html?: string;
+  transaction_id?: string;
+}
+
+export function payMethods(orderNo: string, env?: string) {
+  return http.get<
+    never,
+    HttpResponse<{ env: string; methods: PayMethod[]; order: PayOrderBrief | null }>
+  >('/h5/pay/methods', { params: { orderNo, env } });
+}
+
+export function payCreate(orderNo: string, method: string, env?: string, extra?: Record<string, any>) {
+  return http.post<never, HttpResponse<PayCreateResult>>('/h5/pay/create', {
+    orderNo,
+    method,
+    env,
+    ...(extra ?? {}),
+  });
+}
+
+export function payStatus(orderNo: string) {
+  return http.get<
+    never,
+    HttpResponse<{
+      order_no: string; pay_status: number; pay_text: string; pay_amount: number;
+      pay_method: string; pay_time: string | null; status: number; paid: boolean;
+    }>
+  >('/h5/pay/status', { params: { orderNo } });
+}
+
+export function queryOrders(phone: string) {
+  return http.get<never, HttpResponse<{ list: any[] }>>('/h5/order/query', { params: { phone } });
+}
+
+export function orderProgress(orderNo: string, phone: string) {
+  return http.get<never, HttpResponse<{ order: any; events: any[] }>>('/h5/order/progress', {
+    params: { orderNo, phone },
+  });
+}
+
+export const OPERATOR_LIST = [
+  { code: 'mobile', name: '移动', color: '#2f7ce0' },
+  { code: 'unicom', name: '联通', color: '#e04a3f' },
+  { code: 'telecom', name: '电信', color: '#0f8f7d' },
+  { code: 'broadcast', name: '广电', color: '#e08a2f' },
+];
+
+export const OPERATOR_LABEL: Record<string, string> = {
+  mobile: '移动',
+  unicom: '联通',
+  telecom: '电信',
+  broadcast: '广电',
+};
+
+export const OPERATOR_COLOR: Record<string, string> = {
+  mobile: '#2f7ce0',
+  unicom: '#e04a3f',
+  telecom: '#0f8f7d',
+  broadcast: '#e08a2f',
+};
+
+
+// ---------- 分享海报 ----------
+export interface PosterBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ShareConfig {
+  base: string;
+  shop_name: string;
+  owner_name: string;
+  owner_code: string;
+  channels: Array<{ id: number; code: string; name: string }>;
+  poster: {
+    shop_bg: string;
+    product_bg: string;
+    shop_qr: PosterBox;
+    product_qr: PosterBox;
+    product_img: PosterBox;
+  };
+}
+
+/** 海报配置（底图 + 二维码位置 + 可选渠道） */
+export function getShareConfig(shopCode?: string) {
+  return http
+    .get<never, HttpResponse<ShareConfig>>('/h5/share/config', {
+      params: shopCode ? { u: shopCode } : undefined,
+    })
+    .then((r) => r.data);
+}
+
+/** 产品海报数据 */
+export function getShareProduct(id: number | string) {
+  return http.get<never, HttpResponse<{
+    id: number;
+    title: string;
+    cover_img: string;
+    monthly_fee: string | null;
+    product_type: string;
+  }>>('/h5/share/product', { params: { id } }).then((r) => r.data);
+}

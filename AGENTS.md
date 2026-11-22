@@ -1,0 +1,978 @@
+# ownka.com 项目硬规则
+
+> **项目状态：设计进行中（从 0 开始）。** 本文件记录已确定的环境与技术栈约束。未列入「已确定」的内容一律视为待定，不得擅自假定。
+
+## 一、环境（不得偏离）
+
+| 项 | 规定 |
+|---|---|
+| PHP | **8.5**，所有 PHP 文件 `declare(strict_types=1);` |
+| MySQL | **8.0**，InnoDB，`utf8mb4` |
+| 架构 | **前后端分离**：后端只输出 JSON API，不渲染页面；管理端与 C 端均为 SPA |
+| 本地服务 | EServer（macOS），项目路径 `/Applications/EServer/www/ownka.com` |
+| 编码/时区 | 全链路 UTF-8；PHP 时区 `Asia/Shanghai` |
+
+## 二、后端（已定：ThinkPHP 8）
+
+1. 框架 **ThinkPHP 8**（纯 API 模式），全项目唯一，禁止混用其他框架。
+2. 数据库操作只用 PDO 预处理/ORM 参数绑定，禁止 SQL 字符串拼接。
+3. 依赖用 Composer 管理；鼓励 PHP 8.x/8.5 现代特性，禁止 7.x 以下废弃写法。
+4. 统一 JSON 响应信封 `{code, msg, data}`；回调类端点按上游约定应答（如卡业联盟须返回字符串 `OK`）。
+5. API URL 约定：应用前缀 `/admin` `/h5` `/callback`，控制器+操作全小写 URL 中操作名用**驼峰**（如 `/admin/product/importList`、`/admin/channel/test`）；列表类一律 `list`/分页参数 `page`/`pageSize`。
+
+## 三、前端（已定）
+
+1. **管理端**：基于字节官方 **arco-design-pro-vue** 脚手架改造，不从零重搭：
+   - 保留其目录约定与布局/菜单体系；可裁剪 mock、i18n、示例页面；
+   - 禁止引入第二套 UI 组件库；
+   - 技术栈跟随脚手架原栈（Vue 3 + Vite）。
+2. **C 端下单 H5**：**Vue 3 + Vant 4**，移动端优先。
+3. HTTP 请求统一走封装的请求实例（拦截器统一处理 token 与错误）。
+4. 构建产物输出到后端 `public/` 下（如 `public/admin/`、`public/h5/`），由同一站点托管；开发期用 Vite proxy 转发 API。
+
+## 四、上游渠道接入硬规则
+
+第一个上游为**卡业联盟**（gantanhao.com），接口整理见 `docs/upstream/README.md`。因需支持多上游：
+
+1. **渠道适配器模式**：统一渠道接口（查产品/规格/选号/提单/查单/重传照片/回调处理），新上游只写新适配器，不改动业务层。
+2. **回调端点幂等**：先落库再处理，处理完按渠道约定应答；回调丢失靠定时查单对账兜底（卡业联盟 selectOrder 批量 ≤50/次）。
+3. **上游订单号由我方生成且不可复用**：重推上游必须生成新单号，本地保存推送版本记录。
+4. **照片外链**：用户上传照片转存到我方服务器，以不可猜测的随机 URL 提供给上游；不得透传用户原始链接。
+5. **渠道凭证隔离**：api_key/backURL 等按渠道配置存储，适配器不得硬编码。
+   - **一个适配器可配多个账户**：`channels` 表一行 = 一个上游账户，`code` 仅为适配器标识（非唯一），回调用 `callback_token`（每账户唯一，24 位十六进制）区分
+   - **凭证按适配器 schema 存 `channels.credentials` JSON**：适配器实现 `credentialsSchema()` 声明自己需要哪些字段（key/label/type/required/secret/default/hint），后台表单按 schema **动态渲染**，需要几个参数就填几个。新增上游只声明 schema，不改前端
+   - 必填校验用 `ChannelManager::validateCredentials()`，键过滤用 `normalizeCredentials()`；`secret:true` 的字段脱敏展示、编辑留空表示不修改
+   - `backURL` 是**接入时提交给上游、由上游据此开通提单权限并签发 api_key** 的地址，不是推送参数；每个账户一个独立地址，格式 `/callback/channel/{callback_token}/order`
+   - 回调处理：`makeByToken()` 定位账户 → 适配器用自己的 api_key 校验 → `applyUpstreamState` 再做**账户隔离校验**（回调账户必须等于订单所属账户，否则记 `callback_reject` 事件并忽略）
+   - 产品导入去重按「渠道账户 + 产品编码」隔离；商品上下架回调也只更新本账户下的产品
+6. **限频遵守上游限制**（卡业联盟：规格与重传照片接口 10 次/分钟）。
+
+## 五、设计文档（已定稿，开发以此为准）
+
+- `docs/design/架构方案-v1.md` — 总体架构、订单/产品/渠道模型
+- `docs/design/数据表设计.md` — 9 张表定稿与关键决策（身份证加密、状态机、推送版本、照片 JSON、可发地区、风控）
+- `docs/design/部署说明.md` — URL 规划、构建部署、crontab、上游接入清单
+- `docs/upstream/README.md` — 卡业联盟接口整理（渠道适配器 `kaye`）
+- `docs/upstream/广梦云V2.md` — 广梦云 V2.0 号卡接口整理（渠道适配器 `guangmeng`）
+- `docs/pay/README.md` — 支付通道接入说明（两入口×多通道路由、三通道签名、退款、回调约定）
+- `docs/upstream/新渠道待接入.md` — 号易/敢探号/172 平台的接入状态与差异笔记
+- 建表脚本：`install/ownka.sql`（含初始管理员 admin/admin123）
+
+**品牌与展示可配置原则**：系统名称、logo、客服方式等一切对用户可见的文案与素材，一律存 `settings` 表后台配置，前后端代码不硬编码；新增展示项先进 settings 再进代码。
+
+## 六、URL 与构建约定（已落地）
+
+- C 端 H5 挂站点根路径 `/`（产物 `public/site/` + `public/index.html`）；管理端挂 `/manage/`（产物 `public/manage/`）；后端 API 前缀 `/admin/` `/h5/` `/callback/`；图片资源 `/storage/`
+- SPA history 路由 fallback 由后端全局中间件 `AdminSpa` 处理：页面路由返回对应 index.html，**带扩展名的缺失资源返回 404**（防止 404 JS 被伪装成 HTML）
+- 管理端 vue-router history base 必须与 vite base 一致（`/manage/`）
+
+## 七点五、管理端页面规范（必须遵守，对齐 arco-design-pro-vue）
+
+新写/改动管理端页面一律使用脚手架原生模式，禁止自创布局：
+
+```vue
+<template>
+  <div class="container">
+    <Breadcrumb :items="['menu.xxx', 'menu.xxx.yyy']" />
+    <a-card class="general-card" title="页面名">
+      <a-row class="toolbar" align="center">
+        <a-col :span="16"><!-- 筛选/搜索，左 --></a-col>
+        <a-col :span="8" class="toolbar-right"><!-- 主操作按钮，右 --></a-col>
+      </a-row>
+      <a-table ... />
+    </a-card>
+  </div>
+</template>
+<style scoped lang="less">
+.container { padding: 0 20px 20px 20px; }
+.toolbar { margin-bottom: 16px; }
+.toolbar-right { display: flex; align-items: center; justify-content: end; }
+</style>
+```
+
+- `Breadcrumb` 是全局注册组件（items 传菜单 locale key），**每个页面顶部必须有**
+- 卡片标题用 `title` 属性；工具栏放卡片体内（`margin-bottom: 16px`），**不塞 title/#extra 槽**
+- 区块间距统一 16px（`a-row :gutter="16"`）；界面文案中文直写，不引 i18n key（面包屑除外）
+
+## 六点五、全系统走查记录（v58）
+
+### 修复的真实 bug
+
+| # | 问题 | 根因 | 修复 |
+|---|---|---|---|
+| 1 | 订单详情「资费/流量/通话」显示 `-` | `product_snapshot` 只存 10 个字段，缺价格/佣金类 | 补 `sale_price`/`commission`/`rebate_type`，共 13 字段 |
+| 2 | 渠道停用后仍可下单，产生异常单 | 下单不校验渠道状态 | `createFromH5` 校验渠道存在且 `status=1`，否则 422 拦截 |
+| 3 | 产品标了上游但没绑渠道也能下单 | 只判 `source_type==2` 没判 `channel_id` | 缺渠道直接拒绝，避免静默变异常单 |
+| 4 | `channel_id` 可能写入 `0` 而非 `NULL` | `source_type == 2 ? (int)$channel_id : null` 未判空 | 改为显式判 `!empty($channel_id)` |
+
+### 走查覆盖范围（每次大改后应重跑）
+
+**接口层**：管理端 15 个 GET（stats/order/product/channel/blacklist/log×3/setting×2/login）+ C 端 7 个 + 3 类回调
+**写操作**：产品上下架、渠道启停、订单备注/编辑、黑名单开关、产品保存、设置保存
+**边界**：不存在的 id（404）、无 token（401）、错误 token（401）、删有引用的渠道/产品（422）、分页越界、超大 pageSize
+**前端**：7 个页面渲染（contentLen > 200、无 not found、无横向滚动）、订单详情 5 Tab、产品编辑 6 Tab、渠道编辑弹窗
+
+## 七、踩坑记录（必须遵守）
+
+1. TP8 `.env` 扁平键**必须大写且写在所有 `[section]` 之前**，否则键名被加 section 前缀。
+2. `china-division` 浏览器端只能 `import from 'china-division/dist/*.json'`；主入口是 Node CJS（`__dirname`），直接 import 运行时崩溃。
+3. 自定义异常处理器必须先放行 `HttpResponseException`（TP8 中间件短路机制）。
+4. `php -r` 在 zsh 中的 `??` 语法易触发解析错误，复杂 PHP 单行用临时脚本文件执行。
+5. Vite 构建输出目录用 `resolve(__dirname, ...)` 绝对路径，`__dirname` 基于 config 文件所在目录。
+6. **路由必须父 redirect + 子独立 path（一级菜单空白 bug 根因）**：若父路由带 `component: DEFAULT_LAYOUT` 且子路由用 `path: ''`，菜单点击时 `router.push({name: 父级name})` 会**只匹配父路由**（layout），子页面组件永不挂载 → 内容区只剩 `<!---->` 空白。正确写法：
+   ```ts
+   { path: '/orders', name: 'orders', component: DEFAULT_LAYOUT, redirect: '/orders/list',
+     meta: { hideChildrenInMenu: true, ... },
+     children: [{ path: 'list', name: 'OrderList', component: () => import(...),
+                  meta: { hideInMenu: true, activeMenu: 'orders' } }] }
+   ```
+   即：父级必须有 `redirect` 指向子级真实 path，子级必须 `hideInMenu: true`（不进菜单）且用 `activeMenu` 指回父级保证高亮。
+7. 排查 SPA 白屏先看 `document.querySelector('.arco-layout-content').innerHTML.length`：若只有约 7 字符（`<!---->`）说明组件未挂载（路由问题），若报 chunk 404 才是构建产物问题——两者根因完全不同。
+8. 构建产物目录**不要用 `emptyOutDir: true` 清空**（旧版本 SPA 内导航会 404）；配置为 `false` 并定期清理过期 chunk。
+9. **`page-layout.vue` 禁止使用 `<transition mode="out-in">`**：它与 keep-alive + v-if/v-else 共存时，路由切换会卡在第一个渲染的组件上（URL 与路由名都变了但 DOM 不变，表现为「点菜单页面不切换」）。管理端页面切换不需要动画，直接渲染。
+10. 页面路由若不需要缓存，在子路由 `meta` 加 `ignoreCache: true`（否则 keep-alive 的 `include` 未包含该组件名时，组件既不渲染也不缓存）。
+11. **TP8 的 Query 对象有状态**：`$q = Db::name('x')` 后连续调 `where()` 会累积条件。多次独立查询必须每次重新 `Db::name()`，否则后续查询永不命中（黑名单多类型校验踩过此坑）。
+
+## 八、待定（明确前不得假定）
+
+- 是否使用 Redis / 队列（当前默认：MySQL + ThinkPHP 命令行定时任务）
+- 管理端 RBAC、C 端账号体系（表结构已留扩展点）
+- 短信验证码通道（need_sms_code 字段与产品开关已就绪，V1 未接通道，C 端暂不渲染验证码输入）
+- 站点实际运行 PHP 版本（本机 CLI 为 8.2.28，EServer 有 php-8.5 可切；代码按 PHP 8.x 兼容写法）
+
+## 九、管理端视觉规范补充（设计令牌层）
+
+全局样式 `src/assets/style/design-tokens.less`（由 `global.less` 顶部 `@import`）统一管理：
+
+- **卡片**：圆角 8px、边框 `--color-border-1`、阴影 `0 1px 3px rgba(0,0,0,.04)`、header 16px 20px
+- **表格**：表头 `--color-fill-1` 背景 + 13px、行 hover 高亮、单元格 13px
+- **查询区**：统一类名 `page-query`（表单）+ `page-query-actions`（按钮组，`align-items:flex-end` 与输入框底边对齐）
+- **单元格文本**：`cell-main` / `cell-sub` / `cell-mono` / `cell-price`
+- **工具类**：`.container`（20px 内边距）、`.mt8/.mt16/.mb8/.mb12/.mb16`
+- **圆角变量**：`body { --border-radius-small: 4px; --border-radius-medium: 8px; }`（CSS 变量能穿透 scoped，改 Arco 组件圆角必须用这种方式）
+- **表格列宽铁律**：所有列 `:width` 之和必须 ≤ 容器宽度（1440 屏约 1100px），否则表格会横向溢出并把内容压扁；次要列（来源/销量/创建时间）能砍就砍，操作列不超过 200px
+
+## 十、视觉精修规则（v13-v17 实证经验）
+
+### 允许改的（安全区）
+- **组件内 scoped 样式**：`<style scoped>` 只影响当前页面，改坏了不波及全局
+- **CSS 变量**：`body { --border-radius-medium: 8px }` 可穿透 scoped 影响 Arco 组件，是最稳的全局微调方式
+- **自定义 div 的类**：欢迎条、KPI 卡、单元格文本等自建元素
+- **表格列宽 / 单元格内容结构**
+
+### 禁止改的（危险区，已验证会破坏布局）
+- **`.arco-*` 内部结构元素的 `background` / `display` / `position`**
+  实测教训：覆盖 `.arco-menu-item` 背景会导致菜单文字渲染异常、覆盖 `.layout-sider` 相关链路会让侧栏整体消失。
+- 全局修改 `.arco-card` 的 `padding`/`border-radius` 之外的结构性属性
+
+### 表格单元格规范
+- 双行单元格：主文本 `cell-title`（19px 行高） + 次文本 `cell-sub`（17px 行高，`--color-text-3`）
+- 金额统一 `price` 类：`rgb(var(--red-6))` + `font-weight:500` + `white-space:nowrap`
+- 订单号等长串：`cell-mono` + `nowrap`（否则会断行成两截）
+- 无图片时用 `.cover-placeholder`（42×42 灰底 + 图标）占位，保证行高一致
+
+### 视觉基调（当前生效）
+- 欢迎条：深蓝灰渐变 `linear-gradient(105deg, #2f3d5c, #3d5177)`
+- 卡片：圆角 8px、阴影 `0 1px 3px rgba(0,0,0,.04)`
+- 表格：表头 `--color-fill-1`、行 padding 10px、hover 高亮
+- KPI：图标 42px/圆角 10px、数值 27px/字距 -0.3px
+
+## 十一、列表页范式（严格对齐 arco-design-pro 官方 search-table）
+
+**权威参照：** `https://github.com/arco-design/arco-design-pro-vue` → `arco-design-pro-vite/src/views/list/search-table/index.vue`
+本地参照副本：`/tmp/arcopro/arco-design-pro-vite/src/views/list/search-table/index.vue`
+
+### 查询区结构（必须照抄此结构，禁止自创）
+```vue
+<a-row>
+  <a-col :flex="1">
+    <a-form :model="formModel"
+            :label-col-props="{ span: 6 }"
+            :wrapper-col-props="{ span: 18 }"
+            label-align="left">
+      <a-row :gutter="16">
+        <a-col :span="8">
+          <a-form-item field="xxx" label="XXX"><a-input /></a-form-item>
+        </a-col>
+        <!-- 每行 3 个筛选项，span=8 -->
+      </a-row>
+    </a-form>
+  </a-col>
+  <a-divider style="height: 84px" direction="vertical" />
+  <a-col :flex="'86px'" style="text-align: right">
+    <a-space direction="vertical" :size="18">
+      <a-button type="primary">查询</a-button>
+      <a-button>重置</a-button>
+    </a-space>
+  </a-col>
+</a-row>
+<a-divider style="margin-top: 0" />
+```
+
+要点：
+- `<a-row>` **不能加 `:wrap="false"`**（会挤出屏幕），靠 `a-col :flex="1"` 自动分配
+- 按钮列固定 `:flex="'86px'"`，竖排 `a-space direction="vertical" :size="18"`
+- 分隔线 `height: 84px` 是要点，视觉对齐两行表单
+
+### 工具栏行（divider 下方）
+```vue
+<a-row style="margin-bottom: 16px">
+  <a-col :span="12">
+    <a-space><a-button type="primary">新建</a-button>...</a-space>
+  </a-col>
+  <a-col :span="12" style="display: flex; align-items: center; justify-content: end">
+    <a-button>导出</a-button>
+    <a-tooltip content="刷新"><div class="action-icon"><icon-refresh :size="18"/></div></a-tooltip>
+  </a-col>
+</a-row>
+```
+- 图标工具栏 `.action-icon`（`display:flex; margin-left:12px; cursor:pointer; hover 变蓝`）
+- **不要在工具栏放密度/列设置下拉**——本项目实测会被右边界裁剪
+
+### 表格
+- `:bordered="false"` + `:size="tableSize"`（官方默认 medium）
+- 列宽总和 ≤ 容器宽度（1600 屏约 1300px），保证一屏完整展示、无横向滚动
+- 操作列 `fixed="right"`，宽度 150-180px，模式为「1-2 个 `type="text"` 按钮 + 更多下拉」
+- 高危操作（删除/取消/推送）用 `Modal.confirm` 二次确认，下拉项用 `divided` 分组、红色文字标识危险项
+
+### 复用组件
+`<QueryFilter :model="queryForm" :items="queryItems" @search @reset />`（全局注册，内部已实现上述官方结构）
+
+```ts
+const queryItems = computed(() => [
+  { field: 'keyword', label: '关键词', type: 'input', placeholder: '...' },
+  { field: 'status',  label: '状态',   type: 'select', options: [...] },
+  { field: 'dateRange', label: '时间', type: 'range' },
+]);
+```
+
+### 筛选项完整度要求（v21-v22）
+1. **禁止用 Tabs 做状态切换筛选**——状态一律用下拉筛选器（Tabs 占空间且无法与其他条件组合）。
+2. 每个列表页筛选项按下表配齐，**不要只放关键词+一两个下拉**：
+
+**订单列表（11 项）**：关键词、下单时间（区间）、主状态、推送状态、号码状态、财务状态、产品、运营商、客户姓名、推广来源、异常原因（有/无）
+
+**产品列表（13 项）**：关键词、上架状态、产品类型、运营商、结算模式、三照要求、选号要求、来源（本地/上游）、上游状态、月租下限、月租上限、佣金下限、佣金上限
+
+其他列表页：
+- 黑名单：类型、关键词、状态
+- 渠道日志：渠道、方向、接口路径、时间范围
+
+3. 新增筛选项必须**同步扩展后端接口**（`app/admin/controller/{Order,Product}.php` 的 `list` 方法），并在验收时逐个用 curl 验证筛选结果数量正确。
+
+### 筛选区布局（v23 最终版，参考极团智联 jtiot.com）
+**禁止用 label + 表单栅格**（之前的 label span=6 方案），改为 **CSS Grid 自适应 + 展开收起**：
+
+```vue
+<QueryFilter :model="queryForm" :items="queryItems" @search="load" @reset="resetQuery" />
+```
+
+组件内部实现（`src/components/query-filter/index.vue`）：
+- `display: grid` + `gridTemplateColumns: repeat(N, minmax(0,1fr))`
+- **列数由容器宽度动态计算**：`Math.floor(width / 210)`，限制 1~6 列
+  - 1600px → 6 列 / 1280px → 5 列 / 1024px → 4 列 / 768px → 3 列 / 手机 → 1 列
+- `ResizeObserver` 监听容器宽度实时重算 + `window.resize` 兜底
+- **收起态（默认）只显示第一行**（`v-show="idx < cols"`），点「展开」显示全部
+- 按钮区：查询（primary）/ 重置（灰底）/ 展开|收起（仅当筛选项 > 列数时出现），**整组靠右对齐**（`justify-content: flex-end`）
+- **展开/收起图标语义**：收起态显示 `icon-down`（下箭头=点击后向下展开），展开态显示 `icon-up`（上箭头=点击后收起）
+- 控件 placeholder 用**字段名**（如「主状态」「推送状态」），不用「全部」「请选择」
+
+### 数据列表单元格与操作列（v24 最终版）
+
+**操作列铁律：**
+1. `fixed="right"` + `align="center"`，宽度 **150-200px**
+2. **最多显示 3 个直接按钮**（详情/编辑等高频操作 + 1 个状态主操作如推送/上架），**第 4 个起全部收进「更多」下拉**
+3. **按钮样式（参考极团智联）：彩色胶囊**
+```css
+.op-btn {
+  height: 26px; padding: 0 10px; font-size: 13px; line-height: 26px;
+  color: rgb(var(--arcoblue-6)) !important;
+  background: rgba(var(--arcoblue-6), 0.09) !important;
+  border: none !important; border-radius: 4px;
+  &:hover { background: rgba(var(--arcoblue-6), 0.16) !important; }
+}
+/* 语义变体 */
+.op-green   { color: green-6 !important; background: rgba(green-6, .09) !important; }  /* 详情/查看 */
+.op-gray    { color: gray-9  !important; background: fill-2 !important; }               /* 更多/次要 */
+.op-danger-btn { color: red-6 !important; background: rgba(red-6, .09) !important; }    /* 危险 */
+```
+- 按钮组 `a-space :size="6"`，操作列宽 ≥240px（订单）/200px（产品），否则按钮被截断
+4. 危险操作（删除/取消）在下拉里用 `.op-danger` 红色，并用 `divided` 与前文分组
+5. `a-space :size="0"` + 按钮自带 padding，实现紧凑无间隙排列
+
+**单元格铁律：**
+1. `:deep(.arco-table-td) { vertical-align: middle; word-break: keep-all; padding: 12px; }`
+2. **金额、手机号、运单号、订单号必须 `white-space: nowrap`**，否则会出现 `¥125.` + `00` 这种断行
+3. 双行单元格：主文本 `.cell-title`（13px / 行高 20px / text-1）+ 次文本 `.cell-sub`（12px / 行高 17px / text-3 / margin-top 2px）
+4. **表格必须设 `:scroll="{ x: '100%' }"`** —— 否则 a-table 会按内容撑开超宽，把空白挤到右侧
+5. 列宽总和控制在容器宽度内（1600 屏约 1300px）；状态列若含多个标签（如「上架」+「上游已下架」）需 ≥130px 防截断
+
+**后端配套：** 列表接口 `field()` 必须包含前端要展示的所有字段（曾漏掉 `commission`/`rebate_type` 导致佣金列空白）。
+
+
+### 数据列完整度（v25 铁律）
+**数据列表必须尽可能展示后端所有业务字段**，不要为了"一屏放得下"砍字段。
+
+- 订单列表 **23 列**：ID / 订单号 / 上游单号 / 产品 / 客户 / 身份证 / 收货地址 / 选号 / 主状态 / 推送状态 / 号码状态 / 财务状态 / 物流 / ICCID / 激活时间 / 首充金额 / 佣金 / 推广来源 / 内部备注 / 下单 IP / 提交上游 / 完结时间 / 操作
+- 产品列表 **22 列**：ID / 产品 / 类型 / 运营商 / 月租 / 通用流量 / 定向流量 / 通话 / 合约期 / 年龄限制 / 佣金 / 来源 / 上游状态 / 办理材料 / 可发地区 / 配送方式 / 销量 / 排序 / 上架状态 / 定时下架 / 创建时间 / 操作
+- 固定列：首列关键标识 `fixed="left"`、操作列 `fixed="right"`
+- 表格 `:scroll="{ x: 2900~3200 }"` 开启横向滚动
+- 长文本列（备注/地区）用 `ellipsis + tooltip` 展示
+- **后端 `field()` 必须与前端列一一对应**，缺字段会导致整列空白（踩过 commission 的坑）
+
+### 筛选字段铁律（v26）：禁止合并关键词
+**绝对不能**把多个业务字段合并成一个「关键词」输入框（如「订单号/手机号/上游单号」）。
+
+原因：合并后无法实现多条件同时查询（找「客户A + 状态待处理 + 产品X」的订单）。
+
+**订单管理 16 个独立筛选项：**
+| 类型 | 字段 |
+|---|---|
+| 单号类（模糊） | 订单号、上游单号、客户姓名 |
+| 精确匹配 | 完整手机号、选号号码 |
+| 编号类（模糊） | ICCID、物流单号 |
+| 状态类 | 主状态、推送状态、号码状态、财务状态、异常原因 |
+| 关联类 | 产品、运营商 |
+| 来源类 | 推广来源 |
+| 时间类 | 下单时间区间 |
+
+**产品管理 15 个独立筛选项：** 产品标题、上游编码、上架状态、产品类型、运营商、结算模式、三照要求、选号要求、来源、上游状态、月租下限/上限、佣金下限/上限
+
+**后端实现要求：**
+- 每个筛选项对应独立 query 参数（`orderNo` / `channelOrderNo` / `receiverPhone` / `receiverName` / `selectNumber` / `iccid` / `expressNo` …）
+- 手机号、选号、运单号用等值匹配（`=`）；单号、姓名、ICCID 用模糊匹配（`LIKE`）
+- **所有条件用 AND 组合**，互不干扰
+- 必须实测多条件组合：`?receiverName=测试&status=2` 返回正确交集结果
+- 保留 `keyword` 参数作向后兼容（导出等场景）
+
+### 筛选区 compact 模式（v56）
+当页面**没有 `primary` 筛选项**时（如风控管理只有 3 个筛选），`QueryFilter` 自动进入 compact 模式：
+`.filter-bar` 变 `display:flex; flex-wrap:nowrap`，网格 `flex:1 1 0` 占左侧、按钮 `flex:0 0 auto` 挤右侧，
+**筛选项与查询按钮同一行**（总高 32px，省掉一整行）。
+
+关键：`flex-basis` 必须是 `0`（不是 `auto`），否则网格内容会把按钮顶到下一行；容器必须 `nowrap`。
+有 `primary` 项的页面（订单/产品）不受影响，仍是「网格区 + 常用项+按钮行」两行结构。
+
+### 筛选区布局：常用项内联（v29）
+筛选项分两级，避免按钮行左侧大片空白：
+
+```ts
+const queryItems = [
+  // 常用项 → 显示在「查询/重置」按钮行左侧
+  { field: 'orderNo', label: '订单号', type: 'input', primary: true },
+  { field: 'receiverPhone', label: '手机号', type: 'input', primary: true },
+  { field: 'status', label: '主状态', type: 'select', primary: true, options: [...] },
+  // 其余 → 上方网格区（可折叠）
+  { field: 'channelOrderNo', label: '上游单号', type: 'input' },
+  ...
+];
+```
+
+布局结构：
+```
+[网格区：非常用筛选项，自适应 1-6 列，可展开/收起]
+[操作行左：常用筛选项(primary)]        [操作行右：查询 重置 展开]
+```
+
+配置建议（每页 2-3 个 primary）：
+- 订单：订单号、手机号、主状态
+- 产品：产品标题、上架状态
+- 黑名单：关键词
+- 渠道日志：接口路径
+
+### 订单操作列（v31 最终定型）
+**固定 4 个按钮，所有订单行完全一致，不做任何状态条件隐藏：**
+
+| 按钮 | 功能 | 颜色 |
+|---|---|---|
+| 详情 | 打开详情抽屉 | 绿 |
+| 编辑 | 弹窗编辑**所有本地字段** | 蓝 |
+| 重提 | 弹窗**可选产品**重新提交上游 | 蓝(primary) |
+| 备注 | 弹窗填写内部备注 | 灰 |
+
+**禁止**：按状态 v-if 隐藏按钮（会导致每行按钮数量不一、出现空白位）；用「更多」下拉塞次级操作。
+
+**编辑弹窗支持字段（全部本地可改）：**
+收件信息（姓名/手机/身份证/省市区/详址/选号）+ 订单字段（主状态/号码状态/财务状态/物流公司/物流单号/ICCID/佣金/首充金额/推广来源/异常原因/内部备注）
+- 身份证留空表示不修改，变更时重新 AES 加密 + 重算 HMAC
+- **任意状态均可编辑**（已激活/已取消也可改本地记录）
+
+**重提逻辑：**
+- 可切换产品（下拉只列 `source_type=2` 的上游产品）
+- 切换时同步更新 `product_id` / `channel_id` / 佣金 / 结算模式 / 产品快照
+- **失败自动回滚产品切换**（避免订单被改到失败的产品上）
+- 已激活 / 已取消的订单禁止重提
+
+### completed_at 字段语义（v38 修正）
+`orders.completed_at` **不是「完结时间」，是「发货时间」**——记录订单**第一次**变为已发货的时刻，只写一次不覆盖。
+
+**写入时机（三处，均带 `empty($order['completed_at'])` 判断）：**
+1. 上游回调/对账：`ship_status >= 2` 或 `status >= 3` 时
+2. 后台人工填物流（`setExpress`）：同时置 `ship_status = 2`
+3. 后台编辑订单把发货状态改为已发货时
+
+**禁止**在「标记已激活」时写该字段（早期实现有此逻辑，已移除）。
+**前端标签**：显示为「发货时间」，不是「完结时间」。
+
+### 产品信息列（v44）
+订单列表「产品信息」列 5 行：
+| 行 | 内容 |
+|---|---|
+| 产品 | 产品名称（可点击弹窗）+ `＃产品ID`（灰色） |
+| 佣金/结算 | `¥125.00`（红）/ `月返`（灰）合并一行 |
+| 上游渠道 | 渠道名 `卡业联盟` + `（56644）`渠道产品编码；纯本地显示「本地」 |
+| 运营商 | 标签 |
+| 渠道备注 | `products.channel_note` 字段，产品编辑弹窗可填，hover 看全文 |
+
+**新增字段**：`products.channel_note VARCHAR(255)`
+**后端**：订单列表额外返回 `channelName` / `channelProductCode` / `channelNote`（JOIN products + channels）
+
+### 表头对齐（v44 关键踩坑）
+Arco 的 `.arco-table-cell` 默认带 `display: flex` + 自身对齐类，导致 `text-align: left` 无效、表头文字始终居中。
+
+**正确做法（必须三件套）**：
+```less
+:deep(.arco-table-th) {
+  padding: 0 !important;
+  .arco-table-cell,
+  .arco-table-cell-align-center,
+  .arco-table-cell-align-left {
+    display: block !important;      // 关键：干掉 flex
+    padding: 12px 16px !important;  // 与 td 内边距一致
+    text-align: left !important;
+  }
+  .arco-table-th-item-title {
+    display: inline !important;     // 关键：不能是 block + width:100%
+    width: auto !important;
+  }
+}
+```
+**表头与单元格内边距必须相同**（都是 `16px`），否则左边界对不齐。
+
+### 订单号与订单 ID（v46 定稿）
+**订单号格式：`YYMMDD` + 3 位当日序号**（超 999 自动扩为 4 位）
+- 示例：`261121001`、`261121002`、`261121999` → `2611211000`
+- 长度 9-10 位（原 16 位 `OK20261121040513` 已废弃）
+- 生成逻辑：查当日最大序号 +1，冲突重试（`OrderService::genOrderNo()`）
+- 优点：短、含日期、不暴露累计单量
+
+**订单 ID：`BIGINT AUTO_INCREMENT` 从 10000 起**（`ALTER TABLE orders AUTO_INCREMENT = 10000`）
+
+**列表显示**：订单号（等宽 13px 加粗）+ `＃10000`（灰色 ID）同一行，均可点击复制。
+
+
+### 数据库变更规则（开发阶段）
+**当前项目未上线**，数据库结构变更直接改 `install/ownka.sql` 并在本机执行，**不产出增量迁移脚本**。
+
+- 唯一建库脚本：`install/ownka.sql`（含全部表 + 初始数据，可直接 DROP/CREATE 重建）
+- 结构变更后必须验证：`mysql < install/ownka.sql` 能无错重建（用临时库验证后删除）
+- 已存在数据的表结构变更，用 `ALTER TABLE` + `UPDATE` 直接在本机执行，不写脚本文件
+- 上线后才引入版本化迁移机制
+
+## 十一又三分之一、权限体系与销售渠道（v60）
+
+### 权限模型：无角色表，按用户绑定权限点
+
+**不做角色表**。`admins.is_super` 只有「超管 / 普通用户」两态，普通用户的权限存在 `admin_permissions`（用户 ↔ 权限点多对多）。
+
+| 表/字段 | 作用 |
+|---|---|
+| `admins.is_super` | 1 = 绕过所有权限校验，防把自己锁死 |
+| `admins.token_version` | 改密/禁用/改权限时 +1，旧 Token 立即失效 |
+| `admin_permissions` | `(admin_id, permission)` 唯一，权限点如 `order.refund` |
+
+权限点字典唯一事实来源：**`app/service/Rbac.php::PERMISSIONS`**（31 项 / 9 个分组），前端勾选框由 `Rbac::groups()` 动态渲染，**加权限只改后端常量，前端零改动**。
+
+### ⚠️ 权限点同步准则（新增功能模块必读）
+
+新增任何带操作的模块时，**必须同步 4 处**，否则该模块对所有普通用户不可用或可被越权访问：
+
+1. **`app/service/Rbac.php::PERMISSIONS`** 登记权限点
+   - 命名 `模块.动作`，如 `sales.view` / `sales.write` / `sales.del`
+   - 每个模块至少三件套：`view`（进页面）、`write`（增改/启停）、`del`（删除）
+   - 高危动作（退款/删除/改支付密钥）标 `'high' => true`，前端显示红色「高危」标签
+2. **`app/middleware/AdminRbac.php::MAP`** 登记写接口
+   - 键为 pathinfo 末段（`order/refund`），值 `'order.refund'`
+   - 未登记的接口默认「仅需登录」，**新增写接口必须登记**
+   - 列表类 GET **不**放这里，改为控制器内 `Rbac::guard($request, 'xxx.view')`
+3. **前端路由 `meta.permission`** 填对应 `view` 权限点（`src/router/routes/modules/*.ts`）
+   - 拿到它，菜单自动按权限过滤、越权访问自动弹回有权限的首页
+4. **控制器内 view 校验**：`if ($deny = Rbac::guard($request, 'sales.view')) return $deny;`
+
+**验收自查**：用只有 `xxx.view` 的普通账号登录 → 菜单只显示该模块 → 手动改 URL 进别的模块被弹回 → 调用写接口返回 403。
+
+### 菜单顺序（`meta.order`）
+
+数据概览 0 / 用户管理 1 / 产品管理 2 / 订单管理 3 / 销售渠道 4 / 渠道管理 5 / 系统日志 6 / 风控管理 7 / 系统设置 8
+
+新增一级菜单时选一个未被占用的 order 值，并同步更新此表。
+
+### JWT 与 Token 失效
+
+签发 payload 增加 `tv`（= `admins.token_version`）。`AdminAuth` 每次请求**查库**校验：
+- 账号不存在 → 401；`status != 1` → 401「账号已被禁用」
+- `payload.tv !== token_version` → 401「登录状态已变更，请重新登录」
+
+以下操作必须 `token_version + 1`：改密码、重置他人密码、启用/禁用、改权限点、改超管标记。
+`Db::raw('token_version + 1')` 原子自增，不要先读后写。
+
+### 前端权限判定
+
+```ts
+const perm = usePermission();
+perm.has('order.refund')          // 按钮级 v-if
+perm.accessRouter(to)             // 路由守卫（读 meta.permission）
+```
+
+**`isSuper` / `permissions` 必须在 Pinia `state()` 里初始化**（`false` / `[]`），否则 `$patch` 写入后不响应，会出现「有权限但被判定为无权限」的假象（踩过此坑，排查花很久）。
+
+登录守卫判断「权限已加载」要用 `permissions.length > 0`，**不能用 `permissions` 的真值**（空数组是 truthy）。
+
+### 推广归因：用户店铺标识 + 销售渠道（两个独立维度，v62）
+
+**核心认知：这是两个完全独立的字段，不要互相模拟。**
+
+| 维度 | 存储 | 链接参数 | 含义 |
+|---|---|---|---|
+| 推广用户 | `admins.shop_code`（`s1`/`s2`…，一人唯一） | `?u=s1` | **谁**推广的 |
+| 销售渠道 | `sales_channels.code`（`xhs001`…） | `?c=xhs001` | 用**哪个渠道/平台**推广的 |
+
+任意组合都合法：
+
+```
+?u=s1&c=xhs001   用户 A 通过小红书渠道推广
+?u=s1            用户 A 分享默认店铺链接（无渠道）
+?c=xhs001        公共投放链接（无归属人）
+```
+
+**⚠️ 禁止**为每个用户自动创建一条 `sales_channels` 记录来当「专属链接」——那会把两个维度硬塞进一张表，污染渠道列表、让删用户变复杂、也让渠道统计失真。（v61 曾这么做，v62 已废弃）
+
+**用户店铺标识码**
+- `ShopCode::ensure($adminId)` 幂等，`Admin::save` 新建用户时调用，规则 `s{adminId}`，永不复用
+- 用户管理页「店铺链接」列显示 code + 复制按钮，链接形如 `{site_url}/site/?u=s1`
+- 用户被停用后 `?u=` 不再归因（避免离职账号继续计业绩）
+
+**销售渠道规则**
+
+| 规则 | 说明 |
+|---|---|
+| 归因方式 | **实时归因**：不缓存、不设有效期 |
+| code 格式 | `^[a-z0-9_-]{2,32}$`，创建后不可改（已印在链接里） |
+| 未匹配处理 | code 存在但渠道停用/不存在 → `source` 保留原值，`promo_channel_*` 为空 |
+| 删除限制 | 有订单引用 → 422，只能停用 |
+
+**订单落库字段（全部快照）**
+
+```
+source              ?c= 原始值（未匹配也保留，便于排查）
+promo_channel_id    销售渠道 id
+promo_channel_name  渠道名快照
+promo_user_id       ?u= 解析出的用户 id
+promo_user_name     用户名快照
+promo_user_code     店铺标识码快照
+```
+
+快照的意义：**渠道改名/换负责人/删除、用户改名，都不影响历史订单的归属与展示**。
+
+**数据范围（行级权限）** —— `app/service/DataScope.php`
+
+| 权限点 | 效果 |
+|---|---|
+| `order.view` | 订单列表**只看自己推广的**（`promo_user_id = 当前用户`） |
+| `order.view.all` | 看全系统订单（**高危**） |
+| `sales.view` | 销售渠道**只看自己的**（`owner_id = 当前用户`） |
+| `sales.view.all` | 看所有人的渠道（**高危**） |
+
+超管绕过。9 个订单单条动作（详情/推送/编辑/备注/取消/物流/退款/标记激活/重传照片）均经 `DataScope::canAccessOrder()` 校验，越权 403。
+**无 `sales.view.all` 时新建渠道的 `owner_id` 强制为当前用户**。
+
+**前端展示规范**
+- 订单列表列名「**订单来源**」，格式 `推广用户 · 销售渠道`
+- 用户蓝色（`--arcoblue-6`）、渠道橙色（`--orange-6`），**纯文字双色，不用标签**
+
+**用户独立店铺装修（v63）**
+
+每个推广员可拥有自己的 C 端店铺外观，未配置项**自动回落主系统**：
+
+| 存储 | 可覆盖项 |
+|---|---|
+| `admins.shop_config` JSON | `site_name` / `site_logo` / `site_contact` / `site_service_qr` / `h5_notice` / `h5_footer` / `h5_slogan` |
+
+- 取值逻辑在 `app/h5/controller/Config.php::index()`：先读主系统 `settings` 作基线，再用 `?u=` 用户的 `shop_config` 覆盖**非空项**
+- 空值不写入 JSON（`normalizeShopConfig()` 过滤），因此「清空某项」= 回落主系统，不需要额外开关
+- 用户停用后 `?u=` 不生效（与归因规则一致，避免离职账号继续展示）
+- 后台入口：用户管理 → 编辑 → **店铺装修**区块，每个输入框的 placeholder 显示「主系统：xxx」提示不填会用什么
+- 前端 `fetchSiteConfig(shopCode?)` 传 `u` 才拿到该用户配置；`main.ts` 启动、`ProductList`、`ProductDetail` 三处都要传
+- 首页副标题在有店主时显示「{用户名} 的店铺 · {标语}」
+
+**H5 参数透传**：`src/utils/promo.ts` 的 `withPromo(query, promo)` 必须在**每一次 router 跳转**时调用（首页 → 详情 → 下单），否则中途丢参数导致归因为空。
+
+下单落库由 `OrderService::resolvePromo($rawUser, $rawChannel)` 统一处理，不要在各控制器里手写查询。
+
+## 十一又四分之一、ApiZes 调用日志 & 数据概览（v55）
+
+### ApiZes 调用日志（`apizes_logs`）
+**每次 ApiZes 调用都写日志（成功/失败都记）**，由 `ApiZesClient::log()` 统一写入：
+- 字段：`api`(real_online/real_three/send_sms/express/balance) / `scene`(verify/order_query/setting_test) / `request`(脱敏) / `response`(原文) / `ok` / `http_code` / `cost_ms` / `points` / `error_msg` / `order_id` / `operator`
+- **请求参数必须脱敏**：手机号 `138****8888`、身份证 `1101**********0011`、姓名 `张*`、短信码 `***`
+- `SettingService::apiZes($scene, $orderId, $operator)` 传场景，便于按来源统计
+- 积分按接口定价估算：real_online=5 / real_three=14 / send_sms=4 / express=0.4
+- 查询接口 `GET /admin/log/apizes`，前端在「系统日志 → ApiZes 日志」Tab
+
+### 数据概览（`GET /admin/stats/overview`，v57 重做）
+**核心是「时间维度分层统计」**：`periods = { total, year, month, lastMonth }`，四个维度**各自独立统计**（不是累加），
+每个维度都包含 `orders/paid/pushed/shipped/active/failed/critical/pay_amount/commission` + 4 个转化率 + 客单价。
+
+- **`periodStats($start, $end)` 私有方法**统一算，传 null 表示不限（总数据），避免四份重复 SQL
+- 顶部欢迎条内嵌今日速览（今日订单含昨日环比 / 待处理 / 本月收款）
+- 「经营数据」卡片带维度切换（总数据/本年度/本月/上月），指标卡与转化链路**跟着维度变**
+  - 本月显示「较上月」环比，本年度显示「较去年」同比，其他维度显示累计说明
+- 趋势图支持「近 30 天」/「近 12 个月」切换（12 个月时叠加收款额柱状）
+- 订单状态分布 + 上游推送情况
+- 渠道表现（本月）/ 产品销量 TOP6（本月）/ 系统规模
+
+**两个必须遵守的口径**
+1. **漏斗必须逐级递进**：第 N 级包含前 N-1 级全部条件，否则出现「已激活 2 > 已发货 1」和 200% 转化率
+2. **`active` 统计必须加 `ship_status >= 2`**：即「已发货且已激活」才有意义（存在未发货先激活的脏数据）
+
+**不再展示**：支付方式分布、ApiZes 消耗（运营不关心，且与核心经营指标无关）。
+
+## 十一半、系统日志体系（v51 落地）
+
+### 两类日志，职责分离
+
+| 表 | 记什么 | 用途 |
+|---|---|---|
+| `audit_logs` | **人做了什么**（谁/何时/改了哪条数据） | 审计追责、问题回溯 |
+| `channel_logs` | **与上游的请求/响应原文** | 排查对接问题 |
+
+前端统一入口：**系统日志**页（`/manage/logs/index`），Tab 分「操作日志」「上游日志」。
+
+### audit_logs 字段
+`category`(auth/admin/order/product/channel/pay/risk/setting/system) / `action`(如 order.push) /
+`title`(中文标题) / `detail`(JSON，自动脱敏) / `admin_id`+`admin_name` / `target_type`+`target_id` /
+`order_no`(便于按单追查) / `ip` / `ua` / `level`(1信息 2警告 3错误)
+
+### 双层埋点
+1. **中间件 `AdminAudit`**（挂在 admin 应用，AdminAuth 之后）：自动记录所有 POST/PUT/DELETE，
+   跳过读操作（list/detail/export/me/check*/test）和登录（避免重复+避免记密码）
+2. **控制器手动埋点**：关键业务动作写语义化标题（`推送订单到上游成功` / `订单退款失败`），
+   由 `AuditLog::write($request, 'order.push', ...)` 写入
+
+**新增业务操作时，必须补一条手动埋点**（中间件只记「调了哪个接口」，不知道业务含义）。
+
+敏感字段（password/api_key/private_key/idcard 等）由 `AuditLog::mask()` 递归打码。
+
+### 定时任务 / 无请求上下文
+用 `AuditLog::system($action, $title, $detail, $ctx)`，`Write` 传 null 即可。
+
+---
+
+## 十二、验证 / 支付 / ApiZes（v47 落地）
+
+### 下单前置验证（产品级可选）
+`products.verify_mode`：`0` 无需 / `1` 短信验证码 / `2` 三要素核验 / `3` 两者都要。
+
+- 发送短信：`POST /h5/verify/sendSms {product_id, mobile}` → 落 `verify_records(type=1)`；同号 60s 防重、每日上限取 `sms_config.daily_limit`
+- 三要素：`POST /h5/verify/three {product_id, real_name, id_card, mobile}` → 调 ApiZes，通过返回 `verify_token`（HMAC 签发，30 分钟、绑定手机号 + 身份证前 6 后 4）
+- 下单提交带 `sms_code` / `verify_token`，`OrderService::createFromH5` 统一校验，成功后消费验证码（`used_at`）
+- **验证码明文只存 `verify_records.code`**，不写订单、不写日志
+
+### 支付（订单表内 6 字段，不建支付表）
+`pay_status`：**`0` 待支付 / `1` 已支付 / `2` 已退款 / `3` 支付失败**；免费单直接 `1` + `pay_amount=0` + `pay_method='free'`。
+
+**支付字段只有 5 个（v53 精简）**：`pay_status` / `pay_amount` / `pay_method` / `pay_transaction_id` / `pay_time`
+- **不存「商户单号」**：提交支付时 `out_trade_no` 就是我方 `order_no`（三通道一致），单独存一份纯冗余 → `pay_trade_no` 列已删除
+- `pay_transaction_id` = **支付平台交易号**（支付宝 `trade_no` / 微信 `transaction_id` / 易支付 `trade_no`），用于对账与退款
+- 订单列表/详情显示为「**支付单号**」，可复制；筛选参数 `payTxnId`（模糊）
+
+**模型：支付方式 → 网关 + 通道凭证（v50 定稿）**，详见 `docs/pay/README.md`
+
+只有两处配置，互不重复：
+1. `pay_config.gateways = { alipay: ''|'alipay'|'epay', wxpay: ''|'wxpay'|'epay' }` —— 每个入口三选一（关闭/官方/易支付）
+2. `pay_config.{alipay|wxpay}.methods` —— **仅官方通道**需要勾选可用能力；`epay` 无此字段
+3. 通道 `enabled` 由 gateways **反推**，不再接受前端传值（避免两处开关打架）
+
+运行时（`PayCapabilities::resolve`）：
+- 官方通道：取「已勾选能力 ∩ 环境优先级」第一个
+  `pc → page→native→wap` / `mobile → wap→h5→native` / `wechat → jsapi→h5→wap` / `app → app→wap`
+  → **电脑下单优先电脑网站支付，手机优先手机网站，没勾选回退到剩下的**
+- 易支付：固定 `method=web` + `device=pc|mobile|wechat`，**上游按设备返回 pay_type**（jump/qrcode/jsapi/html），前端按 pay_type 渲染，后台零配置
+
+禁止：让运营配置易支付的 `jump/qrcode/jsapi` 能力（上游会自动判），或再引入 routes 之类的第二套绑定。
+- 能力勾选存 `pay_config.{channel}.methods = {scene: bool}`，后台 checkbox；`PayCapabilities::CHANNEL_METHODS` 是唯一事实来源
+- 支付宝能力：`wap`(手机网站) / `page`(电脑网站) / `native`(当面付扫码) / `jsapi`(当面付条码) / `app`
+- 微信能力：`native` / `h5` / `jsapi` / `app`，**支持 V2(MD5+XML) 与 V3(SHA256-RSA2048+JSON)**
+- 易支付能力：`jump` / `qrcode` / `jsapi`，**支持 V1(MD5) 与 V2(RSA)**（V2 走 `/api/pay/create`，返回 `pay_type`+`pay_info`）
+- C 端按运行环境自动排序能力：`wechat`→jsapi,h5,wap / `mobile`→h5,wap / `pc`→native,page（`GET /h5/pay/methods?env=`）
+
+**签名要点（易错）**
+- 易支付 V1/V2、支付宝：待签串都要求 key **ASCII 升序**（`ksort(SORT_STRING|SORT_FLAG_CASE)`）
+- 易支付 V2 = SHA256withRSA（商户私钥签、平台公钥验），带 `timestamp`
+- 微信 V3 = `method\nurl\ntimestamp\nnonce\nbody\n` 的 SHA256-RSA2048；回调 `resource` 用 APIv3 密钥 **AES-256-GCM** 解密（密文尾部 16 字节是 tag）
+- 支付宝验签要额外剔除 `sign_type`，值不做 URL 编码
+
+**回调与流转**
+- 端点：`/callback/pay/{epayNotify|alipayNotify|wxpayNotify}`，微信同一端点自动识别 V2 XML / V3 JSON
+- 顺序：**验签 → 幂等标记 → 推上游**；金额必须与 `orders.pay_amount` 严格相等（±0.01）
+- 应答按通道：易支付/支付宝 `success`；微信 V2 XML `SUCCESS`；微信 V3 `{"code":"SUCCESS"}`
+- **支付成功后才推上游**：`PayService::markPaid()` → `OrderService::pushToChannel()`；失败置 `status=5` 交人工重推
+- **免费单（`sale_price=0`）等价已支付**：`/h5/order/submit` 落库后立即 `OrderService::autoPushAfterPaid()`
+
+**退款（v48 新增）**
+- `POST /admin/order/refund {id, amount?, reason?}`，`amount` 留空 = 全额
+- 订单列表「支付信息 → 支付金额」后出现「退款」按钮（仅 `pay_status=1` 且金额 > 0）
+- 通道实现：易支付 V2 `/api/pay/refund`、V1 `api.php?act=refund`；支付宝 `alipay.trade.refund`；微信 V3 `/v3/refund/domestic/refunds`、V2 `/secapi/pay/refund`（**需双向证书**）
+- 全额退款 → `pay_status=2`；部分退款保持 `1`，都记 `refund` 事件；失败记 `refund_fail`
+
+**品牌配置生效（v48/v49）**
+- `GET /admin/setting/brand`（免登录）返回 `site_name` / `site_logo` / `site_url` / `h5_footer`
+- 管理端 `useBrandStore`（`store/modules/brand`）供 navbar / footer / **登录页** 使用，**代码里不硬编码品牌名**
+- **brand store 必须用原生 `fetch`，不能用 axios**：品牌接口免登录，走 axios 会被响应拦截器当成 401 弹「登录失效」，登录页尤其明显
+- 设置页保存「基础信息」后调 `brandStore.setBrand()` 即时同步
+
+**页面骨架（v49）**
+- 渠道管理 / 系统设置页的 `a-card` **不带 title**（已有面包屑，card header 纯多余）
+- 系统设置用「区块式布局」：每个功能分组一个 `.setting-section`（白底 + 边框 + 圆角 8px），
+  内部 `<header class="section-head">` 放标题与说明，**不再用 `a-divider` 分区**
+- 设置页内容区 `.pane-wrap` 限宽 1240px，避免右侧大片留白
+
+**产品表单（v53 修正）**
+- **基础信息里新增「来源与上游」区块**：`上游渠道`（下拉已启用渠道，可清空表示纯本地）+ `上游产品编码`
+  - 选了渠道必须填编码（后端 422 拦截），存 `source_type=2`
+  - 清空渠道 → `channel_id=null` + `source_type=1`（纯本地，不推上游）
+- **删除「短信验证码」重复开关**：`verify_mode=1/3` 已表达短信验证，`need_sms_code` 仅作为上游原始标记保留在库内
+  - 导入时按 `need_sms_code` **自动推导** `verify_mode=1`，避免上游要求了却不生效
+
+**产品表单（v50）**
+- **佣金（`upstream_commission`）可编辑**：导入时是上游快照，运营可按实际结算调整（后端 `fieldMap` 已加 `dec2`）
+- **已移除「详情轮播图」（`detail_images`）**：详情图文（富文本）已包含所有详情图，避免语义重复
+- **6 个独立 Tab**（每个富文本单独一页，给足编辑空间）：
+  基础信息 / 套餐与价格 / 办理要求 / **封面图** / **激活与首充** / **详情图文**
+- 抽屉底部用 `<template #footer>`（**不要用 `position:absolute` 的 div**，会盖住编辑器）
+- 富文本高度：激活/首充 260px、详情图文 420px；正文区内部滚动（`.w-e-text-container` 固定高度 `overflow-y:auto`）
+
+**修改密码（v51）**
+- `POST /admin/login/changePassword {old_password, new_password, confirm_password}`
+- 校验：原密码正确、两次一致、≥8 位、含字母+数字、不等于原密码
+- 入口：navbar 右上角用户菜单 → 修改密码；成功后强制重新登录
+- **登录/改密走控制器手动埋点，必须从 `AdminAudit::SKIP_ACTIONS` 排除**，否则一条操作记两遍
+
+**左侧菜单顺序（v51 定稿）**
+数据概览 → 产品管理 → 订单管理 → 渠道管理 → 系统日志 → 风控管理 → 系统设置
+（由各 `routes/modules/*.ts` 的 `meta.order` 控制：0/1/2/3/4/5/6）
+
+**订单详情抽屉（v52 重构）**
+- 宽度 860px，5 个 Tab 分模块：**客户信息 / 产品与上游 / 支付信息 / 履约与物流 / 备注与时间线**
+- 抽屉标题栏内嵌订单号 + 状态标签；Tab 上方一条 4 宫格 KPI（推送状态/支付/佣金/推送次数）
+- 每个 Tab 用 `a-descriptions bordered` 展示，不再把所有字段堆一页
+- 操作按钮（推送/填物流/标记激活/重传照片/取消/拉黑）固定在 Tab 下方，不随内容滚动
+- Tab 内容区 `max-height: calc(100vh - 320px)` + 内部滚动
+- 详情接口需额外返回 `channelName` / `channelProductCode` / `channelNote` / `rebateText`
+
+**列表状态开关（v54）**
+- 渠道管理 / 风控管理：状态列直接用 `a-switch`，点击即启用/停用，无需进编辑弹窗
+- 渠道用专用接口 `POST /admin/channel/status {id, status}`（不走 save，避免凭证校验）
+- 黑名单复用 `POST /admin/blacklist/toggle {id, status}`
+- 开关列标题统一为「启用」「生效」，旁边保留状态标签（拦截中/已解除等）便于快速识别
+- 操作列按钮统一为**彩色胶囊**（`.op-btn` + `op-gray` / `op-danger-btn`），与订单/产品页一致
+
+**渠道管理页（v52 重构）**
+- 顶部 6 张统计卡：渠道账户 / 已启用 / 已停用 / **凭证待补全** / 关联产品 / 关联订单
+- 工具栏：账户名搜索 + 适配器筛选 + 状态筛选（前端过滤，数据量小）
+- 表格列：渠道/账户（适配器彩色标签）→ 对接凭证（**已配置/待补全** + 2/2 计数 + 前 2 项摘要 + 「查看全部」）→ 回调地址（可复制）→ 产品/订单数 → **最近调用**（时间 + 出站/回调 + 近 7 天次数）→ 状态 → 操作（彩色胶囊按钮）
+- 后端 `list` 额外返回 `adapter_name` / `credentials_ready` / `order_count` / `last_call_at` / `last_call_direction` / `calls_7d` + `stats` 汇总
+- **Collection 没有 `sum()`**：统计要 `toArray()` 后 foreach 累加
+
+**订单列表（v50）**
+- 列顺序：订单信息 → 产品信息 → 客户信息 → 生产信息 → **履约状态 → 支付信息** → 备注信息 → 操作
+- `.cell-row > :last-child` **禁止 `text-overflow: ellipsis`**（会把支付时间截成 `2026-11-21 22:2...`）；
+  只有 `.cell-row.is-note`（内部备注/异常原因）才允许省略
+
+**支付配置（v50 修正）**
+- 通道凭证**永远可编辑**，不因「支付方式选关闭」而 disabled 或置灰 —— 运营可以先存凭证、后启用
+- 必填校验只在通道被使用时触发（后端 `normalizePayConfig` 里 `if ($row['enabled'])`），未使用通道凭证留空可正常保存
+
+**前端渲染的 `pay_type`**：`redirect` 跳转 / `qrcode` 画二维码 / `jsapi` 调起微信 / `app` 原生 SDK / `paid_sync` 条码已同步成功 / `html` 渲染 HTML
+- H5 支付页用 `qrcode` 库自绘 canvas（Vant 4 核心不含 Qrcode 组件）
+
+### ApiZes（后台可视化配置）
+「系统设置 → 接口服务」：`apizes_config{enabled, base_url, uid, secret_key, sign_type, timeout}` + `sms_config` + `kaye_default.back_url`。
+
+- 签名：`ksort(SORT_STRING|SORT_FLAG_CASE)` → `json_encode` → `hash_hmac('sha256', ..., secret_key)` → 头 `X-Signature`
+- 后台「测试连接」调免费余额接口，不扣积分
+- 订单页按钮：生产号码后「查询」→ `/admin/order/checkOnline`；物流单号后「查询」→ `/admin/order/checkExpress`
+- 未启用/未配置时统一抛「ApiZes 接口未启用，请在「系统设置」中配置」
+
+### C 端页面（v59 重构：参考卡业/极团/号易后重设计，不照抄）
+**路由（history，base `/site/`，直接访问 `/site/order/3` 而非 `/#/order/3`）**
+`/` 店铺首页 → `/product/:id` 详情 → `/order/:id` 下单 → `/pay/:orderNo` 支付 → `/result/:orderNo` 结果；`/guide` 办理须知、`/query` 订单查询
+
+**视觉基调（统一，勿再混用旧 Vant 红 `#ee0a24`）**
+- 主色 `#e8542a`（橙红），品牌深蓝 `#1d2b4a`；在 `style.css` 用 `--van-primary-color` 等一整套 Vant 变量覆盖，改一次全局生效
+- 页面底 `#f4f5f7`、卡片 `#fff` + 圆角 12px；头图用「运营商色 → 深蓝」渐变
+- 主 CTA 胶囊按钮、价格字号 18-27px，统一 `.p-cta` / `.bar-btn` 风格
+
+**店铺首页 `ProductList.vue`**
+- 品牌头图（logo/名称/`h5_slogan`）+ 在售数 + 4 项信任条
+- 四宫格服务入口：订单查询 / 办理须知 / 在线客服 / 分享店铺
+- 吸顶筛选区：**地区胶囊**（省/市两列，`localStorage` 记住选择）→ **运营商 Tab**（全部/移动/联通/电信/广电，带色点）→ **排序**（综合/最新/月租/流量）+ 搜索 → **特惠标签**（免费申领/免三照/可选号/免核验）
+- 商品卡：左侧 92×128 图像块（有封面用图；无封面用「运营商色条 + 大流量数字 + 月租」设计块，**不要拉伸原图**）+ 右侧标题/资费/标签/规格三栏/年龄合约/价格行 + 「立即办理」
+- 筛选变化必须用请求令牌（`reqId`）丢弃过期响应，否则快速切换会串数据
+
+**详情页 `ProductDetail.vue`**
+- 运营商色渐变头图：运营商/归属/免三照 chip + 标题 + 月租大字 + 四宫格规格（通用/定向/通话/已办理）
+- 分区：办理条件（6 项 icon 栅格）→ 办理流程（编号时间轴）→ 资费与说明（`van-collapse` 折叠，默认展开激活说明）→ 详情图文
+- 底部固定栏：客服 / 查单 / 价格 / 立即办理
+
+**下单页 `OrderCreate.vue`（一次滚动到底，不用分步 wizard）**
+- 顶部产品回执条（运营商色块 + 流量 + 标题 + 月租）
+- 六个分区卡片：实名信息（身份证密文显示 + 小眼睛切换）→ 收货信息（可发地区提示用绿/橙区分）→ 在线选号（**九宫格**，非 picker；输入搜索 + 刷新；按收货地自动重拉）→ 办理材料（多图上传统一行）→ 安全验证（短信/三要素）→ 费用明细
+- 底部结算条 + 《办理须知》弹层（6 条硬性说明，第 6 条透传 `forbidden_text`）
+- 所有校验集中在 `validate()` 返回字符串，提交前统一提示
+
+**关键实现坑（踩过）**
+1. `van-area` 三级联动靠 **code 前缀匹配**（省 2 位/市 4 位/区 6 位）。必须用 china-division 真实行政区划码；早期自造 `100000+idx*100` 会让所有省共用前缀 `10`，导致「四川省」下面出现「石家庄市」。
+2. 直辖市 `cities` 里的名字是「市辖区 / 县」，对用户不友好：展示时映射为省名，**提交时回填原始名**（后端 `checkRegion` 按原始名精确匹配）。
+3. van-area 选中值要按 `selectedOptions[].text` 取，字典 key 是 code。
+4. `van-uploader` 自定义触发器要 `:deep()` 收敛 `.van-uploader__wrapper` / `.van-uploader__input-wrapper` 为 block + 100% 尺寸，否则会错位换行。
+5. **上游常不返回结构化流量/月租**（`data_general`/`monthly_fee` 为 NULL）：列表、详情、下单三处必须用**同一套正则兜底**从 `subtitle` 解析，否则同一产品在三个页面显示不一致（列表 `255G`、详情 `—`）。
+6. 商品价格 > 0 → `OrderPay.vue` 轮询 `payStatus`；= 0 → 直接 `OrderResult`。
+7. 售后/进度展示用 `orderProgress`：需返回 `receiver_phone` 与 `submitted_at`（v59 补齐）。
+
+**后端配套**
+- `GET /h5/product/list` 支持 `operator` / `sort`(default|new|price|data) / `feature`(free|no_photo|select_number|no_verify) / `keyword` / `province`+`city` / `page`+`pageSize`，卡片字段与详情同源（`CARD_FIELDS`）
+- 可发地区用 `JSON_CONTAINS_PATH` + `JSON_LENGTH`/`JSON_CONTAINS` 参数化查询；`NULL` 或空对象 = 全国可发
+- `GET /h5/config` 除品牌项外返回 `product_count`（真实在售数），并支持 `h5_slogan`（后台「系统设置 → 基础信息 → 店铺标语」）
+
+
+### 号卡 / 宽带双产品形态（v64）
+
+`products.product_type`：`sim` 号卡 / `broadband` 宽带。**同一个产品表、同一套下单流程**，仅展示维度不同。
+
+**后端**
+
+| 位置 | 处理 |
+|---|---|
+| 订单快照 | `product_snapshot.product_type` 必存，历史订单缺失时回查产品表 |
+| 订单列表 | 返回 `productType` / `typeText` / `operatorText` / `productTypeText`（如 `联通/宽带`） |
+| 订单筛选 | 支持 `productType=sim|broadband` |
+| H5 列表 | `productType` 传空=全部（**不再默认只出 sim**），返回 `typeCounts` 供 Tab 角标 |
+
+**C 端展示差异**
+
+| 维度 | 号卡 | 宽带 |
+|---|---|---|
+| 卡片图像块 | `150G` + 通用流量 | `1000M` + 宽带速率 |
+| 卡片三栏 | 通用/定向/通话 | 速率/合约期/安装方式 |
+| 详情四宫格 | 通用/定向/通话/已办理 | 速率/合约期/安装方式/已办理 |
+| 办理条件 | 「选号」项 | 换成「安装方式」 |
+| 办理流程 | 快递配送 → 激活使用 | 上门安装 → 开通使用 |
+| 下单页 | 「收货信息」+ 在线选号 | 「**安装地址**」+ 无选号 |
+| 首页 | — | 一级 Tab：全部 / 号卡 N / 宽带 N |
+
+**管理端**
+
+- 订单列表产品信息列：「运营商」行改为「**产品类型**」，显示 `移动/号卡`、`联通/宽带`（运营商用其品牌色，`宽带` 用紫色底）
+- 产品表单：选宽带后「通用流量」→「宽带速率」、「配送方式」→「安装方式」、隐藏「需要选号」、「三照」→「身份证明照片」
+- 宽带速率约定存在 `data_general` 字段（如 `1000M`），`data_directional` 存附加说明（如「送IPTV」）
+
+**带宽解析**：前后端都用 `/(\d+)\s*M(?![a-zA-Z]*B)/i` 从标题/资费摘要提取（避免把 `300分钟` 误判为带宽）。
+
+### 推广链接与分享海报（v65）
+
+**入口位置：管理后台**（推广员自己的操作台）。C 端**不提供**这些入口——客户只负责浏览下单。
+
+| 入口 | 位置 | 行为 |
+|---|---|---|
+| 打开店铺 | 数据概览欢迎条 | 新窗口直达 `{site}/site/?u=自己的标识码` |
+| 推广店铺 | 数据概览欢迎条 | 弹出「链接 + 海报」同页面板 |
+| 推广 | 产品列表卡片 | 弹出该产品的「链接 + 海报」同页面板 |
+| 海报 | 用户管理「店铺链接」列 | 超管可为任意用户生成店铺海报 |
+
+**核心设计：链接与海报同页，渠道选一次**
+
+```
+┌─────────────────────────────────────────┐
+│ 销售渠道 [默认（不带渠道）▾] 切换后同步   │
+├──────────────┬──────────────────────────┤
+│              │ 推广链接 [……?u=s1&c=xx] 复制│
+│  海报画布     │                          │
+│ (底图+二维码) │ 海报 [下载] [调整位置]    │
+└──────────────┴──────────────────────────┘
+```
+
+渠道 `?c=` 由 `SharePoster` 组件内部拼接，父组件只传**基础链接（带 `?u=`）**，所以切换渠道时链接与二维码自动同步，无需两处维护。
+
+**底图与坐标**（存 `settings.poster_config`，全部 0-1 比例，换底图不用改代码）
+
+| 键 | 说明 | 默认值 |
+|---|---|---|
+| `shop_bg` | 店铺海报底图 | `/storage/poster/shop-default.png`（800×1100） |
+| `product_bg` | 产品海报底图 | `/storage/poster/product-default.png`（800×1100） |
+| `shop_qr` | 店铺海报二维码区 | `{x:0.266, y:0.348, w:0.452, h:0.318}` |
+| `product_qr` | 产品海报二维码区 | `{x:0.042, y:0.742, w:0.245, h:0.178}` |
+| `product_img` | 产品主图区 | `{x:0.05, y:0.03, w:0.9, h:0.66}` |
+
+**合成方式：前端 Canvas**（不是服务端 GD）
+- 理由：不存海报文件、不占磁盘、能实时切渠道重绘
+- 底图与产品图同源于我方 `/storage/`，**不存在 canvas 跨域污染**
+- 二维码用 `qrcode` 输出 640-720px 再缩放，保证扫码清晰
+- 产品主图 `contain` 居中绘制（不裁切、不变形）
+
+**二维码位置可视化调整**
+点「调整二维码位置」→ 画布上出现可拖拽虚线框（右下角小圆点等比缩放）→「保存位置」写入 `localStorage`（键 `poster-box-shop` / `poster-box-product`）。运营不用改代码就能对准任何新底图。
+
+**接口**
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/admin/share/config` | 底图/坐标/该用户店铺链接/该用户渠道 |
+| GET | `/admin/share/product?id=` | 产品主图 + 产品推广链接 |
+| POST | `/admin/share/savePosterConfig` | 超管保存底图与坐标（`setting.write`） |
+
+渠道列表**只返回该用户自己名下**的（海报的 `?c=` 应归到该用户，不能借别人渠道算业绩）。
+
+**用户自定义海报模板（v66）**
+
+每个用户可上传自己的底图，并框选二维码区（产品海报还能框选主图区）。
+
+| 存储 | `poster_templates` 表 |
+|---|---|
+| 归属 | `owner_id` + `type`（1=店铺 2=产品） |
+| 底图 | `bg_image` + `bg_width`/`bg_height`（上传时记录原始尺寸） |
+| 区域 | `qr_box` / `img_box`，均为 `{x,y,w,h}` **0-1 比例** |
+| 主图填充 | `fill_mode`：`contain` 完整显示 / `cover` 填满裁切 |
+| 限制 | 每人每类型最多 **5 套**；第一套自动设为默认 |
+
+**关键：坐标用比例而非像素** —— 用户上传的底图可能是 750×1000 或 1200×1600，比例存储让同一套坐标适配任意尺寸（画布尺寸 = 底图原始尺寸）。
+
+**回落链**：用户无自定义模板 → 用 `settings.poster_config` 的系统默认（`storage/poster/*-default.png`）。系统默认在模板列表中作为 `is_system:true` 的虚拟项（`id=0`），不可编辑/删除。
+
+**交互**
+- 推广面板顶部：`销售渠道` + `模板下拉` + `新建/编辑模板`
+- 模板编辑器左画布：底图上叠两个虚线框（蓝=二维码，绿=主图），可拖动移动、右下圆点等比缩放
+- 右侧数字输入框与拖动**双向联动**（百分比）
+- 新建时初始坐标**继承系统默认**（`SYS_QR`），不用从零调
+- 切换模板 → `SharePoster` 重新取 `qr_box` 并重绘；产品主图按 `fill_mode` 分别走 `cover`（clip 裁切）或 `contain`（等比留白）
+
+**接口**（控制器 `PosterTemplate`，路由 `poster_template`）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/admin/poster_template/list?type=` | 列表（首项是系统默认虚拟模板） |
+| POST | `/admin/poster_template/save` | 新建/编辑（校验 box 边界与最小尺寸） |
+| POST | `/admin/poster_template/del` | 删除（若删的是默认，自动把剩余第一套设默认） |
+| POST | `/admin/poster_template/setDefault` | 设为默认 |
+
+**踩坑记录**
+1. 产品无 `cover_img` 时海报上方空白是**正常现象**，不是 bug（先用有封面的产品验证）
+2. `canvas.toDataURL()` 在图片跨域时抛异常——同源场景不会遇到
+3. 组件 `redraw()` 必须带**绘制令牌**（`drawToken`），异步加载多张图时防止旧请求覆盖新结果
+
+### 系统设置页（4 Tab）
+`基础信息`（名称/域名/Logo/客服二维码/联系方式/公告/页脚）、`接口服务`（ApiZes + 短信 + 卡业默认回调）、`支付配置`（易支付/支付宝/微信 + 回调地址提示）、`风控规则`（频率限制）。
+
+- 「保存当前页」只提交当前 Tab，避免未填完的其他配置被覆盖
+- 数组类配置 `all()` 时与默认值 `array_replace_recursive` 深度合并，新增子键自动有默认值
+- Arco `a-upload` 自定义触发器必须放 `<template #upload-button>`，否则渲染成默认按钮

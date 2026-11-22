@@ -1,0 +1,128 @@
+<h2 id="h2--"><a name="提单接口：" class="reference-link"></a><span class="header-link octicon octicon-link"></span>提单接口：</h2><p>接口地址：<a href="https://server.gantanhao.com/api/api/submitOrder">https://server.gantanhao.com/api/api/submitOrder</a></p>
+<p>请求方式：POST</p>
+<p>请求格式：Content-Type：application/json</p>
+<p>携带参数：</p>
+<table>
+<thead>
+<tr>
+<th>参数名称</th>
+<th>案例</th>
+<th>类型</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>api_key</td>
+<td>YqxvF8kjjsfdshbLW4u91</td>
+<td>string(必传)</td>
+<td>提单密钥</td>
+</tr>
+<tr>
+<td>productNumber</td>
+<td>70093</td>
+<td>string(必传)</td>
+<td>产品编码</td>
+</tr>
+<tr>
+<td>apiOrderId</td>
+<td>85896412545786322584</td>
+<td>string(必传)</td>
+<td>订单编号（唯一）</td>
+</tr>
+<tr>
+<td>receiverName</td>
+<td>张三</td>
+<td>string(必传)</td>
+<td>收件人姓名</td>
+</tr>
+<tr>
+<td>receiverPhone</td>
+<td>13713771377</td>
+<td>string(必传)</td>
+<td>收件人手机号</td>
+</tr>
+<tr>
+<td>receiverIdCard</td>
+<td>371<strong><strong><strong><strong><strong><strong><strong>*</strong></strong></strong></strong></strong></strong></strong>919</td>
+<td>string(必传)</td>
+<td>收件人身份证号</td>
+</tr>
+<tr>
+<td>receiverProvince</td>
+<td>山东省</td>
+<td>string(必传)</td>
+<td>收件人省份</td>
+</tr>
+<tr>
+<td>receiverCity</td>
+<td>青岛市</td>
+<td>string(必传)</td>
+<td>收件人城市</td>
+</tr>
+<tr>
+<td>receiverDistrict</td>
+<td>黄岛区</td>
+<td>string(必传)</td>
+<td>收件人区/县</td>
+</tr>
+<tr>
+<td>receiverAddress</td>
+<td>嘉陵江西路501号XX小区2单元1201</td>
+<td>string(必传)</td>
+<td>收件人详细地址</td>
+</tr>
+<tr>
+<td>selectNumber</td>
+<td>158<strong><strong><strong><strong>*</strong></strong></strong></strong>014</td>
+<td>string(可选)</td>
+<td>自主选号号码</td>
+</tr>
+<tr>
+<td>idCardFront</td>
+<td><a href="https://xxx.com/123.png">https://xxx.com/123.png</a></td>
+<td>string(可选)</td>
+<td>身份证人像面 url</td>
+</tr>
+<tr>
+<td>idCardBack</td>
+<td><a href="https://xxx.com/123.png">https://xxx.com/123.png</a></td>
+<td>string(可选)</td>
+<td>身份证国徽面  url</td>
+</tr>
+<tr>
+<td>idCardHand</td>
+<td><a href="https://xxx.com/123.png">https://xxx.com/123.png</a></td>
+<td>string(可选)</td>
+<td>手持身份证照片 url</td>
+</tr>
+<tr>
+<td>fourPhotos</td>
+<td><a href="https://xxx.com/123.png">https://xxx.com/123.png</a></td>
+<td>string(可选)</td>
+<td>自定义照片 url</td>
+</tr>
+<tr>
+<td>fourPhotos</td>
+<td><a href="https://xxx.com/123.png">https://xxx.com/123.png</a></td>
+<td>string(可选)</td>
+<td>自定义照片 url</td>
+</tr>
+<tr>
+<td>productSkuId</td>
+<td>id</td>
+<td>number(可选)</td>
+<td>仅多规格产品提单需要此参数 通过接口获取</td>
+</tr>
+</tbody>
+</table>
+<pre><code class="lang-json">// 提单成功响应结果
+{
+    code:200,
+    msg:"提单成功",
+     result: {
+          orderNumber: '700102987698716273',
+          apiOrderId:'85896412545786322584',
+        }
+}
+</code></pre>

@@ -1,0 +1,133 @@
+<?php
+declare(strict_types=1);
+
+namespace app\h5\controller;
+
+use app\BaseController;
+use app\service\pay\PayService;
+use RuntimeException;
+use think\facade\Db;
+use think\Request;
+
+/**
+ * C 端：支付发起与状态查询
+ *
+ * 对外只有两种支付方式：alipay（支付宝）/ wxpay（微信）。
+ * 具体走哪个通道、哪个场景由后台「支付配置」绑定决定。
+ */
+class Pay extends BaseController
+{
+    /**
+     * GET /h5/pay/methods?orderNo=&env=
+     *
+     * @return {env, methods:[{code,name,icon,color,provider,scene,providerText}], order}
+     */
+    public function methods(Request $request)
+    {
+        $orderNo = trim((string) $request->get('orderNo', ''));
+        $env = (string) $request->get('env', '');
+        if ($env === '' || !in_array($env, ['wechat', 'mobile', 'pc', 'app'], true)) {
+            $env = $this->detectEnv((string) $request->header('user-agent', ''));
+        }
+
+        $order = $orderNo !== '' ? Db::name('orders')->where('order_no', $orderNo)
+            ->field('order_no, pay_status, pay_amount, pay_method, pay_time')->find() : null;
+
+        return json_ok([
+            'env'     => $env,
+            'methods' => PayService::availableMethods($env),
+            'order'   => $order ? [
+                'order_no'   => $order['order_no'],
+                'pay_status' => (int) $order['pay_status'],
+                'pay_amount' => (float) $order['pay_amount'],
+                'pay_method' => PayService::methodLabel((string) $order['pay_method']),
+                'pay_time'   => $order['pay_time'],
+            ] : null,
+        ]);
+    }
+
+    /**
+     * POST /h5/pay/create  {orderNo, method:"alipay", auth_code?, openid?, env?}
+     *
+     * @return {ok, pay_type, pay_url?, qr_content?, jsapi_params?, app_params?}
+     */
+    public function create(Request $request)
+    {
+        $orderNo = trim((string) $request->post('orderNo', ''));
+        $method  = trim((string) $request->post('method', ''));
+
+        $order = Db::name('orders')->where('order_no', $orderNo)
+            ->field('id, order_no, pay_status, pay_amount')->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+        if ((int) $order['pay_status'] === 1) {
+            return json_fail(422, '订单已支付');
+        }
+
+        // 只接受两个对外支付方式；兼容旧的 channel:scene 写法取其 channel 部分
+        if (str_contains($method, ':')) {
+            $method = explode(':', $method)[0];
+        }
+        if (!in_array($method, ['alipay', 'wxpay'], true)) {
+            return json_fail(422, '不支持的支付方式');
+        }
+
+        $env = (string) $request->post('env', '');
+        if ($env === '' || !in_array($env, ['wechat', 'mobile', 'pc', 'app'], true)) {
+            $env = $this->detectEnv((string) $request->header('user-agent', ''));
+        }
+
+        $extra = ['env' => $env];
+        if ($request->post('auth_code')) {
+            $extra['auth_code'] = (string) $request->post('auth_code');
+        }
+        if ($request->post('openid')) {
+            $extra['openid'] = (string) $request->post('openid');
+        }
+
+        try {
+            $res = PayService::create((int) $order['id'], $method, $request->ip(), $extra);
+            return json_ok($res);
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+    }
+
+    /** GET /h5/pay/status?orderNo= 前端轮询支付结果 */
+    public function status(Request $request)
+    {
+        $orderNo = trim((string) $request->get('orderNo', ''));
+        $order = Db::name('orders')->where('order_no', $orderNo)
+            ->field('order_no, pay_status, pay_amount, pay_method, pay_time, status')->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+        return json_ok([
+            'order_no'   => $order['order_no'],
+            'pay_status' => (int) $order['pay_status'],
+            'pay_text'   => PayService::STATUS_LABELS[(int) $order['pay_status']] ?? '',
+            'pay_amount' => (float) $order['pay_amount'],
+            'pay_method' => PayService::methodLabel((string) $order['pay_method']),
+            'pay_time'   => $order['pay_time'],
+            'status'     => (int) $order['status'],
+            'paid'       => (int) $order['pay_status'] === 1,
+        ]);
+    }
+
+    /** 运行环境判断 */
+    private function detectEnv(string $ua): string
+    {
+        $ua = strtolower($ua);
+        if (str_contains($ua, 'micromessenger')) {
+            return 'wechat';
+        }
+        if (preg_match('/ipad|tablet|playbook|silk|(android(?!.*mobile))/i', $ua)) {
+            return 'pc';
+        }
+        if (preg_match('/mobile|iphone|ipod|android|blackberry|opera mini|iemobile/i', $ua)) {
+            return 'mobile';
+        }
+        return 'pc';
+    }
+}

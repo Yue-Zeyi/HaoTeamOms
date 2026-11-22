@@ -1,0 +1,84 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service;
+
+use think\Request;
+use think\facade\Db;
+
+/**
+ * 数据范围（行级权限）
+ *
+ * 现有两类：
+ *   1. 订单：`order.view` 只能看「自己推广的」订单；`order.view.all` 看全系统
+ *   2. 销售渠道：`sales.view` 只能看自己的；`sales.view.all` 看全部
+ *
+ * 判定原则：
+ *   - 超管（is_super）不限
+ *   - 有对应 .view.all 权限 → 不限
+ *   - 否则只限 promo_user_id = 当前 adminId
+ *
+ * 注意：订单的「归属」按 promo_user_id（链接 ?u= 解析出的推广用户快照），
+ * 不按销售渠道的 owner_id —— 渠道换负责人不影响历史订单归属。
+ */
+class DataScope
+{
+    /** 订单是否可看全部 */
+    public static function orderAll(Request $request): bool
+    {
+        return !empty($request->isSuper)
+            || Rbac::can((int) $request->adminId, 'order.view.all');
+    }
+
+    /** 销售渠道是否可看全部 */
+    public static function salesAll(Request $request): bool
+    {
+        return !empty($request->isSuper)
+            || Rbac::can((int) $request->adminId, 'sales.view.all');
+    }
+
+    /**
+     * 给订单查询加数据范围条件
+     * @param mixed $query ThinkORM 查询对象
+     */
+    public static function applyOrder($query, Request $request): void
+    {
+        if (self::orderAll($request)) {
+            return;
+        }
+        $query->where('promo_user_id', (int) $request->adminId);
+    }
+
+    /**
+     * 给销售渠道查询加数据范围条件
+     */
+    public static function applySales($query, Request $request): void
+    {
+        if (self::salesAll($request)) {
+            return;
+        }
+        $query->where('owner_id', (int) $request->adminId);
+    }
+
+    /** 当前用户能否操作某订单（越权返回 false） */
+    public static function canAccessOrder(int $orderId, Request $request): bool
+    {
+        if (self::orderAll($request)) {
+            return true;
+        }
+        return (int) Db::name('orders')
+            ->where('id', $orderId)
+            ->where('promo_user_id', (int) $request->adminId)
+            ->value('promo_user_id') === (int) $request->adminId;
+    }
+
+    /** 当前用户能否操作某销售渠道 */
+    public static function canAccessSales(int $salesId, Request $request): bool
+    {
+        if (self::salesAll($request)) {
+            return true;
+        }
+        $owner = Db::name('sales_channels')->where('id', $salesId)->value('owner_id');
+        return $owner !== null && (int) $owner === (int) $request->adminId;
+    }
+}
