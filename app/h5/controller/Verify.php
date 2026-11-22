@@ -6,6 +6,8 @@ namespace app\h5\controller;
 use app\BaseController;
 use app\service\SettingService;
 use app\service\VerifyService;
+use app\service\captcha\Manager as CaptchaManager;
+use app\service\captcha\Ticket;
 use RuntimeException;
 use think\facade\Cache;
 use think\facade\Db;
@@ -32,6 +34,15 @@ class Verify extends BaseController
         }
         if (!preg_match('/^1[3-9]\d{9}$/', $mobile)) {
             return json_fail(422, '手机号格式不正确');
+        }
+
+        // ── 人机验证前置（无感）：配置启用时必须带有效票据
+        $protect = CaptchaManager::config();
+        if (($protect['enabled'] ?? true) && ($protect['captcha_provider'] ?? 'pow') !== 'none') {
+            $token = (string) $request->post('captcha_token', '');
+            if (!Ticket::consume($token)) {
+                return json_fail(428, '请先完成人机验证', ['need_captcha' => true]);
+            }
         }
 
         // 同 IP 每分钟 5 次（防刷）

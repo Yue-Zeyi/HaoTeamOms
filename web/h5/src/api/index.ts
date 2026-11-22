@@ -170,11 +170,15 @@ export function submitOrder(data: OrderSubmitInput) {
   return http.post<never, HttpResponse<SubmitResult>>('/h5/order/submit', data);
 }
 
-/** 发送短信验证码 */
-export function sendSmsCode(productId: number, mobile: string) {
+/**
+ * 发送短信验证码
+ * captchaToken：人机验证票据（见 utils/captcha.ts，PoW 无感获取）
+ */
+export function sendSmsCode(productId: number, mobile: string, captchaToken = '') {
   return http.post<never, HttpResponse<{ ok: boolean; ttl: number; msg: string }>>('/h5/verify/sendSms', {
     product_id: productId,
     mobile,
+    captcha_token: captchaToken,
   });
 }
 

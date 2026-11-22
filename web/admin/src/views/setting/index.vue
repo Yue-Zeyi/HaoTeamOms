@@ -419,6 +419,155 @@
             </section>
             </div>
           </a-tab-pane>
+
+          <a-tab-pane key="security" title="安全防护">
+            <div class="pane-wrap">
+              <!-- 登录防爆破 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">登录防护（防爆破）</h3>
+                  <p class="section-desc">
+                    连续输错密码会逐步收紧：先要求人机验证，达到上限后锁定账号；
+                    同 IP 另有一条独立熔断线，防止换账号撞库
+                  </p>
+                </header>
+
+                <a-form :model="protect" layout="vertical">
+                  <a-form-item label="启用登录防护">
+                    <a-switch v-model="protect.enabled" />
+                    <span class="inline-hint">关闭后登录不再有任何失败限制（不建议）</span>
+                  </a-form-item>
+
+                  <a-row :gutter="16">
+                    <a-col :span="6">
+                      <a-form-item label="连续失败锁定次数">
+                        <a-input-number v-model="protect.max_fail" :min="1" :max="100" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="锁定时长（分钟）">
+                        <a-input-number v-model="protect.lock_minutes" :min="1" :max="1440" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="第几次失败后要求验证">
+                        <a-input-number v-model="protect.captcha_after" :min="1" :max="100" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="同 IP 失败上限">
+                        <a-input-number v-model="protect.ip_max_fail" :min="1" :max="9999" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                </a-form>
+              </section>
+
+              <!-- 人机验证 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">人机验证方式</h3>
+                  <p class="section-desc">
+                    用于登录防护与短信发送前置校验。推荐行为验证/无感方案，
+                    自建图形码可被 OCR 识别，仅作应急
+                  </p>
+                </header>
+
+                <a-form :model="protect" layout="vertical">
+                  <a-form-item label="验证方式">
+                    <a-select v-model="protect.captcha_provider" style="max-width: 360px">
+                      <a-option
+                        v-for="o in captchaOptions"
+                        :key="o.value"
+                        :value="o.value"
+                        :label="o.label"
+                      />
+                    </a-select>
+                    <p class="hint-line">
+                      选择后需填写下方对应厂商的密钥；密钥不全时系统自动回退到 PoW 无感验证，登录不会中断
+                    </p>
+                  </a-form-item>
+
+                  <!-- 按所选厂商动态渲染字段（字段声明来自后端适配器 schema） -->
+                  <div v-if="currentSchema.length" class="provider-fields">
+                    <a-row :gutter="16">
+                      <a-col
+                        v-for="f in currentSchema"
+                        :key="f.key"
+                        :span="f.type === 'number' ? 6 : 12"
+                      >
+                        <a-form-item :label="f.label">
+                          <a-input-number
+                            v-if="f.type === 'number'"
+                            v-model="providerCfg[flatKey(f)]"
+                            :min="1"
+                            style="width: 100%"
+                          />
+                          <a-input-password
+                            v-else-if="f.secret"
+                            v-model="providerCfg[flatKey(f)]"
+                            :placeholder="f.required ? '必填' : '可选'"
+                            allow-clear
+                          />
+                          <a-input
+                            v-else
+                            v-model="providerCfg[flatKey(f)]"
+                            :placeholder="f.required ? '必填' : '可选'"
+                            allow-clear
+                          />
+                          <p v-if="f.hint" class="hint-line">{{ f.hint }}</p>
+                        </a-form-item>
+                      </a-col>
+                    </a-row>
+                  </div>
+
+                  <a-alert v-if="protect.captcha_provider === 'gd'" type="warning" class="mt16">
+                    图形验证码只能提高一点破解成本：主流 OCR 与打码平台对字符码识别率很高。
+                    建议仅在没有任何第三方验证服务可用时使用。
+                  </a-alert>
+                </a-form>
+              </section>
+
+              <!-- 短信防刷 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">短信防刷</h3>
+                  <p class="section-desc">
+                    多维度限频，防止验证码接口被刷爆短信费。发送前会先过一次无感人机验证
+                  </p>
+                </header>
+
+                <a-form :model="sms" layout="vertical">
+                  <a-row :gutter="16">
+                    <a-col :span="6">
+                      <a-form-item label="同手机号 / 每日">
+                        <a-input-number v-model="sms.daily_limit" :min="1" :max="99" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="同 IP / 每日">
+                        <a-input-number v-model="sms.ip_daily_limit" :min="1" :max="9999" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="全局 / 每日（熔断）">
+                        <a-input-number v-model="sms.daily_total_limit" :min="1" :max="999999" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="验证码有效期（秒）">
+                        <a-input-number v-model="sms.expire_seconds" :min="60" :max="1800" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                  <a-alert class="mt16">
+                    发送冷却依次递增：第 1 次 60 秒、第 2 次 120 秒、第 3 次起 300 秒，用于压慢慢速刷。
+                    全局日限额达到后系统停止发送并记录错误日志。
+                  </a-alert>
+                </a-form>
+              </section>
+            </div>
+          </a-tab-pane>
         </a-tabs>
 
         <div class="setting-footer">
@@ -503,6 +652,49 @@
     enabled: true, phone_per_day: 3, idcard_per_day: 2, ip_per_hour: 5, ip_per_day: 10,
   });
 
+  /* ---------------- 安全防护 ---------------- */
+  const protect = reactive<Record<string, any>>({
+    enabled: true,
+    captcha_provider: 'pow',
+    max_fail: 5,
+    lock_minutes: 15,
+    captcha_after: 3,
+    ip_max_fail: 20,
+  });
+
+  /** 各厂商字段声明与下拉选项（来自后端适配器 schema，前端不写死） */
+  const captchaOptions = ref<Array<{ value: string; label: string }>>([]);
+  const captchaSchemas = ref<Record<string, any[]>>({});
+  /** 当前所选厂商的配置值（保留所有厂商的值，切换不丢） */
+  const providerCfg = reactive<Record<string, any>>({});
+
+  /** 扁平键：厂商.字段（providers 里同名 key 很多，如 captcha_id） */
+  const flatKey = (f: { key: string }) =>
+    `${String(protect.captcha_provider ?? '')}.${f.key}`;
+
+  /** 当前厂商需要渲染的字段 */
+  const currentSchema = computed(() => {
+    const code = String(protect.captcha_provider ?? '');
+    if (!code || code === 'none') return [];
+    return captchaSchemas.value[code] ?? [];
+  });
+
+  /** 加载厂商元数据 + 用默认值填充表单 */
+  const loadCaptchaMeta = async () => {
+    try {
+      // 拦截器已解包：拿到的就是 { code, msg, data }，业务数据在 .data
+      const r = await axios.get<never, { code: number; data: any }>('/admin/setting/captchaSchema');
+      const d = r.data ?? {};
+      captchaOptions.value = d.options ?? [];
+      captchaSchemas.value = d.schemas ?? {};
+    } catch {
+      captchaOptions.value = [
+        { value: 'none', label: '关闭人机验证' },
+        { value: 'pow', label: 'PoW 无感验证（本地，零依赖）' },
+      ];
+    }
+  };
+
   const callbackBase = computed(() => (form.site_url || location.origin).replace(/\/+$/, ''));
 
   /** 该支付方式当前用哪个网关（'' = 关闭） */
@@ -534,6 +726,17 @@
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
       if (d.order_limit_rules) Object.assign(rules, d.order_limit_rules);
+      if (d.login_protect) {
+        const lp = d.login_protect;
+        ['enabled', 'captcha_provider', 'max_fail', 'lock_minutes', 'captcha_after', 'ip_max_fail']
+          .forEach((k) => { if (lp[k] !== undefined) protect[k] = lp[k]; });
+        // 各厂商配置值摊平到 providerCfg（键上加厂商前缀避免同名冲突）
+        Object.entries(lp.providers ?? {}).forEach(([code, cfg]) => {
+          Object.entries(cfg as Record<string, any>).forEach(([k, v]) => {
+            providerCfg[`${code}.${k}`] = v;
+          });
+        });
+      }
       if (d.pay_config) {
         const pc = d.pay_config;
         // 网关：'' 关闭 / 官方 / epay
@@ -637,6 +840,25 @@
           wxpay: build('wxpay'),
           epay: { ...pay.epay },
         };
+      } else if (tab.value === 'security') {
+        // 各厂商配置按 code 归组回 providers
+        const providers: Record<string, Record<string, any>> = {};
+        Object.entries(providerCfg).forEach(([flatKey, v]) => {
+          const [code, key] = flatKey.split('.');
+          if (!code || !key) return;
+          providers[code] = providers[code] ?? {};
+          providers[code][key] = v;
+        });
+        payload.login_protect = {
+          enabled: protect.enabled,
+          captcha_provider: protect.captcha_provider,
+          max_fail: protect.max_fail,
+          lock_minutes: protect.lock_minutes,
+          captcha_after: protect.captcha_after,
+          ip_max_fail: protect.ip_max_fail,
+          providers,
+        };
+        payload.sms_config = { ...sms };
       } else if (tab.value === 'risk') {
         payload.order_limit_rules = { ...rules };
       }
@@ -656,7 +878,10 @@
     }
   };
 
-  onMounted(load);
+  onMounted(async () => {
+    await loadCaptchaMeta();
+    await load();
+  });
 </script>
 
 <script lang="ts">

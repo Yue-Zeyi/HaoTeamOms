@@ -28,6 +28,7 @@ class Setting extends BaseController
         'h5_slogan',
         'order_limit_rules',
         'sms_config',
+        'login_protect',
     ];
 
     /** GET /admin/setting/all */
@@ -64,6 +65,21 @@ class Setting extends BaseController
         return json_ok($out);
     }
 
+    /**
+     * GET /admin/setting/captchaSchema  人机验证厂商元数据
+     *
+     * 后台「安全防护」下拉与各厂商表单都由这里生成：
+     * 新增厂商只写适配器 + 在 Manager::PROVIDERS 登记，前端零改动。
+     */
+    public function captchaSchema()
+    {
+        return json_ok([
+            'options' => \app\service\captcha\Manager::options(),
+            'schemas' => \app\service\captcha\Manager::schemas(),
+            'current' => (string) (\app\service\captcha\Manager::config()['captcha_provider'] ?? 'pow'),
+        ]);
+    }
+
     /** POST /admin/setting/save  body: {key1: value1, ...} */
     public function save(Request $request)
     {
@@ -76,7 +92,7 @@ class Setting extends BaseController
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
             }
-            if (in_array($key, ['order_limit_rules', 'apizes_config', 'pay_config', 'sms_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'apizes_config', 'pay_config', 'sms_config', 'login_protect'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             if ($key === 'apizes_config') {
@@ -276,6 +292,9 @@ class Setting extends BaseController
     private function defaultOf(string $key): mixed
     {
         return match ($key) {
+            // 登录防护 + 人机验证：默认值集中在 CaptchaManager::defaults()，
+            // 避免后台默认值与运行时回退逻辑各写一份导致不一致
+            'login_protect' => \app\service\captcha\Manager::defaults(),
             'order_limit_rules' => [
                 'enabled' => true, 'phone_per_day' => 3, 'idcard_per_day' => 2,
                 'ip_per_hour' => 5, 'ip_per_day' => 10,

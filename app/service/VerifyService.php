@@ -49,6 +49,17 @@ class VerifyService
         return $len >= 4 && $len <= 8 ? $len : 6;
     }
 
+    /**
+     * 冷却时长：第 1 次 60s，第 2 次 120s，第 3 次起 300s
+     * 目的：同号被反复请求时逐步拉长间隔，压慢「慢速刷」的节奏
+     */
+    public static function cooldownFor(int $sentCount): int
+    {
+        if ($sentCount <= 1) return 60;
+        if ($sentCount === 2) return 120;
+        return 300;
+    }
+
     public static function dailyLimit(): int
     {
         $n = (int) (SettingService::get('sms_config', [])['daily_limit'] ?? 5);
@@ -76,14 +87,40 @@ class VerifyService
             throw new RuntimeException('该手机号今日验证码次数已达上限');
         }
 
-        // 60 秒内不允许重发
+        // 冷却：首次 60 秒，同号当日第 N 次后递增（60/120/300），防慢速刷
         $last = Db::name('verify_records')
             ->where('type', self::TYPE_SMS)
             ->where('mobile', $mobile)
             ->order('id', 'desc')
             ->value('created_at');
-        if ($last && strtotime((string) $last) > time() - 60) {
-            throw new RuntimeException('发送过于频繁，请 60 秒后再试');
+        $cool = self::cooldownFor($sent);
+        if ($last && strtotime((string) $last) > time() - $cool) {
+            $wait = $cool - (time() - strtotime((string) $last));
+            throw new RuntimeException("发送过于频繁，请 {$wait} 秒后再试");
+        }
+
+        // 同 IP 每日上限（防换手机号绕过）
+        $ipDaily = (int) (SettingService::get('sms_config', [])['ip_daily_limit'] ?? 20);
+        $ipSent = Db::name('verify_records')
+            ->where('type', self::TYPE_SMS)
+            ->where('ip', $ip)
+            ->where('created_at', '>=', $today)
+            ->count();
+        if ($ipDaily > 0 && $ipSent >= $ipDaily) {
+            throw new RuntimeException('当前网络今日验证码次数已达上限');
+        }
+
+        // 全局熔断：当日总量超限停止发送（防被打爆短信费）
+        $totalLimit = (int) (SettingService::get('sms_config', [])['daily_total_limit'] ?? 500);
+        if ($totalLimit > 0) {
+            $todayTotal = (int) Db::name('verify_records')
+                ->where('type', self::TYPE_SMS)
+                ->where('created_at', '>=', $today)
+                ->count();
+            if ($todayTotal >= $totalLimit) {
+                \think\facade\Log::error('[sms] 全局日发送量已达上限 ' . $totalLimit . '，已停止发送');
+                throw new RuntimeException('系统今日短信发送量已达上限，请明日再试');
+            }
         }
 
         $len  = self::codeLength();

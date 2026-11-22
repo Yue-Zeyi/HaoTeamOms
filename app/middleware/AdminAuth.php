@@ -25,6 +25,15 @@ class AdminAuth
         // 品牌信息（系统名称/Logo），登录页也要用
         'admin/setting/brand',
         'setting/brand',
+        // 人机验证（登录前 / 发短信前就要能取配置、取题目、验票据）
+        'admin/captcha/config',
+        'captcha/config',
+        'admin/captcha/challenge',
+        'captcha/challenge',
+        'admin/captcha/image',
+        'captcha/image',
+        'admin/captcha/verify',
+        'captcha/verify',
     ];
 
     public function handle(Request $request, \Closure $next)

@@ -3,6 +3,8 @@ import axios from 'axios';
 export interface LoginData {
   username: string;
   password: string;
+  /** 人机验证票据（失败达阈值后必传，见 utils/captcha.ts） */
+  captcha_token?: string;
 }
 
 export interface LoginRes {

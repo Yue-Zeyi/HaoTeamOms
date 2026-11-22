@@ -29,6 +29,17 @@ axios.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
+/**
+ * 把后端信封的 code / msg / data 挂到 Error 实例上
+ * 让调用方能 `if (e.code === 428)` 做结构化处理，而不是只能读 message。
+ */
+function withMeta(err: Error, res: any): Error {
+  (err as any).code = res?.code;
+  (err as any).msg = res?.msg;
+  (err as any).data = res?.data;
+  return err;
+}
+
 axios.interceptors.response.use(
   (response: AxiosResponse<HttpResponse>) => {
     const res = response.data;
@@ -49,10 +60,28 @@ axios.interceptors.response.use(
             window.location.href = '/manage/login';
           },
         });
-        return Promise.reject(new Error(res.msg || '未登录'));
+        return Promise.reject(withMeta(new Error(res.msg || '未登录'), res));
       }
-      Message.error({ content: res.msg || '请求失败', duration: 5 * 1000 });
-      return Promise.reject(new Error(res.msg || 'Error'));
+
+      /**
+       * 业务错误：把 code / msg / data 挂到 Error 上再抛。
+       *
+       * 原来的实现只抛 new Error(msg)，调用方拿不到 code 和 data，
+       * 导致「登录失败剩余次数」「需要人机验证」这类结构化信息全部丢失，
+       * 页面只能显示一句通用的错误文案。
+       */
+      /**
+       * 静默错误：登录 / 人机验证 / 发短信这类接口由页面自己内联展示，
+       * 不再弹全局 toast（否则登录页会同时出现 toast + 内联红字，重复且吵）。
+       */
+      const silent =
+        /\/(login\/login|captcha\/(verify|config)|verify\/sendSms)/i.test(response.config?.url ?? '') ||
+        (response.config?.headers as any)?.['X-Silent-Error'] === '1';
+
+      if (!silent) {
+        Message.error({ content: res.msg || '请求失败', duration: 5 * 1000 });
+      }
+      return Promise.reject(withMeta(new Error(res.msg || 'Error'), res));
     }
     return res;
   },

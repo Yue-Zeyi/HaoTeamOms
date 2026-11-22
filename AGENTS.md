@@ -635,6 +635,69 @@ promo_user_code     店铺标识码快照
 
 下单落库由 `OrderService::resolvePromo($rawUser, $rawChannel)` 统一处理，不要在各控制器里手写查询。
 
+## 十一又五分之一、登录防护与人机验证（v67）
+
+### 三层防爆破（`app/service/LoginGuard.php`）
+
+配置存 `settings.login_protect`，后台「系统设置 → 安全防护」可调，默认值：
+
+| 键 | 默认 | 作用 |
+|---|---|---|
+| `max_fail` | 5 | 连续失败达此数 → 锁定 |
+| `lock_minutes` | 15 | 锁定时长 |
+| `captcha_after` | 3 | 第几次失败后要求人机验证 |
+| `ip_max_fail` | 20 | 同 IP 15 分钟窗口失败上限（防换账号撞库） |
+
+判定顺序（`Login::login()` 内、验密码之前）：账号锁定检查 → IP 熔断 → 需要人机验证时校验票据。
+成功登录清零**账号**计数；IP 计数不清（避免被当成洗白通道）。计数用 file Cache，无 Redis 依赖。
+
+**时序攻击防护**：账号不存在时也跑一次 `password_verify($pwd, DUMMY_HASH)`，让两种失败耗时一致，防止枚举用户名。
+
+### 人机验证适配器（`app/service/captcha/`）
+
+统一接口 `CaptchaInterface`，新增厂商只写适配器 + 在 `Manager::PROVIDERS` 登记，**前后端零改动**：
+
+| code | 说明 |
+|---|---|
+| `pow` | **默认**。本地 PoW 无感验证，零依赖零成本，用户完全无感 |
+| `geetest` | 极验行为验证 v4（HMAC-SHA256 签名，网络异常时容灾放行） |
+| `aliyun` | 阿里云验证码 2.0（**手写 RPC 签名，不引官方 SDK**） |
+| `tencent` | 腾讯云验证码（TC3-HMAC-SHA256 签名） |
+| `gd` | 自建图形码（**仅应急**，可被 OCR/打码平台破解） |
+
+**回退链**：配置的厂商密钥不全 → 自动退 `pow` → 再不行退 `gd`。`clientConfig()` 返回 `fell_back` 供前端提示。
+
+**票据机制**（`Ticket`）：前端先调 `/admin/captcha/verify` 换一次性 token（5 分钟），业务接口只消费 token，避免用户在一次会话里被反复要求求解。
+
+### 阿里云签名要点（易错）
+
+RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`、`%7E→~`。
+`CaptchaVerifyParam` 是含 `{ } "` 的 JSON 串，必须按上述规则编码，否则 `SignatureDoesNotMatch`。
+`ResultObject.VerifyResult` 才是结论；`VerifyCode=T002`（QPS 限流）应放行。
+
+### 短信防刷（`VerifyService::sendSms`）
+
+四道闸，全部可配：
+
+| 闸 | 默认 | 说明 |
+|---|---|---|
+| 同手机号/日 | 5 | `sms_config.daily_limit` |
+| 同 IP/日 | 20 | `sms_config.ip_daily_limit`，防换号绕过 |
+| 全局/日 | 500 | `sms_config.daily_total_limit`，超限停止发送并记 error 日志 |
+| 发送冷却 | 60→120→300 秒 | `cooldownFor($sentCount)`，压慢慢速刷 |
+
+**发送前必须过人机验证**：`/h5/verify/sendSms` 先 `Ticket::consume(captcha_token)`，无 token 返回 428。
+配合 PoW 模式，用户感知只是「点获取 → 短信到」，无任何额外输入。
+
+### 前端约定
+
+- `web/admin/src/utils/captcha.ts`：统一 `solveCaptcha(cfg, gdCode?)` → token，内部按 provider 分派（PoW 用 `crypto.subtle`，无该 API 时退化到 `utils/sha256.ts` 纯 JS 实现）
+- `web/h5/src/utils/captcha.ts`：C 端**只实现 PoW**，刻意不引三家 SDK（下单页首屏很敏感）；配了其它厂商时后端会回退 pow
+- **axios 拦截器必须把 `code`/`data` 挂到 Error 上**（`withMeta`）：否则登录页拿不到「剩余次数」「需要验证」这类结构化信息
+- 登录/验证码/发短信接口走**静默错误**（不弹全局 toast），由页面内联展示
+- 登录页是单卡片居中（`views/login/index.vue`），`banner.vue` 已删除——不要重新加卖点文案
+
+
 ## 十一又四分之一、ApiZes 调用日志 & 数据概览（v55）
 
 ### ApiZes 调用日志（`apizes_logs`）

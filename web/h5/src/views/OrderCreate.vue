@@ -316,6 +316,7 @@
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
   import { promoOf, promoFromLocation } from '../utils/promo';
+  import { getCaptchaToken } from '../utils/captcha';
 
   const provList = provincesJson as Array<{ code: string; name: string }>;
   const cityList = citiesJson as Array<{ code: string; name: string; provinceCode: string }>;
@@ -412,7 +413,10 @@
     }
     sendingSms.value = true;
     try {
-      const res = await sendSmsCode(p.value.id, form.value.receiver_phone);
+      // 无感质询：PoW 在本地算哈希，用户不会察觉；
+      // 后端配了其它厂商时会回退到 pow，因此这里永远是零等待
+      const captchaToken = await getCaptchaToken();
+      const res = await sendSmsCode(p.value.id, form.value.receiver_phone, captchaToken);
       showToast(res.data.msg || '验证码已发送');
       codeCountdown.value = 60;
       countdownTimer = window.setInterval(() => {

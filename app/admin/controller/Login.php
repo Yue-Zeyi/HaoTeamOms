@@ -2,6 +2,9 @@
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\captcha\Manager as CaptchaManager;
+use app\service\captcha\Ticket;
+use app\service\LoginGuard;
 use Firebase\JWT\JWT;
 use think\exception\ValidateException;
 use think\facade\Db;
@@ -11,9 +14,24 @@ use think\Request;
 
 /**
  * 管理员登录
+ *
+ * 防爆破三层（配置见 settings.login_protect，后台可调）：
+ *   1. 连续失败 >= max_fail（默认 5）→ 锁定 lock_minutes（默认 15 分钟）
+ *   2. 连续失败 >= captcha_after（默认 3）→ 后续登录必须过人机验证
+ *   3. 同 IP 窗口内失败 >= ip_max_fail（默认 20）→ 该 IP 熔断
+ *
+ * 时序攻击防护：账号不存在时也跑一次 password_verify（对 dummy hash），
+ * 让「账号不存在」与「密码错误」的响应耗时一致，避免被用来枚举用户名。
+ */
+
+/**
+ * 管理员登录
  */
 class Login extends BaseController
 {
+    /** 时序攻击用的占位 hash（成本与真实 bcrypt 一致） */
+    private const DUMMY_HASH = '$2y$10$usesomesillystringfore7hnbRJHxXVLeakoG8K30oukPsA.ztMG';
+
     /** POST /admin/login/login */
     public function login(Request $request)
     {
@@ -23,22 +41,72 @@ class Login extends BaseController
             'password' => 'require',
         ])->check($data) ?: throw new ValidateException('账号与密码不能为空');
 
-        $admin = Db::name('admins')
-            ->where('username', $data['username'])
-            ->where('status', 1)
-            ->find();
-        if (!$admin || !password_verify($data['password'], $admin['password_hash'])) {
-            // 审计：登录失败（不记密码）
-            \app\service\AuditLog::warn($request, 'auth.login_fail', '管理员登录失败', [
-                'username' => (string) ($data['username'] ?? ''),
-                'reason'   => $admin ? '密码错误' : '账号不存在或已禁用',
+        $username = (string) $data['username'];
+        $ip       = (string) $request->ip();
+        $guard    = new LoginGuard();
+
+        // ── 前置检查：锁定 / IP 熔断 / 是否需要人机验证
+        $pre = $guard->check($username, $ip);
+        if ($pre['blocked']) {
+            \app\service\AuditLog::write($request, 'auth.login_locked', '登录被拦截（锁定或IP熔断）', [
+                'username' => $username,
+                'reason'   => $pre['msg'],
+                'remain'   => $pre['remain'],
             ], [
                 'category'   => 'auth',
-                'admin_name' => (string) ($data['username'] ?? ''),
-                'level'      => 2,
+                'admin_name' => $username,
+                'level'      => 3,
             ]);
-            return json_fail(1001, '账号或密码错误');
+            return json_fail(429, $pre['msg'], ['remain' => $pre['remain']]);
         }
+
+        // ── 需要人机验证时：必须带有效票据（前置校验签发的一次性 token）
+        if ($pre['need_captcha']) {
+            $token = (string) $request->post('captcha_token', '');
+            if (!Ticket::consume($token)) {
+                return json_fail(428, '请先完成人机验证', [
+                    'need_captcha' => true,
+                    'remain_fail'  => $guard->remainAttempts($username),
+                ]);
+            }
+        }
+
+        $admin = Db::name('admins')
+            ->where('username', $username)
+            ->where('status', 1)
+            ->find();
+
+        // 无论账号是否存在都跑一次 verify，抹平时序差异
+        $passwordOk = password_verify(
+            (string) $data['password'],
+            (string) ($admin['password_hash'] ?? self::DUMMY_HASH)
+        );
+
+        if (!$admin || !$passwordOk) {
+            $fail = $guard->fail($username, $ip);
+
+            // 审计：登录失败（不记密码）
+            \app\service\AuditLog::warn($request, 'auth.login_fail', $fail['locked'] ? '管理员登录失败（已锁定）' : '管理员登录失败', [
+                'username'   => $username,
+                'reason'     => $admin ? '密码错误' : '账号不存在或已禁用',
+                'fail_count' => $fail['fail_count'],
+                'locked'     => $fail['locked'],
+            ], [
+                'category'   => 'auth',
+                'admin_name' => $username,
+                'level'      => $fail['locked'] ? 3 : 2,
+            ]);
+
+            $remain = max(0, $guard->remainAttempts($username));
+            return json_fail(1001, '账号或密码错误', [
+                'remain_fail'  => $remain,
+                'need_captcha' => $pre['fail_count'] + 1 >= (int) (CaptchaManager::config()['captcha_after'] ?? 3),
+                'locked'       => $fail['locked'],
+            ]);
+        }
+
+        // 登录成功：清空该账号失败计数
+        $guard->success($username);
 
         Db::name('admins')->where('id', $admin['id'])->update([
             'last_login_at' => date('Y-m-d H:i:s'),

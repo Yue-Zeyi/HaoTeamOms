@@ -404,6 +404,8 @@ INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 -- 海报底图与二维码位置（坐标用 0-1 比例，换底图不用改代码）
 ('poster_config', '{"shop_bg":"\/storage\/poster\/shop-default.png","product_bg":"\/storage\/poster\/product-default.png","shop_qr":{"x":0.241,"y":0.343,"w":0.515,"h":0.362},"product_qr":{"x":0.011,"y":0.742,"w":0.354,"h":0.250},"product_img":{"x":0.05,"y":0.03,"w":0.9,"h":0.66}}'),
 ('site_contact', '""'),
+-- 登录防护 + 人机验证（默认 PoW 无感：零配置、零成本）
+('login_protect', '{"enabled":true,"captcha_provider":"pow","max_fail":5,"lock_minutes":15,"captcha_after":3,"ip_max_fail":20,"providers":{"geetest":{"captcha_id":"","captcha_key":""},"aliyun":{"access_key_id":"","access_key_secret":"","scene_id":"","prefix":"","endpoint":"captcha.cn-shanghai.aliyuncs.com"},"tencent":{"captcha_app_id":"","app_secret_key":"","secret_id":"","secret_key":""},"pow":{"difficulty":4},"gd":{"length":4,"ttl":60}}}'),
 ('apizes_config', '{"enabled":false,"base_url":"","uid":"","secret_key":""}'),
 ('pay_config', '{"alipay":{"enabled":false},"wxpay":{"enabled":false},"epay":{"enabled":false}}');
 
