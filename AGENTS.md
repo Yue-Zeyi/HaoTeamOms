@@ -57,8 +57,34 @@
 - `docs/pay/README.md` — 支付通道接入说明（两入口×多通道路由、三通道签名、退款、回调约定）
 - `docs/upstream/新渠道待接入.md` — 号易/敢探号/172 平台的接入状态与差异笔记
 - 建表脚本：`install/ownka.sql`（含初始管理员 admin/admin123）
+- 安装向导：`public/install/index.php`（访问 `/install/` 走完四步）
 
 **品牌与展示可配置原则**：系统名称、logo、客服方式等一切对用户可见的文案与素材，一律存 `settings` 表后台配置，前后端代码不硬编码；新增展示项先进 settings 再进代码。
+
+品牌默认值：`site_name` = `号卡极团Mini`，`site_logo` = `/storage/brand/logo.png`（文件已随仓库提供；`brandStore.displayLogo` 在未配置时也回退到该路径）。
+
+### 安装向导（Linux/宝塔快速部署）
+
+上传部署包解压到站点根目录，访问 `域名/install/` 即进入引导：
+
+`许可协议 → 环境检测 → 数据库配置 → 安装完成`
+
+实现要点（改这块前务必先读）：
+
+1. **完全独立于框架**：此阶段 `.env` 还没有数据库信息，走 TP 引导会直接抛异常，所以 `public/install/index.php` 只用原生 PDO。
+2. **建表脚本必须逐行剥注释再执行**：`install/ownka.sql` 里每条 `CREATE TABLE` 前都有 `-- ---` 注释块。若按「段首是否 `--`」判断跳过，会把所有建表语句一起丢掉（实测表现为「执行 2 条语句 / 共创建 0 张表」）。
+3. **防覆盖**：目标库已存在 `orders` 表则中止安装，不执行任何 DDL 之后的操作。
+4. **安装锁**：成功后写 `install/install.lock`，任何步骤再访问都只显示「已安装」提示。重新安装须手动删除该文件（会清库）。
+5. **密钥自动生成**：`.env` 里的 `JWT.KEY` / `IDCARD_AES_KEY` / `IDCARD_HMAC_KEY` 每次安装随机生成，不要复用旧值。
+6. `AdminSpa` 中间件已把 `install` 加入 `reserved`，`/install`（无斜杠）会 302 到 `/install/`。
+
+### 仓库约定
+
+- `.gitignore` 已忽略：`/vendor`、`node_modules`、`.env`、`/runtime`、`/install/install.lock`、前端构建产物（`/public/manage`、`/public/site`、`/public/index.html`）
+- **`composer.lock` 必须提交**（原 TP 模板错误地忽略了它），保证各环境依赖版本一致
+- `public/storage/brand` 与 `public/storage/poster` 是系统资源，正常入库；`products` / `photos` / `photos_tmp` 是用户上传的运行时数据，只保留 `.gitkeep`
+- 部署流程：`composer install` → 前端构建（或在本地构建后上传产物）→ 访问 `/install/`
+
 
 ## 六、URL 与构建约定（已落地）
 
