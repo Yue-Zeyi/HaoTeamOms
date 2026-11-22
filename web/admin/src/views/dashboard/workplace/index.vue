@@ -32,7 +32,12 @@
               </span>
               <div class="dp-body">
                 <div class="dp-label">{{ d.label }}</div>
-                <div class="dp-value">
+                <a-tooltip v-if="d.full" :content="d.full" position="top">
+                  <div class="dp-value is-short">
+                    {{ d.value }}<span v-if="d.suffix" class="dp-suffix">{{ d.suffix }}</span>
+                  </div>
+                </a-tooltip>
+                <div v-else class="dp-value">
                   {{ d.value }}<span v-if="d.suffix" class="dp-suffix">{{ d.suffix }}</span>
                 </div>
                 <div class="dp-foot" :class="d.trend">
@@ -83,7 +88,10 @@
           <div class="metric-grid">
             <div v-for="m in metricCards" :key="m.label" class="metric-cell">
               <div class="metric-label">{{ m.label }}</div>
-              <div class="metric-value" :class="m.cls">{{ m.value }}</div>
+              <a-tooltip v-if="m.full" :content="m.full" position="top">
+                <div class="metric-value" :class="m.cls">{{ m.value }}</div>
+              </a-tooltip>
+              <div v-else class="metric-value" :class="m.cls">{{ m.value }}</div>
               <div v-if="m.growth" class="metric-growth" :class="m.growth.trend">
                 <icon-arrow-rise v-if="m.growth.trend === 'up'" />
                 <icon-arrow-fall v-else-if="m.growth.trend === 'down'" />
@@ -481,6 +489,7 @@
     getProductRank, getChannelAnalysis, ProductRankData, ChannelAnalysisData, RankPeriod,
   } from '@/api/stats';
   import { useUserStore } from '@/store';
+  import { moneyShort, numShort } from '@/utils';
 
   const userStore = useUserStore();
   const loading = ref(true);
@@ -541,7 +550,10 @@
     return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日星期${w}`;
   });
 
-  const money = (v: any) => Number(v || 0).toFixed(2);
+  // 金额统一缩写：<1w 保留两位，≥1w 显示 11.01w，≥1亿显示 1.23亿
+  const money = (v: any) => moneyShort(v, { prefix: '' });
+  /** 完整金额（hover 提示用，不缩写） */
+  const moneyFull = (v: any) => moneyShort(v, { prefix: '', full: true });
 
   const cur = computed<PeriodStat>(() => data.value.periods[period.value]);
 
@@ -593,6 +605,7 @@
       {
         label: '今日收款',
         value: `¥${money(data.value.todayPay)}`,
+        full: `¥${moneyFull(data.value.todayPay)}`,
         prev: `¥${money(data.value.yestPay)}`,
         suffix: '',
         foot: '较昨日',
@@ -605,6 +618,7 @@
       {
         label: '今日预估佣金',
         value: `¥${money(data.value.todayCommission)}`,
+        full: `¥${moneyFull(data.value.todayCommission)}`,
         prev: `¥${money(data.value.yestCommission)}`,
         suffix: '',
         foot: '较昨日',
@@ -629,10 +643,12 @@
       { label: '已支付', value: p.paid, cls: '', sub: `支付率 ${p.pay_rate}%` },
       {
         label: '收款金额', value: `¥${money(p.pay_amount)}`, cls: 'is-money',
+        full: `¥${moneyFull(p.pay_amount)}`,
         growth: cmp?.pay_amount, growthLabel: cmpLabel, sub: '付费单实收',
       },
       {
         label: '预估佣金', value: `¥${money(p.commission)}`, cls: 'is-commission',
+        full: `¥${moneyFull(p.commission)}`,
         growth: cmp?.commission, growthLabel: cmpLabel, sub: '按订单佣金汇总',
       },
       { label: '已激活', value: p.active, cls: '', sub: `激活率 ${p.active_rate}%` },
@@ -836,7 +852,11 @@
               nameTextStyle: { color: '#86909C', fontSize: 11, align: 'right' },
               nameGap: 10,
               axisLine: { show: false }, axisTick: { show: false },
-              axisLabel: { color: '#86909C', fontSize: 11 },
+              // 金额刻度可能上万，缩写避免刻度文字过长挤占绘图区
+              axisLabel: {
+                color: '#86909C', fontSize: 11,
+                formatter: (v: number) => (v >= 10000 ? numShort(v) : String(v)),
+              },
               splitLine: { show: false },
             },
           ],

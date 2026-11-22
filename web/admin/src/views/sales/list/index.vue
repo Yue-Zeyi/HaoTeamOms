@@ -94,7 +94,7 @@
 
           <a-table-column title="本月佣金" :width="120" align="right">
             <template #cell="{ record }">
-              <span class="price">¥{{ record.month_commission.toFixed(2) }}</span>
+              <span class="price">¥{{ moneyText(record.month_commission) }}</span>
             </template>
           </a-table-column>
 
@@ -219,6 +219,7 @@
     getSalesList, saveSales, toggleSalesStatus, deleteSales, SalesChannel, SalesListData,
   } from '@/api/admin';
   import { getAdminList } from '@/api/admin';
+  import { moneyShort } from '@/utils';
 
   /* ---------------- 列表 ---------------- */
   const loading = ref(false);
@@ -234,6 +235,9 @@
     list.value.forEach((r) => { if (r.platform) set.add(r.platform); });
     return Array.from(set).map((p) => ({ value: p, label: p }));
   });
+
+  /** 模板已写 ¥，这里只输出缩写后的数字 */
+  const moneyText = (v: any) => moneyShort(v, { prefix: '' });
 
   const queryForm = reactive({ keyword: '', platform: '', status: undefined as string | undefined });
   const queryItems = computed(() => [
@@ -261,7 +265,7 @@
     { label: '渠道总数', value: stats.value.total, icon: IconApps, bg: 'rgba(var(--arcoblue-6), .1)', color: 'rgb(var(--arcoblue-6))', valueColor: '' },
     { label: '启用中', value: stats.value.enabled, icon: IconThunderbolt, bg: 'rgba(var(--green-6), .1)', color: 'rgb(var(--green-6))', valueColor: '' },
     { label: '本月归因订单', value: stats.value.month_orders, icon: IconShareAlt, bg: 'rgba(var(--purple-6), .1)', color: 'rgb(var(--purple-6))', valueColor: '' },
-    { label: '本月归因佣金', value: `¥${stats.value.month_commission.toFixed(2)}`, icon: IconUserGroup, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
+    { label: '本月归因佣金', value: `¥${moneyText(stats.value.month_commission)}`, icon: IconUserGroup, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
   ]);
 
   const siteBase = ref('');

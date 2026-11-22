@@ -92,7 +92,7 @@
                 </div>
                 <div class="cell-row">
                   <span class="cell-label">结算规则</span>
-                  <span v-if="record.commission" class="price">¥{{ record.commission }}</span>
+                  <span v-if="record.commission" class="price">¥{{ moneyText(record.commission) }}</span>
                   <span v-else class="cell-dim">--</span>
                   <span class="cell-dim">/ {{ record.rebateText || '--' }}</span>
                 </div>
@@ -217,7 +217,7 @@
                   <span>
                     <a-tag :color="record.charge_status === 2 ? 'green' : 'gray'">{{ record.chargeText || '--' }}</a-tag>
                     <span v-if="record.charge_status === 2 && record.recharge_amount" class="price">
-                      ¥{{ record.recharge_amount }}
+                      ¥{{ moneyText(record.recharge_amount) }}
                     </span>
                   </span>
                 </div>
@@ -240,7 +240,7 @@
                 </div>
                 <div class="cell-row">
                   <span class="cell-label">支付金额</span>
-                  <span class="nowrap price">¥{{ Number(record.pay_amount ?? 0).toFixed(2) }}</span>
+                  <span class="nowrap price">¥{{ moneyText(record.pay_amount) }}</span>
                   <a-button
                     v-if="record.pay_status === 1 && Number(record.pay_amount) > 0"
                     size="mini"
@@ -380,7 +380,7 @@
                   {{ detail.payText || '待支付' }}
                 </a-tag>
                 <span v-if="Number(detail.pay_amount) > 0" class="price ml6">
-                  ¥{{ Number(detail.pay_amount).toFixed(2) }}
+                  ¥{{ moneyText(detail.pay_amount) }}
                 </span>
               </div>
             </div>
@@ -520,7 +520,7 @@
                   </a-tag>
                 </a-descriptions-item>
                 <a-descriptions-item label="支付金额">
-                  <span class="price">¥{{ Number(detail.pay_amount ?? 0).toFixed(2) }}</span>
+                  <span class="price">¥{{ moneyText(detail.pay_amount) }}</span>
                 </a-descriptions-item>
                 <a-descriptions-item label="支付方式">{{ detail.payMethodText || '-' }}</a-descriptions-item>
                 <a-descriptions-item label="支付时间">{{ detail.pay_time || '-' }}</a-descriptions-item>
@@ -554,7 +554,7 @@
                 </a-descriptions-item>
                 <a-descriptions-item label="激活时间">{{ detail.activation_time || '-' }}</a-descriptions-item>
                 <a-descriptions-item label="首充金额">
-                  <span v-if="detail.recharge_amount" class="price">¥{{ detail.recharge_amount }}</span>
+                  <span v-if="detail.recharge_amount" class="price">¥{{ moneyText(detail.recharge_amount) }}</span>
                   <span v-else>-</span>
                 </a-descriptions-item>
                 <a-descriptions-item label="物流公司">{{ detail.express_company || '-' }}</a-descriptions-item>
@@ -940,6 +940,7 @@
   import { getProductList, getProductDetail, getChannels } from '@/api/channel';
   import { blacklistFromOrder } from '@/api/risk';
   import { getSalesAll, getAdminList } from '@/api/admin';
+  import { moneyShort } from '@/utils';
   import {
     getOrderList, getOrderDetail, pushOrder, noteOrder, cancelOrder, setOrderExpress,
     markOrderActivated, uploadOrderPhoto, resendOrderPhotos, updateOrder,
@@ -1256,6 +1257,8 @@
     const t = PUSH_TEXT[Number(d.push_status)] ?? '';
     return Number(d.push_count) > 1 ? `${t} ×${d.push_count}` : t;
   };
+  /** 模板里已写 ¥ 前缀，这里只输出缩写后的数字（≥1w → 11.01w） */
+  const moneyText = (v: any) => moneyShort(v, { prefix: '' });
   const shipTextOf = (d: any) => SHIP_TEXT[Number(d.ship_status)] ?? '-';
   const activeTextOf = (d: any) => ACTIVE_TEXT[Number(d.active_status)] ?? '-';
   const operatorText = (op?: string) =>

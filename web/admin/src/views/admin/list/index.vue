@@ -406,6 +406,7 @@
   import { useUserStore } from '@/store';
   import SharePoster from '@/components/share-poster/index.vue';
   import { getShareConfig, ShareConfig } from '@/api/share';
+  import { moneyShort, numShort } from '@/utils';
 
   const userStore = useUserStore();
   const myId = computed(() => Number((userStore as any).accountId ?? 0));
@@ -429,13 +430,9 @@
   /** 主系统基线（作为占位提示，告诉运营不填会用什么） */
   const baseline = ref<Record<string, string>>({});
 
-  const money = (v: any) => Number(v || 0).toFixed(2);
-  /** 列表内紧凑金额：≥1万显示 5.4w，否则保留 2 位 */
-  const numText = (v: any) => {
-    const n = Number(v || 0);
-    if (n >= 10000) return `${(n / 10000).toFixed(1)}w`;
-    return n.toFixed(2);
-  };
+  // 金额/计数缩写统一走 utils：≥1w 显示 11.01w，≥1亿显示 1.23亿
+  const money = (v: any) => moneyShort(v, { prefix: '' });
+  const numText = (v: any) => numShort(v);
 
   const queryForm = reactive({ keyword: '' });
   const queryItems = [

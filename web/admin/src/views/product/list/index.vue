@@ -50,11 +50,11 @@
                 </div>
                 <div class="card-meta">
                   <span class="meta-label">推广佣金</span>
-                  <span class="meta-commission">¥{{ p.upstream_commission || '0.00' }}</span>
+                  <span class="meta-commission">¥{{ moneyText(p.upstream_commission ?? 0) }}</span>
                 </div>
                 <div class="card-meta">
                   <span class="meta-label">商品价格</span>
-                  <span v-if="Number(p.sale_price) > 0" class="meta-price">¥{{ Number(p.sale_price).toFixed(2) }}</span>
+                  <span v-if="Number(p.sale_price) > 0" class="meta-price">¥{{ moneyText(p.sale_price) }}</span>
                   <span v-else class="meta-free">免费下单</span>
                 </div>
               </div>
@@ -439,7 +439,7 @@
             </template>
           </a-table-column>
           <a-table-column title="佣金" :width="80">
-            <template #cell="{ record }">¥{{ record.upstream_commission ?? '-' }}</template>
+            <template #cell="{ record }">{{ record.upstream_commission == null ? '-' : '¥' + moneyText(record.upstream_commission) }}</template>
           </a-table-column>
           <a-table-column title="结算" :width="70">
             <template #cell="{ record }">{{ rebateLabel(record.rebate_type) }}</template>
@@ -514,6 +514,7 @@
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
   import { getShareConfig, getShareProduct, getPosterTemplates, ShareConfig, PosterTemplate } from '@/api/share';
+  import { moneyShort } from '@/utils';
   import { Message, Modal } from '@arco-design/web-vue';
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus,
@@ -536,6 +537,9 @@
   };
   const loading = ref(true);
   const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
+  /** 模板已写 ¥，这里只输出缩写后的数字（佣金/售价可能上万） */
+  const moneyText = (v: any) => moneyShort(v, { prefix: '' });
+
   const queryForm = reactive<Record<string, any>>({
     title: '',
     productCode: '',
