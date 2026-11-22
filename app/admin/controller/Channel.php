@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\Rbac;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use think\facade\Db;
@@ -15,8 +16,11 @@ use think\Request;
 class Channel extends BaseController
 {
     /** GET /admin/channel/list */
-    public function list()
+    public function list(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'channel.view')) {
+            return $deny;
+        }
         $rows = Db::name('channels')->order('id', 'asc')->select()->each(function (&$row) {
             $code  = (string) $row['code'];
             $creds = ChannelManager::decodeCredentials($row);

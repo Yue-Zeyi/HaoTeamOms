@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\Rbac;
 use app\service\Crypto;
 use app\service\OrderService;
 use app\service\RiskService;
@@ -21,6 +22,9 @@ class Blacklist extends BaseController
     /** GET /admin/blacklist/list */
     public function list(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'risk.view')) {
+            return $deny;
+        }
         $query = Db::name('blacklists');
 
         $type = (string) $request->get('type', '');
@@ -119,8 +123,10 @@ class Blacklist extends BaseController
             'operator'     => (string) $request->adminName,
             'status'       => 1,
         ]);
+        // 注意：这里必须用 $type（本方法变量），早期误写成 $data['type'] 直接抛 500，
+        // 表现为「黑名单新增接口不可用」——记录插入成功但响应 500
         \app\service\AuditLog::write($request, 'risk.blacklist_add', '加入黑名单', [
-            'type' => (int) $data['type'], 'masked' => $masked, 'reason' => $reason,
+            'type' => $type, 'masked' => $masked, 'reason' => $reason,
         ], ['category' => 'risk', 'target_type' => 'blacklist', 'target_id' => $id, 'level' => 2]);
         return json_ok(['id' => $id, 'masked' => $masked]);
     }

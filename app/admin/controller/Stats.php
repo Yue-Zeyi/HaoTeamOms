@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
 
@@ -37,8 +38,11 @@ class Stats extends BaseController
     }
 
     /** GET /admin/stats/summary 概览聚合（一次拉全工作台所需数字） */
-    public function summary()
+    public function summary(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'dashboard.view')) {
+            return $deny;
+        }
         $today = date('Y-m-d 00:00:00');
         $badges = Db::name('orders')->group('status')->column('COUNT(*) AS n', 'status');
         $summary = [
@@ -123,8 +127,11 @@ class Stats extends BaseController
      *
      * 维度：总数据 / 本年度 / 本月 / 上月（各自独立统计，不累加）
      */
-    public function overview()
+    public function overview(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'dashboard.view')) {
+            return $deny;
+        }
         $now = time();
         $todayStart = date('Y-m-d 00:00:00');
 
@@ -351,6 +358,9 @@ class Stats extends BaseController
      */
     public function productRank(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'dashboard.view')) {
+            return $deny;
+        }
         $key = (string) $request->get('period', 'month');
         if (!in_array($key, self::PERIODS, true)) {
             $key = 'month';
@@ -440,6 +450,9 @@ class Stats extends BaseController
      */
     public function channelAnalysis(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'dashboard.view')) {
+            return $deny;
+        }
         $key = (string) $request->get('period', 'month');
         if (!in_array($key, self::PERIODS, true)) {
             $key = 'month';

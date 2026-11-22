@@ -230,7 +230,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, ref } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
   import {
@@ -246,6 +246,137 @@
   /** 推广渠道标识（?c=），随跳转透传到下单页 */
   const promo = computed(() => promoOf(route.query));
   const showService = ref(false);
+
+  /* ---------------------------------------------------------------- 展示字段
+   * 这些 computed 是模板直接引用的。少了它们整棵组件树渲染会抛错，
+   * 页面表现为纯白（#app 里只剩 <!---->），且没有任何 toast 提示，
+   * 排查起来很像「路由没挂载」——所以集中放一起，改模板前先看这里。
+   */
+
+  /** 是否宽带产品（决定头图四宫格、办理条件、流程文案的分支） */
+  const isBroadband = computed(() => p.value?.product_type === 'broadband');
+
+  /** 运营商中文名 */
+  const operatorName = computed(() =>
+    OPERATOR_LABEL[String(p.value?.operator ?? '')] ?? ''
+  );
+
+  /** 头图渐变：按运营商品牌色到深蓝 */
+  const heroBg = computed(() => {
+    const c = OPERATOR_COLOR[String(p.value?.operator ?? '')] ?? '#1d2b4a';
+    return `linear-gradient(135deg, ${c} 0%, #1d2b4a 100%)`;
+  });
+
+  /** 月租展示：有值就加个「¥」，空则用破折号 */
+  const monthlyText = computed(() => {
+    const fee = String(p.value?.monthly_fee ?? '').trim();
+    if (!fee) return '—';
+    return /^\d/.test(fee) ? `¥${fee}` : fee;
+  });
+
+  /** 通用流量 / 定向流量 / 通话：后端常为 NULL，用与列表页一致的正则从 subtitle 兜底 */
+  const parseFromSubtitle = (re: RegExp): string => {
+    const text = `${p.value?.subtitle ?? ''} ${p.value?.title ?? ''}`;
+    const m = text.match(re);
+    return m ? m[0].replace(/\s+/g, '') : '';
+  };
+
+  const flowText = computed(() => {
+    const v = String(p.value?.data_general ?? '').trim();
+    return v || parseFromSubtitle(/\d+\s*[GT]B?/i) || '—';
+  });
+
+  const directionalText = computed(() => {
+    const v = String(p.value?.data_directional ?? '').trim();
+    return v || parseFromSubtitle(/定向\s*\d+\s*[GT]B?/i) || '—';
+  });
+
+  const voiceText = computed(() => {
+    const v = String(p.value?.voice_minutes ?? '').trim();
+    if (v) return /^\d/.test(v) ? `${v}分钟` : v;
+    return parseFromSubtitle(/\d+\s*分钟/) || '—';
+  });
+
+  /** 宽带速率：优先 data_general，否则从标题提取（避免把「300分钟」误判为带宽） */
+  const bandwidthText = computed(() => {
+    const v = String(p.value?.data_general ?? '').trim();
+    if (v) return v;
+    const text = `${p.value?.title ?? ''} ${p.value?.subtitle ?? ''}`;
+    const m = text.match(/(\d+)\s*M(?![a-zA-Z]*B)/i);
+    return m ? `${m[1]}M` : '—';
+  });
+
+  /** 已办理数：上万时缩写，避免头图四宫格被撑开 */
+  const soldText = computed(() => {
+    const n = Number(p.value?.sold_count ?? 0);
+    if (!Number.isFinite(n) || n <= 0) return '0';
+    return n >= 10000 ? `${(n / 10000).toFixed(1)}w` : String(n);
+  });
+
+  /* ---------------------------------------------------------------- 办理条件区
+   * 模板里「办理条件 / 办理流程 / 资费说明 / 底部结算」用到的派生字段。
+   * 漏定义会直接 TypeError（.length of undefined）→ 整页白屏且无提示，
+   * 所以全部集中在 setup 里显式声明。
+   */
+
+  /** 需要哪些办理材料 */
+  const materialText = computed(() => {
+    const pv = p.value;
+    if (!pv) return '—';
+    const needId = Number(pv.need_idcard_photos ?? 0) === 1;
+    if (isBroadband.value) return needId ? '身份证照片' : '身份证信息';
+    return needId ? '身份证正反面' : '仅身份证号';
+  });
+
+  /** 下单验证方式 */
+  const verifyText = computed(() => {
+    const mode = Number(p.value?.verify_mode ?? 0);
+    return { 0: '无需验证', 1: '短信验证', 2: '三要素核验', 3: '短信 + 三要素' }[mode] ?? '无需验证';
+  });
+
+  /** 办理流程（号卡/宽带文案不同） */
+  const flowSteps = computed(() => {
+    if (isBroadband.value) {
+      return [
+        { title: '提交申请', desc: '填写安装地址与实名信息' },
+        { title: '审核派单', desc: '运营商审核后安排装机师傅' },
+        { title: '上门安装', desc: '师傅联系预约时间并上门' },
+        { title: '开通使用', desc: '安装完成即时开通宽带' },
+      ];
+    }
+    return [
+      { title: '提交申请', desc: '填写收货与实名信息' },
+      { title: '运营商审核', desc: '一般 1-2 个工作日' },
+      { title: '快递寄送', desc: '审核通过后顺丰/京东发出' },
+      { title: '激活使用', desc: '收到后按说明自助激活' },
+    ];
+  });
+
+  /** 资费与说明（有值才渲染，空则整块不显示） */
+  const infoBlocks = computed(() => {
+    const pv = p.value;
+    if (!pv) return [];
+    const list = [
+      { key: 'activation', title: '激活说明', html: String(pv.activation_desc ?? '').trim() },
+      { key: 'charge', title: '首充说明', html: String(pv.first_charge_desc ?? '').trim() },
+      { key: 'delivery', title: '配送说明', html: String(pv.delivery_desc ?? '').trim() },
+    ];
+    // v-html 渲染，空内容会让折叠面板出现空条目，必须过滤
+    return list.filter((b) => b.html !== '');
+  });
+
+  /** 折叠面板展开项：默认展开第一块（通常是激活说明） */
+  const activeBlocks = ref<string[]>([]);
+  // 数据到手后再决定默认展开项（computed 里不能赋值）
+  watch(infoBlocks, (blocks) => {
+    if (blocks.length && activeBlocks.value.length === 0) {
+      activeBlocks.value = [blocks[0].key];
+    }
+  }, { immediate: true });
+
+  /** 是否需要在 C 端支付（商品价格 > 0 才走支付页） */
+  const needsPay = computed(() => Number(p.value?.sale_price ?? 0) > 0);
+
   const toQuery = () => router.push({ name: 'query', query: withPromo({}, promo.value) });
 
   const toOrder = () =>

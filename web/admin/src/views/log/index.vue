@@ -251,7 +251,15 @@
   import axios from 'axios';
   import ChannelLogTable from '@/components/channel-log-table.vue';
 
-  const tab = ref('audit');
+  /**
+   * Tab 初值按路由决定：
+   *   /logs/channel（兼容旧链接）→ 直接打开「上游日志」
+   *   其它 → 操作日志
+   * 早期这里写死 'audit'，访问旧链接时 Tab 不跟着切，页面会停在操作日志。
+   */
+  import { useRoute } from 'vue-router';
+  const route = useRoute();
+  const tab = ref(route.name === 'ChannelLog' ? 'channel' : 'audit');
   const loading = ref(false);
   const detailVisible = ref(false);
   const detail = ref<Record<string, any> | null>(null);

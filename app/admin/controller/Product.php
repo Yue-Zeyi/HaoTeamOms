@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\Rbac;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use app\service\ImageStore;
@@ -18,6 +19,9 @@ class Product extends BaseController
     /** GET /admin/product/list 分页 + 筛选 */
     public function list(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'product.view')) {
+            return $deny;
+        }
         $query = Db::name('products');
 
         // 独立字段筛选（支持多条件组合）
@@ -103,6 +107,9 @@ class Product extends BaseController
     /** GET /admin/product/detail?id= */
     public function detail(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'product.view')) {
+            return $deny;
+        }
         $row = Db::name('products')->where('id', (int) $request->get('id', 0))->find();
         if (!$row) {
             return json_fail(404, '产品不存在');
@@ -248,6 +255,9 @@ class Product extends BaseController
      */
     public function importList(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'product.import')) {
+            return $deny;
+        }
         $channelId = (int) $request->get('channel_id', 0);
         try {
             $channel = ChannelManager::makeById($channelId);

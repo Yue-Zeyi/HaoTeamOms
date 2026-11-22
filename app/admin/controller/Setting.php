@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
 
@@ -32,8 +33,11 @@ class Setting extends BaseController
     ];
 
     /** GET /admin/setting/all */
-    public function all()
+    public function all(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'setting.view')) {
+            return $deny;
+        }
         $rows  = Db::name('settings')->whereIn('s_key', self::ALLOW_KEYS)->column('s_value', 's_key');
         $config = [];
         foreach (self::ALLOW_KEYS as $key) {

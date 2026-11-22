@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
 
@@ -15,6 +16,9 @@ class Log extends BaseController
     /** GET /admin/log/list 支持按渠道/方向/路径/时间筛选 */
     public function list(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'log.view')) {
+            return $deny;
+        }
         $query = Db::name('channel_logs');
 
         if ($request->get('channelId', '') !== '') {
@@ -61,6 +65,9 @@ class Log extends BaseController
     /** GET /admin/log/detail?id= 查看完整请求/响应 */
     public function detail(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'log.view')) {
+            return $deny;
+        }
         $row = Db::name('channel_logs')->where('id', (int) $request->get('id', 0))->find();
         if (!$row) {
             return json_fail(404, '日志不存在');
@@ -77,6 +84,9 @@ class Log extends BaseController
     /** GET /admin/log/audit 系统操作日志列表 */
     public function audit(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'log.view')) {
+            return $deny;
+        }
         $query = Db::name('audit_logs');
 
         // 分类
@@ -157,6 +167,9 @@ class Log extends BaseController
     /** GET /admin/log/auditDetail?id= 单条明细 */
     public function auditDetail(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'log.view')) {
+            return $deny;
+        }
         $row = Db::name('audit_logs')->where('id', (int) $request->get('id', 0))->find();
         if (!$row) {
             return json_fail(404, '日志不存在');
@@ -173,6 +186,9 @@ class Log extends BaseController
     /** GET /admin/log/apizes ApiZes 调用日志 */
     public function apizes(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'log.view')) {
+            return $deny;
+        }
         $query = Db::name('apizes_logs');
 
         $api = trim((string) $request->get('api', ''));
