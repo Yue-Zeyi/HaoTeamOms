@@ -72,8 +72,6 @@ class AdminRbac
         'storage/orphans'       => 'setting.write',
         'cleanup/saveconfig'    => 'setting.write',
         'cleanup/run'           => 'setting.write',
-        'photo_clean/run'       => 'risk.write',
-        'photo_clean/savepolicy'=> 'risk.write',
     ];
 
     public function handle(Request $request, \Closure $next): Response

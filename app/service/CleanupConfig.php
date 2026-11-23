@@ -50,6 +50,11 @@ class CleanupConfig
             'desc'  => '本模块自身的历史清理记录',
             'table' => 'cleanup_logs',
         ],
+        'risk_hits'     => [
+            'label' => '风控命中记录',
+            'desc'  => '订单被风控规则拦截的记录，用于调阈值与排查误伤',
+            'table' => 'risk_hits',
+        ],
     ];
 
     /** 全部时间/数量项都是可配置的 */
@@ -64,6 +69,7 @@ class CleanupConfig
             'order_pushes' => 365,
             'verify_records' => 7,
             'cleanup_logs' => 180,
+            'risk_hits' => 180,
         ];
         foreach ($days as $k => $d) {
             $policies[$k] = ['days' => $d, 'enabled' => true];

@@ -170,7 +170,7 @@ CREATE TABLE `orders` (
   `push_count`             TINYINT         NOT NULL DEFAULT 0,
   `status`                 TINYINT         NOT NULL DEFAULT 1     COMMENT '1待处理 2已提交 3已完成 4订单失败 5异常',
   `reject_reason`          VARCHAR(255)    NULL                   COMMENT '驳回/失败原因',
-  `upstream_status_text` VARCHAR(32)    NULL                   COMMENT '上游原始状态文字（如极团的待传照片/待发货）'
+  `upstream_status_text` VARCHAR(32)    NULL                   COMMENT '上游原始状态文字（如极团的待传照片/待发货）',
   `ship_status`            TINYINT         NULL                   COMMENT '1未发货 2已发货 3已签收',
   `active_status`          TINYINT         NULL                   COMMENT '1未激活 2已激活',
   `charge_status`          TINYINT         NULL                   COMMENT '1未充值 2已充值',
@@ -212,7 +212,9 @@ CREATE TABLE `orders` (
   KEY `idx_promo_user` (`promo_user_id`, `created_at`),
   KEY `idx_ship_status` (`ship_status`),
   KEY `idx_active_status` (`active_status`),
-  KEY `idx_charge_status` (`charge_status`)
+  KEY `idx_charge_status` (`charge_status`),
+  KEY `idx_receiver_name` (`receiver_name`),
+  KEY `idx_region` (`receiver_province`, `receiver_city`, `receiver_district`)
 ) ENGINE = InnoDB AUTO_INCREMENT = 10000 DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单';
 
 -- ------------------------------------------------------------------
@@ -377,6 +379,29 @@ CREATE TABLE `cleanup_logs` (
   KEY `idx_created` (`created_at`),
   KEY `idx_scope_created` (`scope`, `created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '数据清理日志';
+
+-- ------------------------------------------------------------------
+-- 8.8 risk_hits 风控命中记录
+-- ------------------------------------------------------------------
+CREATE TABLE `risk_hits` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `rule_id`         VARCHAR(32)     NOT NULL DEFAULT ''  COMMENT '规则 id（order_limit_rules.rules[].id）',
+  `rule_name`       VARCHAR(50)     NOT NULL DEFAULT ''  COMMENT '规则名快照（规则改名不影响历史）',
+  `dimension`       VARCHAR(20)     NOT NULL DEFAULT ''  COMMENT 'phone/idcard/ip/name/address/product',
+  `dimension_value` VARCHAR(100)    NOT NULL DEFAULT ''  COMMENT '命中值（已脱敏）',
+  `hit_count`       INT UNSIGNED    NOT NULL DEFAULT 0   COMMENT '命中时的实际计数',
+  `threshold`       INT UNSIGNED    NOT NULL DEFAULT 0   COMMENT '规则阈值快照',
+  `action`          TINYINT         NOT NULL DEFAULT 1   COMMENT '1拒绝 2人机验证 3短信 4仅记录',
+  `order_id`        BIGINT UNSIGNED NULL                 COMMENT '最终下单成功时回填',
+  `order_no`        VARCHAR(32)     NULL                 COMMENT '订单号快照',
+  `ip`              VARCHAR(45)     NULL,
+  `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_rule_created` (`rule_id`, `created_at`),
+  KEY `idx_dim_created` (`dimension`, `dimension_value`, `created_at`),
+  KEY `idx_created` (`created_at`),
+  KEY `idx_action_created` (`action`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '风控命中记录';
 
 -- ------------------------------------------------------------------
 -- 9. verify_records 验证记录（短信验证码 / 三要素核验）

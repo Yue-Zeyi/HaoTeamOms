@@ -75,6 +75,49 @@ class Setting extends BaseController
     }
 
     /**
+     * GET /admin/setting/riskMeta  风控规则元数据
+     *
+     * 维度 / 时间窗单位 / 订单状态 / 支付口径 / 动作，全部由后端常量提供，
+     * 前端下拉直接渲染 —— 新增维度或动作只改这四处常量，前端零改动。
+     */
+    public function riskMeta()
+    {
+        $statuses = [];
+        foreach (\app\service\risk\Rule::STATUS_LABELS as $code => $label) {
+            $statuses[] = [
+                'value'     => $code,
+                'label'     => $label,
+                // 标记默认参与计数的状态，前端可据此高亮「默认口径」
+                'isDefault' => in_array($code, \app\service\risk\Rule::DEFAULT_COUNT_STATUS, true),
+            ];
+        }
+
+        $pays = [];
+        foreach (\app\service\risk\Rule::PAY_MODES as $code => $label) {
+            $pays[] = ['value' => $code, 'label' => $label];
+        }
+
+        $actions = [];
+        foreach (\app\service\risk\Rule::ACTIONS as $code => $meta) {
+            $actions[] = ['value' => $code, 'label' => $meta['label'], 'hint' => $meta['hint']];
+        }
+
+        return json_ok([
+            'dimensions'  => \app\service\risk\Dimension::options(),
+            'secondary'   => \app\service\risk\Dimension::secondaryOptions(),
+            'windows'     => \app\service\risk\Window::options(),
+            'statuses'    => $statuses,
+            'payModes'    => $pays,
+            'actions'     => $actions,
+            'matches'     => [
+                ['value' => 'any', 'label' => '任一命中即触发'],
+                ['value' => 'all', 'label' => '全部命中才触发'],
+            ],
+            'defaultCountStatus' => \app\service\risk\Rule::DEFAULT_COUNT_STATUS,
+        ]);
+    }
+
+    /**
      * GET /admin/setting/captchaSchema  人机验证厂商元数据
      *
      * 后台「安全防护」下拉与各厂商表单都由这里生成：
@@ -137,6 +180,13 @@ class Setting extends BaseController
             if ($key === 'pay_config') {
                 try {
                     $value = $this->normalizePayConfig($value);
+                } catch (\InvalidArgumentException $e) {
+                    return json_fail(422, $e->getMessage());
+                }
+            }
+            if ($key === 'order_limit_rules') {
+                try {
+                    $value = $this->normalizeRiskRules($value);
                 } catch (\InvalidArgumentException $e) {
                     return json_fail(422, $e->getMessage());
                 }
@@ -369,6 +419,50 @@ class Setting extends BaseController
     }
 
     /**
+     * 风控规则归一化（保存时）
+     *
+     * 前端提交 {enabled, match, rules:[...]}，这里逐条严格校验后统一序列化。
+     * 非法输入直接抛错（而不是静默纠正），避免运营以为存了其实没生效。
+     *
+     * 同时兼容：若前端仍提交旧的扁平格式（老版本缓存等），自动转成规则列表。
+     */
+    private function normalizeRiskRules(array $in): array
+    {
+        $normalized = \app\service\risk\RuleEngine::normalize($in);
+
+        $rules = [];
+        $seenIds = [];
+        foreach ($in['rules'] ?? [] as $i => $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            // 严格校验每一条
+            \app\service\risk\Rule::assert($row);
+
+            $r = \app\service\risk\Rule::fromArray($row);
+            // id 去重（同一份配置里不能有两个相同 id，否则命中记录无法归属）
+            if (isset($seenIds[$r->id])) {
+                $r = \app\service\risk\Rule::fromArray(['id' => \app\service\risk\Rule::genId()] + $row);
+            }
+            $seenIds[$r->id] = true;
+            $rules[] = $r->toArray();
+        }
+
+        // 兼容旧扁平入参：没有 rules 数组但带旧键时，转换后返回新格式
+        if ($rules === [] && !isset($in['rules'])) {
+            foreach ($normalized['rules'] as $r) {
+                $rules[] = $r->toArray();
+            }
+        }
+
+        return [
+            'enabled' => (bool) ($in['enabled'] ?? true),
+            'match'   => in_array(($in['match'] ?? 'any'), ['any', 'all'], true) ? $in['match'] : 'any',
+            'rules'   => $rules,
+        ];
+    }
+
+    /**
      * 存储配置合并（保存时）
      *
      * 前端把脱敏值（如 abcd****wxyz）原样回传时，必须识别为「未修改」并保留库里旧值；
@@ -417,8 +511,38 @@ class Setting extends BaseController
             // 存储驱动默认值集中在 StorageManager，避免两处不一致
             'storage_config' => \app\service\storage\Manager::defaults(),
             'order_limit_rules' => [
-                'enabled' => true, 'phone_per_day' => 3, 'idcard_per_day' => 2,
-                'ip_per_hour' => 5, 'ip_per_day' => 10,
+                'enabled' => true,
+                'match'   => 'any',
+                'rules'   => [
+                    [
+                        'id' => 'r_phone_day', 'name' => '同一手机号每日限购',
+                        'dimension' => 'phone', 'dimension2' => '',
+                        'window' => ['value' => 1, 'unit' => 'day'], 'threshold' => 3,
+                        'count_status' => [1, 2, 3], 'count_pay' => 'all',
+                        'action' => 'reject', 'enabled' => true,
+                    ],
+                    [
+                        'id' => 'r_idcard_day', 'name' => '同一身份证每日限购',
+                        'dimension' => 'idcard', 'dimension2' => '',
+                        'window' => ['value' => 1, 'unit' => 'day'], 'threshold' => 2,
+                        'count_status' => [1, 2, 3], 'count_pay' => 'all',
+                        'action' => 'reject', 'enabled' => true,
+                    ],
+                    [
+                        'id' => 'r_ip_hour', 'name' => '同一 IP 每小时限购',
+                        'dimension' => 'ip', 'dimension2' => '',
+                        'window' => ['value' => 1, 'unit' => 'hour'], 'threshold' => 5,
+                        'count_status' => [1, 2, 3], 'count_pay' => 'all',
+                        'action' => 'reject', 'enabled' => true,
+                    ],
+                    [
+                        'id' => 'r_ip_day', 'name' => '同一 IP 每日限购',
+                        'dimension' => 'ip', 'dimension2' => '',
+                        'window' => ['value' => 1, 'unit' => 'day'], 'threshold' => 10,
+                        'count_status' => [1, 2, 3], 'count_pay' => 'all',
+                        'action' => 'reject', 'enabled' => true,
+                    ],
+                ],
             ],
             'site_url' => 'http://127.0.0.1:8300',
             'apizes_config' => [

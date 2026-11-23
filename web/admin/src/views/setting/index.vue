@@ -397,43 +397,210 @@
           <!-- ================= Tab 4 风控规则 ================= -->
           <a-tab-pane key="risk" title="风控规则">
             <div class="pane-wrap">
-            <section class="setting-section">
-              <header class="section-head">
-                <h3 class="section-title">下单频率限制</h3>
-                <p class="section-desc">超出限制时 C 端下单直接拒绝，可按业务量调整</p>
-              </header>
-            <a-form :model="rules" layout="vertical">
-              <a-form-item label="启用下单频率限制">
-                <a-switch v-model="rules.enabled" />
-                <span class="inline-hint">超出限制时 C 端下单直接拒绝</span>
+              <!-- 总开关 + 规则组合方式 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">下单风控</h3>
+                  <p class="section-desc">
+                    按「维度 + 时间窗 + 阈值」统计历史订单，命中后按规则配置的动作处理。
+                    计数默认只算有效单（待处理/已提交/已完成），失败与异常订单不计入。
+                  </p>
+                </header>
+
+                <a-row :gutter="20">
+                  <a-col :xs="24" :md="8">
+                    <a-form-item label="启用下单风控">
+                      <a-switch v-model="rules.enabled" />
+                      <span class="inline-hint">关闭后所有规则都不生效</span>
+                    </a-form-item>
+                  </a-col>
+                  <a-col :xs="24" :md="8">
+                    <a-form-item label="多条规则的组合方式">
+                      <a-select v-model="rules.match" :disabled="!rules.enabled">
+                        <a-option v-for="m in riskMeta.matches" :key="m.value" :value="m.value">
+                          {{ m.label }}
+                        </a-option>
+                      </a-select>
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+              </section>
+
+              <!-- 规则列表 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">风控规则（{{ rules.rules.length }} 条）</h3>
+                  <p class="section-desc">
+                    每条规则独立判定；多条同时命中时按「拒绝 &gt; 短信 &gt; 人机验证 &gt; 仅记录」取最严格的动作
+                  </p>
+                </header>
+
+                <div class="rk-table">
+                  <div class="rk-tr rk-th">
+                    <span class="rk-c-name">规则名称</span>
+                    <span class="rk-c-dim">监测维度</span>
+                    <span class="rk-c-win">时间窗</span>
+                    <span class="rk-c-thr">阈值</span>
+                    <span class="rk-c-count">计数口径</span>
+                    <span class="rk-c-act">动作</span>
+                    <span class="rk-c-en">启用</span>
+                    <span class="rk-c-op">操作</span>
+                  </div>
+
+                  <div v-if="rules.rules.length === 0" class="rk-empty">
+                    还没有规则。点击下方「新建规则」开始配置，例如「同一手机号 30 分钟内最多 3 单」。
+                  </div>
+
+                  <div v-for="(r, i) in rules.rules" :key="r.id || i" class="rk-tr">
+                    <span class="rk-c-name">
+                      <span class="rk-name">{{ r.name }}</span>
+                      <span v-if="r.dimension2" class="rk-sub">组合限制</span>
+                    </span>
+                    <span class="rk-c-dim">{{ dimensionText(r) }}</span>
+                    <span class="rk-c-win">{{ windowText(r.window) }}</span>
+                    <span class="rk-c-thr">{{ r.threshold }} 单</span>
+                    <span class="rk-c-count">{{ statusText(r.count_status) }}</span>
+                    <span class="rk-c-act">
+                      <a-tag :color="actionColor(r.action)" size="small">{{ actionText(r.action) }}</a-tag>
+                    </span>
+                    <span class="rk-c-en">
+                      <a-switch :model-value="r.enabled !== false" size="small" @change="toggleRule(i)" />
+                    </span>
+                    <span class="rk-c-op">
+                      <a-button size="mini" class="cl-clean-btn" @click="openRuleDrawer(r, i)">编辑</a-button>
+                      <a-button size="mini" class="cl-clean-btn is-danger" @click="removeRule(i)">删除</a-button>
+                    </span>                  </div>
+                </div>
+
+                <a-button class="mt16" type="primary" @click="openRuleDrawer()">
+                  <template #icon><icon-plus /></template>
+                  新建规则
+                </a-button>
+              </section>
+
+              <!-- 黑名单提示 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">黑名单</h3>
+                  <p class="section-desc">手机号 / 身份证 / IP 黑名单在「风控管理」菜单维护，命中即拒绝下单（不受本页开关影响）</p>
+                </header>
+                <a-alert>
+                  黑名单是硬拦截，优先于上方所有规则判断。
+                </a-alert>
+              </section>
+            </div>
+          </a-tab-pane>
+
+          <!-- 规则编辑抽屉 -->
+          <a-drawer
+            v-model:visible="ruleDrawer.visible"
+            :title="ruleDrawer.isNew ? '新建风控规则' : '编辑风控规则'"
+            :width="560"
+            :footer="false"
+            unmount-on-close
+          >
+            <a-form :model="ruleDrawer.form" layout="vertical">
+              <a-form-item label="规则名称" :error="ruleDrawer.errors.name">
+                <a-input v-model="ruleDrawer.form.name" placeholder="如：同一手机号 30 分钟内最多 3 单" allow-clear />
               </a-form-item>
+
               <a-row :gutter="16">
-                <a-col :span="6">
-                  <a-form-item label="同一手机号 / 每日">
-                    <a-input-number v-model="rules.phone_per_day" :min="1" :max="99" style="width: 100%" />
+                <a-col :xs="24" :sm="12">
+                  <a-form-item label="监测维度" :error="ruleDrawer.errors.dimension">
+                    <a-select v-model="ruleDrawer.form.dimension">
+                      <a-option v-for="d in riskMeta.dimensions" :key="d.value" :value="d.value">
+                        {{ d.label }}
+                      </a-option>
+                    </a-select>
                   </a-form-item>
                 </a-col>
-                <a-col :span="6">
-                  <a-form-item label="同一证件 / 每日">
-                    <a-input-number v-model="rules.idcard_per_day" :min="1" :max="99" style="width: 100%" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="6">
-                  <a-form-item label="同一 IP / 每小时">
-                    <a-input-number v-model="rules.ip_per_hour" :min="1" :max="999" style="width: 100%" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="6">
-                  <a-form-item label="同一 IP / 每日">
-                    <a-input-number v-model="rules.ip_per_day" :min="1" :max="999" style="width: 100%" />
+                <a-col :xs="24" :sm="12">
+                  <a-form-item label="组合第二维度" :error="ruleDrawer.errors.dimension2">
+                    <a-select v-model="ruleDrawer.form.dimension2" allow-clear placeholder="不组合">
+                      <a-option v-for="d in riskMeta.secondary" :key="d.value" :value="d.value">
+                        {{ d.label }}
+                      </a-option>
+                    </a-select>
                   </a-form-item>
                 </a-col>
               </a-row>
-              <a-alert class="mt16">黑名单（手机号 / 身份证 / IP）在「风控管理」菜单维护，命中即拒绝下单。</a-alert>
+
+              <a-row :gutter="16">
+                <a-col :xs="24" :sm="14">
+                  <a-form-item label="时间窗">
+                    <a-space :size="8">
+                      <a-input-number
+                        v-model="ruleDrawer.form.window.value"
+                        :min="1"
+                        :max="3650"
+                        style="width: 100px"
+                      />
+                      <a-select v-model="ruleDrawer.form.window.unit" style="width: 90px">
+                        <a-option v-for="w in riskMeta.windows" :key="w.value" :value="w.value">
+                          {{ w.label }}
+                        </a-option>
+                      </a-select>
+                    </a-space>
+                  </a-form-item>
+                </a-col>
+                <a-col :xs="24" :sm="10">
+                  <a-form-item label="阈值（最多几单）" :error="ruleDrawer.errors.threshold">
+                    <a-input-number
+                      v-model="ruleDrawer.form.threshold"
+                      :min="1"
+                      :max="99999"
+                      style="width: 100%"
+                    />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <a-form-item label="计数口径：哪些订单算进去" :error="ruleDrawer.errors.count_status">
+                <a-checkbox-group v-model="ruleDrawer.form.count_status">
+                  <a-checkbox v-for="s in riskMeta.statuses" :key="s.value" :value="s.value">
+                    {{ s.label }}
+                  </a-checkbox>
+                </a-checkbox-group>
+                <div class="rk-hint">
+                  默认只勾「待处理 / 已提交 / 已完成」，这样用户下单失败重试不会被误伤。
+                  若要连失败、异常、取消都算，把它们一起勾上。
+                </div>
+              </a-form-item>
+
+              <a-form-item label="支付口径">
+                <a-select v-model="ruleDrawer.form.count_pay" style="width: 200px">
+                  <a-option v-for="p in riskMeta.payModes" :key="p.value" :value="p.value">
+                    {{ p.label }}
+                  </a-option>
+                </a-select>
+              </a-form-item>
+
+              <a-form-item label="触发动作" :error="ruleDrawer.errors.action">
+                <a-select v-model="ruleDrawer.form.action">
+                  <a-option v-for="a in riskMeta.actions" :key="a.value" :value="a.value">
+                    {{ a.label }}
+                  </a-option>
+                </a-select>
+                <div class="rk-hint">
+                  {{ riskMeta.actions.find((a: any) => a.value === ruleDrawer.form.action)?.hint || '' }}
+                </div>
+              </a-form-item>
+
+              <a-form-item label="启用此规则">
+                <a-switch v-model="ruleDrawer.form.enabled" />
+              </a-form-item>
             </a-form>
-            </section>
+
+            <div class="rk-drawer-foot">
+              <a-space>
+                <a-button @click="ruleDrawer.visible = false">取消</a-button>
+                <a-button type="primary" @click="saveRule">
+                  {{ ruleDrawer.isNew ? '添加' : '保存' }}
+                </a-button>
+              </a-space>
+              <span class="rk-foot-tip">添加后需点页面底部「保存当前页」才会生效</span>
             </div>
-          </a-tab-pane>
+          </a-drawer>
 
           <a-tab-pane key="security" title="安全防护">
             <div class="pane-wrap">
@@ -1035,9 +1202,138 @@
     },
   });
 
+  /**
+   * 风控规则
+   *
+   * 结构：{ enabled, match, rules: RuleItem[] }
+   * 下拉选项（维度/时间窗/状态/动作）全部来自后端 /admin/setting/riskMeta，
+   * 前端不再硬编码 —— 后端加维度或动作时前端零改动。
+   */
   const rules = reactive<Record<string, any>>({
-    enabled: true, phone_per_day: 3, idcard_per_day: 2, ip_per_hour: 5, ip_per_day: 10,
+    enabled: true,
+    match: 'any',
+    rules: [] as Array<Record<string, any>>,
   });
+
+  /** 元数据（后端常量驱动） */
+  const riskMeta = reactive<Record<string, any>>({
+    dimensions: [], secondary: [], windows: [],
+    statuses: [], payModes: [], actions: [], matches: [],
+    defaultCountStatus: [1, 2, 3],
+  });
+
+  /** 规则编辑抽屉 */
+  const ruleDrawer = reactive({
+    visible: false,
+    isNew: true,
+    index: -1,
+    form: {} as Record<string, any>,
+    errors: {} as Record<string, string>,
+  });
+
+  /** 空规则模板（新建时用，继承后端默认口径） */
+  const blankRule = () => ({
+    id: '',
+    name: '',
+    dimension: 'phone',
+    dimension2: '',
+    window: { value: 1, unit: 'day' },
+    threshold: 3,
+    count_status: [...(riskMeta.defaultCountStatus || [1, 2, 3])],
+    count_pay: 'all',
+    action: 'reject',
+    enabled: true,
+  });
+
+  const openRuleDrawer = (row?: Record<string, any>, index = -1) => {
+    ruleDrawer.isNew = !row;
+    ruleDrawer.index = index;
+    ruleDrawer.errors = {};
+    ruleDrawer.form = row
+      ? JSON.parse(JSON.stringify(row))
+      : blankRule();
+    if (!ruleDrawer.form.window) {
+      ruleDrawer.form.window = { value: 1, unit: 'day' };
+    }
+    if (!Array.isArray(ruleDrawer.form.count_status)) {
+      ruleDrawer.form.count_status = [...(riskMeta.defaultCountStatus || [1, 2, 3])];
+    }
+    ruleDrawer.visible = true;
+  };
+
+  /** 抽屉内保存：本地校验后写回列表 */
+  const saveRule = () => {
+    const f = ruleDrawer.form;
+    const err: Record<string, string> = {};
+    if (!String(f.name || '').trim()) err.name = '请填写规则名称';
+    if (String(f.name || '').trim().length > 50) err.name = '规则名称不能超过 50 字';
+    if (!(Number(f.threshold) >= 1)) err.threshold = '阈值至少为 1';
+    if (!Array.isArray(f.count_status) || f.count_status.length === 0) {
+      err.count_status = '至少勾选一种参与计数的订单状态';
+    }
+    if (f.dimension2 && f.dimension2 === f.dimension) {
+      err.dimension2 = '组合维度不能与主维度相同';
+    }
+    ruleDrawer.errors = err;
+    if (Object.keys(err).length > 0) return;
+
+    const payload = {
+      ...JSON.parse(JSON.stringify(f)),
+      id: f.id || `r_${Date.now().toString(36)}`,
+      name: String(f.name).trim(),
+      threshold: Number(f.threshold),
+    };
+    if (ruleDrawer.isNew) {
+      rules.rules.push(payload);
+    } else {
+      rules.rules.splice(ruleDrawer.index, 1, payload);
+    }
+    ruleDrawer.visible = false;
+  };
+
+  const removeRule = (index: number) => {
+    const r = rules.rules[index];
+    Modal.confirm({
+      title: '删除规则',
+      content: `确认删除「${r?.name}」？删除后需点「保存」才会生效。`,
+      okText: '删除',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: () => {
+        rules.rules.splice(index, 1);
+      },
+    });
+  };
+
+  const toggleRule = (index: number) => {
+    const r = rules.rules[index];
+    if (r) r.enabled = !r.enabled;
+  };
+
+  /** 时间窗/维度等展示文案（与后端拼接规则保持一致） */
+  const windowText = (w: any) => {
+    const unit = riskMeta.windows.find((x: any) => x.value === w?.unit);
+    return `${w?.value ?? 1} ${unit?.label ?? '天'}`;
+  };
+  const dimensionText = (r: any) => {
+    const a = riskMeta.dimensions.find((x: any) => x.value === r.dimension);
+    const b = r.dimension2 ? riskMeta.secondary.find((x: any) => x.value === r.dimension2) : null;
+    return a ? (b ? `${a.label} + ${b.label}` : a.label) : r.dimension;
+  };
+  const statusText = (codes: number[]) => {
+    return (codes || [])
+      .map((c) => riskMeta.statuses.find((s: any) => s.value === c)?.label ?? c)
+      .join('/');
+  };
+  const actionText = (code: string) => {
+    return riskMeta.actions.find((a: any) => a.value === code)?.label ?? code;
+  };
+  const actionColor = (code: string) => {
+    if (code === 'reject') return 'red';
+    if (code === 'sms') return 'orange';
+    if (code === 'captcha') return 'arcoblue';
+    return 'gray';
+  };
 
   /* ---------------- 数据清理 ---------------- */
   const cleanupCfg = reactive<Record<string, any>>({
@@ -1285,6 +1581,37 @@
     }
   };
 
+  /**
+   * 风控元数据（维度 / 时间窗 / 状态 / 动作）
+   *
+   * 全部由后端常量驱动，前端不硬编码；拉取失败时给一份最小可用兜底，
+   * 保证页面不会因为一个元数据接口挂了就完全不能编辑。
+   */
+  const loadRiskMeta = async () => {
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/setting/riskMeta');
+      Object.assign(riskMeta, r.data ?? {});
+    } catch {
+      riskMeta.dimensions = [
+        { value: 'phone', label: '手机号' },
+        { value: 'idcard', label: '身份证' },
+        { value: 'ip', label: 'IP 地址' },
+      ];
+      riskMeta.windows = [
+        { value: 'minute', label: '分钟' }, { value: 'hour', label: '小时' }, { value: 'day', label: '天' },
+      ];
+      riskMeta.actions = [
+        { value: 'reject', label: '直接拒绝' },
+        { value: 'log', label: '仅记录不拦截' },
+      ];
+      riskMeta.statuses = [
+        { value: 1, label: '待处理' }, { value: 2, label: '已提交' }, { value: 3, label: '已完成' },
+      ];
+      riskMeta.payModes = [{ value: 'all', label: '全部' }];
+      riskMeta.defaultCountStatus = [1, 2, 3];
+    }
+  };
+
   const callbackBase = computed(() => (form.site_url || location.origin).replace(/\/+$/, ''));
 
   /** 该支付方式当前用哪个网关（'' = 关闭） */
@@ -1315,7 +1642,13 @@
         .forEach((k) => { form[k] = d[k] ?? ''; });
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
-      if (d.order_limit_rules) Object.assign(rules, d.order_limit_rules);
+      if (d.order_limit_rules) {
+        // 后端已把旧扁平格式归一化成 {enabled, match, rules[]}，直接用
+        const rl = d.order_limit_rules;
+        rules.enabled = rl.enabled !== false;
+        rules.match = rl.match === 'all' ? 'all' : 'any';
+        rules.rules = Array.isArray(rl.rules) ? rl.rules : [];
+      }
       if (d.storage_config) {
         const sc = d.storage_config;
         storage.driver = String(sc.driver ?? 'local');
@@ -1483,7 +1816,23 @@
         });
         payload.storage_config = { driver: storage.driver, providers };
       } else if (tab.value === 'risk') {
-        payload.order_limit_rules = { ...rules };
+        // 深拷贝，避免把 reactive 代理对象直接提交（后端需要纯数组）
+        payload.order_limit_rules = {
+          enabled: !!rules.enabled,
+          match: rules.match === 'all' ? 'all' : 'any',
+          rules: (rules.rules as Array<Record<string, any>>).map((r: Record<string, any>) => ({
+            id: r.id,
+            name: r.name,
+            dimension: r.dimension,
+            dimension2: r.dimension2 || '',
+            window: { value: Number(r.window?.value) || 1, unit: r.window?.unit || 'day' },
+            threshold: Number(r.threshold) || 1,
+            count_status: (r.count_status || []).map(Number),
+            count_pay: r.count_pay || 'all',
+            action: r.action || 'reject',
+            enabled: r.enabled !== false,
+          })),
+        };
       }
       await saveSettings(payload);
       // 基础信息变更后同步 navbar / footer 的品牌展示
@@ -1504,6 +1853,7 @@
   onMounted(async () => {
     await loadCaptchaMeta();
     await loadStorageMeta();
+    await loadRiskMeta();
     await loadCleanup();
     await load();
   });
@@ -2103,5 +2453,132 @@
     }
 
     &.is-green { color: rgb(var(--green-6)); }
+  }
+
+  // ===== 风控规则列表 =====
+  // 与数据清理页 .cl-table 同一套视觉：白底卡片 + 行分隔 + 表头灰底
+  .rk-table {
+    overflow: hidden;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  /**
+   * 风控规则表列宽
+   *
+   * 总宽必须 ≤ 卡片内容宽度（1280 屏约 900px），否则操作列会被裁掉：
+   * 1280 屏实测内容区约 900px，这里合计 240+110+80+64+150+88+52+112 = 896px。
+   * 名称列用 minmax(0,1fr) 吃掉剩余空间，其余固定宽。
+   */
+  .rk-tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 110px 80px 64px 150px 88px 52px 112px;
+    align-items: center;
+    min-height: 56px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--color-border-2);
+
+    &:last-child { border-bottom: none; }
+    &:not(.rk-th):hover { background: var(--color-fill-1); }
+  }
+
+  .rk-th {
+    min-height: 40px;
+    padding: 0 16px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    background: var(--color-fill-1);
+  }
+
+  .rk-empty {
+    padding: 40px 16px;
+    color: var(--color-text-3);
+    font-size: 13px;
+    line-height: 20px;
+    text-align: center;
+  }
+
+  .rk-c-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding-right: 12px;
+  }
+
+  .rk-name {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 13px;
+    line-height: 18px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rk-sub {
+    color: var(--color-text-3);
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+
+  .rk-c-dim,
+  .rk-c-win,
+  .rk-c-thr,
+  .rk-c-count {
+    color: var(--color-text-2);
+    font-size: 12.5px;
+    line-height: 18px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .rk-c-en {
+    display: flex;
+    justify-content: center;
+  }
+
+  // 操作列：两个胶囊按钮紧凑排列
+  .rk-c-op {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  /**
+   * 抽屉里的说明文字
+   *
+   * 坑：Arco 的 .arco-form-item-content 是 flex 容器，直接写 div 会被拉成同一行，
+   * 表现为提示文字挤到控件右侧变成窄列折行。必须把容器改成纵向。
+   */
+  .rk-hint {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  // 含 rk-hint 的表单项让内容纵向排列
+  :deep(.arco-form-item-content:has(> .rk-hint)) {
+    display: block;
+    width: 100%;
+  }
+
+  .rk-drawer-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 16px;
+    margin-top: 8px;
+    border-top: 1px solid var(--color-border-2);
+  }
+
+  .rk-foot-tip {
+    color: var(--color-text-3);
+    font-size: 12px;
   }
 </style>

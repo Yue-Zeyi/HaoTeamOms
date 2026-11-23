@@ -3,11 +3,22 @@ declare(strict_types=1);
 
 namespace app\service;
 
+use app\service\risk\RuleEngine;
 use think\facade\Db;
 
 /**
  * 风控服务：黑名单 + 下单频率限制
- * 规则来源：blacklists 表 + settings.order_limit_rules（后台可配）
+ *
+ * 黑名单在 blacklists 表；频率规则走 risk\RuleEngine（settings.order_limit_rules）。
+ *
+ * 返回结构从旧的 {pass, reason} 扩展为 {pass, action, reason, rule, hit_id}：
+ *   action = ''       未命中
+ *          'reject'   直接拒绝
+ *          'captcha'  要求人机验证
+ *          'sms'      要求短信验证
+ *          'log'      只记录，放行
+ *
+ * 旧调用方只读 pass/reason，仍然兼容。
  */
 class RiskService
 {
@@ -16,42 +27,66 @@ class RiskService
     public const TYPE_IDCARD = 2;
     public const TYPE_IP     = 3;
 
+    /** 动作：拒绝 */
+    public const ACTION_REJECT  = 'reject';
+    /** 动作：人机验证 */
+    public const ACTION_CAPTCHA = 'captcha';
+    /** 动作：短信验证 */
+    public const ACTION_SMS     = 'sms';
+    /** 动作：仅记录 */
+    public const ACTION_LOG     = 'log';
+
     /**
      * 下单前综合校验
      *
-     * @return array{pass: bool, reason: string}
+     * @param array $ctx 下单上下文，键与 orders 列同名（product_id 用于组合维度）
+     * @return array{pass:bool, action:string, reason:string, rule?:string, hit_id?:int}
      */
-    public static function checkOrder(string $phone, string $idcard, string $ip): array
+    public static function checkOrder(array $ctx): array
     {
-        // 一、黑名单（命中即拒）
+        $phone  = trim((string) ($ctx['receiver_phone'] ?? ''));
+        $idcard = (string) ($ctx['receiver_idcard_hash'] ?? '');
+        $ip     = trim((string) ($ctx['create_ip'] ?? ''));
+
+        // 一、黑名单（命中即拒，没有商量余地）
         $hit = self::blacklistHit($phone, $idcard, $ip);
         if ($hit !== null) {
-            return ['pass' => false, 'reason' => '您的信息受限，无法办理，如有疑问请联系客服'];
-        }
-
-        // 二、频率限制
-        $rules = self::limitRules();
-        if (($rules['enabled'] ?? true) && !empty($rules)) {
-            $idcardHash = Crypto::idcardHash($idcard);
-
-            $checks = [
-                ['phone_per_day', '今天下单次数已达上限，请明日再试',
-                    fn () => Db::name('orders')->where('receiver_phone', $phone)->whereTime('created_at', 'today')->count()],
-                ['idcard_per_day', '该证件今日下单次数已达上限',
-                    fn () => Db::name('orders')->where('receiver_idcard_hash', $idcardHash)->whereTime('created_at', 'today')->count()],
-                ['ip_per_hour', '操作过于频繁，请稍后再试',
-                    fn () => Db::name('orders')->where('create_ip', $ip)->whereTime('created_at', 'hour')->count()],
-                ['ip_per_day', '操作过于频繁，请明日再试',
-                    fn () => Db::name('orders')->where('create_ip', $ip)->whereTime('created_at', 'today')->count()],
+            self::auditBlacklist($hit, $ctx);
+            return [
+                'pass'   => false,
+                'action' => self::ACTION_REJECT,
+                'reason' => '您的信息受限，无法办理，如有疑问请联系客服',
+                'rule'   => '黑名单·' . $hit,
             ];
-            foreach ($checks as [$ruleKey, $reason, $countFn]) {
-                $max = (int) ($rules[$ruleKey] ?? 0);
-                if ($max > 0 && $countFn() >= $max) {
-                    return ['pass' => false, 'reason' => $reason];
-                }
-            }
         }
-        return ['pass' => true, 'reason' => ''];
+
+        // 二、频率规则
+        $result = RuleEngine::check($ctx);
+        if (!$result['hit']) {
+            return ['pass' => true, 'action' => '', 'reason' => ''];
+        }
+
+        // 命中即落记录（所有动作都记，便于统计）
+        $hitId = RuleEngine::recordHit($result, $ctx);
+
+        // log 动作：放行
+        if ($result['action'] === self::ACTION_LOG) {
+            return [
+                'pass'   => true,
+                'action' => self::ACTION_LOG,
+                'reason' => '',
+                'rule'   => $result['rule']->name ?? '',
+                'hit_id' => $hitId,
+            ];
+        }
+
+        return [
+            'pass'   => false,
+            'action' => $result['action'],
+            'reason' => $result['reason'],
+            'rule'   => $result['rule']->name ?? '',
+            'hit_id' => $hitId,
+        ];
     }
 
     /**
@@ -65,8 +100,8 @@ class RiskService
             ->where('value', $phone)->where('status', 1)->find()) {
             return 'phone';
         }
-        if (Db::name('blacklists')->where('type', self::TYPE_IDCARD)
-            ->where('value', Crypto::idcardHash($idcard))->where('status', 1)->find()) {
+        if ($idcard !== '' && Db::name('blacklists')->where('type', self::TYPE_IDCARD)
+            ->where('value', $idcard)->where('status', 1)->find()) {
             return 'idcard';
         }
         if ($ip !== '' && Db::name('blacklists')->where('type', self::TYPE_IP)
@@ -76,13 +111,23 @@ class RiskService
         return null;
     }
 
-    /** 频率规则（settings），异常时返回空数组跳过限制 */
-    private static function limitRules(): array
+    /** 黑名单命中写审计日志（只记一次，避免刷日志） */
+    private static function auditBlacklist(string $type, array $ctx): void
     {
-        $raw = Db::name('settings')->where('s_key', 'order_limit_rules')->value('s_value');
-        if (!is_string($raw) || $raw === '') {
-            return [];
-        }
-        return json_decode($raw, true) ?: [];
+        AuditLog::system(
+            'risk.blacklist',
+            '下单命中黑名单',
+            [
+                'type'  => $type,
+                'phone' => self::maskPhone((string) ($ctx['receiver_phone'] ?? '')),
+                'ip'    => (string) ($ctx['create_ip'] ?? ''),
+            ],
+            ['ip' => (string) ($ctx['create_ip'] ?? ''), 'level' => 2]
+        );
+    }
+
+    private static function maskPhone(string $p): string
+    {
+        return strlen($p) >= 7 ? substr($p, 0, 3) . '****' . substr($p, -4) : $p;
     }
 }

@@ -3,9 +3,12 @@ declare(strict_types=1);
 
 namespace app\service;
 
+use app\service\captcha\Ticket;
 use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
+use app\service\risk\RiskBlockedException;
+use app\service\risk\RuleEngine;
 use app\service\storage\Manager as StorageManager;
 use app\service\storage\PhotoAsset;
 use RuntimeException;
@@ -74,10 +77,37 @@ class OrderService
         }
         self::checkAge($product, $idcard);
 
-        // 3. 风控（黑名单 + 频率）
-        $risk = RiskService::checkOrder((string) $in['receiver_phone'], $idcard, (string) ($in['ip'] ?? ''));
+        // 3. 风控（黑名单 + 频率规则）
+        // 构造与 orders 列同名的上下文，供 RuleEngine 各维度取用
+        $riskCtx = [
+            'receiver_phone'       => (string) $in['receiver_phone'],
+            'receiver_idcard_hash' => Crypto::idcardHash($idcard),
+            'receiver_name'        => (string) ($in['receiver_name'] ?? ''),
+            'receiver_province'    => (string) ($in['receiver_province'] ?? ''),
+            'receiver_city'        => (string) ($in['receiver_city'] ?? ''),
+            'receiver_district'    => (string) ($in['receiver_district'] ?? ''),
+            'create_ip'            => (string) ($in['ip'] ?? ''),
+            'product_id'           => (int) $product['id'],
+        ];
+        $risk = RiskService::checkOrder($riskCtx);
+
+        // 需要人机验证：已带有效票据则放行（消费掉，防重放），否则 428 让前端去解
+        $riskHitId = (int) ($risk['hit_id'] ?? 0);
+        if (!$risk['pass'] && ($risk['action'] ?? '') === RiskService::ACTION_CAPTCHA) {
+            $ticket = trim((string) ($in['captcha_token'] ?? ''));
+            if ($ticket !== '' && Ticket::consume($ticket)) {
+                $risk['pass'] = true;   // 票据有效，视为已通过本次风控
+            }
+        }
+
         if (!$risk['pass']) {
-            throw new RuntimeException($risk['reason']);
+            // 带 action 抛出：控制器据此返回 422 / 428，前端按动作弹验证
+            throw new RiskBlockedException(
+                (string) $risk['reason'],
+                (string) ($risk['action'] ?? 'reject'),
+                (string) ($risk['rule'] ?? ''),
+                $riskHitId,
+            );
         }
 
         // 4. 材料完备性（按产品开关）
@@ -200,6 +230,10 @@ class OrderService
             // 消耗验证码
             if ($verifyMode === VerifyService::MODE_SMS || $verifyMode === VerifyService::MODE_BOTH) {
                 VerifyService::consumeSms(preg_replace('/\D/', '', (string) $in['receiver_phone']));
+            }
+            // 风控 log 动作：把订单号回填到命中记录，便于追溯「这条放行的单」是哪次命中
+            if ($riskHitId > 0) {
+                RuleEngine::attachOrder($riskHitId, $orderId, (string) $order['order_no']);
             }
             Db::commit();
         } catch (\Throwable $e) {

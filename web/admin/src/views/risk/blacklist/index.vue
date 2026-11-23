@@ -35,6 +35,10 @@
               <template #icon><icon-plus /></template>
               新增拉黑
             </a-button>
+            <a-button v-if="perm.has('risk.hits')" @click="goHits">
+              <template #icon><icon-exclamation-circle /></template>
+              风控命中记录
+            </a-button>
           </a-space>
         </a-col>
         <a-col :span="12" class="toolbar-right">
@@ -142,7 +146,9 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, reactive, ref } from 'vue';
+  import { useRouter } from 'vue-router';
   import { Message, Modal } from '@arco-design/web-vue';
+  import usePermission from '@/hooks/permission';
   import {
     IconCheckCircle, IconCloseCircle, IconLock, IconIdcard, IconDesktop,
   } from '@arco-design/web-vue/es/icon';
@@ -152,6 +158,8 @@
   const stats = ref<Record<string, number>>({});
   const loading = ref(true);
   const statusChanging = ref(0);
+  const router = useRouter();
+  const perm = usePermission();
   const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
   const pagination = reactive({
     total: 0, current: 1, pageSize: 15,
@@ -192,6 +200,9 @@
   } as Record<number, string>)[form.type] ?? '');
 
   const typeColor = (t: number) => ({ 1: 'orange', 2: 'red', 3: 'purple' } as Record<number, string>)[t] ?? 'gray';
+
+  /** 跳转风控命中记录 */
+  const goHits = () => router.push('/risk/hits');
 
   const load = async () => {
     loading.value = true;

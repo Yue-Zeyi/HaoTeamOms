@@ -78,6 +78,12 @@
 5. **密钥自动生成**：`.env` 里的 `JWT.KEY` / `IDCARD_AES_KEY` / `IDCARD_HMAC_KEY` 每次安装随机生成，不要复用旧值。
 6. `AdminSpa` 中间件已把 `install` 加入 `reserved`，`/install`（无斜杠）会 302 到 `/install/`。
 
+**7. 改完 `ownka.sql` 必须验证能完整重建**（临时库跑一遍，按安装向导的解析逻辑）：
+   `preg_split('/;\s*[\r\n]+/')` → 逐行剥 `--` → exec，确认语句数与表数对得上。
+   - 踩过的坑：加 `orders.upstream_status_text` 时**漏了行尾逗号**，`CREATE TABLE orders` 语法错误，
+     安装向导建到 orders 就 fatal。因为本机库早已存在、没人重装过，这个 bug 潜伏了好几个月。
+   - 另注：`CREATE TABLE` **语句中间不要写 `--` 注释行**，安装向导只剥每段首部注释，中间行会残留成非法 SQL。
+
 ### 仓库约定
 
 - `.gitignore` 已忽略：`/vendor`、`node_modules`、`.env`、`/runtime`、`/install/install.lock`、前端构建产物（`/public/manage`、`/public/site`、`/public/index.html`）
@@ -1186,6 +1192,120 @@ RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`
 - 后台「测试连接」调免费余额接口，不扣积分
 - 订单页按钮：生产号码后「查询」→ `/admin/order/checkOnline`；物流单号后「查询」→ `/admin/order/checkExpress`
 - 未启用/未配置时统一抛「ApiZes 接口未启用，请在「系统设置」中配置」
+
+## 十一又六分之一、下单风控规则引擎（v72）
+
+### 配置模型：不再硬编码
+
+旧实现只有 4 条写死的规则（`phone_per_day` / `idcard_per_day` / `ip_per_hour` / `ip_per_day`）。
+现改为**规则列表**，存在 `settings.order_limit_rules`：
+
+```json
+{
+  "enabled": true,
+  "match": "any",
+  "rules": [{
+    "id": "r_a1b2c3d4", "name": "同号半小时限购",
+    "dimension": "phone", "dimension2": "",
+    "window": {"value": 30, "unit": "minute"},
+    "threshold": 3,
+    "count_status": [1,2,3],
+    "count_pay": "all",
+    "action": "captcha",
+    "enabled": true
+  }]
+}
+```
+
+**旧扁平格式自动迁移**（`RuleEngine::migrateLegacy()`），老数据不用手工改。
+
+### 六个维度 + 组合
+
+`phone` / `idcard` / `ip` / `name` / `address`（省|市|区）/ `product`，
+`dimension2` 目前只允许 `product`（其它组合业务上说不通）。
+
+### 时间窗
+
+`value` + `unit`（minute/hour/day/week/month/year），**滑动窗口**不是自然日。
+> 旧实现用 `whereTime('today')` 是自然日，存在「23:59 下 3 单、00:01 又能下 3 单」的翻倍漏洞，
+> 滑动窗口没有这个缺口。代价是查询要 `created_at >= since` 走范围扫描，依赖维度列索引。
+
+### 计数口径（本次重构的核心）
+
+`count_status` 决定哪些订单算进去，**默认 `[1,2,3]` 只算有效单**。
+
+> 旧实现是 `COUNT(*)` 全量：用户下单失败（产品下架、材料不全）重试 3 次就被锁死，
+> 一单都没成功却触发限购。这是最需要修的问题。
+> 要连失败/异常/取消都算，勾上即可（4/5/6）。
+
+`count_pay`：`all` / `paid` / `unpaid`。
+
+### 四种动作
+
+| action | risk_hits.action | C 端状态码 | 行为 |
+|---|---|---|---|
+| `reject` | 1 | 422 | 直接拒绝 |
+| `captcha` | 2 | 428 | 要求人机验证（消费 `captcha_token` 票据） |
+| `sms` | 3 | 428 | 要求短信验证 |
+| `log` | 4 | 200 | **只记录，放行下单** |
+
+**多条命中时取最严格的动作**（reject > sms > captcha > log），不是「第一个命中」——
+否则运营把宽松规则排在前面，严格规则就被绕过了（实现时踩过，测试 E 暴露）。
+
+### 服务层结构
+
+```
+app/service/risk/
+├── RuleEngine.php          加载（含旧格式迁移）/ 判定 / 命中记录
+├── Rule.php                单条规则值对象 + 严格校验 + 展示行
+├── Dimension.php           6 个维度取值 / Query 条件 / 脱敏
+├── Window.php              时间窗换算
+└── RiskBlockedException.php 携带 action，控制器据此决定状态码
+```
+
+`RiskService::checkOrder()` 返回 `{pass, action, reason, rule, hit_id}`，旧调用方只读 `pass`/`reason` 仍兼容。
+
+### 命中记录表 `risk_hits`
+
+每次命中都落一条（所有动作都记），含**规则名/阈值快照**、脱敏命中值、动作码。
+`log` 动作放行后订单落库会回填 `order_id`/`order_no`（`RuleEngine::attachOrder`），
+所以能算出「仅记录放行的单实际成了多少」——调阈值的关键依据。
+
+- 页面：`/manage/risk/hits`（风控管理 → 命中记录按钮进入）
+- 接口：`GET /admin/risk_hit/list`、`GET /admin/risk_hit/stats`
+- 权限点：`risk.hits`
+- 生命周期：纳入「系统设置 → 数据清理」（默认 180 天），不提供删除接口
+
+### ⚠️ 两个必读的坑
+
+**1. `catch (\Throwable)` 会吞掉方法名写错的 bug**
+
+`recordHit` 里把 `Dimension::comboLabel()` 写成了 `Rule::comboLabel()`，
+被 best-effort 的 `catch (\Throwable) {}` 完全吞掉，表现为「命中记录一条都没有」，
+但下单拦截一切正常，极难发现。现在 catch 里都补了 `Log::error`。
+
+**2. `catch` 的类没 `use` 会被父类静默接住**
+
+`RiskBlockedException extends RuntimeException`。控制器忘了 `use` 时，
+`catch (RiskBlockedException)` 匹配不上，异常落到下面的 `catch (RuntimeException)`，
+表现为「返回 422 而不是 428、`action` 字段丢失」——功能看起来跑了，但动作丢失。
+
+### 前端
+
+「系统设置 → 风控规则」改为**规则列表 + 抽屉编辑**：
+
+- 列表列：规则名 / 维度 / 时间窗 / 阈值 / 计数口径 / 动作 / 启用 / 操作
+- 抽屉：9 个字段，计数口径用 6 个状态复选框（默认勾 1/2/3）
+- **下拉选项全部来自 `GET /admin/setting/riskMeta`**，前端不硬编码 —— 加维度/动作只改后端常量
+
+### 新增维度要改的四处
+
+1. `Dimension::DIMENSIONS` 登记
+2. `Dimension::valueOf()` 取值
+3. `Dimension::apply()` 转 Query 条件
+4. `Dimension::mask()` 脱敏
+
+`Rule::assert()` 与前端下拉会自动跟随，无需改动。
 
 ### C 端页面（v59 重构：参考卡业/极团/号易后重设计，不照抄）
 **路由（history，base `/site/`，直接访问 `/site/order/3` 而非 `/#/order/3`）**

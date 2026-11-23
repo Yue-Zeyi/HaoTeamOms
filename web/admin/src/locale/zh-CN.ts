@@ -19,6 +19,7 @@ export default {
   'menu.risk': '风控管理',
   'menu.log': '系统日志',
   'menu.risk.blacklist': '黑名单',
+  'menu.risk.hits': '风控命中',
   'menu.log.channel': '渠道日志',
   'menu.settings': '系统设置',
   'menu.settings.base': '基础配置',

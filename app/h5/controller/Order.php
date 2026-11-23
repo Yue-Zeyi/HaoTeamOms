@@ -5,6 +5,7 @@ namespace app\h5\controller;
 
 use app\BaseController;
 use app\service\OrderService;
+use app\service\risk\RiskBlockedException;
 use app\service\RiskService;
 use RuntimeException;
 use think\facade\Db;
@@ -22,6 +23,7 @@ class Order extends BaseController
             'product_id', 'receiver_name', 'receiver_phone', 'receiver_idcard',
             'receiver_province', 'receiver_city', 'receiver_district', 'receiver_address',
             'select_number', 'photos', 'source', 'promo_user', 'sms_code', 'verify_token',
+            'captcha_token',
         ]);
 
         try {
@@ -39,7 +41,17 @@ class Order extends BaseController
         $data['ip'] = $request->ip();
 
         try {
+            // 风控 captcha 动作需要人机验证票据，交给 OrderService 内部按需校验
+            $data['captcha_token'] = (string) ($data['captcha_token'] ?? '');
             $order = OrderService::createFromH5($data, (string) $request->header('user-agent', ''));
+        } catch (RiskBlockedException $e) {
+            // 风控拦截：按动作返回不同状态码，前端据此弹对应验证
+            $status = $e->action === 'captcha' || $e->action === 'sms' ? 428 : 422;
+            return json_fail($status, $e->getMessage(), [
+                'action' => $e->action,   // captcha / sms / reject
+                'rule'   => $e->rule,
+                'hit_id' => $e->hitId,
+            ]);
         } catch (RuntimeException $e) {
             return json_fail(422, $e->getMessage());
         }

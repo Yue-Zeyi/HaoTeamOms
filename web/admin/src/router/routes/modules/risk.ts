@@ -28,6 +28,19 @@ const RISK: AppRouteRecordRaw = {
         hideInMenu: true,
       },
     },
+    {
+      path: 'hits',
+      name: 'RiskHits',
+      component: () => import('@/views/risk/hits/index.vue'),
+      meta: {
+        activeMenu: 'risk',
+        ignoreCache: true,
+        locale: 'menu.risk.hits',
+        requiresAuth: true,
+        permission: 'risk.hits',
+        hideInMenu: true,
+      },
+    },
   ],
 };
 
