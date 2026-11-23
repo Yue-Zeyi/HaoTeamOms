@@ -28,7 +28,6 @@ const RISK: AppRouteRecordRaw = {
         hideInMenu: true,
       },
     },
-    },
   ],
 };
 

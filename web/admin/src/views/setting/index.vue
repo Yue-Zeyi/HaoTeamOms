@@ -647,199 +647,246 @@
           <!-- ==================== 数据清理 ==================== -->
           <a-tab-pane key="cleanup" title="数据清理">
             <div class="pane-wrap">
-              <!-- 保留策略 -->
+              <!-- ============ 顶部操作条 ============ -->
+              <div class="cl-toolbar">
+                <div class="cl-toolbar-left">
+                  <a-space :size="12">
+                    <a-button type="primary" :loading="savingCleanup" @click="saveCleanup">
+                      <template #icon><icon-save /></template>
+                      保存策略
+                    </a-button>
+                    <a-button :loading="loadingCleanup" @click="loadCleanup">
+                      <template #icon><icon-refresh /></template>
+                      刷新统计
+                    </a-button>
+                  </a-space>
+                </div>
+                <div class="cl-toolbar-right">
+                  <a-space :size="12">
+                    <a-button :loading="previewing" @click="doPreview">
+                      <template #icon><icon-search /></template>
+                      预览清理量
+                    </a-button>
+                    <a-button type="primary" status="danger" :loading="runningCleanup" @click="doRunAll">
+                      <template #icon><icon-delete /></template>
+                      执行清理
+                    </a-button>
+                  </a-space>
+                </div>
+              </div>
+
+              <!-- ============ 日志保留策略 ============ -->
               <section class="setting-section">
                 <header class="section-head">
-                  <h3 class="section-title">保留策略</h3>
+                  <h3 class="section-title">日志保留策略</h3>
                   <p class="section-desc">
-                    所有时间都可自定义。每类数据可单独启用/停用，停用后不参与清理。
-                    修改后点下方「保存策略」生效
+                    每类数据的保留天数与启用状态都可自定义；停用后该类不参与任何清理
                   </p>
                 </header>
 
-                <a-table
-                  :data="cleanupRows"
-                  :bordered="false"
-                  :pagination="false"
-                  row-key="code"
-                  size="small"
-                >
-                  <template #columns>
-                    <a-table-column title="数据类型" :width="220">
-                      <template #cell="{ record }">
-                        <div class="cl-label">{{ record.label }}</div>
-                        <div class="cl-desc">{{ record.desc }}</div>
-                      </template>
-                    </a-table-column>
-                    <a-table-column title="保留天数" :width="130" align="center">
-                      <template #cell="{ record }">
-                        <a-input-number
-                          v-model="cleanupPolicy[record.code].days"
-                          :min="1"
-                          :max="3650"
-                          size="small"
-                          class="days-input"
-                        />
-                      </template>
-                    </a-table-column>
-                    <a-table-column title="启用" :width="80" align="center">
-                      <template #cell="{ record }">
-                        <a-switch v-model="cleanupPolicy[record.code].enabled" size="small" />
-                      </template>
-                    </a-table-column>
-                    <a-table-column title="可清理 / 总量" :width="140" align="center">
-                      <template #cell="{ record }">
-                        <span :class="record.count > 0 ? 'c-bad' : 'c-weak'">{{ record.count }}</span>
-                        <span class="c-weak"> / {{ record.total }}</span>
-                      </template>
-                    </a-table-column>
-                    <a-table-column title="操作" :width="90" align="center">
-                      <template #cell="{ record }">
-                        <a-button
-                          type="text"
-                          size="mini"
-                          :disabled="!record.count"
-                          @click="runOne(record.code)"
-                        >
-                          清理
-                        </a-button>
-                      </template>
-                    </a-table-column>
-                  </template>
-                </a-table>
-
-                <a-space class="mt16">
-                  <a-button type="primary" :loading="savingCleanup" @click="saveCleanup">
-                    保存策略
-                  </a-button>
-                  <a-button :loading="loadingCleanup" @click="loadCleanup">
-                    刷新统计
-                  </a-button>
-                </a-space>
+                <div class="cl-table">
+                  <div class="cl-tr cl-th">
+                    <span class="cl-c1">数据类型</span>
+                    <span class="cl-c2">保留天数</span>
+                    <span class="cl-c3">启用</span>
+                    <span class="cl-c4">可清理 / 总量</span>
+                    <span class="cl-c5">操作</span>
+                  </div>
+                  <div v-for="r in cleanupRows" :key="r.code" class="cl-tr">
+                    <span class="cl-c1">
+                      <span class="cl-name">{{ r.label }}</span>
+                      <span class="cl-desc">{{ r.desc }}</span>
+                    </span>
+                    <span class="cl-c2">
+                      <a-input-number
+                        v-model="cleanupPolicy[r.code].days"
+                        :min="1"
+                        :max="3650"
+                        size="small"
+                        class="days-input"
+                      />
+                      <em class="cl-unit">天</em>
+                    </span>
+                    <span class="cl-c3">
+                      <a-switch v-model="cleanupPolicy[r.code].enabled" size="small" />
+                    </span>
+                    <span class="cl-c4">
+                      <b :class="r.count > 0 ? 'cl-num-bad' : 'cl-num-zero'">{{ r.count }}</b>
+                      <em class="cl-total">/ {{ r.total }}</em>
+                    </span>
+                    <span class="cl-c5">
+                      <!-- 有可清理数据时用红色胶囊提示可操作，无数据时置灰 -->
+                      <a-button
+                        size="mini"
+                        class="cl-clean-btn"
+                        :class="{ 'is-danger': r.count > 0 }"
+                        :disabled="!r.count"
+                        @click="runOne(r.code)"
+                      >
+                        清理
+                      </a-button>
+                    </span>
+                  </div>
+                </div>
               </section>
 
-              <!-- 图片清理 -->
+              <!-- ============ 图片清理 ============ -->
               <section class="setting-section mt16">
                 <header class="section-head">
                   <h3 class="section-title">图片清理</h3>
                   <p class="section-desc">
-                    材料照片只清理终态订单；孤儿文件只清理本地无引用图片（系统资源永不删）
+                    材料照片只清理终态订单；孤儿文件只清理本地无引用图片（系统资源永久保留）
                   </p>
                 </header>
 
-                <a-form :model="cleanupCfg" layout="vertical">
-                  <a-row :gutter="16">
-                    <a-col :span="6">
-                      <a-form-item label="材料照片清理">
-                        <a-switch v-model="cleanupCfg.photo.enabled" />
-                      </a-form-item>
-                    </a-col>
-                    <a-col :span="6">
-                      <a-form-item label="照片保留天数">
-                        <a-input-number v-model="cleanupCfg.photo.retain_days" :min="1" :max="3650" style="width: 100%" />
-                      </a-form-item>
-                    </a-col>
-                    <a-col :span="6">
-                      <a-form-item label="孤儿文件清理">
-                        <a-switch v-model="cleanupCfg.orphan.enabled" />
-                      </a-form-item>
-                    </a-col>
-                    <a-col :span="6">
-                      <a-form-item label="孤儿保护期（天）">
-                        <a-input-number v-model="cleanupCfg.orphan.retain_days" :min="0" :max="365" style="width: 100%" />
-                      </a-form-item>
-                    </a-col>
-                  </a-row>
-                  <a-form-item label="保护推送失败订单的照片">
-                    <a-switch v-model="cleanupCfg.photo.keep_failed_push" />
-                    <span class="inline-hint">推送失败的订单可能还要重推，照片保留</span>
-                  </a-form-item>
-                </a-form>
-              </section>
-
-              <!-- 一键执行 -->
-              <section class="setting-section mt16">
-                <header class="section-head">
-                  <h3 class="section-title">手动清理</h3>
-                  <p class="section-desc">先预览看清将删除多少，再执行。执行记录可在下方「清理记录」查看</p>
-                </header>
-
-                <a-space>
-                  <a-button :loading="previewing" @click="doPreview">
-                    <template #icon><icon-search /></template>
-                    预览
-                  </a-button>
-                  <a-button type="primary" status="danger" :loading="runningCleanup" @click="doRunAll">
-                    <template #icon><icon-delete /></template>
-                    执行全部清理
-                  </a-button>
-                </a-space>
-
-                <div v-if="previewData" class="mt16">
-                  <a-descriptions :column="3" size="medium" bordered>
-                    <a-descriptions-item label="可清理总数">{{ previewData.total }} 条</a-descriptions-item>
-                    <a-descriptions-item label="可释放空间">{{ fmtBytes(previewData.freed_bytes) }}</a-descriptions-item>
-                    <a-descriptions-item label="执行范围">按上方开关生效</a-descriptions-item>
-                  </a-descriptions>
-                  <div class="pv-list mt16">
-                    <div v-for="(v, k) in previewData.scopes.logs || {}" :key="k" class="pv-row">
-                      <span class="pv-name">{{ v.label }}</span>
-                      <span class="pv-num" :class="v.count > 0 ? 'c-bad' : 'c-weak'">{{ v.count }}</span>
-                      <span class="pv-days">{{ v.days }} 天{{ v.enabled ? '' : '（停用）' }}</span>
-                    </div>
+                <div class="cl-table">
+                  <div class="cl-tr cl-th">
+                    <span class="cl-c1">项目</span>
+                    <span class="cl-c2">保留天数</span>
+                    <span class="cl-c3">启用</span>
+                    <span class="cl-c4">说明</span>
+                    <span class="cl-c5"></span>
+                  </div>
+                  <div class="cl-tr">
+                    <span class="cl-c1"><span class="cl-name">材料照片</span></span>
+                    <span class="cl-c2">
+                      <a-input-number
+                        v-model="cleanupCfg.photo.retain_days"
+                        :min="1"
+                        :max="3650"
+                        size="small"
+                        class="days-input"
+                      />
+                      <em class="cl-unit">天</em>
+                    </span>
+                    <span class="cl-c3">
+                      <a-switch v-model="cleanupCfg.photo.enabled" size="small" />
+                    </span>
+                    <span class="cl-c4">
+                      <span class="cl-desc-line">订单完结超过保留期后删除</span>
+                    </span>
+                    <span class="cl-c5"></span>
+                  </div>
+                  <div class="cl-tr">
+                    <span class="cl-c1"><span class="cl-name">孤儿文件</span></span>
+                    <span class="cl-c2">
+                      <a-input-number
+                        v-model="cleanupCfg.orphan.retain_days"
+                        :min="0"
+                        :max="365"
+                        size="small"
+                        class="days-input"
+                      />
+                      <em class="cl-unit">天</em>
+                    </span>
+                    <span class="cl-c3">
+                      <a-switch v-model="cleanupCfg.orphan.enabled" size="small" />
+                    </span>
+                    <span class="cl-c4">
+                      <span class="cl-desc-line">保护期内的新文件不清理，避免误删</span>
+                    </span>
+                    <span class="cl-c5"></span>
                   </div>
                 </div>
+
+                <label class="cl-check">
+                  <a-switch v-model="cleanupCfg.photo.keep_failed_push" size="small" />
+                  <span>保护推送失败订单的照片</span>
+                  <em>推送失败的订单可能还要重推，照片保留不清</em>
+                </label>
               </section>
 
-              <!-- 定时任务 -->
+              <!-- ============ 定时任务 ============ -->
               <section class="setting-section mt16">
                 <header class="section-head">
-                  <h3 class="section-title">宝塔定时任务</h3>
+                  <h3 class="section-title">定时任务</h3>
                   <p class="section-desc">
-                    在宝塔「计划任务」中新建 Shell 脚本，粘贴下方命令即可。
-                    未开启「允许自动执行」时，定时任务只做预览不会真删
+                    在宝塔「计划任务 → Shell 脚本」中粘贴下方命令。未开启自动执行时，定时任务只预览不删除
                   </p>
                 </header>
 
-                <a-form :model="cleanupCfg" layout="vertical">
-                  <a-row :gutter="16">
-                    <a-col :span="8">
-                      <a-form-item label="允许自动执行">
-                        <a-switch v-model="cleanupCfg.auto_enabled" />
-                        <p class="hint-line">关闭时定时任务仅预览，不会真删数据</p>
-                      </a-form-item>
-                    </a-col>
-                    <a-col :span="8">
-                      <a-form-item label="单次处理上限（条）">
-                        <a-input-number v-model="cleanupCfg.batch_limit" :min="1" :max="10000" style="width: 100%" />
-                        <p class="hint-line">防止一次删太多锁表</p>
-                      </a-form-item>
-                    </a-col>
-                  </a-row>
-                </a-form>
+                <div class="cl-table">
+                  <div class="cl-tr cl-th">
+                    <span class="cl-c1">配置项</span>
+                    <span class="cl-c4b">值</span>
+                  </div>
+                  <div class="cl-tr">
+                    <span class="cl-c1"><span class="cl-name">允许自动执行</span></span>
+                    <span class="cl-c4b">
+                      <a-switch v-model="cleanupCfg.auto_enabled" size="small" />
+                      <em class="cl-total">关闭时 data:clean 仅预览，不会真删</em>
+                    </span>
+                  </div>
+                  <div class="cl-tr">
+                    <span class="cl-c1"><span class="cl-name">单次处理上限</span></span>
+                    <span class="cl-c4b">
+                      <a-input-number v-model="cleanupCfg.batch_limit" :min="1" :max="10000" size="small" class="days-input" />
+                      <em class="cl-total">条 · 防止一次删太多锁表</em>
+                    </span>
+                  </div>
+                </div>
 
-                <div class="cmd-box">
-                  <div class="cmd-row">
-                    <span class="cmd-label">执行命令</span>
-                    <code class="cmd-text">{{ crontab.command }}</code>
-                    <a-button size="mini" @click="copyText(crontab.command)">复制</a-button>
+                <div class="cmd-list">
+                  <div class="cmd-item">
+                    <span class="cmd-tag">执行</span>
+                    <code class="cmd-code">{{ crontab.command }}</code>
+                    <a-button size="mini" type="text" @click="copyText(crontab.command)">复制</a-button>
                   </div>
-                  <div class="cmd-row">
-                    <span class="cmd-label">预览命令</span>
-                    <code class="cmd-text">{{ crontab.preview }}</code>
-                    <a-button size="mini" @click="copyText(crontab.preview)">复制</a-button>
+                  <div class="cmd-item">
+                    <span class="cmd-tag">预览</span>
+                    <code class="cmd-code">{{ crontab.preview }}</code>
+                    <a-button size="mini" type="text" @click="copyText(crontab.preview)">复制</a-button>
                   </div>
-                  <div class="cmd-row">
-                    <span class="cmd-label">建议周期</span>
-                    <code class="cmd-text">{{ crontab.schedule }}（{{ crontab.frequency }}）</code>
+                  <div class="cmd-item">
+                    <span class="cmd-tag">周期</span>
+                    <code class="cmd-code">{{ crontab.schedule }}　{{ crontab.frequency }}</code>
                   </div>
-                  <a-button type="primary" class="mt16" :loading="savingCleanup" @click="saveCleanup">
-                    保存策略与开关
-                  </a-button>
                 </div>
               </section>
 
-              <!-- 清理记录 -->
+              <!-- ============ 预览结果 ============ -->
+              <section v-if="previewData" class="setting-section mt16">
+                <header class="section-head">
+                  <h3 class="section-title">预览结果</h3>
+                  <p class="section-desc">按当前启用的策略预估，实际删除量以执行时为准</p>
+                </header>
+
+                <div class="pv-summary">
+                  <div class="pv-sum-cell">
+                    <span class="pv-sum-label">可清理</span>
+                    <span class="pv-sum-value">{{ previewData.total }}<em>条</em></span>
+                  </div>
+                  <div class="pv-sum-cell">
+                    <span class="pv-sum-label">可释放</span>
+                    <span class="pv-sum-value is-green">{{ fmtBytes(previewData.freed_bytes) }}</span>
+                  </div>
+                </div>
+
+                <div class="cl-table mt16">
+                  <div class="cl-tr cl-th">
+                    <span class="cl-c1">数据类型</span>
+                    <span class="cl-c2">保留天数</span>
+                    <span class="cl-c3">状态</span>
+                    <span class="cl-c4">可清理</span>
+                    <span class="cl-c5"></span>
+                  </div>
+                  <div v-for="(v, k) in previewData.scopes.logs || {}" :key="k" class="cl-tr">
+                    <span class="cl-c1"><span class="cl-name">{{ v.label }}</span></span>
+                    <span class="cl-c2"><em class="cl-unit">{{ v.days }} 天</em></span>
+                    <span class="cl-c3">
+                      <a-tag :color="v.enabled ? 'green' : 'gray'" size="small">
+                        {{ v.enabled ? '启用' : '停用' }}
+                      </a-tag>
+                    </span>
+                    <span class="cl-c4">
+                      <b :class="v.count > 0 ? 'cl-num-bad' : 'cl-num-zero'">{{ v.count }}</b>
+                    </span>
+                    <span class="cl-c5"></span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- ============ 清理记录 ============ -->
               <section class="setting-section mt16">
                 <header class="section-head">
                   <h3 class="section-title">清理记录</h3>
@@ -853,35 +900,35 @@
                   :pagination="{ current: logPage, pageSize: 20, total: logTotal, showTotal: true }"
                   row-key="id"
                   size="small"
-                  :scroll="{ x: 900 }"
+                  :scroll="{ x: 880 }"
                   @page-change="onLogPage"
                 >
                   <template #columns>
-                    <a-table-column title="时间" data-index="created_at" :width="165" />
-                    <a-table-column title="方式" :width="70" align="center">
+                    <a-table-column title="时间" data-index="created_at" :width="160" />
+                    <a-table-column title="方式" :width="72" align="center">
                       <template #cell="{ record }">
                         <a-tag :color="record.mode === 2 ? 'arcoblue' : 'gray'" size="small">
                           {{ record.mode === 2 ? '定时' : '手动' }}
                         </a-tag>
                       </template>
                     </a-table-column>
-                    <a-table-column title="范围" data-index="scope" :width="80" />
-                    <a-table-column title="操作人" data-index="operator" :width="100" />
-                    <a-table-column title="删除" :width="80" align="right">
-                      <template #cell="{ record }"><span class="c-strong">{{ record.deleted }}</span></template>
+                    <a-table-column title="范围" data-index="scope" :width="76" />
+                    <a-table-column title="操作人" data-index="operator" :width="96" />
+                    <a-table-column title="删除" :width="72" align="right">
+                      <template #cell="{ record }"><b class="cl-num-bad">{{ record.deleted }}</b></template>
                     </a-table-column>
-                    <a-table-column title="释放" :width="90" align="right">
+                    <a-table-column title="释放" :width="88" align="right">
                       <template #cell="{ record }">{{ fmtBytes(record.freed_bytes) }}</template>
                     </a-table-column>
-                    <a-table-column title="明细" :width="300">
+                    <a-table-column title="明细" :width="260">
                       <template #cell="{ record }">
-                        <span class="c-weak">{{ detailText(record.details) }}</span>
+                        <span class="cl-total">{{ detailText(record.details) }}</span>
                       </template>
                     </a-table-column>
-                    <a-table-column title="耗时" :width="80" align="right">
+                    <a-table-column title="耗时" :width="76" align="right">
                       <template #cell="{ record }">{{ record.cost_ms }}ms</template>
                     </a-table-column>
-                    <a-table-column title="状态" :width="90" align="center">
+                    <a-table-column title="状态" :width="86" align="center">
                       <template #cell="{ record }">
                         <a-tag :color="record.status === 1 ? 'green' : (record.status === 2 ? 'orange' : 'red')" size="small">
                           {{ record.status === 1 ? '成功' : (record.status === 2 ? '部分失败' : '失败') }}
@@ -1734,5 +1781,236 @@
     padding-top: 16px;
     margin-top: 8px;
     border-top: 1px solid var(--color-border-1);
+  }
+
+  // ===== 数据清理 Tab =====
+  .cl-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+  }
+
+  /**
+   * 统一的对齐表格（不用 a-table）
+   *
+   * 为什么不用 a-table：这里的每一行是"配置项"而不是数据记录，
+   * 需要在单元格里放输入框/开关，a-table 的单元格 padding 与内容宽度
+   * 会让输入框参差不齐。用 CSS Grid 固定列宽，左对齐更整齐。
+   */
+  .cl-table {
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .cl-tr {
+    display: grid;
+    grid-template-columns: 1fr 132px 72px 132px 72px;
+    align-items: center;
+    min-height: 52px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--color-border-1);
+
+    &:last-child { border-bottom: none; }
+    &:not(.cl-th):hover { background: var(--color-fill-1); }
+  }
+
+  .cl-th {
+    min-height: 38px;
+    padding: 0 16px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    background: var(--color-fill-1);
+  }
+
+  // 命令行的表格只要两列
+  .cl-table.cmd-grid .cl-tr { grid-template-columns: 200px 1fr; }
+
+  .cl-c1 {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding-right: 12px;
+  }
+
+  .cl-c2, .cl-c3, .cl-c4, .cl-c5 {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+  }
+
+  .cl-c3, .cl-c5 { justify-content: center; }
+  .cl-c4 { justify-content: center; }
+
+  .cl-c4b {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cl-name {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .cl-desc {
+    color: var(--color-text-3);
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+
+  .cl-desc-line {
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  .cl-unit {
+    color: var(--color-text-3);
+    font-style: normal;
+    font-size: 12px;
+  }
+
+  .cl-total {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .days-input {
+    width: 88px;
+  }
+
+  .cl-num-bad {
+    color: rgb(var(--red-6));
+    font-weight: 600;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cl-num-zero {
+    color: var(--color-text-3);
+    font-weight: 500;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cl-clean-btn {
+    height: 24px;
+    padding: 0 10px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    background: var(--color-fill-2);
+    border: none;
+    border-radius: 4px;
+
+    &.is-danger {
+      color: rgb(var(--red-6));
+      background: rgba(var(--red-6), 0.09);
+
+      &:hover { background: rgba(var(--red-6), 0.16); }
+    }
+  }
+
+  .cl-check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    color: var(--color-text-1);
+    font-size: 13px;
+    cursor: pointer;
+
+    em {
+      color: var(--color-text-3);
+      font-style: normal;
+      font-size: 12px;
+    }
+  }
+
+  // 命令块
+  .cmd-list {
+    margin-top: 16px;
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+
+  .cmd-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border-1);
+
+    &:last-child { border-bottom: none; }
+  }
+
+  .cmd-tag {
+    flex: 0 0 40px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .cmd-code {
+    flex: 1;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 6px 10px;
+    color: var(--color-text-1);
+    font-family: Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 18px;
+    white-space: nowrap;
+    background: var(--color-fill-1);
+    border-radius: 4px;
+  }
+
+  // 预览汇总
+  .pv-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  .pv-sum-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    background: var(--color-fill-1);
+    border-radius: 8px;
+  }
+
+  .pv-sum-label {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .pv-sum-value {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 22px;
+    line-height: 28px;
+    letter-spacing: -0.3px;
+    font-variant-numeric: tabular-nums;
+
+    em {
+      margin-left: 3px;
+      color: var(--color-text-3);
+      font-style: normal;
+      font-weight: normal;
+      font-size: 12px;
+    }
+
+    &.is-green { color: rgb(var(--green-6)); }
   }
 </style>
