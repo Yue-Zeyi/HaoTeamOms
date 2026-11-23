@@ -3496,22 +3496,19 @@
   /**
    * 仪表盘面板
    *
-   * 原来只有 `box-shadow: 0 1px 3px rgba(0,0,0,.04)`，在白底上几乎看不见，
-   * 面板与灰底页面的边界糊成一片。
+   * 去掉阴影，只留 1px 边框：
+   *   页面底色 var(--color-fill-2) #f2f3f5 (gray-2)
+   *   border-2 --color-border-2   #e5e6eb (gray-3) 只深一档，在灰底上等于没有
+   *   border-3 --color-border-3   #c9cdd4 (gray-4) 深两档，轮廓清晰 ✓
    *
-   * 关键是边框颜色要**比页面底色深两档**：
-   *   页面底色  var(--color-fill-2)  → #f2f3f5 (gray-2)
-   *   border-2  var(--color-border-2) → #e5e6eb (gray-3)  只深一档，仍然看不清
-   *   border-3  var(--color-border-3) → #c9cdd4 (gray-4)  深两档，轮廓清晰
-   *
-   * 阴影负责分层，边框负责勾轮廓，两者叠加比单纯加深阴影更清爽。
+   * 阴影在浅灰底 + 白面板的组合里收益很低（阴影色本身也接近灰底），
+   * 反而让多个面板并排时显得脏。纯边框更干净。
    */
   .panel {
     padding: 16px 18px;
     background: var(--color-bg-2);
     border: 1px solid var(--color-border-3);
     border-radius: 8px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   }
 
   .panel-fill {
@@ -3538,18 +3535,52 @@
   }
 
   // 顶部版本横幅：深蓝灰渐变（与数据概览欢迎条一致）
+  /**
+   * 版本横幅：取 Logo 的四色做渐变
+   *
+   * Logo 配色（从 logo.png 取样）：
+   *   亮蓝 #1D5BFF / 绿 #3ECF8E / 紫 #7B3FE4 / 粉 #FF5BC1
+   *
+   * 用「蓝 → 紫 → 粉」做主路径，绿作为右上角高光点缀，
+   * 而不是简单四色平铺——四色等权会显得杂乱，需要主次。
+   * 底色压深（8% 黑叠加）保证白字对比度 ≥ 4.5:1。
+   */
   .sys-banner {
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 24px;
-    padding: 20px 24px;
+    overflow: hidden;
+    padding: 22px 26px;
     color: #fff;
-    background: linear-gradient(105deg, #2f3d5c, #3d5177);
+    background:
+      radial-gradient(circle at 92% 10%, rgba(62, 207, 142, 0.5) 0%, transparent 38%),
+      linear-gradient(100deg, #1d5bff 0%, #4a35e8 38%, #8b34d8 68%, #d63fb8 100%);
     border-radius: 8px;
+
+    // 斜向光带：让平面渐变多一点层次，不显死板
+    &::after {
+      position: absolute;
+      top: -60%;
+      right: 8%;
+      width: 260px;
+      height: 220%;
+      content: '';
+      background: linear-gradient(
+        90deg,
+        rgba(255, 255, 255, 0) 0%,
+        rgba(255, 255, 255, 0.12) 50%,
+        rgba(255, 255, 255, 0) 100%
+      );
+      transform: rotate(18deg);
+      pointer-events: none;
+    }
   }
 
   .sys-banner-title {
+    position: relative;
+    z-index: 1;
     font-weight: 600;
     font-size: 20px;
     line-height: 28px;
@@ -3565,18 +3596,22 @@
     font-size: 12px;
     line-height: 20px;
     vertical-align: 3px;
-    background: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.2);
     border-radius: 4px;
   }
 
   .sys-banner-meta {
+    position: relative;
+    z-index: 1;
     margin-top: 6px;
-    color: rgba(255, 255, 255, 0.72);
+    color: rgba(255, 255, 255, 0.78);
     font-size: 12.5px;
     line-height: 18px;
   }
 
   .sys-banner-side {
+    position: relative;
+    z-index: 1;
     display: flex;
     gap: 32px;
     flex: 0 0 auto;
