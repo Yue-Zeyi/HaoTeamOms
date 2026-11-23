@@ -165,6 +165,14 @@ class PosterTemplate extends BaseController
                 return json_fail(403, '无权修改别人的模板');
             }
             Db::name('poster_templates')->where('id', $id)->update($payload);
+
+            // 换底图后清理旧图（必须在 update 之后，否则 referenced 会命中自己）
+            \app\service\ImageGc::gcSettingImages(
+                ['bg_image' => (string) $row['bg_image']],
+                ['bg_image' => $bgImage],
+                "海报模板换底图 #{$id}"
+            );
+
             AuditLog::write($request, 'poster.tpl_update', '更新海报模板', [
                 'name' => $name, 'type' => $type,
             ], ['category' => 'setting', 'target_type' => 'poster_tpl', 'target_id' => $id]);
@@ -204,6 +212,9 @@ class PosterTemplate extends BaseController
             return json_fail(403, '无权删除别人的模板');
         }
         Db::name('poster_templates')->where('id', $id)->delete();
+
+        // 删模板后清理底图（先删记录，再清文件）
+        \app\service\ImageGc::deleteIfOrphan((string) $row['bg_image'], "删除海报模板 #{$id}");
 
         // 若删的是默认模板，把剩下的第一套设为默认
         if ((int) $row['is_default'] === 1) {

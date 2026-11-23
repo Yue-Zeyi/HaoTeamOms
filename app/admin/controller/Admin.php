@@ -235,7 +235,7 @@ class Admin extends BaseController
 
         // 编辑
         $row = Db::name('admins')->where('id', $id)
-            ->field('id, username, name, is_super, status, shop_code')->find();
+            ->field('id, username, name, is_super, status, shop_code, shop_config')->find();
         if (!$row) {
             return json_fail(404, '用户不存在');
         }
@@ -295,6 +295,22 @@ class Admin extends BaseController
         }
         $update['updated_at'] = date('Y-m-d H:i:s');
         Db::name('admins')->where('id', $id)->update($update);
+
+        /**
+         * 店铺装修换图后清理旧文件（logo / 客服二维码）
+         *
+         * 必须在 update 之后：referenced() 会查 admins.shop_config，
+         * 旧值还在库里时会命中自己。
+         */
+        $oldShopCfg = is_string($row['shop_config'] ?? null)
+            ? (json_decode($row['shop_config'], true) ?: [])
+            : (array) ($row['shop_config'] ?? []);
+        $oldUrls = \app\service\ImageGc::extractUrls($oldShopCfg);
+        $newUrls = \app\service\ImageGc::extractUrls($shopConfig);
+        $stale = array_diff($oldUrls, $newUrls);
+        if ($stale !== []) {
+            \app\service\ImageGc::deleteMany($stale, '店铺装修换图 #' . $id);
+        }
 
         // 权限变更也要让 Token 失效（前端菜单需要刷新）
         if (!$isSuper) {

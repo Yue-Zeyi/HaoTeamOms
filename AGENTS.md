@@ -529,6 +529,56 @@ Arco 的 `.arco-table-cell` 默认带 `display: flex` + 自身对齐类，导致
 
 ### 菜单顺序（`meta.order`）
 
+### 孤儿图片回收（`app/service/ImageGc.php`）
+
+**核心难题：不能只看「这个字段换了」，还要确认没别的记录在用同一个文件。**
+
+三个真实场景：
+
+| 场景 | 错误做法 | 正确做法 |
+|---|---|---|
+| 两个产品共用一张封面图 | 删产品 A 时把图删了 → 产品 B 破图 | 删前查全库引用 |
+| 产品换封面图 | 旧图永远留在磁盘 | 换图后清旧图（确认无引用） |
+| 订单快照存了产品图 | 删产品时删了图 → 订单详情破图 | 查 `orders.photos` |
+
+`ImageGc::referenced($url)` 覆盖 5 处引用：
+
+```
+products.cover_img / products.detail_images[]   （LIKE 匹配 JSON 数组）
+orders.photos                                   （LIKE 匹配 JSON）
+admins.shop_config                              （店铺装修 logo/二维码）
+poster_templates.bg_image
+settings{site_logo, site_service_qr, poster_config}
+```
+
+**用 LIKE 而不是等值**：同一 URL 可能藏在 JSON 数组里，等值查会漏。删前宁可慢一点。
+
+**安全策略**：
+
+1. 只删 `/storage/` 开头的**本地**文件，**云端对象绝不自动删**
+   （云端对象可能被历史 URL 引用，删了无法恢复；交给存储生命周期规则）
+2. 系统资源永不删：`brand/logo.png`、`poster/*-default.png`
+3. 删除写 `audit_logs`（`system.image_gc`），可追溯
+
+**接入点与顺序铁律**：
+
+```php
+// ✅ 必须先删/改数据库记录，再调 ImageGc
+Db::name('products')->where('id',$id)->delete();
+ImageGc::gcDeletedProduct($product);
+
+// ❌ 顺序反了会永远删不掉 —— referenced() 会命中自己
+```
+
+已接入：产品保存/删除、设置保存（logo/二维码/海报底图）、店铺装修、海报模板增删改、订单照片重传。
+
+**历史遗留兜底**：`风控管理 → 照片清理 → 孤儿文件清理`
+扫描 `public/storage/{products,photos,photos_tmp,poster}`，逐个查引用后清理。
+接口 `GET /admin/storage/orphans`（`execute=1` 才真删）。
+
+**路径拼接的坑**：`str_replace(public_path(), '', $abs)` 结果已含 `storage/` 段，
+不能再拼 `/storage/`，否则变成 `/storage/storage/...` 导致全部误判为孤儿。
+
 数据概览 0 / 用户管理 1 / 产品管理 2 / 订单管理 3 / 销售渠道 4 / 渠道管理 5 / 系统日志 6 / 风控管理 7 / 系统设置 8
 
 新增一级菜单时选一个未被占用的 order 值，并同步更新此表。

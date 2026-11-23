@@ -191,10 +191,19 @@ class Product extends BaseController
         }
 
         if ($id > 0) {
-            if (!Db::name('products')->where('id', $id)->find()) {
+            $oldProduct = Db::name('products')->where('id', $id)->find();
+            if (!$oldProduct) {
                 return json_fail(404, '产品不存在');
             }
             Db::name('products')->where('id', $id)->update($row);
+
+            /**
+             * 换图后清理不再被引用的旧文件，避免存储里堆孤儿文件。
+             *
+             * 注意：必须在 update 之后调用 —— ImageGc::referenced() 会查 products 表，
+             * 更新前的数据还在库里时会命中自己，导致永远删不掉。
+             */
+            \app\service\ImageGc::gcProductImages($oldProduct, $row);
         } else {
             // 新建必填项
             if (!isset($row['product_type']) || !in_array($row['product_type'], ['sim', 'broadband'], true)) {
@@ -229,7 +238,13 @@ class Product extends BaseController
         if ($used > 0) {
             return json_fail(422, "该产品已有 {$used} 笔订单，禁止删除，可下架处理");
         }
+        $product = Db::name('products')->where('id', $id)->find();
         Db::name('products')->where('id', $id)->delete();
+
+        // 先删记录再清图（referenced 会查表，顺序反了会永远删不掉）
+        if ($product) {
+            \app\service\ImageGc::gcDeletedProduct($product);
+        }
         return json_ok();
     }
 

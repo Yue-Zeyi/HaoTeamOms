@@ -146,11 +146,25 @@ class Setting extends BaseController
                     'provider', 'sign_name', 'template_code', 'code_length', 'expire_seconds', 'daily_limit',
                 ]));
             }
+            // 保存前先取旧值，用于换图后的孤儿文件清理
+            $oldRaw = Db::name('settings')->where('s_key', $key)->value('s_value');
+
             // 存库统一 JSON 编码，REPLACE INTO 按 s_key 唯一键 upsert
             Db::name('settings')->replace(true)->insert([
                 's_key'   => $key,
                 's_value' => json_encode($value, JSON_UNESCAPED_UNICODE),
             ]);
+
+            /**
+             * 图片类配置换图后清理旧文件（logo / 客服二维码 / 海报底图）
+             *
+             * 用「提取所有 URL 后求差集」的方式，不依赖具体字段结构——
+             * poster_config 是嵌套对象，逐个字段比对容易漏。
+             * 新值里仍存在的 URL 会被 referenced() 拦住，不会误删。
+             */
+            if (in_array($key, ['site_logo', 'site_service_qr', 'poster_config'], true) && $oldRaw !== null) {
+                self::gcSettingImageChange($key, $oldRaw, $value);
+            }
         }
         \app\service\SettingService::flush();
 
@@ -315,6 +329,21 @@ class Setting extends BaseController
             }
         }
         return $missing;
+    }
+
+    /** 设置项换图后清理旧图片（新旧 URL 求差集） */
+    private static function gcSettingImageChange(string $key, string $oldRaw, mixed $newValue): void
+    {
+        $oldVal = json_decode($oldRaw, true);
+        $oldVal = $oldVal === null ? $oldRaw : $oldVal;
+
+        $oldUrls = \app\service\ImageGc::extractUrls($oldVal);
+        $newUrls = \app\service\ImageGc::extractUrls($newValue);
+
+        $stale = array_diff($oldUrls, $newUrls);
+        if ($stale !== []) {
+            \app\service\ImageGc::deleteMany($stale, "设置项 {$key} 换图");
+        }
     }
 
     /**

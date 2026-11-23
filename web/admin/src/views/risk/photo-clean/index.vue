@@ -129,6 +129,64 @@
               <a-empty v-else :description="`没有符合条件的照片（保留期 ${policy.retain_days} 天内）`" class="mt16" />
             </div>
           </div>
+
+          <!-- 孤儿文件清理（历史遗留兜底）-->
+          <div class="setting-section mt16">
+            <header class="section-head">
+              <h3 class="section-title">孤儿文件清理</h3>
+              <p class="section-desc">
+                扫描本地存储中「没有任何记录引用」的图片（换图/删产品遗留的旧文件）。
+                系统内置资源（logo、海报底图）永不删除
+              </p>
+            </header>
+
+            <a-space>
+              <a-button :loading="orphanScanning" @click="scanOrphans">
+                <template #icon><icon-search /></template>
+                扫描孤儿文件
+              </a-button>
+              <a-button
+                type="primary"
+                status="danger"
+                :loading="orphanCleaning"
+                :disabled="!orphanResult || !orphanResult.orphans.length"
+                @click="cleanOrphans"
+              >
+                清理孤儿文件{{ orphanResult ? `（${orphanResult.orphans.length} 个）` : '' }}
+              </a-button>
+            </a-space>
+
+            <div v-if="orphanResult" class="mt16">
+              <a-descriptions :column="3" size="medium" bordered>
+                <a-descriptions-item label="扫描文件">{{ orphanResult.scanned }} 个</a-descriptions-item>
+                <a-descriptions-item label="孤儿文件">{{ orphanResult.orphans.length }} 个</a-descriptions-item>
+                <a-descriptions-item label="可释放">
+                  {{ fmtSize(orphanResult.orphans.reduce((a: number, o: any) => a + o.size, 0)) }}
+                </a-descriptions-item>
+              </a-descriptions>
+
+              <a-table
+                v-if="orphanResult.orphans.length"
+                class="mt16"
+                :data="orphanResult.orphans"
+                :bordered="false"
+                :pagination="{ pageSize: 10, showTotal: true }"
+                :scroll="{ x: 640 }"
+                row-key="url"
+              >
+                <template #columns>
+                  <a-table-column title="文件路径" :width="420">
+                    <template #cell="{ record }"><span class="mono">{{ record.url }}</span></template>
+                  </a-table-column>
+                  <a-table-column title="大小" :width="110" align="right">
+                    <template #cell="{ record }">{{ fmtSize(record.size) }}</template>
+                  </a-table-column>
+                  <a-table-column title="修改时间" data-index="mtime" :width="150" />
+                </template>
+              </a-table>
+              <a-empty v-else description="没有孤儿文件，存储很干净" class="mt16" />
+            </div>
+          </div>
         </a-tab-pane>
 
         <!-- ==================== 日志 ==================== -->
@@ -283,6 +341,48 @@
           await loadLogs();
         } finally {
           running.value = false;
+        }
+      },
+    });
+  };
+
+  /* ---------------- 孤儿文件 ---------------- */
+  const orphanScanning = ref(false);
+  const orphanCleaning = ref(false);
+  const orphanResult = ref<any>(null);
+
+  const scanOrphans = async () => {
+    orphanScanning.value = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/storage/orphans');
+      orphanResult.value = r.data;
+      if (!r.data?.orphans?.length) Message.info('没有孤儿文件');
+    } finally {
+      orphanScanning.value = false;
+    }
+  };
+
+  const cleanOrphans = async () => {
+    const n = orphanResult.value?.orphans?.length ?? 0;
+    const size = orphanResult.value?.orphans?.reduce((a: number, o: any) => a + o.size, 0) ?? 0;
+    Modal.confirm({
+      title: '确认清理孤儿文件？',
+      content: `将永久删除 ${n} 个无引用文件，释放约 ${fmtSize(size)}。系统资源与仍被引用的文件不会被删除。`,
+      okText: '确认清理',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        orphanCleaning.value = true;
+        try {
+          const r = await axios.get<never, { code: number; data: any }>('/admin/storage/orphans', {
+            params: { execute: 1 },
+          });
+          Message.success(`已清理 ${r.data?.deleted ?? 0} 个文件，释放 ${fmtSize(r.data?.freed_bytes ?? 0)}`);
+          orphanResult.value = null;
+          await loadStats();
+          await loadLogs();
+        } finally {
+          orphanCleaning.value = false;
         }
       },
     });

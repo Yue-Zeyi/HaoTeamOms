@@ -45,6 +45,33 @@ class Storage extends BaseController
             : json_fail(422, $result['msg']);
     }
 
+    /**
+     * GET /admin/storage/orphans?execute=0
+     *
+     * 扫描本地存储里的孤儿文件（历史遗留兜底）。
+     * 删除范围仅限 public/storage 下的本地文件，云端对象不在此处理。
+     */
+    public function orphans(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'setting.write')) {
+            return $deny;
+        }
+        $execute = (int) $request->get('execute', 0) === 1;
+        $limit = min(5000, max(1, (int) $request->get('limit', 2000)));
+
+        $result = \app\service\ImageGc::scanOrphans($execute, $limit);
+
+        if ($execute && $result['deleted'] > 0) {
+            AuditLog::write($request, 'setting.orphan_clean', '清理孤儿图片', [
+                'scanned'     => $result['scanned'],
+                'deleted'     => $result['deleted'],
+                'freed_bytes' => $result['freed_bytes'],
+            ], ['category' => 'setting']);
+        }
+
+        return json_ok($result);
+    }
+
     /** GET /admin/storage/info 当前生效的驱动（排查用） */
     public function info(Request $request)
     {

@@ -862,18 +862,31 @@ class Order extends BaseController
         if ($photos === []) {
             return json_fail(422, '没有有效的照片 token');
         }
-        // 删除被替换的旧文件（仅本地文件；云端文件不删，保证历史 URL 仍可访问）
+        // 记录被替换的旧照片，等 DB 更新后再清理（顺序很重要，见下）
+        $stalePhotos = [];
         foreach (array_keys($photos) as $key) {
             $oldFile = (string) ($current[$key]['file'] ?? '');
-            if ($oldFile === '' || !str_starts_with($oldFile, '/storage/')) continue;
-            $local = public_path() . ltrim($oldFile, '/');
-            if (is_file($local)) @unlink($local);
+            if ($oldFile !== '') $stalePhotos[] = $oldFile;
         }
+
         $newPhotos = array_merge($current, $photos);
         Db::name('orders')->where('id', $id)->update([
             'photos'     => json_encode($newPhotos, JSON_UNESCAPED_UNICODE),
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
+
+        /**
+         * 清理被替换的旧照片
+         *
+         * 必须在 DB 更新之后：ImageGc::referenced() 会查 orders.photos，
+         * 旧值还在库里时会命中自己，导致文件永远删不掉。
+         *
+         * 走 ImageGc 而不是直接 unlink：它会检查全库引用，
+         * 避免同一张照片被多个订单共用时误删。
+         */
+        if ($stalePhotos !== []) {
+            \app\service\ImageGc::deleteMany($stalePhotos, "重传照片替换 #{$id}");
+        }
 
         // 调上游重传：按渠道要求的形态准备照片
         //
