@@ -702,6 +702,9 @@ return '';
 
 `uploadPhoto()` 已实现（单张上传），`resendPhotos()` 走 getimg 一次传三张。
 
+**只接我们作为「下游」需要的接口**（getlist / gethao / pushorder / haoteamquery / getimg）。
+文档里的 `gthorder`（敢探号提单）是给**其他系统来调我方**用的，我们对接上游用不到，**不要实现**。
+
 「待传照片」状态**只做映射，不自动补传**——需要用户重新上传，由后台手动触发。
 
 ### HTTP 层已换 Guzzle

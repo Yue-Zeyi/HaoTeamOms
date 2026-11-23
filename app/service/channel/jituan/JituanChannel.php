@@ -30,7 +30,6 @@ class JituanChannel extends AbstractChannel
     private const API_SUBMIT        = '/order/api/haoteam/pushorder';
     private const API_QUERY         = '/order/api/haoteam/haoteamquery';
     private const API_UPLOAD_PHOTO  = '/order/api/haoteam/getimg';
-    private const API_GTH_ORDER     = '/order/api/haoteam/gthorder';
 
     /**
      * 上游中文状态 → 本地主状态
