@@ -1276,7 +1276,7 @@ app/service/risk/
 - 权限点：`risk.hits`
 - 生命周期：纳入「系统设置 → 数据清理」（默认 180 天），不提供删除接口
 
-### ⚠️ 两个必读的坑
+### ⚠️ 三个必读的坑
 
 **1. `catch (\Throwable)` 会吞掉方法名写错的 bug**
 
@@ -1289,6 +1289,17 @@ app/service/risk/
 `RiskBlockedException extends RuntimeException`。控制器忘了 `use` 时，
 `catch (RiskBlockedException)` 匹配不上，异常落到下面的 `catch (RuntimeException)`，
 表现为「返回 422 而不是 428、`action` 字段丢失」——功能看起来跑了，但动作丢失。
+
+**3. 面包屑传 locale key 时原本点不动**
+
+`<Breadcrumb :items="['menu.risk', 'menu.risk.hits']" />` 里第一个是字符串 locale key，
+旧的 `go()` 只认 `{label, path}`，字符串分支返回 `path: undefined` → 渲染成蓝色链接但点击无效。
+
+全项目只有「风控命中」是两级面包屑，其它页面都是单级（只剩一个 current），所以从没暴露。
+
+修复：`fallbackPath()` 按 `meta.locale` 去路由表找一级路由，取其 `redirect` 作为落点
+（`/risk` → `/risk/blacklist`）；无权限时回退到该 locale 下第一个有权限的叶子路由。
+另外无 path 时改为渲染 `.crumb-plain` 纯文本，不再出现「蓝色但点不动」。
 
 ### 前端
 
