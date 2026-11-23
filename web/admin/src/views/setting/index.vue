@@ -3493,12 +3493,25 @@
     padding-bottom: 4px;
   }
 
-  // Arco 风格面板：白底 + 圆角 + 轻阴影
+  /**
+   * 仪表盘面板
+   *
+   * 原来只有 `box-shadow: 0 1px 3px rgba(0,0,0,.04)`，在白底上几乎看不见，
+   * 面板与灰底页面的边界糊成一片。
+   *
+   * 关键是边框颜色要**比页面底色深两档**：
+   *   页面底色  var(--color-fill-2)  → #f2f3f5 (gray-2)
+   *   border-2  var(--color-border-2) → #e5e6eb (gray-3)  只深一档，仍然看不清
+   *   border-3  var(--color-border-3) → #c9cdd4 (gray-4)  深两档，轮廓清晰
+   *
+   * 阴影负责分层，边框负责勾轮廓，两者叠加比单纯加深阴影更清爽。
+   */
   .panel {
     padding: 16px 18px;
     background: var(--color-bg-2);
+    border: 1px solid var(--color-border-3);
     border-radius: 8px;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   }
 
   .panel-fill {
