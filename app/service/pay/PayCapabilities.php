@@ -56,29 +56,34 @@ class PayCapabilities
         'app'    => ['label' => 'APP 支付',     'env' => 'app',    'hint' => '原生 App 内支付'],
     ];
 
-    /** 官方通道支持的能力（通道配置区据此渲染勾选框） */
+    /**
+     * 官方通道支持的能力（通道配置区据此渲染勾选框）
+     *
+     * 刻意不提供「APP 支付」：本系统只有浏览器端（PC / 手机 / 微信内），
+     * 没有原生 App，勾了也永远不会被选中。
+     * 支付宝也不提供「当面付（条码）」（jsapi → alipay.trade.pay）：
+     * 那是线下收银场景，需要用扫码枪扫用户的付款码，线上用不到。
+     * 注意微信的 jsapi 是「微信内网页支付」，与支付宝的 jsapi 含义不同，必须保留。
+     */
     public const PROVIDER_SCENES = [
         'alipay' => [
             'wap'    => ['label' => '手机网站支付', 'api' => 'alipay.trade.wap.pay',    'product' => 'QUICK_WAP_WAY'],
             'page'   => ['label' => '电脑网站支付', 'api' => 'alipay.trade.page.pay',   'product' => 'FAST_INSTANT_TRADE_PAY'],
             'native' => ['label' => '当面付（扫码）', 'api' => 'alipay.trade.precreate', 'product' => 'FACE_TO_FACE_PAYMENT'],
-            'jsapi'  => ['label' => '当面付（条码）', 'api' => 'alipay.trade.pay',       'product' => 'FACE_TO_FACE_PAYMENT'],
-            'app'    => ['label' => 'APP 支付',     'api' => 'alipay.trade.app.pay',     'product' => 'QUICK_MSECURITY_PAY'],
         ],
         'wxpay' => [
             'native' => ['label' => 'Native 扫码'],
             'h5'     => ['label' => 'H5 支付'],
             'jsapi'  => ['label' => 'JSAPI 支付'],
-            'app'    => ['label' => 'APP 支付'],
         ],
     ];
 
     /** 环境 → 场景优先级（官方通道选能力时用） */
     private const ENV_PRIORITY = [
-        'wechat' => ['jsapi', 'h5', 'wap', 'native', 'page', 'app'],
-        'mobile' => ['wap', 'h5', 'native', 'page', 'jsapi', 'app'],
-        'pc'     => ['page', 'native', 'wap', 'h5', 'jsapi', 'app'],
-        'app'    => ['app', 'wap', 'h5', 'native', 'page', 'jsapi'],
+        'wechat' => ['jsapi', 'h5', 'wap', 'native', 'page'],
+        'mobile' => ['wap', 'h5', 'native', 'page', 'jsapi'],
+        'pc'     => ['page', 'native', 'wap', 'h5', 'jsapi'],
+        'app'    => ['wap', 'h5', 'native', 'page', 'jsapi'],
     ];
 
     // ------------------------------------------------------------------

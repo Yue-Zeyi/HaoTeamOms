@@ -37,9 +37,15 @@ class WxpayClient implements PayInterface
     {
     }
 
+    /**
+     * 本客户端支持的场景
+     *
+     * 不含 app：系统只有浏览器端（PC / 手机 / 微信内），没有原生 App。
+     * 实现层仍保留 app 分支，以兼容历史数据，只是不再允许勾选。
+     */
     public static function scenes(): array
     {
-        return ['native', 'h5', 'jsapi', 'app'];
+        return ['native', 'h5', 'jsapi'];
     }
 
     private function isV3(): bool

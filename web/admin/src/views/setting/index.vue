@@ -254,12 +254,14 @@
                     </a-col>
                   </a-row>
                   <a-form-item label="可用能力" extra="电脑访问优先电脑网站、手机优先手机网站；都没勾会回退到当面付">
-                    <a-checkbox-group v-model="pay.alipay.methodList" >
-                      <a-checkbox value="wap">手机网站支付</a-checkbox>
-                      <a-checkbox value="page">电脑网站支付</a-checkbox>
-                      <a-checkbox value="native">当面付（扫码）</a-checkbox>
-                      <a-checkbox value="jsapi">当面付（条码）</a-checkbox>
-                      <a-checkbox value="app">APP 支付</a-checkbox>
+                    <a-checkbox-group v-model="pay.alipay.methodList">
+                      <a-checkbox
+                        v-for="s in PROVIDER_SCENES.alipay"
+                        :key="s.value"
+                        :value="s.value"
+                      >
+                        {{ s.label }}
+                      </a-checkbox>
                     </a-checkbox-group>
                   </a-form-item>
                   <div class="pay-callback">回调地址：<code>{{ callbackBase }}/callback/pay/alipayNotify</code></div>
@@ -319,11 +321,14 @@
                     </a-row>
                   </template>
                   <a-form-item label="可用能力" extra="微信内优先 JSAPI、手机优先 H5、电脑优先扫码">
-                    <a-checkbox-group v-model="pay.wxpay.methodList" >
-                      <a-checkbox value="native">Native 扫码</a-checkbox>
-                      <a-checkbox value="h5">H5 支付</a-checkbox>
-                      <a-checkbox value="jsapi">JSAPI 支付</a-checkbox>
-                      <a-checkbox value="app">APP 支付</a-checkbox>
+                    <a-checkbox-group v-model="pay.wxpay.methodList">
+                      <a-checkbox
+                        v-for="s in PROVIDER_SCENES.wxpay"
+                        :key="s.value"
+                        :value="s.value"
+                      >
+                        {{ s.label }}
+                      </a-checkbox>
                     </a-checkbox-group>
                   </a-form-item>
                   <div class="pay-callback">回调地址：<code>{{ callbackBase }}/callback/pay/wxpayNotify</code></div>
@@ -989,20 +994,23 @@
     { code: 'alipay', name: '支付宝', officialName: '官方支付宝', color: '#1677ff' },
     { code: 'wxpay', name: '微信支付', officialName: '官方微信', color: '#07c160' },
   ];
-  // 通道支持的能力（与后端 PayCapabilities::PROVIDER_SCENES 一致）
+  /**
+   * 通道支持的能力（与后端 PayCapabilities::PROVIDER_SCENES 一致）
+   *
+   * 刻意不提供「APP 支付」（支付宝 / 微信都是）：本系统只有浏览器端，
+   * 没有原生 App，勾了也用不上。支付宝的「当面付（条码）」同理——
+   * 那需要扫码枪扫用户付款码，属于线下收银场景。
+   */
   const PROVIDER_SCENES: Record<string, Array<{ label: string; value: string }>> = {
     alipay: [
       { label: '手机网站支付', value: 'wap' },
       { label: '电脑网站支付', value: 'page' },
       { label: '当面付（扫码）', value: 'native' },
-      { label: '当面付（条码）', value: 'jsapi' },
-      { label: 'APP 支付', value: 'app' },
     ],
     wxpay: [
       { label: 'Native 扫码', value: 'native' },
       { label: 'H5 支付', value: 'h5' },
       { label: 'JSAPI 支付', value: 'jsapi' },
-      { label: 'APP 支付', value: 'app' },
     ],
   };
 
@@ -1341,8 +1349,11 @@
           const { methods, enabled, ...rest } = c; // enabled 由网关推导，忽略
           Object.assign(pay[k], rest);
           if (k !== 'epay') {
+            // 只保留当前仍提供的场景：历史配置里可能勾选过已下线的能力
+            // （如支付宝 jsapi / 两者的 app），不能让它们回流到界面
+            const allowed = (PROVIDER_SCENES[k] ?? []).map((s) => s.value);
             pay[k].methodList = methods && typeof methods === 'object'
-              ? Object.keys(methods).filter((m) => methods[m])
+              ? Object.keys(methods).filter((m) => methods[m] && allowed.includes(m))
               : [];
           }
         });
@@ -1434,8 +1445,7 @@
           const methods: Record<string, boolean> = {};
           (methodList as string[]).forEach((m) => { methods[m] = true; });
           return { ...rest, methods };
-        };
-        payload.pay_config = {
+        };        payload.pay_config = {
           gateways: {
             alipay: gatewayOf('alipay'),
             wxpay: gatewayOf('wxpay'),
@@ -1505,6 +1515,17 @@
 
 <style scoped lang="less">
   .setting-tabs {
+    /**
+     * Tab 顶部微调
+     *
+     * .arco-tabs-tab 自带 padding: 10px 0（大尺寸，总高 44px），
+     * 叠加卡片内边距 20px 后，Tab 文字距卡片顶端实际是 30px，
+     * 比普通卡片标题（16px 内边距 + 22px 行高 ≈ 视觉 24px）明显更空。
+     *
+     * 用负 margin 抵掉 8px，让 Tab 文字距顶端 ≈ 22px，与其它页一致。
+     */
+    margin-top: -8px;
+
     // Tab 栏与内容之间留出呼吸空间，4px 会让首个区块贴着标签栏
     :deep(.arco-tabs-content) {
       padding-top: 20px;

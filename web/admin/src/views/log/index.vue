@@ -2,7 +2,7 @@
   <div class="container">
     <Breadcrumb :items="['menu.log']" />
     <a-card class="general-card" :bordered="false">
-      <a-tabs v-model:active-key="tab" type="line" size="large">
+      <a-tabs v-model:active-key="tab" type="line" size="large" class="log-tabs">
         <!-- ============ 操作日志（人在后台做了什么）============ -->
         <a-tab-pane key="audit" title="操作日志">
           <QueryFilter
@@ -477,6 +477,17 @@
 </script>
 
 <style scoped lang="less">
+  /**
+   * Tab 顶部微调
+   *
+   * .arco-tabs-tab 自带 padding: 10px 0（大尺寸，总高 44px），
+   * 叠加卡片内边距 20px 后 Tab 文字距卡片顶端是 30px，
+   * 比普通卡片标题明显更空。负 margin 抵掉 8px。
+   */
+  .log-tabs {
+    margin-top: -8px;
+  }
+
   .hint {
     color: var(--color-text-3);
     font-size: 13px;

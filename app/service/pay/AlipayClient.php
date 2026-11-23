@@ -30,9 +30,16 @@ class AlipayClient implements PayInterface
     {
     }
 
+    /**
+     * 本客户端支持的场景
+     *
+     * 不含 app：系统只有浏览器端，没有原生 App。
+     * 也不含 jsapi（当面付·条码）：那是线下收银场景，需要扫码枪扫用户付款码。
+     * 实现层保留这两个分支以兼容历史数据，只是不再允许勾选。
+     */
     public static function scenes(): array
     {
-        return ['wap', 'page', 'native', 'jsapi', 'app'];
+        return ['wap', 'page', 'native'];
     }
 
     private function gateway(): string
