@@ -407,6 +407,26 @@
               </a-col>
             </a-row>
 
+            <!--
+              选号编码
+              部分上游的「选号接口」与「提单接口」用的是不同产品编码，
+              留空则沿用上面的「上游产品编码」。
+            -->
+            <a-form-item
+              v-if="form.need_select_number === 1 && !isBbForm"
+              label="选号接口产品编码"
+              field="select_number_code"
+              extra="选号接口用的编码；留空则沿用「上游产品编码」。仅部分上游需要单独填"
+            >
+              <a-input
+                v-model="form.select_number_code"
+                :max-length="50"
+                placeholder="留空表示与上游产品编码相同"
+                allow-clear
+                style="max-width: 320px"
+              />
+            </a-form-item>
+
             <a-divider orientation="left">可发地区</a-divider>
             <a-form-item field="service_regions" extra="全部不选 = 全国可发；勾省 = 全省；展开勾市 = 精确到市">
               <RegionTreeSelect v-model="form.service_regions" />
@@ -701,8 +721,9 @@
       field: 'needSelect', label: '选号要求', type: 'select' as const,
       options: [{ label: '需要选号', value: 1 }, { label: '无需选号', value: 0 }],
     },
-    // 「号码归属地」= 手机号归属地（如 成都/吉林/河南），不是收货地址
-    { field: 'location', label: '号码归属地', type: 'input' as const, placeholder: '搜城市或省份' },
+    // 号码归属地：手机号号段属地（如 成都/吉林/河南），不是能发到哪
+    { field: 'location', label: '号码归属地', type: 'input' as const, placeholder: '号段属地城市' },
+    // 可发省份：能发货到哪些地区（含全国可发）；与上面的「号码归属地」是两个概念
     {
       field: 'province', label: '可发省份', type: 'select' as const,
       options: PROVINCES.map((p) => ({ label: p, value: p })),
@@ -861,7 +882,7 @@
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
     contract_period: '', age_min: null, age_max: null,
     rebate_type: null, settlement_note: '', channel_note: '',
-    need_select_number: 0, need_sms_code: 0, need_idcard_photos: 0, need_photo4: 0,
+    need_select_number: 0, select_number_code: '', need_sms_code: 0, need_idcard_photos: 0, need_photo4: 0,
     channel_id: null, channel_product_code: '',
     photo4_title: '', photo4_prompt: '',
     service_regions: null as Record<string, string[]> | null,

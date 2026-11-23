@@ -5,7 +5,6 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\Rbac;
-use app\service\SettingService;
 use app\service\system\AppInfo;
 use app\service\system\CronHealth;
 use app\service\system\EnvInfo;
@@ -39,11 +38,11 @@ class System extends BaseController
         }
 
         // ---- 版本 ----
+        // name 是软件产品名（固定），不是 settings.site_name（站长可配的业务品牌）
         $version = [
             'version' => (string) config('app.app_version', '-'),
             'release' => (string) config('app.app_release', '-'),
-            'name'    => (string) (SettingService::get('site_name', '') ?: 'HaoTeamMini'),
-            'siteUrl' => (string) (SettingService::get('site_url', '') ?: ''),
+            'name'    => 'HaoTeamMini',
             'timezone' => date_default_timezone_get(),
             'installedAt' => AppInfo::installedAt(),
             'storage' => AppInfo::storageDriver(),

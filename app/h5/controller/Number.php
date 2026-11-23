@@ -43,15 +43,23 @@ class Number extends BaseController
             return json_fail(422, $e->getMessage());
         }
 
+        /**
+         * 选号用的产品编码
+         *
+         * 部分上游的「选号接口」与「提单接口」产品编码不同，
+         * 产品可单独配置 select_number_code；留空时回落 channel_product_code。
+         */
+        $numberCode = trim((string) ($product['select_number_code'] ?? '')) ?: (string) $product['channel_product_code'];
+
         // 短缓存（60s）：同一产品+归属地+页 的选号结果复用，减少上游压力
-        $cacheKey = 'h5num:' . md5("{$product['channel_product_code']}|{$province}|{$city}|{$page}|{$search}");
+        $cacheKey = 'h5num:' . md5("{$numberCode}|{$province}|{$city}|{$page}|{$search}");
         $cached = Cache::store('file')->get($cacheKey);
         if (is_array($cached)) {
             return json_ok($cached);
         }
 
         try {
-            $mobiles = $channel->selectNumbers((string) $product['channel_product_code'], $province, $city, $page, $search);
+            $mobiles = $channel->selectNumbers($numberCode, $province, $city, $page, $search);
         } catch (ChannelHttpException $e) {
             return json_fail(422, '号码获取失败: ' . $e->getMessage());
         }

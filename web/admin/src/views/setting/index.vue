@@ -1339,13 +1339,17 @@
 
                 <div class="sys-banner-main">
                   <div class="sys-banner-title">
-                    {{ sysInfo.version.name }}
+                    <!--
+                      这里固定显示本系统（HaoTeamMini）的名称，不读 settings.site_name。
+                      site_name 是「站长自己的店铺品牌」，是用户可配的业务品牌；
+                      本页展示的是软件本身的版本信息，两者不是一回事。
+                    -->
+                    {{ SYS_PRODUCT_NAME }}
                     <span class="sys-ver">v{{ sysInfo.version.version }}</span>
                   </div>
                   <div class="sys-banner-meta">
                     发布于 {{ sysInfo.version.release }}
                     <span v-if="sysInfo.version.installedAt"> · 安装于 {{ sysInfo.version.installedAt }}</span>
-                    <span v-if="sysInfo.version.siteUrl"> · {{ sysInfo.version.siteUrl }}</span>
                   </div>
                 </div>
 
@@ -1775,6 +1779,16 @@
   };
 
   /* ---------------- 关于系统（仪表盘） ---------------- */
+  /**
+   * 软件产品名（固定值，不读配置）
+   *
+   * 「关于系统」展示的是**软件本身**的版本信息，
+   * 与 settings.site_name（站长自己的店铺品牌）是两个不同概念：
+   *   site_name       站长可改的业务品牌，显示在 C 端/侧栏/页脚
+   *   SYS_PRODUCT_NAME 本软件的名字，永远显示自己的，不跟随业务配置变化
+   */
+  const SYS_PRODUCT_NAME = 'HaoTeamMini';
+
   const sysInfo = reactive<Record<string, any>>({
     version: { name: '', version: '', release: '', siteUrl: '', timezone: '', installedAt: '', storage: { code: '', label: '' } },
     server: {

@@ -124,6 +124,7 @@ CREATE TABLE `products` (
   `upstream_status`      TINYINT         NULL                   COMMENT '上游在售标记 1在售 2下架',
   `location_desc`        VARCHAR(100)    NULL                   COMMENT '归属地说明快照',
   `need_select_number`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否选号',
+  `select_number_code`   VARCHAR(50)     NULL                   COMMENT '选号接口专用编码（留空则用 channel_product_code，部分上游两者不同）',
   `need_sms_code`        TINYINT         NOT NULL DEFAULT 0     COMMENT '是否短信验证码',
   `need_idcard_photos`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否三照',
   `need_photo4`          TINYINT         NOT NULL DEFAULT 0     COMMENT '是否第四照',

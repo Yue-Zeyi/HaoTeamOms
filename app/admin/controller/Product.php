@@ -218,6 +218,8 @@ class Product extends BaseController
             // 佣金可由运营手工调整（上游快照只是导入时的初始值）
             'upstream_commission' => 'dec2', 'commission' => 'dec2',
             'need_select_number' => 'int01', 'need_sms_code' => 'int01',
+            // 选号接口专用编码（留空则用 channel_product_code）
+            'select_number_code' => 'nstr50',
             'need_idcard_photos' => 'int01', 'need_photo4' => 'int01',
             'photo4_title' => 'nstr100', 'photo4_prompt' => 'nstr255',
             'service_regions' => 'jsonObj',
@@ -482,7 +484,7 @@ class Product extends BaseController
             sort, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, upstream_status, location_desc,
-            need_select_number, need_sms_code, need_idcard_photos, need_photo4,
+            need_select_number, select_number_code, need_sms_code, need_idcard_photos, need_photo4,
             photo4_title, photo4_prompt, service_regions, delivery_method,
             activation_desc, first_charge_desc, delivery_desc, detail_content,
             status, auto_push, take_down_time, created_at, updated_at';
