@@ -978,6 +978,7 @@
     channelOrderNo: '',
     receiverPhone: '',
     receiverName: '',
+    addressKeyword: '',
     selectNumber: '',
     iccid: '',
     expressNo: '',
@@ -1028,6 +1029,8 @@
     { field: 'selectNumber', label: '生产号码', type: 'input' as const, placeholder: '生产号码' },
     { field: 'iccid', label: 'ICCID', type: 'input' as const, placeholder: 'ICCID' },
     { field: 'expressNo', label: '物流单号', type: 'input' as const, placeholder: '物流单号' },
+    // 地址关键词：跨省/市/区/详址匹配，用来确认某地区有没有发过货
+    { field: 'addressKeyword', label: '收货地址', type: 'input' as const, placeholder: '省/市/区/详址' },
     // ===== 状态类（完整）=====
     {
       field: 'pushStatus', label: '推送状态', type: 'select' as const,
@@ -1306,6 +1309,7 @@
         channelOrderNo: queryForm.channelOrderNo || undefined,
         receiverPhone: queryForm.receiverPhone || undefined,
         receiverName: queryForm.receiverName || undefined,
+        addressKeyword: queryForm.addressKeyword || undefined,
         selectNumber: queryForm.selectNumber || undefined,
         iccid: queryForm.iccid || undefined,
         expressNo: queryForm.expressNo || undefined,
@@ -1347,7 +1351,7 @@
   };
   const resetQuery = () => {
     Object.assign(queryForm, {
-      orderNo: '', channelOrderNo: '', receiverPhone: '', receiverName: '',
+      orderNo: '', channelOrderNo: '', receiverPhone: '', receiverName: '', addressKeyword: '',
       selectNumber: '', iccid: '', expressNo: '',
       status: undefined, pushStatus: undefined, shipStatus: undefined,
       activeStatus: undefined, chargeStatus: undefined, numberStatus: undefined,

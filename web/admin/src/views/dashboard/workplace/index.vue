@@ -449,6 +449,7 @@
         :allow-tpl-manage="true"
         storage-key="poster-box-shop"
         @edit-template="(t: any) => openTplEditor(t)"
+        @delete-template="(t: any) => confirmDeleteTpl(t)"
       />
       <a-spin v-else style="width: 100%; padding: 40px 0" />
     </a-modal>
@@ -475,10 +476,10 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
-  import { Message } from '@arco-design/web-vue';
+  import { Message, Modal } from '@arco-design/web-vue';
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
-  import { getShareConfig, getPosterTemplates, ShareConfig, PosterTemplate } from '@/api/share';
+  import { getShareConfig, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
   import {
     IconArrowRise, IconArrowFall, IconMinus, IconArrowRight,
     IconFile, IconThunderbolt, IconList,
@@ -920,6 +921,27 @@
     if (shopTemplates.value.length > 1) {
       currentTpl.value = shopTemplates.value[1];
     }
+  };
+
+  /** 删除海报模板（系统默认模板 id=0，不可删） */
+  const confirmDeleteTpl = (tpl: PosterTemplate) => {
+    if (!tpl || tpl.is_system) return;
+    Modal.confirm({
+      title: '删除海报模板',
+      content: `确认删除「${tpl.name}」？删除后不可恢复；若这是默认模板，会自动把剩余第一套设为默认。`,
+      okText: '删除',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        await deletePosterTemplate(tpl.id);
+        Message.success('已删除');
+        await loadTemplates();
+        // 删的是当前选中项 → 回落到系统默认（列表第一项）
+        if (currentTpl.value?.id === tpl.id) {
+          currentTpl.value = shopTemplates.value[0] ?? null;
+        }
+      },
+    });
   };
 
   /** 打开店铺：新窗口直达自己的店铺首页 */

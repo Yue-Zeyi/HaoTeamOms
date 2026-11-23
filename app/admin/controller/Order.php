@@ -56,6 +56,30 @@ class Order extends BaseController
                 $query->whereLike($field, "%{$val}%");
             }
         }
+
+        /**
+         * 地址关键词：跨省/市/区/详址模糊匹配
+         *
+         * 为什么单独处理而不是塞进 $textFilters：
+         * 地址分散在 receiver_province / city / district / address 四个字段，
+         * 用户搜「成都」时要能命中「四川省 成都市 武侯区」这种组合，
+         * 单字段 LIKE 会漏。用 OR 包一层子查询，不影响其它 AND 条件。
+         *
+         * 用途：验证某个地区到底发不发货 —— 搜一下有没有该地的成功订单。
+         */
+        $addressKeyword = trim((string) $request->get('addressKeyword', ''));
+        if ($addressKeyword !== '') {
+            // 用数组式 whereOr 显式声明 OR 关系，避免链式 whereLike 的 AND 隐式行为
+            $query->where(function ($q) use ($addressKeyword) {
+                $like = "%{$addressKeyword}%";
+                $q->whereOr([
+                    ['receiver_province', 'like', $like],
+                    ['receiver_city', 'like', $like],
+                    ['receiver_district', 'like', $like],
+                    ['receiver_address', 'like', $like],
+                ]);
+            });
+        }
         // 兼容旧 keyword 参数（导出等场景）
         $keyword = trim((string) $request->get('keyword', ''));
         if ($keyword !== '') {

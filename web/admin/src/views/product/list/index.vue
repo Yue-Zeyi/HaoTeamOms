@@ -540,6 +540,7 @@
         :allow-tpl-manage="true"
         storage-key="poster-box-product"
         @edit-template="(t: any) => openTplEditor(t)"
+        @delete-template="(t: any) => confirmDeleteTpl(t)"
       />
       <a-spin v-else style="width: 100%; padding: 40px 0" />
     </a-modal>
@@ -568,7 +569,7 @@
   import { computed, onMounted, reactive, ref } from 'vue';
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
-  import { getShareConfig, getShareProduct, getPosterTemplates, ShareConfig, PosterTemplate } from '@/api/share';
+  import { getShareConfig, getShareProduct, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
   import { moneyShort } from '@/utils';
   import { Message, Modal } from '@arco-design/web-vue';
   import {
@@ -700,7 +701,8 @@
       field: 'needSelect', label: '选号要求', type: 'select' as const,
       options: [{ label: '需要选号', value: 1 }, { label: '无需选号', value: 0 }],
     },
-    { field: 'location', label: '归属地', type: 'input' as const, placeholder: '如 成都' },
+    // 「号码归属地」= 手机号归属地（如 成都/吉林/河南），不是收货地址
+    { field: 'location', label: '号码归属地', type: 'input' as const, placeholder: '搜城市或省份' },
     {
       field: 'province', label: '可发省份', type: 'select' as const,
       options: PROVINCES.map((p) => ({ label: p, value: p })),
@@ -1074,6 +1076,27 @@
     if (productTemplates.value.length > 1) {
       currentTpl.value = productTemplates.value[1];
     }
+  };
+
+  /** 删除海报模板（系统默认模板 id=0，不可删） */
+  const confirmDeleteTpl = (tpl: PosterTemplate) => {
+    if (!tpl || tpl.is_system) return;
+    Modal.confirm({
+      title: '删除海报模板',
+      content: `确认删除「${tpl.name}」？删除后不可恢复；若这是默认模板，会自动把剩余第一套设为默认。`,
+      okText: '删除',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        await deletePosterTemplate(tpl.id);
+        Message.success('已删除');
+        await loadProductTemplates();
+        // 删的是当前选中项 → 回落到系统默认（列表第一项）
+        if (currentTpl.value?.id === tpl.id) {
+          currentTpl.value = productTemplates.value[0] ?? null;
+        }
+      },
+    });
   };
 
   const openShare = async (p: any) => {

@@ -29,6 +29,15 @@
         <a-button v-if="allowTplManage" size="small" @click="emit('editTemplate', currentTpl)">
           {{ currentTpl && !currentTpl.is_system ? '编辑模板' : '新建模板' }}
         </a-button>
+        <!-- 系统默认模板是虚拟项（id=0），不可删除 -->
+        <a-button
+          v-if="allowTplManage && currentTpl && !currentTpl.is_system"
+          size="small"
+          status="danger"
+          @click="emit('deleteTemplate', currentTpl)"
+        >
+          删除模板
+        </a-button>
       </div>
     </div>
 
@@ -116,6 +125,7 @@
 
   const emit = defineEmits<{
     (e: 'editTemplate', tpl?: PosterTemplate | null): void;
+    (e: 'deleteTemplate', tpl: PosterTemplate): void;
   }>();
 
   const tplId = ref<number>(props.template?.id ?? 0);
