@@ -1320,6 +1320,347 @@
               </section>
             </div>
           </a-tab-pane>
+
+          <!-- ==================== 关于系统 ==================== -->
+          <a-tab-pane key="about" title="关于系统">
+            <div class="pane-wrap">
+              <!-- 顶部：版本 + 关键指标 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">
+                    {{ sysInfo.version.name }}
+                    <a-tag color="arcoblue" size="small" class="ver-tag">v{{ sysInfo.version.version }}</a-tag>
+                  </h3>
+                  <p class="section-desc">
+                    发布 {{ sysInfo.version.release }}
+                    <span v-if="sysInfo.version.installedAt"> · 安装于 {{ sysInfo.version.installedAt }}</span>
+                  </p>
+                </header>
+
+                <a-row :gutter="16">
+                  <a-col :xs="12" :md="6">
+                    <div class="kpi">
+                      <div class="kpi-label">站点域名</div>
+                      <div class="kpi-value is-text">{{ sysInfo.version.siteUrl || '-' }}</div>
+                    </div>
+                  </a-col>
+                  <a-col :xs="12" :md="6">
+                    <div class="kpi">
+                      <div class="kpi-label">时区</div>
+                      <div class="kpi-value is-text">{{ sysInfo.version.timezone }}</div>
+                    </div>
+                  </a-col>
+                  <a-col :xs="12" :md="6">
+                    <div class="kpi">
+                      <div class="kpi-label">存储驱动</div>
+                      <div class="kpi-value is-text">{{ sysInfo.version.storage.label }}</div>
+                    </div>
+                  </a-col>
+                  <a-col :xs="12" :md="6">
+                    <div class="kpi">
+                      <div class="kpi-label">已运行</div>
+                      <div class="kpi-value is-text">{{ sysInfo.server.uptime || '-' }}</div>
+                    </div>
+                  </a-col>
+                </a-row>
+              </section>
+
+              <!-- 服务器资源 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">服务器资源</h3>
+                  <p class="section-desc">
+                    {{ sysInfo.server.osName }} {{ sysInfo.server.osMachine }}
+                    <template v-if="sysInfo.server.cpuCores"> · {{ sysInfo.server.cpuCores }} 核</template>
+                  </p>
+                </header>
+
+                <div class="res-list">
+                  <!-- 内存 -->
+                  <div class="res-row">
+                    <span class="res-name">内存</span>
+                    <span class="res-bar">
+                      <span
+                        class="res-fill"
+                        :class="resClass(sysInfo.server.memory?.percent)"
+                        :style="{ width: (sysInfo.server.memory?.percent || 0) + '%' }"
+                      />
+                    </span>
+                    <span class="res-text">
+                      <template v-if="sysInfo.server.memory">
+                        {{ sysInfo.server.memory.usedText }} / {{ sysInfo.server.memory.totalText }}
+                        <em>{{ sysInfo.server.memory.percent }}%</em>
+                      </template>
+                      <span v-else class="is-muted">不可用</span>
+                    </span>
+                  </div>
+
+                  <!-- 磁盘 -->
+                  <div class="res-row">
+                    <span class="res-name">磁盘</span>
+                    <span class="res-bar">
+                      <span
+                        class="res-fill"
+                        :class="resClass(sysInfo.server.disk?.percent)"
+                        :style="{ width: (sysInfo.server.disk?.percent || 0) + '%' }"
+                      />
+                    </span>
+                    <span class="res-text">
+                      <template v-if="sysInfo.server.disk">
+                        {{ sysInfo.server.disk.usedText }} / {{ sysInfo.server.disk.totalText }}
+                        <em>剩余 {{ sysInfo.server.disk.freeText }}</em>
+                      </template>
+                      <span v-else class="is-muted">不可用</span>
+                    </span>
+                  </div>
+
+                  <!-- 负载 -->
+                  <div class="res-row">
+                    <span class="res-name">系统负载</span>
+                    <span class="res-bar is-empty"></span>
+                    <span class="res-text">
+                      <template v-if="sysInfo.server.load">
+                        {{ sysInfo.server.load['1'] }} / {{ sysInfo.server.load['5'] }} / {{ sysInfo.server.load['15'] }}
+                        <em>1 / 5 / 15 分钟</em>
+                      </template>
+                      <span v-else class="is-muted">不可用</span>
+                    </span>
+                  </div>
+
+                  <!-- PHP 进程内存 -->
+                  <div class="res-row">
+                    <span class="res-name">PHP 进程</span>
+                    <span class="res-bar is-empty"></span>
+                    <span class="res-text">
+                      {{ sysInfo.server.phpMemory.used }} / 上限 {{ sysInfo.server.phpMemory.limit }}
+                      <em>峰值 {{ sysInfo.server.phpMemory.peak }}</em>
+                    </span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 环境版本 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">环境版本</h3>
+                  <p class="section-desc">运行环境与依赖扩展检测</p>
+                </header>
+
+                <div class="env-grid">
+                  <div class="env-item">
+                    <span class="env-label">PHP</span>
+                    <span class="env-value">{{ sysInfo.env.php.version }} <em>({{ sysInfo.env.php.sapi }})</em></span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">MySQL</span>
+                    <span class="env-value">{{ sysInfo.env.database.version || '-' }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">{{ sysInfo.env.framework.name }}</span>
+                    <span class="env-value">{{ sysInfo.env.framework.version }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">Web 服务器</span>
+                    <span class="env-value">{{ sysInfo.env.webServer }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">数据库</span>
+                    <span class="env-value">
+                      {{ sysInfo.env.database.name }} · {{ sysInfo.env.database.tables }} 表 · {{ sysInfo.env.database.sizeText }}
+                    </span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">字符集</span>
+                    <span class="env-value">{{ sysInfo.env.database.charset || '-' }}</span>
+                  </div>
+                </div>
+
+                <!-- 扩展检测 -->
+                <div class="ext-block">
+                  <div class="ext-line">
+                    <span class="ext-title">
+                      必需扩展
+                      <a-tag
+                        :color="sysInfo.env.extensions.healthy ? 'green' : 'red'"
+                        size="small"
+                      >
+                        {{ sysInfo.env.extensions.healthy ? '全部就绪' : '有缺失' }}
+                      </a-tag>
+                    </span>
+                    <span class="ext-tags">
+                      <a-tag
+                        v-for="e in sysInfo.env.extensions.required"
+                        :key="e.name"
+                        color="green"
+                        size="small"
+                      >{{ e.name }}</a-tag>
+                      <a-tag
+                        v-for="e in sysInfo.env.extensions.requiredMissing"
+                        :key="e.name"
+                        color="red"
+                        size="small"
+                      >{{ e.name }} 缺失</a-tag>
+                    </span>
+                  </div>
+
+                  <div class="ext-line">
+                    <span class="ext-title">推荐扩展</span>
+                    <span class="ext-tags">
+                      <a-tag
+                        v-for="e in sysInfo.env.extensions.recommended"
+                        :key="e.name"
+                        size="small"
+                      >{{ e.name }}</a-tag>
+                      <a-tag
+                        v-for="e in sysInfo.env.extensions.recommendedMissing"
+                        :key="e.name"
+                        color="orange"
+                        size="small"
+                      >{{ e.name }} 未装</a-tag>
+                    </span>
+                  </div>
+                </div>
+
+                <!-- PHP 限制 -->
+                <div class="env-grid mt16">
+                  <div class="env-item">
+                    <span class="env-label">memory_limit</span>
+                    <span class="env-value">{{ sysInfo.env.php.limits.memory_limit }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">max_execution_time</span>
+                    <span class="env-value">{{ sysInfo.env.php.limits.max_execution_time }} 秒</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">upload_max_filesize</span>
+                    <span class="env-value">{{ sysInfo.env.php.limits.upload_max_filesize }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">post_max_size</span>
+                    <span class="env-value">{{ sysInfo.env.php.limits.post_max_size }}</span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 定时任务 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">
+                    定时任务
+                    <a-tag :color="sysInfo.cronHealthy ? 'green' : 'orange'" size="small" class="ver-tag">
+                      {{ sysInfo.cronHealthy ? '运行正常' : '有任务超时' }}
+                    </a-tag>
+                  </h3>
+                  <p class="section-desc">
+                    从各命令的副作用反推最后执行时间。宝塔「计划任务 → Shell 脚本」中配置。
+                  </p>
+                </header>
+
+                <div class="cron-list">
+                  <div v-for="c in sysInfo.cron" :key="c.task" class="cron-row">
+                    <span class="cron-name">
+                      <span class="cron-label">{{ c.label }}</span>
+                      <span class="cron-desc">{{ c.desc }}</span>
+                    </span>
+                    <span class="cron-code">
+                      <code>{{ c.command }}</code>
+                      <em>{{ c.cron }}</em>
+                    </span>
+                    <span class="cron-status">
+                      <a-tag :color="cronColor(c.status)" size="small">{{ cronText(c.status) }}</a-tag>
+                      <span v-if="c.lastAgo" class="cron-ago">{{ c.lastAgo }}前</span>
+                    </span>
+                  </div>
+                </div>
+
+                <a-alert v-if="!sysInfo.cronHealthy" type="warning" class="mt16">
+                  有定时任务超过预计间隔未执行。若刚部署，请到宝塔「计划任务」确认已添加对应脚本；
+                  长期不跑会导致订单状态不同步、日志堆积、通知发不出去。
+                </a-alert>
+              </section>
+
+              <!-- 数据表 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">数据表（{{ sysInfo.app.tables.length }} 张）</h3>
+                  <p class="section-desc">按占用空间排序。核心表为精确计数，其余为统计信息估算值。</p>
+                </header>
+
+                <div class="tbl-list">
+                  <div class="tbl-row tbl-head">
+                    <span>表</span>
+                    <span>行数</span>
+                    <span>占用</span>
+                  </div>
+                  <div v-for="t in sysInfo.app.tables" :key="t.name" class="tbl-row">
+                    <span class="tbl-name">
+                      {{ t.label }}
+                      <em>{{ t.name }}</em>
+                    </span>
+                    <span class="tbl-rows">
+                      {{ t.rows.toLocaleString() }}
+                      <em v-if="!t.exact">估算</em>
+                    </span>
+                    <span class="tbl-size">{{ t.sizeText }}</span>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 渠道 -->
+              <section v-if="sysInfo.app.channels.length" class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">渠道适配器</h3>
+                  <p class="section-desc">已接入的上游与账户数</p>
+                </header>
+                <a-space wrap :size="10">
+                  <a-tag v-for="c in sysInfo.app.channels" :key="c.code" size="medium">
+                    {{ c.label }}（{{ c.active }}/{{ c.total }} 启用）
+                  </a-tag>
+                </a-space>
+              </section>
+
+              <!-- 敏感信息 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">服务器详情</h3>
+                  <p class="section-desc">
+                    数据库名、绝对路径、内核版本、主机名属于内部信息，默认打码。
+                    展开会记录操作日志。
+                  </p>
+                </header>
+
+                <a-space>
+                  <a-button v-if="!sysRevealed" @click="toggleReveal">
+                    <template #icon><icon-eye /></template>
+                    显示详情
+                  </a-button>
+                  <a-button v-else @click="toggleReveal">
+                    <template #icon><icon-eye-invisible /></template>
+                    隐藏详情
+                  </a-button>
+                </a-space>
+
+                <div class="env-grid mt16">
+                  <div class="env-item">
+                    <span class="env-label">操作系统</span>
+                    <span class="env-value">{{ sysInfo.server.osName }} {{ sysInfo.server.osRelease }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">主机名</span>
+                    <span class="env-value">{{ sysInfo.server.hostname }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">站点路径</span>
+                    <span class="env-value is-mono">{{ sysInfo.server.rootPath }}</span>
+                  </div>
+                  <div class="env-item">
+                    <span class="env-label">数据库名</span>
+                    <span class="env-value">{{ sysInfo.env.database.name }}</span>
+                  </div>
+                </div>
+              </section>
+            </div>
+          </a-tab-pane>
         </a-tabs>
 
         <div class="setting-footer">
@@ -1334,7 +1675,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref } from 'vue';
+  import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
   import axios from 'axios';
   import { getSettings, saveSettings } from '@/api/channel';
@@ -1534,6 +1875,66 @@
     if (code === 'sms') return 'orange';
     if (code === 'captcha') return 'arcoblue';
     return 'gray';
+  };
+
+  /* ---------------- 关于系统 ---------------- */
+  /** 系统信息（默认脱敏态） */
+  const sysInfo = reactive<Record<string, any>>({
+    version: { name: '', version: '', release: '', siteUrl: '', timezone: '', installedAt: '', storage: { code: '', label: '' } },
+    server: {
+      osName: '', osRelease: '', osMachine: '', hostname: '', cpuCores: null,
+      memory: null, disk: null, load: null, uptime: '',
+      phpMemory: { used: '', peak: '', limit: '' }, rootPath: '',
+    },
+    env: {
+      php: { version: '', sapi: '', timezone: '', limits: {} },
+      framework: { name: 'ThinkPHP', version: '' },
+      webServer: '',
+      extensions: { required: [], requiredMissing: [], recommended: [], recommendedMissing: [], healthy: true },
+      database: { version: '', name: '', tables: 0, sizeText: '', charset: '' },
+    },
+    app: { tables: [], channels: [] },
+    cron: [],
+    cronHealthy: true,
+  });
+
+  const sysRevealed = ref(false);
+  const sysLoading = ref(false);
+
+  const loadSystem = async (reveal = false) => {
+    sysLoading.value = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>(
+        '/admin/system/info',
+        { params: reveal ? { reveal: 1 } : {} }
+      );
+      Object.assign(sysInfo, r.data ?? {});
+      sysRevealed.value = reveal;
+    } finally {
+      sysLoading.value = false;
+    }
+  };
+
+  /** 切换敏感信息展开状态 */
+  const toggleReveal = () => loadSystem(!sysRevealed.value);
+
+  /** 资源占用颜色：<70 绿，70-89 橙，>=90 红 */
+  const resClass = (percent?: number) => {
+    const p = Number(percent || 0);
+    if (p >= 90) return 'is-danger';
+    if (p >= 70) return 'is-warn';
+    return 'is-ok';
+  };
+
+  const cronColor = (status: string) => {
+    if (status === 'ok') return 'green';
+    if (status === 'stale') return 'red';
+    return 'gray';
+  };
+  const cronText = (status: string) => {
+    if (status === 'ok') return '正常';
+    if (status === 'stale') return '超时未跑';
+    return '无记录';
   };
 
   /* ---------------- 消息通知 ---------------- */
@@ -2182,6 +2583,14 @@
     await loadNotify();
     await loadCleanup();
     await load();
+    // 「关于系统」耗时较长（查 information_schema + 多表 count），
+    // 且不常看，改为切到该 Tab 时才加载
+  });
+
+  watch(tab, (v) => {
+    if (v === 'about' && !sysInfo.env.php.version) {
+      loadSystem(false);
+    }
   });
 </script>
 
@@ -3038,5 +3447,313 @@
       margin-right: 12px;
       font-size: 12px;
     }
+  }
+
+  // ===== 关于系统 =====
+  .ver-tag {
+    margin-left: 8px;
+    vertical-align: 1px;
+  }
+
+  // 顶部 KPI
+  .kpi {
+    padding: 12px 14px;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .kpi-label {
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .kpi-value {
+    margin-top: 2px;
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 15px;
+    line-height: 22px;
+    word-break: break-all;
+
+    &.is-text {
+      font-weight: 500;
+      font-size: 13px;
+    }
+  }
+
+  // 资源占用条
+  .res-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 4px 0;
+  }
+
+  .res-row {
+    display: grid;
+    grid-template-columns: 88px minmax(120px, 1fr) 260px;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .res-name {
+    color: var(--color-text-2);
+    font-size: 13px;
+  }
+
+  .res-bar {
+    display: block;
+    height: 8px;
+    overflow: hidden;
+    background: var(--color-fill-2);
+    border-radius: 4px;
+
+    &.is-empty {
+      background: transparent;
+    }
+  }
+
+  .res-fill {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+    transition: width 0.3s;
+
+    &.is-ok { background: rgb(var(--green-6)); }
+    &.is-warn { background: rgb(var(--orange-6)); }
+    &.is-danger { background: rgb(var(--red-6)); }
+  }
+
+  .res-text {
+    color: var(--color-text-1);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+
+    em {
+      margin-left: 6px;
+      color: var(--color-text-3);
+      font-style: normal;
+      font-size: 12px;
+    }
+  }
+
+  .is-muted {
+    color: var(--color-text-3);
+  }
+
+  // 环境信息网格
+  .env-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+
+    @media (max-width: 900px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  .env-item {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    min-width: 0;
+    padding: 8px 2px;
+    border-bottom: 1px dashed var(--color-border-2);
+  }
+
+  .env-label {
+    flex: 0 0 150px;
+    color: var(--color-text-3);
+    font-size: 12.5px;
+  }
+
+  .env-value {
+    flex: 1;
+    min-width: 0;
+    color: var(--color-text-1);
+    font-size: 13px;
+    word-break: break-all;
+
+    em {
+      color: var(--color-text-3);
+      font-style: normal;
+      font-size: 12px;
+    }
+
+    &.is-mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+    }
+  }
+
+  // 扩展检测
+  .ext-block {
+    padding: 12px 14px;
+    margin-top: 12px;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .ext-line {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+
+    & + .ext-line {
+      margin-top: 10px;
+    }
+  }
+
+  .ext-title {
+    flex: 0 0 90px;
+    color: var(--color-text-3);
+    font-size: 12.5px;
+    line-height: 22px;
+  }
+
+  .ext-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    flex: 1;
+  }
+
+  // 定时任务
+  .cron-list {
+    overflow: hidden;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .cron-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px 180px;
+    align-items: center;
+    gap: 14px;
+    min-height: 58px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border-2);
+
+    &:last-child { border-bottom: none; }
+  }
+
+  .cron-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .cron-label {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .cron-desc {
+    color: var(--color-text-3);
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+
+  .cron-code {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    code {
+      overflow: hidden;
+      padding: 3px 8px;
+      color: var(--color-text-1);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      background: var(--color-fill-1);
+      border-radius: 4px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    em {
+      color: var(--color-text-3);
+      font-style: normal;
+      font-size: 11.5px;
+    }
+  }
+
+  .cron-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .cron-ago {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  // 数据表列表
+  .tbl-list {
+    max-height: 360px;
+    overflow-y: auto;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .tbl-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 160px 110px;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--color-border-2);
+
+    &:last-child { border-bottom: none; }
+  }
+
+  .tbl-head {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    min-height: 34px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    background: var(--color-fill-1);
+  }
+
+  .tbl-name {
+    color: var(--color-text-1);
+    font-size: 13px;
+
+    em {
+      margin-left: 8px;
+      color: var(--color-text-3);
+      font-style: normal;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+    }
+  }
+
+  .tbl-rows {
+    color: var(--color-text-1);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+
+    em {
+      margin-left: 5px;
+      color: var(--color-text-3);
+      font-style: normal;
+      font-size: 11px;
+    }
+  }
+
+  .tbl-size {
+    color: var(--color-text-2);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
   }
 </style>

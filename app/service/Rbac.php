@@ -79,6 +79,7 @@ class Rbac
         'setting.write'         => ['group' => '系统设置', 'label' => '修改系统设置（含支付密钥）', 'high' => true],
         'notify.view'           => ['group' => '系统设置', 'label' => '查看通知日志', 'high' => false],
         'notify.admin'          => ['group' => '系统设置', 'label' => '配置全局通知通道与默认订阅', 'high' => true],
+        'system.info'           => ['group' => '系统设置', 'label' => '查看系统信息（版本/服务器/环境）', 'high' => true],
     ];
 
     /** 内存缓存：一次请求内只查一次 */

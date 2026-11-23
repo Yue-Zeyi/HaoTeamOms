@@ -1318,6 +1318,85 @@ app/service/risk/
 
 `Rule::assert()` 与前端下拉会自动跟随，无需改动。
 
+## 十一又七分之零、关于系统（v74）
+
+系统设置第 9 个 Tab，展示版本、服务器资源、环境版本、定时任务健康、数据表、渠道。
+
+### 版本号维护
+
+`config/app.php` 里手工维护：
+
+```php
+'app_version' => '1.0.0',
+'app_release' => '2026-11-23',
+```
+
+**刻意不读 git**：宝塔部署多为上传压缩包、没有 `.git` 目录，届时会显示不出来。
+
+### ⚠️ 敏感信息默认打码
+
+数据库名 / 绝对路径 / 内核版本 / 主机名默认返回 `••••••`，
+必须显式传 `?reveal=1` 才返回真实值，且**展开会写审计日志**（`system.info.reveal`，level=2）。
+
+权限点 `system.info`（高危，默认只给超管）。
+
+### ⚠️ macOS / Linux 双兼容
+
+开发机是 macOS，没有 `/proc`：
+
+| 项 | Linux | macOS |
+|---|---|---|
+| 内存 | `/proc/meminfo`（MemTotal - MemAvailable） | `vm_stat`（wired + active + compressed） |
+| CPU 核数 | `/proc/cpuinfo` 数 processor 行 | `sysctl -n hw.ncpu` |
+| 运行时长 | `/proc/uptime` | `sysctl -n kern.boottime` |
+
+取不到一律返回 `null`，前端显示「不可用」——**不显示 0**，避免误导。
+
+> 容器 / OpenVZ 老版本里 `/proc/meminfo` 可能是宿主机数据，数值偏大。这里不做纠正（无法可靠判断）。
+
+### ⚠️ 定时任务健康检测（这个最实用）
+
+部署时最容易漏配 crontab，导致对账、清理、通知全都不跑，**而且不会有任何报错**。
+
+检测方式：从各命令的「副作用」反推最后执行时间，不依赖额外状态表：
+
+| 命令 | 副作用落点 |
+|---|---|
+| `order:reconcile` | `order_events`（type=reconcile） |
+| `data:clean` | `cleanup_logs` |
+| `notify:dispatch` | `notification_deliveries`（status=1 的 sent_at） |
+| `notify:report` | `notifications`（event=report.daily） |
+
+判定：超过 `建议间隔 × 容差倍数` 未执行 → `stale` 告警；无记录 → `unknown`（不误报为异常）。
+
+**实测抓到了真问题**：本机「订单对账」已 1 天 22 小时未跑，页面正确标红。
+
+### ⚠️ TP8 的 max() / min() 对 datetime 返回年份
+
+```php
+Db::name('x')->max('created_at')   // 返回 "2026"，不是完整时间戳
+Db::name('x')->min('created_at')   // 同上
+```
+
+这会让「距今多久」算错、健康判定全部失效（初版就踩了，`installedAt` 显示成 `2026`）。
+
+**改用 `order('created_at','desc')->value('created_at')`**。
+
+### 数据表清单要能自动兜底
+
+`AppInfo::DISPLAY_TABLES` 是手工维护的表→中文名映射。漏一张就会出现
+「数据表 17 张」与实际 19 张对不上（初版漏了 `settings` 和 `admin_permissions`）。
+
+现在加了兜底：`information_schema` 查到但 `DISPLAY_TABLES` 没登记的表，
+会自动以表名本身作为 label 列出来，保证数量永远对得上。
+
+### 性能
+
+`information_schema` 一次查出全部表行数与占用（`TABLE_ROWS` 是 InnoDB 估算值，±5% 误差）；
+核心表（orders/products/admins/channels）额外跑 `count()` 拿精确值并标注。
+
+页面**延迟加载**：切到该 Tab 才请求，不进首屏。
+
 ## 十一又七分之一、消息通知（v73）
 
 ### 事件目录只有 7 个（刻意从简）
