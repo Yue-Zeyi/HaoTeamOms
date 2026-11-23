@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 /**
- * 号卡极团Mini 安装引导
+ * HaoTeamMini 安装引导
  *
  * 独立于框架运行：此时数据库尚未配置，走 ThinkPHP 引导会直接抛异常。
  * 流程：协议 → 环境检测 → 数据库配置 → 自动建库建表 → 设置管理员 → 完成
@@ -373,7 +373,7 @@ $steps = $_SESSION['install_steps'] ?? [];
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>安装向导 - 号卡极团Mini</title>
+<title>安装向导 - HaoTeamMini</title>
 <style>
   * { box-sizing: border-box; }
   body {
@@ -448,7 +448,7 @@ $steps = $_SESSION['install_steps'] ?? [];
 <div class="wrap">
   <div class="brand">
     <img src="/storage/brand/logo.png" alt="">
-    <span>号卡极团Mini 安装向导</span>
+    <span>HaoTeamMini 安装向导</span>
   </div>
 
   <div class="card">
@@ -481,7 +481,7 @@ $steps = $_SESSION['install_steps'] ?? [];
         <h2>软件安装许可协议</h2>
         <div class="agree-box">
           <h3>一、授权范围</h3>
-          <p>本软件（号卡极团Mini，以下简称「本系统」）授予您在自有服务器上部署、使用的非排他性权利。您可以在不限数量的自有域名下部署本系统用于自身业务经营。</p>
+          <p>本软件（HaoTeamMini，以下简称「本系统」）授予您在自有服务器上部署、使用的非排他性权利。您可以在不限数量的自有域名下部署本系统用于自身业务经营。</p>
 
           <h3>二、使用限制</h3>
           <p>1. 您不得移除、隐藏本系统及页面中的版权标识后对外销售或分发；<br>

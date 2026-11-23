@@ -17,7 +17,7 @@
                   <a-row :gutter="20">
                     <a-col :xs="24" :md="12">
                       <a-form-item label="系统名称" field="site_name">
-                        <a-input v-model="form.site_name" placeholder="如 号卡极团Mini" allow-clear />
+                        <a-input v-model="form.site_name" placeholder="如 HaoTeamMini" allow-clear />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="12">
@@ -93,7 +93,7 @@
                     </a-col>
                     <a-col :xs="24" :md="12">
                       <a-form-item label="C 端页脚文案" field="h5_footer">
-                        <a-input v-model="form.h5_footer" placeholder="如：© 2026 号卡极团Mini" allow-clear />
+                        <a-input v-model="form.h5_footer" placeholder="如：© 2026 HaoTeamMini" allow-clear />
                       </a-form-item>
                     </a-col>
                   </a-row>
@@ -955,7 +955,7 @@
                     </a-col>
                     <a-col :xs="24" :md="8">
                       <a-form-item label="发件人名称" extra="收件箱里显示的名字">
-                        <a-input v-model="notifyCfg.mail.from_name" placeholder="号卡极团Mini" allow-clear />
+                        <a-input v-model="notifyCfg.mail.from_name" placeholder="HaoTeamMini" allow-clear />
                       </a-form-item>
                     </a-col>
                   </a-row>
@@ -3554,7 +3554,8 @@
     // 但边缘数据不要贴死
     padding: 22px 60px 22px 26px;
     color: #fff;
-    background: linear-gradient(100deg, #3f86ff 0%, #2f7bff 40%, #1d5bff 100%);
+    // 由深到浅（左深右浅）：深色压在左侧标题区，白字对比更强；右侧渐浅更通透
+    background: linear-gradient(100deg, #1d5bff 0%, #2f7bff 58%, #4f8dff 100%);
     border-radius: 8px;
 
     // 右上角淡光斑：让纯色渐变不显死板，不影响文字

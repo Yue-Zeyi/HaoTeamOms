@@ -42,7 +42,7 @@ class System extends BaseController
         $version = [
             'version' => (string) config('app.app_version', '-'),
             'release' => (string) config('app.app_release', '-'),
-            'name'    => (string) (SettingService::get('site_name', '') ?: '号卡极团Mini'),
+            'name'    => (string) (SettingService::get('site_name', '') ?: 'HaoTeamMini'),
             'siteUrl' => (string) (SettingService::get('site_url', '') ?: ''),
             'timezone' => date_default_timezone_get(),
             'installedAt' => AppInfo::installedAt(),

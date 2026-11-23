@@ -67,17 +67,34 @@ class Order extends BaseController
          *
          * 用途：验证某个地区到底发不发货 —— 搜一下有没有该地的成功订单。
          */
+        /**
+         * 地址关键词：跨省/市/区/详址模糊匹配
+         *
+         * 两种匹配并行，覆盖用户两种输入习惯：
+         *   1. 单字段命中：搜「成都」→ receiver_city LIKE '%成都%'
+         *   2. 拼接命中：搜「成都市锦江区」→ 省市区分开存，单字段永远匹配不到，
+         *      必须 CONCAT 成一个完整地址串再 LIKE
+         *
+         * 用途：验证某个地区到底发不发货 —— 搜一下有没有该地的订单。
+         */
         $addressKeyword = trim((string) $request->get('addressKeyword', ''));
         if ($addressKeyword !== '') {
-            // 用数组式 whereOr 显式声明 OR 关系，避免链式 whereLike 的 AND 隐式行为
-            $query->where(function ($q) use ($addressKeyword) {
-                $like = "%{$addressKeyword}%";
+            $like = "%{$addressKeyword}%";
+            $query->where(function ($q) use ($like) {
+                // 单字段（省/市/区/详址各自包含关键词）
                 $q->whereOr([
                     ['receiver_province', 'like', $like],
                     ['receiver_city', 'like', $like],
                     ['receiver_district', 'like', $like],
                     ['receiver_address', 'like', $like],
                 ]);
+                // 拼接串（支持「成都市锦江区」「四川省成都市锦江区天府大道」这类连续输入）
+                // 省市区之间不加分隔符，与用户习惯的书写方式一致
+                $q->whereOrRaw(
+                    "CONCAT(IFNULL(receiver_province,''), IFNULL(receiver_city,''), "
+                    . "IFNULL(receiver_district,''), IFNULL(receiver_address,'')) LIKE ?",
+                    [$like]
+                );
             });
         }
         // 兼容旧 keyword 参数（导出等场景）

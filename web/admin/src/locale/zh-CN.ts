@@ -29,6 +29,6 @@ export default {
   ...localeMessageBox,
   ...localeLogin,
   // 系统品牌文案（覆盖脚手架默认值）
-  'login.form.title': '号卡极团Mini',
+  'login.form.title': 'HaoTeamMini',
   'login.form.subTitle': '自营号卡推广 · 订单管理',
 };

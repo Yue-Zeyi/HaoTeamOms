@@ -499,7 +499,7 @@ INSERT INTO `admins` (`username`, `password_hash`, `name`, `role`, `is_super`) V
 -- 默认配置
 INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 ('order_limit_rules', '{"enabled":true,"phone_per_day":3,"idcard_per_day":2,"ip_per_hour":5,"ip_per_day":10}'),
-('site_name', '"号卡极团Mini"'),
+('site_name', '"HaoTeamMini"'),
 -- 系统默认 logo（可后台替换；文件在 public/storage/brand/logo.png）
 ('site_logo', '"\/storage\/brand\/logo.png"'),
 -- 海报底图与二维码位置（坐标用 0-1 比例，换底图不用改代码）

@@ -61,7 +61,7 @@
 
 **品牌与展示可配置原则**：系统名称、logo、客服方式等一切对用户可见的文案与素材，一律存 `settings` 表后台配置，前后端代码不硬编码；新增展示项先进 settings 再进代码。
 
-品牌默认值：`site_name` = `号卡极团Mini`，`site_logo` = `/storage/brand/logo.png`（文件已随仓库提供；`brandStore.displayLogo` 在未配置时也回退到该路径）。
+品牌默认值：`site_name` = `HaoTeamMini`，`site_logo` = `/storage/brand/logo.png`（文件已随仓库提供；`brandStore.displayLogo` 在未配置时也回退到该路径）。
 
 ### 安装向导（Linux/宝塔快速部署）
 
