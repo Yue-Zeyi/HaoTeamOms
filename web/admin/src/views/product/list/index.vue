@@ -442,9 +442,40 @@
                 <a-form-item
                   label="自定义照片说明"
                   field="photo4_prompt"
-                  extra="上传项的补充提示，可不填"
+                  extra="C 端上传项下方的补充提示，可不填"
                 >
                   <a-input v-model="form.photo4_prompt" placeholder="如 请上传完整清晰的公安码截图" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+
+            <!--
+              自定义照片示例图：每个产品可配自己的（不同上游要的证明材料不一样）
+              三照示例图是系统统一配置，见「系统设置 → 基础信息 → 材料示例图」
+            -->
+            <a-row v-if="form.need_photo4 === 1" :gutter="16">
+              <a-col :span="24">
+                <a-form-item
+                  label="自定义照片示例图"
+                  field="photo4_demo"
+                  extra="留空则使用系统默认示例图（系统设置 → 材料示例图）；产品独有材料建议单独上传"
+                >
+                  <div class="img-uploader">
+                    <a-upload :custom-request="(o: any) => uploadDemo('photo4_demo', o)" :show-file-list="false" accept="image/*">
+                      <template #upload-button>
+                        <div class="demo-box">
+                          <img v-if="form.photo4_demo" :src="form.photo4_demo" alt="" />
+                          <div v-else class="demo-add">
+                            <icon-plus />
+                            <span>上传示例图</span>
+                          </div>
+                        </div>
+                      </template>
+                    </a-upload>
+                    <a-button v-if="form.photo4_demo" size="mini" type="text" status="danger" @click="form.photo4_demo = ''">
+                      移除
+                    </a-button>
+                  </div>
                 </a-form-item>
               </a-col>
             </a-row>
@@ -818,7 +849,13 @@
   const importingCode = ref('');
   const importPagination = reactive({ total: 0, current: 1, pageSize: 10, showTotal: true });
 
-  // 可发地区文本
+  /**
+   * 可发地区可读文本
+   *
+   * 兼容两种存储结构：
+   *   新：{ "四川省": [{code:"5101",name:"成都市"}] }
+   *   旧：{ "四川省": ["成都市"] }
+   */
   const regionText = (record: any): string => {
     const r = record.service_regions;
     if (!r || typeof r !== 'object') return '';
@@ -826,7 +863,11 @@
     if (!provinces.length) return '';
     return provinces.map((p) => {
       const cities = r[p];
-      return Array.isArray(cities) && cities.length ? `${p}(${cities.join('、')})` : p;
+      if (!Array.isArray(cities) || cities.length === 0) return p;
+      const names = cities
+        .map((c: any) => (c && typeof c === 'object' ? String(c.name ?? c.code ?? '') : String(c)))
+        .filter(Boolean);
+      return names.length ? `${p}(${names.join('、')})` : p;
     }).join('，');
   };
 
@@ -926,7 +967,7 @@
     rebate_type: null, settlement_note: '', channel_note: '',
     need_select_number: 0, select_number_code: '', need_sms_code: 0, need_idcard_photos: 0, need_photo4: 0,
     channel_id: null, channel_product_code: '',
-    photo4_title: '', photo4_prompt: '',
+    photo4_title: '', photo4_prompt: '', photo4_demo: '',
     service_regions: null as Record<string, string[]> | null,
     activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '',
     status: 0,
@@ -1025,6 +1066,23 @@
       .then((url) => {
         form.value.cover_img = url;
         Message.success('封面上传成功');
+        opt.onSuccess?.({});
+      })
+      .catch((e: Error) => {
+        Message.error(e.message);
+        opt.onError?.(e);
+      });
+    return { abort: () => undefined };
+  };
+
+  /** 材料示例图上传（目前只有自定义照片用；三照示例图是系统统一配置） */
+  const uploadDemo = (field: string, opt: any) => {
+    const file = opt.fileItem?.file as File;
+    if (!file) return { abort: () => undefined };
+    uploadImage(file)
+      .then((url) => {
+        form.value[field] = url;
+        Message.success('示例图上传成功');
         opt.onSuccess?.({});
       })
       .catch((e: Error) => {
@@ -1328,6 +1386,33 @@
     display: flex;
     align-items: flex-end;
     gap: 8px;
+  }
+
+  .demo-box {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 148px;
+    height: 100px;
+    overflow: hidden;
+    background: var(--color-fill-1);
+    border: 1px dashed var(--color-border-2);
+    border-radius: 6px;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+  }
+
+  .demo-add {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: var(--color-text-3);
+    font-size: 12px;
   }
 
   .cover-box {

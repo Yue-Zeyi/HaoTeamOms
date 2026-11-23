@@ -38,6 +38,10 @@ class ImageGc
         '/storage/brand/logo.png',
         '/storage/poster/shop-default.png',
         '/storage/poster/product-default.png',
+        // 三照示例图（随仓库提供，C 端下单页的拍摄样板）
+        '/storage/brand/demo/idcard-front.jpg',
+        '/storage/brand/demo/idcard-back.jpg',
+        '/storage/brand/demo/idcard-hand.jpg',
     ];
 
     /**
@@ -141,9 +145,10 @@ class ImageGc
             return true;
         }
 
-        // 5) 系统设置里的图片项（site_logo / site_service_qr / poster_config）
+        // 5) 系统设置里的图片项（site_logo / site_service_qr / poster_config / photo_demo）
+        //    photo_demo 是三照示例图配置，漏了它会把示例图当孤儿删掉
         if (Db::name('settings')
-            ->whereIn('s_key', ['site_logo', 'site_service_qr', 'poster_config'])
+            ->whereIn('s_key', ['site_logo', 'site_service_qr', 'poster_config', 'photo_demo'])
             ->where('s_value', 'like', '%' . self::likeEscape($url) . '%')
             ->count() > 0) {
             return true;

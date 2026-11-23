@@ -75,6 +75,9 @@ class Config extends BaseController
         // 店铺信任条数据（真实统计，不编造）
         $config['product_count'] = Db::name('products')->where('status', 1)->count();
 
+        // 办理材料示例图（系统级统一配置，三照在全站一致）
+        $config['photo_demo'] = \app\service\PhotoDemo::forClient();
+
         return json_ok($config);
     }
 }

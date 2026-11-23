@@ -38,6 +38,16 @@ export interface SiteConfig {
   shop_owner_name?: string;
   /** 店铺标识码 */
   shop_owner_code?: string;
+  /**
+   * 办理材料示例图（系统级统一配置）
+   * 三照全站一致；custom 是自定义照片的系统默认，产品未配时兜底
+   */
+  photo_demo?: {
+    front: string;
+    back: string;
+    hand: string;
+    custom: string;
+  };
 }
 
 declare global {
@@ -97,7 +107,13 @@ export interface ProductDetail extends ProductCard {
   need_sms_code: number;
   photo4_title: string | null;
   photo4_prompt: string | null;
-  service_regions: Record<string, string[]> | null;
+  /** 自定义照片示例图（产品级；留空用系统默认 photo_demo.custom） */
+  photo4_demo?: string;
+  /** 三照示例图（系统统一配置下发，产品无关） */
+  demo_front?: string;
+  demo_back?: string;
+  demo_hand?: string;
+  service_regions: Record<string, any[]> | null;
   /** 详情图文 HTML */
   detail_content: string;
 }

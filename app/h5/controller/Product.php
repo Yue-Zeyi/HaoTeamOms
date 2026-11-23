@@ -122,6 +122,9 @@ class Product extends BaseController
             return json_fail(404, '产品不存在或已下架');
         }
 
+        // 三照示例图是系统级统一配置（后台「系统设置 → 基础信息 → 材料示例图」）
+        $photoDemo = \app\service\PhotoDemo::config();
+
         $public = [
             'id'               => (int) $row['id'],
             'product_type'     => $row['product_type'],
@@ -152,6 +155,16 @@ class Product extends BaseController
             'need_photo4'          => (int) $row['need_photo4'],
             'photo4_title'         => $row['photo4_title'],
             'photo4_prompt'        => $row['photo4_prompt'],
+            // 材料示例图：三照为系统统一配置（PhotoDemo），自定义照片产品级可覆盖
+            // 空值统一由 PhotoDemo 兜底，C 端不需要自己判空
+            'photo4_demo'          => \app\service\storage\Manager::resolveUrl(
+                trim((string) ($row['photo4_demo'] ?? '')) !== ''
+                    ? (string) $row['photo4_demo']
+                    : (string) $photoDemo['custom']
+            ),
+            'demo_front'           => \app\service\storage\Manager::resolveUrl($photoDemo['front']),
+            'demo_back'            => \app\service\storage\Manager::resolveUrl($photoDemo['back']),
+            'demo_hand'            => \app\service\storage\Manager::resolveUrl($photoDemo['hand']),
             // 下单验证方式：0 无 / 1 短信 / 2 三要素 / 3 两者
             'verify_mode'          => (int) ($row['verify_mode'] ?? 0),
             // 商品价格（>0 时需支付）

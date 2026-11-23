@@ -1,28 +1,52 @@
 <template>
-  <div class="my-uploader">
-    <van-uploader
-      :after-read="afterRead"
-      :max-count="1"
-      v-model="fileList"
-      :deletable="true"
-      :preview-image="false"
-    >
-      <div class="upload-box" :class="{ filled: !!previewUrl }">
-        <img v-if="previewUrl" :src="previewUrl" class="upload-preview" :alt="label" />
-        <template v-else>
-          <van-icon name="photograph" size="22" />
-          <span class="upload-hint">点击上传</span>
-        </template>
-        <div v-if="uploading" class="upload-mask">
-          <van-loading size="18" color="#fff" />
+  <div class="mat-row">
+    <!-- 左：示例图（无示例图时显示占位） -->
+    <div class="mat-demo">
+      <span v-if="demo" class="demo-tag">示例</span>
+      <img v-if="demo" :src="demo" :alt="label" />
+      <div v-else class="demo-empty">
+        <van-icon name="photo-o" size="26" />
+      </div>
+    </div>
+
+    <!-- 右：说明 + 上传按钮 / 已上传预览 -->
+    <div class="mat-body">
+      <div class="mat-title">{{ label }}</div>
+      <div v-if="hint" class="mat-hint">{{ hint }}</div>
+
+      <!-- 已上传：显示预览 + 重传/删除 -->
+      <div v-if="previewUrl" class="mat-uploaded">
+        <img :src="previewUrl" alt="" class="uploaded-thumb" />
+        <div class="uploaded-ops">
+          <van-button size="mini" plain round type="primary" @click="pick">重新上传</van-button>
+          <van-button size="mini" plain round @click="clear">删除</van-button>
         </div>
       </div>
-    </van-uploader>
-    <div class="upload-caption" :class="{ done: !!previewUrl }">
-      <van-icon v-if="previewUrl" name="passed" size="11" />
-      {{ label }}
+
+      <!-- 未上传：上传按钮 -->
+      <van-button
+        v-else
+        class="mat-btn"
+        size="small"
+        round
+        plain
+        type="primary"
+        :loading="uploading"
+        @click="pick"
+      >
+        {{ btnText }}
+      </van-button>
     </div>
   </div>
+
+  <!-- 隐藏的原生选择器，点击按钮时触发 -->
+  <van-uploader
+    ref="uploaderRef"
+    :after-read="afterRead"
+    :max-count="1"
+    class="hidden-uploader"
+    :preview-image="false"
+  />
 </template>
 
 <script lang="ts" setup>
@@ -30,12 +54,35 @@
   import { showToast } from 'vant';
   import { uploadImage } from '../../api';
 
-  const props = defineProps<{ label: string; modelValue: string }>();
+  /**
+   * 材料上传行（参考同业 C 端下单页做法）
+   *
+   * 布局：左示例图 / 右说明 + 上传按钮，垂直堆叠多项。
+   * 比九宫格更能说明「该拍成什么样」，降低退单率。
+   *
+   * 示例图来源优先级：产品配置的 demo → 系统默认示例图（demo 为空则显示占位图标）
+   */
+  const props = defineProps<{
+    label: string;
+    modelValue: string;
+    /** 示例图 URL（产品级配置） */
+    demo?: string;
+    /** 说明文字 */
+    hint?: string;
+    /** 按钮文案，默认「上传{label}」 */
+    btnText?: string;
+  }>();
   const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>();
 
-  const fileList = ref<any[]>([]);
+  const uploaderRef = ref<any>(null);
   const previewUrl = ref('');
   const uploading = ref(false);
+
+  /** 触发原生选择器 */
+  const pick = () => {
+    const input = uploaderRef.value?.$el?.querySelector('input[type=file]') as HTMLInputElement | null;
+    input?.click();
+  };
 
   const afterRead = async (item: any) => {
     uploading.value = true;
@@ -45,7 +92,6 @@
       emit('update:modelValue', res.data.token);
     } catch (e: any) {
       showToast(e.message || '上传失败');
-      fileList.value = [];
       previewUrl.value = '';
       emit('update:modelValue', '');
     } finally {
@@ -53,63 +99,129 @@
     }
   };
 
-  watch(
-    () => fileList.value.length,
-    (n) => {
-      if (n === 0) {
-        previewUrl.value = '';
-        emit('update:modelValue', '');
-      }
-    },
-  );
+  const clear = () => {
+    previewUrl.value = '';
+    emit('update:modelValue', '');
+  };
 
   watch(
     () => props.modelValue,
     (v) => {
-      if (!v && fileList.value.length) fileList.value = [];
+      if (!v) previewUrl.value = '';
     },
   );
 </script>
 
 <style scoped>
-.my-uploader { display: inline-flex; flex-direction: column; align-items: center; }
-.upload-box {
-  position: relative;
-  width: 92px;
-  height: 92px;
-  border: 1px dashed #dcdee0;
-  border-radius: 10px;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: #969799;
-  background: #fafbfc;
-}
-.upload-box.filled { border-style: solid; border-color: #e8542a; }
-.upload-preview { width: 100%; height: 100%; object-fit: cover; display: block; }
-.upload-hint { font-size: 10.5px; }
-.upload-mask {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  background: rgba(0, 0, 0, 0.4);
-}
-.upload-caption {
-  display: inline-flex; align-items: center; gap: 3px;
-  margin-top: 5px;
-  font-size: 11px; color: #646566;
-}
-.upload-caption.done { color: #12b76a; }
+  .mat-row {
+    display: flex;
+    gap: 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid #f2f3f5;
+  }
 
-/* van-uploader 默认 inline-block 且带 4px 负边距，这里收敛为块级，保证自定义触发区尺寸稳定 */
-:deep(.van-uploader__wrapper),
-:deep(.van-uploader__input-wrapper) {
-  display: block;
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 0;
-}
+  .mat-row:last-child {
+    border-bottom: none;
+  }
+
+  /* 左：示例图 */
+  .mat-demo {
+    position: relative;
+    flex: 0 0 104px;
+    width: 104px;
+    height: 88px;
+    overflow: hidden;
+    background: #f7f8fa;
+    border-radius: 8px;
+  }
+
+  .mat-demo img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    /* 示例图要看全（证件四角、半身照构图），contain 不裁切；
+       图片自带白底，用白底容器避免出现灰边 */
+    object-fit: contain;
+    background: #fff;
+  }
+
+  .demo-tag {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    padding: 1px 6px;
+    color: #fff;
+    font-size: 10px;
+    line-height: 15px;
+    background: rgba(29, 43, 74, 0.62);
+    border-radius: 8px 0 8px 0;
+  }
+
+  .demo-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    color: #c8c9cc;
+  }
+
+  /* 右：说明 + 操作 */
+  .mat-body {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .mat-title {
+    color: #1d2b4a;
+    font-weight: 600;
+    font-size: 13.5px;
+    line-height: 19px;
+  }
+
+  .mat-hint {
+    color: #969799;
+    font-size: 11.5px;
+    line-height: 17px;
+  }
+
+  .mat-btn {
+    height: 30px;
+    padding: 0 16px;
+    margin-top: 4px;
+    font-size: 12.5px;
+  }
+
+  .mat-uploaded {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+  }
+
+  .uploaded-thumb {
+    width: 56px;
+    height: 56px;
+    object-fit: cover;
+    border-radius: 6px;
+  }
+
+  .uploaded-ops {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .hidden-uploader {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
 </style>

@@ -99,6 +99,49 @@
                   </a-row>
                 </a-form>
               </section>
+
+              <!--
+                材料示例图：三照（人像面/国徽面/自拍半身照）是全站统一拍摄规范，
+                与具体产品无关 —— 产品表里只有「自定义照片」示例图可单独覆盖。
+              -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">材料示例图</h3>
+                  <p class="section-desc">
+                    C 端下单页展示的拍摄样板。三照全站统一，产品只能覆盖自定义照片的示例图。
+                  </p>
+                </header>
+                <div class="upload-row">
+                  <div v-for="f in PHOTO_DEMO_FIELDS" :key="f.key" class="upload-item">
+                    <div class="upload-label">{{ f.label }}</div>
+                    <a-upload
+                      :custom-request="(o: any) => uploadPhotoDemo(f.key, o)"
+                      :show-file-list="false"
+                      accept="image/*"
+                    >
+                      <template #upload-button>
+                        <div class="img-box is-photo-demo">
+                          <img v-if="form.photo_demo?.[f.key]" :src="form.photo_demo[f.key]" :alt="f.label" />
+                          <div v-else class="img-add"><icon-plus /><span>上传</span></div>
+                        </div>
+                      </template>
+                    </a-upload>
+                    <a-button
+                      v-if="form.photo_demo?.[f.key]"
+                      type="text"
+                      size="mini"
+                      status="danger"
+                      @click="form.photo_demo[f.key] = ''"
+                    >
+                      移除
+                    </a-button>
+                  </div>
+                </div>
+                <p class="photo-demo-tip">
+                  「自定义照片」这一项是<strong>系统默认</strong>：产品未配置自己的示例图时会用它；
+                  留空则 C 端不显示示例（仅文字提示）。
+                </p>
+              </section>
             </div>
           </a-tab-pane>
 
@@ -1591,7 +1634,17 @@
   const form = reactive<Record<string, any>>({
     site_url: '', site_name: '', site_logo: '', site_contact: '',
     site_service_qr: '', h5_notice: '', h5_footer: '', h5_slogan: '',
+    // 材料示例图（三照全站统一 + 自定义照片的系统默认）
+    photo_demo: { front: '', back: '', hand: '', custom: '' } as Record<string, string>,
   });
+
+  /** 材料示例图字段（顺序与 C 端下单页一致） */
+  const PHOTO_DEMO_FIELDS = [
+    { key: 'front', label: '身份证人像面' },
+    { key: 'back', label: '身份证国徽面' },
+    { key: 'hand', label: '自拍半身照' },
+    { key: 'custom', label: '自定义照片（默认）' },
+  ];
   const api = reactive<Record<string, any>>({
     enabled: false, base_url: '', uid: '', secret_key: '', sign_type: 'hmac-sha256', timeout: 20,
   });
@@ -2393,6 +2446,12 @@
       const d = res.data ?? {};
       ['site_url', 'site_name', 'site_logo', 'site_contact', 'site_service_qr', 'h5_notice', 'h5_footer', 'h5_slogan']
         .forEach((k) => { form[k] = d[k] ?? ''; });
+      // 材料示例图（后端已与默认值合并，三照一定有值）
+      if (d.photo_demo) {
+        ['front', 'back', 'hand', 'custom'].forEach((k) => {
+          form.photo_demo[k] = String(d.photo_demo[k] ?? '');
+        });
+      }
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
       if (d.order_limit_rules) {
@@ -2483,6 +2542,22 @@
   const uploadLogo = makeUploader(form, 'site_logo');
   const uploadQr = makeUploader(form, 'site_service_qr');
 
+  /** 材料示例图上传（写进 form.photo_demo[字段]） */
+  const uploadPhotoDemo = (field: string, opt: any) => {
+    const file = opt.fileItem?.file as File;
+    if (!file) return { abort: () => undefined };
+    doUpload(file)
+      .then((url) => {
+        form.photo_demo[field] = url;
+        opt.onSuccess?.({});
+      })
+      .catch((e: Error) => {
+        Message.error(e.message);
+        opt.onError?.(e);
+      });
+    return { abort: () => undefined };
+  };
+
   const testApiZes = async () => {
     testing.value = true;
     try {
@@ -2526,6 +2601,7 @@
           site_url: form.site_url, site_name: form.site_name, site_logo: form.site_logo,
           site_contact: form.site_contact, site_service_qr: form.site_service_qr,
           h5_notice: form.h5_notice, h5_footer: form.h5_footer, h5_slogan: form.h5_slogan,
+          photo_demo: { ...form.photo_demo },
         });
       } else if (tab.value === 'api') {
         payload.apizes_config = { ...api };
@@ -2766,6 +2842,19 @@
     align-self: center;
     color: var(--color-text-3);
     font-size: 12px;
+  }
+
+  // 材料示例图：示例图偏大（要看清拍摄要求），说明文字整行放下面
+  .img-box.is-photo-demo {
+    width: 132px;
+    height: 100px;
+  }
+
+  .photo-demo-tip {
+    margin: 16px 0 0;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 20px;
   }
 
   .pane-form {

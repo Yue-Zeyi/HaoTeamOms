@@ -748,7 +748,14 @@ class OrderService
         }
     }
 
-    /** 可发地区校验（service_regions：{省:[市..]}，空数组=整省；NULL=[] 全国可发） */
+    /**
+     * 可发地区校验
+     *
+     * service_regions 两种格式都要支持（老数据未迁移）：
+     *   新：{ "四川省": [{"code":"5101","name":"成都市"}] }   带行政区划编码
+     *   旧：{ "四川省": ["成都市"] }                          仅名称
+     *   空数组 { "四川省": [] } = 全省可发；NULL / {} = 全国可发
+     */
     private static function checkRegion(array $product, string $province, string $city): void
     {
         $regions = self::decode($product['service_regions'] ?? null);
@@ -759,7 +766,26 @@ class OrderService
         if ($allowedCities === null) {
             throw new RuntimeException('该地区暂不可办理');
         }
-        if ($allowedCities !== [] && !in_array($city, (array) $allowedCities, true)) {
+        // 空数组 = 整省可发
+        if ($allowedCities === []) {
+            return;
+        }
+
+        $names = [];
+        foreach ((array) $allowedCities as $item) {
+            if (is_array($item)) {
+                // 新结构：{code, name}
+                $n = (string) ($item['name'] ?? '');
+                if ($n !== '') {
+                    $names[] = $n;
+                }
+            } else {
+                // 旧结构：纯名称
+                $names[] = (string) $item;
+            }
+        }
+
+        if (!in_array($city, $names, true)) {
             throw new RuntimeException('该地区暂不可办理');
         }
     }

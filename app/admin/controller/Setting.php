@@ -27,6 +27,8 @@ class Setting extends BaseController
         'h5_footer',
         'h5_banner',
         'h5_slogan',
+        // 材料示例图：三照为系统统一配置；自定义照片配的是系统默认（产品可单独覆盖）
+        'photo_demo',
         'order_limit_rules',
         'sms_config',
         'login_protect',
@@ -510,6 +512,8 @@ class Setting extends BaseController
             'login_protect' => \app\service\captcha\Manager::defaults(),
             // 存储驱动默认值集中在 StorageManager，避免两处不一致
             'storage_config' => \app\service\storage\Manager::defaults(),
+            // 材料示例图默认值集中在 PhotoDemo，前后端与 C 端共用同一份
+            'photo_demo' => \app\service\PhotoDemo::defaults(),
             'order_limit_rules' => [
                 'enabled' => true,
                 'match'   => 'any',

@@ -222,6 +222,8 @@ class Product extends BaseController
             'select_number_code' => 'nstr50',
             'need_idcard_photos' => 'int01', 'need_photo4' => 'int01',
             'photo4_title' => 'nstr100', 'photo4_prompt' => 'nstr255',
+            // 自定义照片示例图（三照示例图是系统级统一配置，不进产品表）
+            'photo4_demo' => 'nstr255',
             'service_regions' => 'jsonObj',
             'activation_desc' => 'textNull', 'first_charge_desc' => 'textNull', 'delivery_desc' => 'textNull', 'detail_content' => 'textNull',
             'delivery_method' => 'nstr50', 'status' => 'int',
@@ -485,7 +487,8 @@ class Product extends BaseController
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, upstream_status, location_desc,
             need_select_number, select_number_code, need_sms_code, need_idcard_photos, need_photo4,
-            photo4_title, photo4_prompt, service_regions, delivery_method,
+            photo4_title, photo4_prompt, photo4_demo,
+            service_regions, delivery_method,
             activation_desc, first_charge_desc, delivery_desc, detail_content,
             status, auto_push, take_down_time, created_at, updated_at';
     }

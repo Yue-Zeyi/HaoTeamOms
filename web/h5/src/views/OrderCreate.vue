@@ -137,23 +137,45 @@
     <section v-if="p.need_idcard_photos === 1 || p.need_photo4 === 1" class="card">
       <header class="card-head">
         <h2 class="card-title">办理材料</h2>
-        <span class="card-hint">拍摄清晰、四角完整</span>
+        <span class="card-hint">按示例拍摄，四角完整清晰</span>
       </header>
-      <div class="upload-grid">
+
+      <!--
+        行式布局：左示例图 / 右说明 + 上传按钮
+        三照示例图来自系统统一配置（window.__SITE_CONFIG__.photo_demo），
+        自定义照片优先用产品级 photo4_demo，为空才回落系统默认
+      -->
+      <div class="mat-list">
         <template v-if="p.need_idcard_photos === 1">
-          <my-uploader v-model="photoTokens.idcard_front" label="人像面" />
-          <my-uploader v-model="photoTokens.idcard_back" label="国徽面" />
-          <my-uploader v-model="photoTokens.idcard_hand" label="手持身份证" />
+          <my-uploader
+            v-model="photoTokens.idcard_front"
+            label="身份证人像面"
+            hint="四角齐全、字迹清晰，不要反光或翻拍"
+            :demo="photoDemo.front"
+          />
+          <my-uploader
+            v-model="photoTokens.idcard_back"
+            label="身份证国徽面"
+            hint="四角齐全、字迹清晰，不要反光或翻拍"
+            :demo="photoDemo.back"
+          />
+          <my-uploader
+            v-model="photoTokens.idcard_hand"
+            label="自拍半身照"
+            hint="无需手持身份证，现场拍摄半身照，露出头部与双肩，不可用证件照或艺术照"
+            :demo="photoDemo.hand"
+          />
         </template>
+
         <my-uploader
           v-if="p.need_photo4 === 1"
           v-model="photoTokens.photo4"
-          :label="p.photo4_title || '证件照片'"
+          :label="p.photo4_title || '补充材料'"
+          :hint="p.photo4_prompt || '按示例拍摄，确保内容完整清晰'"
+          :demo="p.photo4_demo || photoDemo.custom"
+          :btn-text="`上传${p.photo4_title || '补充材料'}`"
         />
       </div>
-      <p v-if="p.need_photo4 === 1 && p.photo4_prompt && p.photo4_prompt !== p.photo4_title" class="card-note">
-        <van-icon name="info-o" size="12" />{{ p.photo4_prompt }}
-      </p>
     </section>
 
     <!-- ============ 5. 安全验证 ============ -->
@@ -311,7 +333,7 @@
   import citiesJson from 'china-division/dist/cities.json';
   import areasJson from 'china-division/dist/areas.json';
   import {
-    getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree,
+    getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree, fetchSiteConfig,
     ProductDetail as Detail, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
@@ -343,6 +365,25 @@
   const photoTokens = ref<Record<string, string>>({
     idcard_front: '', idcard_back: '', idcard_hand: '', photo4: '',
   });
+
+  /**
+   * 三照示例图（系统统一配置，由 /h5/config 下发）
+   *
+   * 产品级不再存三照示例图 —— 拍摄规范是全站一致的，产品只需覆盖「自定义照片」。
+   * main.ts 启动时也会拉一次，但那是异步的、且 computed 无法感知 window 赋值，
+   * 所以这里自己拉一遍放 ref 里，示例图到达时自动渲染。
+   */
+  const photoDemo = ref({ front: '', back: '', hand: '', custom: '' });
+
+  const loadPhotoDemo = async () => {
+    const cfg = window.__SITE_CONFIG__?.photo_demo;
+    if (cfg?.front) {
+      photoDemo.value = { ...photoDemo.value, ...cfg };
+      return;
+    }
+    const fresh = await fetchSiteConfig(promoFromLocation().user || undefined);
+    if (fresh?.photo_demo) photoDemo.value = { ...photoDemo.value, ...fresh.photo_demo };
+  };
 
   const monthlyText = computed(() => {
     const a = p.value;
@@ -650,6 +691,8 @@
   };
 
   onMounted(async () => {
+    // 示例图与产品详情互不依赖，并行拉取（示例图失败不影响下单）
+    loadPhotoDemo();
     try {
       const res = await getProductDetail(route.params.id as string);
       p.value = res.data;
@@ -796,7 +839,7 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- 上传 ---------- */
-.upload-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+.mat-list { display: flex; flex-direction: column; }
 
 /* ---------- 验证 ---------- */
 .verify-row { display: flex; align-items: center; gap: 10px; padding: 4px 0 2px; }

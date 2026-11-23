@@ -128,9 +128,10 @@ CREATE TABLE `products` (
   `need_sms_code`        TINYINT         NOT NULL DEFAULT 0     COMMENT '是否短信验证码',
   `need_idcard_photos`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否三照',
   `need_photo4`          TINYINT         NOT NULL DEFAULT 0     COMMENT '是否第四照',
-  `photo4_title`         VARCHAR(100)    NULL                   COMMENT '第四照标题',
-  `photo4_prompt`        VARCHAR(255)    NULL                   COMMENT '第四照提示',
-  `service_regions`      JSON            NULL                   COMMENT '可发地区 {"省":[市...]}, NULL/[]=全国',
+  `photo4_title`         VARCHAR(100)    NULL                   COMMENT '自定义照片标题',
+  `photo4_prompt`        VARCHAR(255)    NULL                   COMMENT '自定义照片提示',
+  `photo4_demo`          VARCHAR(255)    NULL                   COMMENT '自定义照片示例图 URL（留空用系统默认）',
+  `service_regions`      JSON            NULL                   COMMENT '可发地区 {"省":[{"code","name"}...]}, NULL/[]=全国',
   `activation_desc`      TEXT            NULL                   COMMENT '激活说明',
   `first_charge_desc`    TEXT            NULL                   COMMENT '首充说明',
   `delivery_desc`        TEXT            NULL                   COMMENT '发货/安装说明',
@@ -503,6 +504,9 @@ INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 ('site_name', '"HaoTeamMini"'),
 -- 系统默认 logo（可后台替换；文件在 public/storage/brand/logo.png）
 ('site_logo', '"\/storage\/brand\/logo.png"'),
+-- 办理材料示例图（三照全站统一；custom 是自定义照片的系统默认）
+-- 文件在 public/storage/brand/demo/，后台「系统设置 → 基础信息」可替换
+('photo_demo', '{"front":"\/storage\/brand\/demo\/idcard-front.jpg","back":"\/storage\/brand\/demo\/idcard-back.jpg","hand":"\/storage\/brand\/demo\/idcard-hand.jpg","custom":""}'),
 -- 海报底图与二维码位置（坐标用 0-1 比例，换底图不用改代码）
 ('poster_config', '{"shop_bg":"\/storage\/poster\/shop-default.png","product_bg":"\/storage\/poster\/product-default.png","shop_qr":{"x":0.241,"y":0.343,"w":0.515,"h":0.362},"product_qr":{"x":0.011,"y":0.742,"w":0.354,"h":0.250},"product_img":{"x":0.05,"y":0.03,"w":0.9,"h":0.66}}'),
 ('site_contact', '""'),
