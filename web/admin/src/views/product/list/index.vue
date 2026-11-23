@@ -32,93 +32,134 @@
       <a-spin :loading="loading" style="width: 100%">
         <div class="product-grid">
           <div v-for="p in list" :key="p.id" class="product-card">
-            <!-- 上半：封面 + 核心信息 -->
-            <div class="card-main">
+            <!--
+              第一层：封面 + 标题/运营商 + 描述 + 关键要求
+                左：封面（含产品 ID）
+                右第一行：标题 + 运营商标签 + 状态
+                右第二行：资费描述（副标题）
+                右第三行：月返/秒返 · 照片需求 · 验证要求
+            -->
+            <div class="card-head">
               <div class="card-cover">
                 <img v-if="p.cover_img" :src="p.cover_img" alt="" />
                 <div v-else class="cover-empty"><icon-image /></div>
                 <span class="card-id">#{{ p.id }}</span>
               </div>
-              <div class="card-info">
-                <div class="card-title" :title="p.title">{{ p.title }}</div>
-                <div class="card-sub">{{ p.subtitle || '—' }}</div>
-                <div class="card-tags">
-                  <a-tag v-for="pt in (p.selling_points || []).slice(0, 3)" :key="pt" size="small" color="arcoblue">
-                    {{ pt }}
+
+              <div class="card-head-main">
+                <div class="head-line1">
+                  <span class="card-title" :title="p.title">{{ p.title }}</span>
+                  <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')">
+                    {{ p.operatorText }}
                   </a-tag>
-                  <a-tag v-if="p.rebateText" size="small" color="orange">{{ p.rebateText }}</a-tag>
+                  <a-tag :color="statusColor(p.status)" size="small">{{ p.statusText }}</a-tag>
+                  <a-tag v-if="p.upstream_status === 2" color="red" size="small">上游下架</a-tag>
                 </div>
-                <div class="card-meta">
-                  <span class="meta-label">推广佣金</span>
-                  <span class="meta-commission">¥{{ moneyText(p.upstream_commission ?? 0) }}</span>
-                </div>
-                <div class="card-meta">
-                  <span class="meta-label">商品价格</span>
-                  <span v-if="Number(p.sale_price) > 0" class="meta-price">¥{{ moneyText(p.sale_price) }}</span>
-                  <span v-else class="meta-free">免费下单</span>
+
+                <div class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
+
+                <div class="head-line3">
+                  <!-- 结算方式：月返 / 秒返 -->
+                  <span v-if="p.rebateText" class="req-item">
+                    <icon-swap class="req-icon" />{{ p.rebateText }}
+                  </span>
+                  <!-- 照片需求 -->
+                  <span class="req-item" :class="{ 'is-none': materialText(p) === '无' }">
+                    <icon-camera class="req-icon" />{{ materialText(p) }}
+                  </span>
+                  <!-- 验证要求 -->
+                  <span class="req-item" :class="{ 'is-none': Number(p.verify_mode) === 0 }">
+                    <icon-safe class="req-icon" />{{ verifyModeText(p.verify_mode) }}
+                  </span>
                 </div>
               </div>
             </div>
 
-            <!-- 中部：状态与编码 -->
-            <div class="card-row">
-              <span class="meta-label">运营商</span>
-              <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')">{{ p.operatorText }}</a-tag>
-              <span v-else class="meta-dim">—</span>
-              <span class="sep" />
-              <span class="meta-label">渠道</span>
-              <span class="meta-dim">{{ p.channelName || '本地' }}</span>
-            </div>
-            <div class="card-row">
-              <span class="meta-label">渠道编码</span>
-              <span class="meta-code">{{ p.channel_product_code || '—' }}</span>
-              <a-link v-if="p.activation_desc || p.first_charge_desc" class="card-link" @click="openEdit(p)">
-                <template #icon><icon-file /></template>
-                产品资料
-              </a-link>
-            </div>
-            <div class="card-row">
-              <span class="meta-label">下单验证</span>
-              <span v-if="Number(p.verify_mode) === 0" class="meta-dim">无需验证</span>
-              <a-tag v-else size="small" color="purple">{{ verifyModeText(p.verify_mode) }}</a-tag>
-              <span class="sep" />
-              <span class="meta-label">办理材料</span>
-              <span class="meta-dim">{{ materialText(p) }}</span>
-            </div>
-            <!-- 定时下架：已上架且设了时间的才提示（草稿/已下架的产品即使有设定也不会触发） -->
-            <div v-if="p.take_down_time && p.status === 1" class="card-row">
-              <span class="meta-label">定时下架</span>
-              <a-tag size="small" color="orange">
-                <template #icon><icon-clock-circle /></template>
-                {{ p.take_down_time.slice(0, 16) }}
-              </a-tag>
-            </div>
-            <div v-if="p.channel_note" class="card-note">
-              <icon-info-circle /> {{ p.channel_note }}
+            <!--
+              第二层：对接信息 + 卖点
+                第一行：对接渠道 / 上游产品编码 / 渠道备注
+                第二行：产品卖点标签
+            -->
+            <div class="card-mid">
+              <div class="mid-row">
+                <span class="mid-label">对接渠道</span>
+                <span class="mid-val">{{ p.channelName || '本地' }}</span>
+                <span class="sep" />
+                <span class="mid-label">上游编码</span>
+                <span class="mid-val mid-code">{{ p.channel_product_code || '—' }}</span>
+                <template v-if="p.channel_note">
+                  <span class="sep" />
+                  <span class="mid-label">渠道备注</span>
+                  <span class="mid-val mid-note" :title="p.channel_note">{{ p.channel_note }}</span>
+                </template>
+                <a-link v-if="p.activation_desc || p.first_charge_desc" class="mid-link" @click="openEdit(p)">
+                  <template #icon><icon-file /></template>
+                  产品资料
+                </a-link>
+              </div>
+
+              <div v-if="(p.selling_points || []).length" class="mid-tags">
+                <a-tag v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" size="small" color="arcoblue">
+                  {{ pt }}
+                </a-tag>
+              </div>
+
+              <!-- 定时下架：已上架且设了时间的才提示 -->
+              <div v-if="p.take_down_time && p.status === 1" class="mid-timer">
+                <icon-clock-circle />
+                定时下架 {{ p.take_down_time.slice(0, 16) }}
+              </div>
             </div>
 
-            <!-- 底部：操作 -->
-            <div class="card-actions">
-              <a-space :size="6">
-                <a-button size="mini" class="op-btn" @click="openEdit(p)">编辑</a-button>
-                <a-button size="mini" class="op-btn op-green" @click="openShare(p)">推广</a-button>
+            <!--
+              第三层：金额 + 操作
+                左：佣金 / 售价（含销量）
+                右：详情 / 编辑 / 上下架
+            -->
+            <div class="card-foot">
+              <div class="foot-money">
+                <span class="money-block">
+                  <span class="money-label">佣金</span>
+                  <span class="money-commission">¥{{ moneyText(p.upstream_commission ?? 0) }}</span>
+                </span>
+                <span class="money-block">
+                  <span class="money-label">售价</span>
+                  <span v-if="Number(p.sale_price) > 0" class="money-price">¥{{ moneyText(p.sale_price) }}</span>
+                  <span v-else class="money-free">免费下单</span>
+                </span>
+                <span class="money-sold">销量 {{ p.sold_count ?? 0 }}</span>
+              </div>
+
+              <a-space :size="6" class="foot-actions">
+                <a-button size="mini" class="op-btn op-gray" @click="openDetail(p)">
+                  <template #icon><icon-eye /></template>
+                  详情
+                </a-button>
+                <a-button size="mini" class="op-btn" @click="openEdit(p)">
+                  <template #icon><icon-edit /></template>
+                  编辑
+                </a-button>
+                <a-button
+                  v-if="p.status !== 1"
+                  size="mini"
+                  class="op-btn op-primary"
+                  @click="toggle(p, 1)"
+                >
+                  上架
+                </a-button>
+                <a-button v-else size="mini" class="op-btn op-danger-btn" @click="toggle(p, 2)">
+                  下架
+                </a-button>
                 <a-dropdown trigger="click">
-                  <a-button size="mini" class="op-btn op-gray">更多<icon-down :size="12" /></a-button>
+                  <a-button size="mini" class="op-btn op-gray"><icon-more /></a-button>
                   <template #content>
+                    <a-doption @click="openShare(p)">生成推广海报</a-doption>
                     <a-doption @click="openEdit(p)">编辑产品</a-doption>
-                    <a-doption v-if="p.status !== 1" @click="toggle(p, 1)">上架</a-doption>
-                    <a-doption v-else @click="toggle(p, 2)">下架</a-doption>
                     <a-doption divided @click="confirmRemove(p)">
                       <span class="op-danger">删除产品</span>
                     </a-doption>
                   </template>
                 </a-dropdown>
-              </a-space>
-              <a-space :size="6">
-                <a-tag :color="statusColor(p.status)">{{ p.statusText }}</a-tag>
-                <a-tag v-if="p.upstream_status === 2" color="red" size="small">上游下架</a-tag>
-                <a-button v-if="p.status !== 1" size="mini" class="op-btn op-primary" @click="toggle(p, 1)">上架</a-button>
-                <a-button v-else size="mini" class="op-btn" @click="toggle(p, 2)">下架</a-button>
               </a-space>
             </div>
           </div>
@@ -141,6 +182,9 @@
         />
       </div>
     </a-card>
+
+    <!-- 产品详情弹窗（只读；产品页与订单页共用同一组件） -->
+    <ProductDetail v-model:visible="detailVisible" :product="detailData" />
 
     <!-- 编辑/新建产品抽屉（Tab 分组） -->
     <a-drawer
@@ -690,6 +734,7 @@
     getImportList, importProduct, getChannels, ChannelRow, ProductRow, ImportDraft,
   } from '@/api/channel';
   import RegionTreeSelect from './RegionTreeSelect.vue';
+  import ProductDetail from '@/components/product-detail/index.vue';
   import { serviceRegionsText, loadRegions } from '@/utils/region';
 
   const list = ref<ProductRow[]>([]);
@@ -859,6 +904,10 @@
   const formTab = ref('basic');
   const saving = ref(false);
   const form = ref<Record<string, any>>({});
+
+  /** 详情弹窗（只读；与订单页共用 components/product-detail） */
+  const detailVisible = ref(false);
+  const detailData = ref<Record<string, any> | null>(null);
 
   /** 当前编辑的是否为宽带（决定套餐参数/办理材料的字段语义） */
   const isBbForm = computed(() => form.value.product_type === 'broadband');
@@ -1035,10 +1084,25 @@
       onOk: () => remove(row),
     });
   };
-  const openDetailView = (row: ProductRow) => {
-    openEdit(row);
+  /**
+   * 打开产品详情（列表行数据已够用，无需再请求）
+   *
+   * 额外补一个 regionText：可发地区是 6 位码，详情弹窗要展示名称，
+   * 转换逻辑与卡片列表共用 utils/region，保证两处文案一致。
+   */
+  const openDetail = (row: ProductRow) => {
+    detailData.value = { ...row, regionText: regionText(row) };
+    detailVisible.value = true;
   };
-  void openDetailView;
+
+  /** 年龄段文本（宽带产品也有年龄限制） */
+  const ageText = (p: Record<string, any>) => {
+    const a = p.age_min;
+    const b = p.age_max;
+    if (a === null && b === null) return '不限';
+    if (a !== null && b !== null) return `${a}-${b} 岁`;
+    return a !== null ? `${a} 岁以上` : `${b} 岁以下`;
+  };
 
   const remove = async (row: ProductRow) => {
     try {
@@ -1507,19 +1571,23 @@
   // ===== 产品卡片网格 =====
   .product-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
     gap: 14px;
 
-    @media (max-width: 768px) {
+    @media (max-width: 860px) {
       grid-template-columns: 1fr;
     }
   }
 
+  /**
+   * 产品卡片：严格三层
+   *   ① 头部：封面 | 标题+运营商+状态 / 资费描述 / 结算·材料·验证
+   *   ② 中部：对接渠道 · 上游编码 · 渠道备注 / 卖点标签
+   *   ③ 底部：佣金 · 售价（左） | 详情 · 编辑 · 上下架（右）
+   */
   .product-card {
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 14px;
     background: var(--color-bg-2);
     border: 1px solid var(--color-border-1);
     border-radius: 8px;
@@ -1531,16 +1599,18 @@
     }
   }
 
-  .card-main {
+  /* ---------- 第一层：头部 ---------- */
+  .card-head {
     display: flex;
     gap: 12px;
+    padding: 14px 14px 12px;
   }
 
   .card-cover {
     position: relative;
     flex-shrink: 0;
-    width: 88px;
-    height: 88px;
+    width: 92px;
+    height: 92px;
     overflow: hidden;
     background: var(--color-fill-1);
     border-radius: 6px;
@@ -1569,16 +1639,26 @@
     padding: 0 5px;
     color: #fff;
     font-size: 11px;
+    line-height: 16px;
     background: rgba(0, 0, 0, 0.55);
     border-radius: 3px;
   }
 
-  .card-info {
+  .card-head-main {
     flex: 1;
     min-width: 0;
   }
 
+  /* 第一行：标题 + 运营商 + 状态 */
+  .head-line1 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
   .card-title {
+    flex: 0 1 auto;
     overflow: hidden;
     color: var(--color-text-1);
     font-weight: 600;
@@ -1588,104 +1668,170 @@
     text-overflow: ellipsis;
   }
 
-  .card-sub {
-    margin-top: 2px;
+  /* 第二行：资费描述 */
+  .head-line2 {
+    margin-top: 4px;
     overflow: hidden;
     color: var(--color-text-3);
     font-size: 12px;
+    line-height: 18px;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
-  .card-tags {
+  /* 第三行：结算方式 · 照片需求 · 验证要求 */
+  .head-line3 {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    margin-top: 8px;
+  }
+
+  .req-item {
+    display: inline-flex;
+    align-items: center;
     gap: 4px;
-    margin-top: 6px;
-    min-height: 22px;
-  }
-
-  .card-meta {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    margin-top: 4px;
+    color: var(--color-text-2);
     font-size: 12px;
+    line-height: 18px;
+
+    /* 无需处理的项目弱化，避免三项都是重色 */
+    &.is-none {
+      color: var(--color-text-3);
+    }
   }
 
-  .meta-label {
-    flex-shrink: 0;
+  .req-icon {
     color: var(--color-text-3);
-    font-size: 12px;
+    font-size: 13px;
   }
 
-  .meta-commission {
-    color: rgb(var(--red-6));
-    font-weight: 600;
-    font-size: 14px;
+  /* ---------- 第二层：对接信息 + 卖点 ---------- */
+  .card-mid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 14px;
+    border-top: 1px dashed var(--color-border-1);
   }
 
-  .meta-price {
-    color: rgb(var(--orange-6));
-    font-weight: 600;
-  }
-
-  .meta-free {
-    color: rgb(var(--green-6));
-  }
-
-  .meta-dim {
-    overflow: hidden;
-    color: var(--color-text-2);
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
-
-  .meta-code {
-    color: var(--color-text-2);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
-    font-size: 12px;
-  }
-
-  .card-row {
+  .mid-row {
     display: flex;
     align-items: center;
     gap: 6px;
-    padding-top: 8px;
-    border-top: 1px dashed var(--color-border-1);
+    min-width: 0;
     font-size: 12px;
   }
 
-  .sep {
-    width: 1px;
-    height: 10px;
-    margin: 0 4px;
-    background: var(--color-border-2);
+  .mid-label {
+    flex-shrink: 0;
+    color: var(--color-text-3);
   }
 
-  .card-link {
+  .mid-val {
+    overflow: hidden;
+    color: var(--color-text-2);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .mid-code {
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+  }
+
+  /* 渠道备注可能较长，占剩余空间并省略 */
+  .mid-note {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mid-link {
+    flex-shrink: 0;
     margin-left: auto;
     font-size: 12px;
   }
 
-  .card-note {
-    display: flex;
-    gap: 4px;
-    align-items: flex-start;
-    padding: 6px 8px;
-    color: var(--color-text-3);
-    font-size: 12px;
-    line-height: 17px;
-    background: var(--color-fill-1);
-    border-radius: 4px;
+  .sep {
+    flex-shrink: 0;
+    width: 1px;
+    height: 10px;
+    margin: 0 2px;
+    background: var(--color-border-2);
   }
 
-  .card-actions {
+  .mid-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .mid-timer {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: rgb(var(--orange-6));
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  /* ---------- 第三层：金额 + 操作 ---------- */
+  .card-foot {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding-top: 8px;
+    gap: 12px;
+    padding: 10px 14px;
     border-top: 1px solid var(--color-border-1);
+  }
+
+  .foot-money {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  .money-block {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+
+  .money-label {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .money-commission {
+    color: rgb(var(--red-6));
+    font-weight: 600;
+    font-size: 15px;
+    white-space: nowrap;
+  }
+
+  .money-price {
+    color: rgb(var(--orange-6));
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .money-free {
+    color: rgb(var(--green-6));
+    font-weight: 600;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+
+  .money-sold {
+    color: var(--color-text-3);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .foot-actions {
+    flex-shrink: 0;
   }
 
   .card-pager {

@@ -315,49 +315,8 @@
       </a-table>
     </a-card>
 
-    <!-- 产品详情弹窗 -->
-    <a-modal v-model:visible="productVisible" width="640px" title="产品详情" :footer="false">
-      <a-spin :loading="productLoading" style="width: 100%">
-        <template v-if="productDetail">
-          <a-descriptions :column="2" size="medium">
-            <a-descriptions-item label="产品名称" :span="2">{{ productDetail.title }}</a-descriptions-item>
-            <a-descriptions-item label="产品ID">{{ productDetail.id }}</a-descriptions-item>
-            <a-descriptions-item label="类型">{{ productDetail.product_type === 'sim' ? '号卡' : '宽带' }}</a-descriptions-item>
-            <a-descriptions-item label="运营商">{{ productDetail.operator || '-' }}</a-descriptions-item>
-            <a-descriptions-item label="月租">{{ productDetail.monthly_fee ? '¥' + productDetail.monthly_fee : '-' }}</a-descriptions-item>
-            <a-descriptions-item label="通用流量">{{ productDetail.data_general || '-' }}</a-descriptions-item>
-            <a-descriptions-item label="定向流量">{{ productDetail.data_directional || '-' }}</a-descriptions-item>
-            <a-descriptions-item label="通话">{{ productDetail.voice_minutes || '-' }}</a-descriptions-item>
-            <a-descriptions-item label="合约期">{{ productDetail.contract_period || '-' }}</a-descriptions-item>
-            <a-descriptions-item label="年龄限制">
-              {{ productDetail.age_min || '?' }}-{{ productDetail.age_max || '?' }} 岁
-            </a-descriptions-item>
-            <a-descriptions-item label="佣金">{{ productDetail.upstream_commission ? '¥' + productDetail.upstream_commission : '-' }}</a-descriptions-item>
-            <a-descriptions-item label="结算模式">
-              {{ productDetail.rebate_type === 1 ? '月返' : productDetail.rebate_type === 2 ? '秒返' : '-' }}
-            </a-descriptions-item>
-            <a-descriptions-item label="配送方式">{{ productDetail.delivery_method || '-' }}</a-descriptions-item>
-            <a-descriptions-item label="上游编码">{{ productDetail.channel_product_code || '-' }}</a-descriptions-item>
-            <a-descriptions-item label="办理材料" :span="2">
-              <a-space wrap size="mini">
-                <a-tag v-if="productDetail.need_select_number === 1" size="small">选号</a-tag>
-                <a-tag v-if="productDetail.need_sms_code === 1" size="small" color="cyan">短信</a-tag>
-                <a-tag v-if="productDetail.need_idcard_photos === 1" size="small" color="orange">三照</a-tag>
-                <a-tag v-if="productDetail.need_photo4 === 1" size="small" color="purple">四照</a-tag>
-              </a-space>
-            </a-descriptions-item>
-          </a-descriptions>
-          <template v-if="productDetail.activation_desc">
-            <a-divider orientation="left">激活说明</a-divider>
-            <div class="product-desc">{{ productDetail.activation_desc }}</div>
-          </template>
-          <template v-if="productDetail.first_charge_desc">
-            <a-divider orientation="left">首充说明</a-divider>
-            <div class="product-desc">{{ productDetail.first_charge_desc }}</div>
-          </template>
-        </template>
-      </a-spin>
-    </a-modal>
+    <!-- 产品详情弹窗（只读；与产品管理页共用同一组件） -->
+    <ProductDetail v-model:visible="productVisible" :product="productDetail" :loading="productLoading" />
 
     <!-- 详情抽屉 -->
     <a-drawer v-model:visible="detailVisible" width="860px" :footer="false">
@@ -991,6 +950,8 @@
   import { blacklistFromOrder } from '@/api/risk';
   import { getSalesAll, getAdminList } from '@/api/admin';
   import { moneyShort } from '@/utils';
+  import ProductDetail from '@/components/product-detail/index.vue';
+  import { serviceRegionsText, loadRegions } from '@/utils/region';
   import {
     getOrderList, getOrderDetail, pushOrder, noteOrder, cancelOrder, setOrderExpress,
     markOrderActivated, uploadOrderPhoto, resendOrderPhotos, updateOrder,
@@ -1544,14 +1505,15 @@
   const pushCurrent = () => doPush(currentId.value);
 
   // 保存编辑
-  // 打开产品详情弹窗
+  // 打开产品详情弹窗（与产品管理页共用 components/product-detail）
   const openProduct = async (record: OrderRow) => {
     productVisible.value = true;
     productLoading.value = true;
     productDetail.value = null;
     try {
       const res = await getProductDetail(record.product_id);
-      productDetail.value = res.data;
+      // regionText：可发地区是 6 位码，弹窗要展示名称
+      productDetail.value = { ...res.data, regionText: serviceRegionsText(res.data.service_regions) };
     } catch {
       Message.error('产品不存在或已删除');
       productVisible.value = false;
@@ -1786,6 +1748,8 @@
   };
 
   onMounted(() => {
+    // 区划数据：产品详情弹窗要展示可发地区名称（6 位码 → 名称）
+    loadRegions();
     load();
     loadProductOptions();
     loadSalesOptions();
