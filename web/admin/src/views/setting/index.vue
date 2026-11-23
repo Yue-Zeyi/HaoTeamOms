@@ -1556,37 +1556,6 @@
                   长期不跑会导致订单状态不同步、日志堆积、通知发不出去。
                 </a-alert>
               </div>
-
-              <!-- ===== 服务器详情（始终显示） ===== -->
-              <div class="panel mt16">
-                <div class="panel-head">
-                  <span class="panel-title">服务器详情</span>
-                  <span class="panel-tag">仅 system.info 权限可见</span>
-                </div>
-
-                <div class="detail-grid">
-                  <div class="detail-item">
-                    <span class="detail-label">操作系统</span>
-                    <span class="detail-value">{{ sysInfo.server.osName }} {{ sysInfo.server.osRelease }} {{ sysInfo.server.osMachine }}</span>
-                  </div>
-                  <div class="detail-item">
-                    <span class="detail-label">主机名</span>
-                    <span class="detail-value">{{ sysInfo.server.hostname || '-' }}</span>
-                  </div>
-                  <div class="detail-item">
-                    <span class="detail-label">CPU</span>
-                    <span class="detail-value">{{ sysInfo.server.cpuCores ? sysInfo.server.cpuCores + ' 核' : '-' }}</span>
-                  </div>
-                  <div class="detail-item">
-                    <span class="detail-label">数据库</span>
-                    <span class="detail-value">{{ sysInfo.env.database.name }} · {{ sysInfo.env.database.tables }} 表 · {{ sysInfo.env.database.sizeText }}</span>
-                  </div>
-                  <div class="detail-item is-wide">
-                    <span class="detail-label">站点路径</span>
-                    <span class="detail-value is-mono">{{ sysInfo.server.rootPath }}</span>
-                  </div>
-                </div>
-              </div>
             </div>
           </a-tab-pane>
         </a-tabs>
@@ -3523,7 +3492,16 @@
     border-radius: 8px;
   }
 
+  /**
+   * 撑满所在 grid 单元格
+   *
+   * a-grid-item 本身是 stretch 的，但内部 .panel 需要显式 height:100%
+   * 才会跟随最高那一格；再用 flex 纵向布局把剩余空间分给内容区，
+   * 否则「负载与进程」卡片底部会留一片空白。
+   */
   .panel-fill {
+    display: flex;
+    flex-direction: column;
     height: 100%;
   }
 
@@ -3684,47 +3662,71 @@
    * 而不是靠「降低饱和度」——后者会让四色无差别。
    */
   /*
-   * 四个锐角三角沿横幅右侧扇形散开
+   * 四色三角装饰：模拟 Logo 的排列方式
    *
-   * 上一版的问题：四个都集中在右侧 53%~98%，且 top 大量为负，
-   * 大部分被裁在横幅外，只露出一小截 —— 看起来糊成一片，四色无法分辨。
+   * Logo 里的关系（看图归纳）：
+   *   - 四个三角**纵向排列、底部对齐**，不是横向扇形散开
+   *   - 蓝色最高最宽，绿色次之居中，紫色与粉色偏右下且更矮
+   *   - 彼此有重叠，形成「层叠」而非「平铺」
+   *   - 一条白色弧线横穿下半部
    *
-   * 这一版按 10% 步进横向铺开（45% → 88%），每个都保证有
-   * 至少一半面积落在横幅内，且纵向错落形成层次。
+   * 这里用等宽梯形感（clip-path 顶点略偏）还原层叠关系，
+   * 底部统一对齐在横幅下沿（bottom 为负值让底部超出、被裁切），
+   * 看起来像从底部「长出来」的一组三角。
    */
+  .tri {
+    position: absolute;
+    display: block;
+    // 顶点偏右上 → 略带倾斜的锐角三角，比对称等腰更接近 Logo 形状
+    clip-path: polygon(62% 0%, 100% 100%, 0% 100%);
+  }
+
   .tri-blue {
-    top: -28px;
-    right: 52%;
-    width: 260px;
-    height: 132px;
-    background: rgba(140, 210, 255, 0.24);
-    transform: rotate(-24deg);
+    bottom: -14px;
+    right: 276px;
+    width: 150px;
+    height: 104px;
+    background: rgba(29, 91, 255, 0.3);
+    transform: rotate(-5deg);
   }
 
   .tri-green {
-    top: 18px;
-    right: 34%;
-    width: 220px;
-    height: 118px;
-    background: rgba(62, 207, 142, 0.26);
-    transform: rotate(-12deg);
+    bottom: -14px;
+    right: 206px;
+    width: 130px;
+    height: 86px;
+    background: rgba(62, 207, 142, 0.3);
+    transform: rotate(3deg);
   }
 
   .tri-purple {
-    bottom: -34px;
-    right: 22%;
-    width: 240px;
-    height: 126px;
-    background: rgba(139, 92, 246, 0.28);
-    transform: rotate(186deg);
+    bottom: -14px;
+    right: 152px;
+    width: 104px;
+    height: 66px;
+    background: rgba(123, 63, 228, 0.32);
+    transform: rotate(-3deg);
   }
 
   .tri-pink {
-    top: 8px;
-    right: 2%;
-    width: 200px;
-    height: 112px;
-    background: rgba(255, 105, 200, 0.3);
+    bottom: -14px;
+    right: 104px;
+    width: 86px;
+    height: 52px;
+    background: rgba(255, 91, 193, 0.32);
+    transform: rotate(4deg);
+  }
+
+  // 白色弧线：模拟 Logo 里横穿的那道弧，弱化成装饰
+  .sys-deco::after {
+    position: absolute;
+    right: 10px;
+    bottom: 26px;
+    width: 320px;
+    height: 120px;
+    content: '';
+    border-bottom: 1.5px solid rgba(255, 255, 255, 0.28);
+    border-radius: 0 0 50% 50%;
     transform: rotate(-6deg);
   }
 
@@ -3738,10 +3740,19 @@
   }
 
   // 负载条
+  /**
+   * 负载三行
+   *
+   * 卡片高度由同排的仪表盘决定（约 240px），而三行文字只有 60px。
+   * 用 space-around 把三行均匀铺开，避免上下各留一大片空白。
+   * 每行自身加高（min-height），进度条也加粗，视觉上才「填得住」。
+   */
   .load-rows {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    gap: 10px;
+    justify-content: space-around;
+    gap: 6px;
   }
 
   .load-row {
@@ -3749,6 +3760,7 @@
     grid-template-columns: 62px minmax(0, 1fr) 52px;
     align-items: center;
     gap: 10px;
+    min-height: 34px;
   }
 
   .load-label {
@@ -3758,10 +3770,10 @@
 
   .load-bar {
     display: block;
-    height: 6px;
+    height: 8px;
     overflow: hidden;
     background: var(--color-fill-2);
-    border-radius: 3px;
+    border-radius: 4px;
   }
 
   .load-fill {
@@ -3783,6 +3795,7 @@
   .mini-stats {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+    flex: 0 0 auto;       // 底部统计不参与拉伸，固定在卡片底
     gap: 8px;
     padding-top: 14px;
     margin-top: 14px;
@@ -4012,45 +4025,4 @@
     font-size: 11.5px;
   }
 
-  // 服务器详情
-  .detail-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 24px;
-
-    @media (max-width: 900px) {
-      grid-template-columns: minmax(0, 1fr);
-    }
-  }
-
-  .detail-item {
-    display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding: 7px 0;
-    border-bottom: 1px dashed var(--color-border-2);
-
-    &.is-wide {
-      grid-column: 1 / -1;
-    }
-  }
-
-  .detail-label {
-    flex: 0 0 80px;
-    color: var(--color-text-3);
-    font-size: 12.5px;
-  }
-
-  .detail-value {
-    flex: 1;
-    min-width: 0;
-    color: var(--color-text-1);
-    font-size: 13px;
-    word-break: break-all;
-
-    &.is-mono {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-    }
-  }
 </style>
