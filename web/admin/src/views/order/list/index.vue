@@ -116,6 +116,15 @@
                   </a-tooltip>
                   <span v-else class="cell-dim">--</span>
                 </div>
+                <!--
+                  「待传照片」是上游特有能力（如极团），本地主状态表达不了。
+                  点标签直接打开重传弹窗，省掉「先开详情再找按钮」两步。
+                -->
+                <div v-if="needPhoto(record)" class="cell-row">
+                  <a-tag color="orange" size="small" class="need-photo-tag" @click="openResendFor(record)">
+                    待传照片 · 去补传
+                  </a-tag>
+                </div>
               </div>
             </template>
           </a-table-column>
@@ -599,6 +608,15 @@
               <a-empty v-if="!events.length" description="暂无事件记录" />
             </a-tab-pane>
           </a-tabs>
+
+          <!-- 上游要求补传照片时的醒目提示（如极团「待传照片」状态） -->
+          <a-alert
+            v-if="String(detail.upstream_status_text || '').includes('待传照片')"
+            type="warning"
+            class="need-photo-alert"
+          >
+            上游要求补传材料照片（状态：{{ detail.upstream_status_text }}），请点下方「重传照片」重新上传
+          </a-alert>
 
           <!-- 操作按钮区（固定在底部） -->
           <div class="detail-actions">
@@ -1651,6 +1669,34 @@
     resendTokens.value = {};
     resendVisible.value = true;
   };
+
+  /**
+   * 列表里点「待传照片」直接开重传弹窗
+   *
+   * 重传弹窗依赖 detail（要展示已有照片、提交时用 detail.id），
+   * 所以从列表进来时先拉一次详情再开窗。
+   */
+  const openResendFor = async (record: any) => {
+    // 只取数据，不打开详情抽屉（用户点的是「去补传」，不该被弹窗挡住）
+    if (detail.value?.id !== record.id) {
+      currentId.value = record.id;
+      try {
+        const res = await getOrderDetail(record.id);
+        detail.value = res.data.order;
+        events.value = res.data.events ?? [];
+        pushes.value = res.data.pushes ?? [];
+      } catch (e: any) {
+        Message.error(e?.message || '订单详情加载失败');
+        return;
+      }
+    }
+    openResend();
+  };
+
+  /** 是否展示「待传照片」标记：上游状态文字命中 + 订单未终态 */
+  const needPhoto = (record: any) =>
+    String(record.upstream_status_text ?? '').includes('待传照片')
+    && ![3, 4, 6].includes(Number(record.status));
   const makeUploader = (label: string) => {
     return (option: RequestOption): UploadRequest => {
       uploadOrderPhoto(option.fileItem!.file as File)
@@ -2016,7 +2062,19 @@
     font-family: Menlo, Consolas, monospace;
   }
 
-  .cell-row.is-note {
+  .need-photo-alert {
+  margin: 0 0 12px;
+  font-size: 12.5px;
+}
+
+.need-photo-tag {
+  cursor: pointer;
+  font-weight: 500;
+
+  &:hover { opacity: 0.82; }
+}
+
+.cell-row.is-note {
     white-space: normal;
     word-break: break-all;
     line-height: 17px;

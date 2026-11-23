@@ -159,7 +159,7 @@ class Order extends BaseController
         $list  = $query->order('id', 'desc')->page($page, $pageSize)
             ->field('id, order_no, product_id, channel_id, channel_order_no, product_snapshot,
                 receiver_name, receiver_phone, receiver_province, receiver_city, receiver_district, receiver_address,
-                select_number, status, push_status, push_count, reject_reason,
+                select_number, status, push_status, push_count, reject_reason, upstream_status_text,
                 ship_status, active_status, charge_status,
                 number_status, financial_status, financial_reason,
                 express_company, express_no, iccid, activation_time, recharge_amount,

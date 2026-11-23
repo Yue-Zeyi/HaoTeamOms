@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace app\service\pay;
 
+use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
+
 use RuntimeException;
 
 /**
@@ -227,25 +230,15 @@ class EpayClient implements PayInterface
             'money'        => number_format((float) $refund['amount'], 2, '.', ''),
         ];
         $url = $this->base() . '/api.php?act=refund&' . http_build_query($params);
-        $ch = curl_init($url);
-        if ($ch === false) {
-            return ['ok' => false, 'msg' => 'curl init failed'];
+        try {
+            $r = HttpFactory::client()->get($url, ['timeout' => 20]);
+        } catch (GuzzleException $e) {
+            return ['ok' => false, 'msg' => '退款请求失败：' . $e->getMessage()];
         }
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 6,
-        ]);
-        $body = curl_exec($ch);
-        if ($body === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            return ['ok' => false, 'msg' => '退款请求失败：' . $err];
-        }
-        curl_close($ch);
-        $resp = json_decode((string) $body, true);
+        $body = (string) $r->getBody();
+        $resp = json_decode($body, true);
         if (!is_array($resp)) {
-            return ['ok' => false, 'msg' => '退款响应非 JSON：' . mb_substr((string) $body, 0, 120)];
+            return ['ok' => false, 'msg' => '退款响应非 JSON：' . mb_substr($body, 0, 120)];
         }
         if ((int) ($resp['code'] ?? -1) !== 1) {
             return ['ok' => false, 'msg' => (string) ($resp['msg'] ?? '退款失败'), 'raw' => $resp];
@@ -394,33 +387,20 @@ class EpayClient implements PayInterface
         $params['sign'] = $this->signRsa($this->signString($params));
         $params['sign_type'] = 'RSA';
 
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl init failed');
+        try {
+            $r = HttpFactory::client()->post($url, [
+                'timeout' => 20,
+                'json'    => $params,
+                'headers' => ['Accept' => 'application/json'],
+            ]);
+        } catch (GuzzleException $e) {
+            throw new RuntimeException('易支付请求失败：' . $e->getMessage());
         }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => json_encode($params, JSON_UNESCAPED_UNICODE),
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Accept: application/json'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 6,
-        ]);
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
-        }
-        $body = curl_exec($ch);
-        if ($body === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException('易支付请求失败：' . $err);
-        }
-        curl_close($ch);
+        $body = (string) $r->getBody();
 
-        $decoded = json_decode((string) $body, true);
+        $decoded = json_decode($body, true);
         if (!is_array($decoded)) {
-            throw new RuntimeException('易支付响应非 JSON：' . mb_substr((string) $body, 0, 200));
+            throw new RuntimeException('易支付响应非 JSON：' . mb_substr($body, 0, 200));
         }
         return $decoded;
     }

@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace app\service\pay;
 
+use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
+
 use RuntimeException;
 
 /**
@@ -268,32 +271,21 @@ class AlipayClient implements PayInterface
 
     private function postForm(array $params): array
     {
-        $ch = curl_init($this->gateway());
-        if ($ch === false) {
-            throw new RuntimeException('curl init failed');
+        try {
+            $r = HttpFactory::client()->post($this->gateway(), [
+                'timeout'     => 20,
+                'form_params' => $params,
+                // 支付宝要求精确的 charset，form_params 默认是 application/x-www-form-urlencoded
+                'headers'     => ['Content-Type' => 'application/x-www-form-urlencoded;charset=utf-8'],
+            ]);
+        } catch (GuzzleException $e) {
+            throw new RuntimeException('支付宝请求失败：' . $e->getMessage());
         }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => http_build_query($params),
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/x-www-form-urlencoded;charset=utf-8'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 6,
-        ]);
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
-        }
-        $body = curl_exec($ch);
-        if ($body === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException('支付宝请求失败：' . $err);
-        }
-        curl_close($ch);
-        $decoded = json_decode((string) $body, true);
+        $body = (string) $r->getBody();
+
+        $decoded = json_decode($body, true);
         if (!is_array($decoded)) {
-            throw new RuntimeException('支付宝响应非 JSON：' . mb_substr((string) $body, 0, 200));
+            throw new RuntimeException('支付宝响应非 JSON：' . mb_substr($body, 0, 200));
         }
         return $decoded;
     }

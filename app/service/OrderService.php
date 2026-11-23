@@ -481,6 +481,12 @@ class OrderService
             $update['express_company'] = $normalized['express'];
         }
 
+        // 保存上游原始状态文字：用于「待传照片」这类上游特有能力的前端提示
+        // （本地主状态只有 1-5，表达不了「待传照片」）
+        if (!empty($normalized['upstream_order_status'])) {
+            $update['upstream_status_text'] = mb_substr((string) $normalized['upstream_order_status'], 0, 32);
+        }
+
         // ---- 单向守卫：回调重放/乱序不允许状态回退 ----
         // 主状态只进不退；5 异常 仅可来自 1/2/3；6 取消 仅人工
         if (isset($update['status'])) {

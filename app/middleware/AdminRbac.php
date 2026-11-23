@@ -69,6 +69,8 @@ class AdminRbac
         // 系统设置
         'setting/save'          => 'setting.write',
         'storage/test'          => 'setting.write',
+        'photo_clean/run'       => 'risk.write',
+        'photo_clean/savepolicy'=> 'risk.write',
     ];
 
     public function handle(Request $request, \Closure $next): Response

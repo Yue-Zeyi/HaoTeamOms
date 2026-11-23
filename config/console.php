@@ -7,5 +7,6 @@ return [
     'commands' => [
         'order:reconcile' => \app\command\OrderReconcile::class,
         'log:clean' => \app\command\ChannelLogClean::class,
+        'photo:clean' => \app\command\PhotoCleanCommand::class,
     ],
 ];

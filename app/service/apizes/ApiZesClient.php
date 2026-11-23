@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace app\service\apizes;
 
+use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
+
 use RuntimeException;
 
 /**
@@ -129,44 +132,32 @@ class ApiZesClient
         $signature = hash_hmac('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE), $this->secretKey);
 
         $url = rtrim($this->baseUrl, '/') . $path;
-        $ch = curl_init($url);
-        if ($ch === false) {
-            $this->log($api, $path, $params, null, false, 0, 0, 0, 'curl init failed');
-            throw new RuntimeException('curl init failed');
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => json_encode($payload, JSON_UNESCAPED_UNICODE),
-            CURLOPT_HTTPHEADER     => [
-                'Content-Type: application/json',
-                'X-Signature: ' . $signature,
-            ],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 5,
-        ]);
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
-        }
 
+        // Guzzle：连接复用 + 统一 CA（.env http.cainfo）
         $t0 = microtime(true);
-        $body = curl_exec($ch);
-        $costMs = (int) round((microtime(true) - $t0) * 1000);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-
-        if ($body === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            $this->log($api, $path, $params, null, false, -1, $costMs, 0, $err);
-            throw new RuntimeException('ApiZes 请求失败: ' . $err);
+        try {
+            $resp = HttpFactory::client()->post($url, [
+                'timeout' => 20,
+                'json'    => $payload,
+                'headers' => [
+                    'Accept'       => 'application/json',
+                    'X-Signature'  => $signature,
+                ],
+            ]);
+        } catch (GuzzleException $e) {
+            $costMs = (int) round((microtime(true) - $t0) * 1000);
+            $this->log($api, $path, $params, null, false, -1, $costMs, 0, $e->getMessage());
+            throw new RuntimeException('ApiZes 请求失败: ' . $e->getMessage());
         }
-        curl_close($ch);
 
-        $decoded = json_decode((string) $body, true);
+        $costMs   = (int) round((microtime(true) - $t0) * 1000);
+        $httpCode = $resp->getStatusCode();
+        $body     = (string) $resp->getBody();
+
+        $decoded = json_decode($body, true);
         if (!is_array($decoded)) {
-            $this->log($api, $path, $params, ['raw_body' => mb_substr((string) $body, 0, 500)], false, $httpCode, $costMs, 0, '响应非 JSON');
-            throw new RuntimeException('ApiZes 响应非 JSON: ' . mb_substr((string) $body, 0, 200));
+            $this->log($api, $path, $params, ['raw_body' => mb_substr($body, 0, 500)], false, $httpCode, $costMs, 0, '响应非 JSON');
+            throw new RuntimeException('ApiZes 响应非 JSON: ' . mb_substr($body, 0, 200));
         }
 
         $isError = ($decoded['status'] ?? '') === 'error';

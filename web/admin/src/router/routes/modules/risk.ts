@@ -28,6 +28,19 @@ const RISK: AppRouteRecordRaw = {
         hideInMenu: true,
       },
     },
+    {
+      path: 'photo-clean',
+      name: 'PhotoClean',
+      component: () => import('@/views/risk/photo-clean/index.vue'),
+      meta: {
+        activeMenu: 'risk',
+        ignoreCache: true,
+        locale: 'menu.risk',
+        requiresAuth: true,
+        permission: 'risk.view',
+        hideInMenu: true,
+      },
+    },
   ],
 };
 

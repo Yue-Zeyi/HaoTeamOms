@@ -5,6 +5,8 @@ namespace app\service\channel\haoka172;
 
 use app\service\channel\AbstractChannel;
 use app\service\http\ChannelHttpException;
+use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
 
 /**
  * 172 号卡（lot-ml.com）适配器
@@ -121,39 +123,27 @@ class Haoka172Channel extends AbstractChannel
     private function apiPost(string $path, array $body): array
     {
         $url = $this->baseUrl() . $path;
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new ChannelHttpException('curl init failed');
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => http_build_query($body),
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/x-www-form-urlencoded'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 25,
-            CURLOPT_CONNECTTIMEOUT => 6,
-        ]);
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
-        }
 
         $t0 = microtime(true);
-        $raw = curl_exec($ch);
-        $costMs = (int) round((microtime(true) - $t0) * 1000);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            $this->logOutbound($path, $body, ['http_code' => -1, 'body' => $err, 'cost_ms' => $costMs]);
-            throw new ChannelHttpException('请求失败: ' . $err);
+        try {
+            $resp = HttpFactory::client()->post($url, [
+                'timeout'     => 25,
+                'form_params' => $body,
+            ]);
+        } catch (GuzzleException $e) {
+            $costMs = (int) round((microtime(true) - $t0) * 1000);
+            $this->logOutbound($path, $body, ['http_code' => -1, 'body' => $e->getMessage(), 'cost_ms' => $costMs]);
+            throw new ChannelHttpException('请求失败: ' . $e->getMessage());
         }
-        curl_close($ch);
-        $this->logOutbound($path, $body, ['http_code' => $httpCode, 'body' => (string) $raw, 'cost_ms' => $costMs]);
 
-        $decoded = json_decode((string) $raw, true);
+        $costMs   = (int) round((microtime(true) - $t0) * 1000);
+        $httpCode = $resp->getStatusCode();
+        $raw      = (string) $resp->getBody();
+        $this->logOutbound($path, $body, ['http_code' => $httpCode, 'body' => $raw, 'cost_ms' => $costMs]);
+
+        $decoded = json_decode($raw, true);
         if (!is_array($decoded)) {
-            throw new ChannelHttpException('响应非 JSON: ' . mb_substr((string) $raw, 0, 200));
+            throw new ChannelHttpException('响应非 JSON: ' . mb_substr($raw, 0, 200));
         }
         return $decoded;
     }

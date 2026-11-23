@@ -5,6 +5,8 @@ namespace app\service\channel\guangmeng;
 
 use app\service\channel\AbstractChannel;
 use app\service\http\ChannelHttpException;
+use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
 
 /**
  * 广梦云 V2.0（代理商开放能力）适配器 —— 号卡/宽带业务
@@ -144,44 +146,29 @@ class GuangmengChannel extends AbstractChannel
         $url = $this->baseUrl() . $path;
         $headers = $this->authHeaders();
 
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new ChannelHttpException('curl init failed');
-        }
-        $hdrLines = [];
-        foreach ($headers as $k => $v) {
-            $hdrLines[] = $k . ': ' . $v;
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => http_build_query($body),
-            CURLOPT_HTTPHEADER     => array_merge($hdrLines, ['Content-Type: application/x-www-form-urlencoded']),
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 25,
-            CURLOPT_CONNECTTIMEOUT => 6,
-        ]);
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
-        }
-
         $t0 = microtime(true);
-        $bodyRaw = curl_exec($ch);
-        $costMs = (int) round((microtime(true) - $t0) * 1000);
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        if ($bodyRaw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            $this->logCall($path, $body, ['http_code' => -1, 'body' => $err, 'cost_ms' => $costMs]);
-            throw new ChannelHttpException('请求失败: ' . $err);
+        try {
+            $resp = HttpFactory::client()->post($url, [
+                'timeout'     => 25,
+                'form_params' => $body,
+                'headers'     => array_merge($headers, [
+                    'Content-Type' => 'application/x-www-form-urlencoded',
+                ]),
+            ]);
+        } catch (GuzzleException $e) {
+            $costMs = (int) round((microtime(true) - $t0) * 1000);
+            $this->logCall($path, $body, ['http_code' => -1, 'body' => $e->getMessage(), 'cost_ms' => $costMs]);
+            throw new ChannelHttpException('请求失败: ' . $e->getMessage());
         }
-        curl_close($ch);
 
-        $this->logCall($path, $body, ['http_code' => $httpCode, 'body' => (string) $bodyRaw, 'cost_ms' => $costMs]);
+        $costMs   = (int) round((microtime(true) - $t0) * 1000);
+        $httpCode = $resp->getStatusCode();
+        $bodyRaw  = (string) $resp->getBody();
+        $this->logCall($path, $body, ['http_code' => $httpCode, 'body' => $bodyRaw, 'cost_ms' => $costMs]);
 
-        $decoded = json_decode((string) $bodyRaw, true);
+        $decoded = json_decode($bodyRaw, true);
         if (!is_array($decoded)) {
-            throw new ChannelHttpException('响应非 JSON: ' . mb_substr((string) $bodyRaw, 0, 200));
+            throw new ChannelHttpException('响应非 JSON: ' . mb_substr($bodyRaw, 0, 200));
         }
         return $decoded;
     }

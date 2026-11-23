@@ -739,6 +739,53 @@ HttpClient::get($url, $timeout)                  // 下载（返回含 content_t
 
 漏了这一步，切换 CDN 后海报功能会突然坏掉（属于上线才发现的问题）。
 
+### 全站已统一 Guzzle（v69）
+
+**`app/` 下已无任何 `curl_init`**，全部经 `HttpFactory::client()`：
+
+| 模块 | 说明 |
+|---|---|
+| 6 个渠道适配器 | 各自 `apiPost` 换 Guzzle（JSON / form / 自定义头） |
+| `apizes/ApiZesClient` | 签名逻辑不动，只换传输层 |
+| `captcha/CaptchaHttp` + `Tencent` | 容灾语义保留（异常返回 `[0, '']`） |
+| `pay/EpayClient` / `AlipayClient` / `WxpayClient` | 含微信 V2 双向证书（`cert` + `ssl_key`） |
+
+改支付模块时注意：**返回结构与异常类型必须保持不变**（调用方靠 `{ok, msg, raw}` 判断）。
+
+### 极团「待传照片」的前端提示
+
+`orders.upstream_status_text` 存上游原始状态文字（本地主状态只有 1-5，表达不了「待传照片」）。
+
+- 订单列表：产品信息列出现橙色 `待传照片 · 去补传` 标签，点击直接开重传弹窗（不打开详情抽屉）
+- 订单详情：Tab 上方显示 `a-alert` 警告条
+- **不自动补传**：需要用户重新上传照片，由运营点按钮触发
+
+判定函数 `needPhoto(record)`：`upstream_status_text` 含「待传照片」且 `status ∉ [3,4,6]`。
+
+### 材料照片清理（`app/service/PhotoCleanup.php`）
+
+**两步式 + 默认关闭**，业务上必须保守：
+
+| 规则 | 默认 | 说明 |
+|---|---|---|
+| `enabled` | **false** | 默认关闭，需人工开启才允许定时清理 |
+| `retain_days` | 90 | 订单完结后保留天数 |
+| `batch_limit` | 500 | 单次上限，防一次扫太久 |
+| `keep_failed_push` | true | 推送失败订单的照片不删（可能还要重推） |
+
+**只清理终态订单（status 3/4）的本地照片**，在途订单一律不动。云端文件暂不自动删（避免误删仍在引用的对象）。
+
+删除后把订单 `photos` 里的 `file` 改成 `[cleaned]` 并记 `cleaned_at`，**保留 token/size 供审计**，前端不会出现破图。
+
+每次执行写 `photo_cleanup_logs`（含规则快照、扫描数、删除数、释放字节、失败数、耗时、最多 200 条明细）。
+
+- 后台页面：`风控管理 → 照片清理`（`/manage/risk/photo-clean`）
+- 命令行：`php think photo:clean [--dry-run] [--days=30]`
+- crontab 建议：`0 3 * * * cd /path && php think photo:clean >> runtime/photo_clean.log 2>&1`
+
+**命令类名必须与文件名一致**（PSR-4）：`app/command/PhotoCleanCommand.php` ↔ `class PhotoCleanCommand`。
+写成 `PhotoClean.php` 时 `class_exists` 返回 false，配置里注册了也报「no commands defined in namespace」。
+
 
 ## 十一又五分之一、登录防护与人机验证（v67）
 

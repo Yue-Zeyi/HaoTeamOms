@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace app\service\captcha;
 
+use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
+
 /**
  * 腾讯云验证码
  *
@@ -167,27 +170,24 @@ final class Tencent implements CaptchaInterface
             . "SignedHeaders={$signedHeaders}, "
             . "Signature={$signature}";
 
-        $ch = curl_init("https://{$host}/");
-        if ($ch === false) return [0, ''];
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $payload,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 8,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_HTTPHEADER     => [
-                "Authorization: {$authorization}",
-                "Content-Type: {$ct}",
-                "Host: {$host}",
-                "X-TC-Action: {$action}",
-                'X-TC-Timestamp: ' . $ts,
-                'X-TC-Version: ' . self::VERSION,
-                'X-TC-Region: ' . self::REGION,
-            ],
-        ]);
-        $body = curl_exec($ch);
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        return [$code, $body === false ? '' : (string) $body];
+        try {
+            // 注意：Host 头必须与签名时一致，所以显式指定（Guzzle 默认会用 URL 的 host）
+            $resp = HttpFactory::client()->post("https://{$host}/", [
+                'timeout' => 8,
+                'body'    => $payload,
+                'headers' => [
+                    'Authorization'  => $authorization,
+                    'Content-Type'   => $ct,
+                    'Host'           => $host,
+                    'X-TC-Action'    => $action,
+                    'X-TC-Timestamp' => $ts,
+                    'X-TC-Version'   => self::VERSION,
+                    'X-TC-Region'    => self::REGION,
+                ],
+            ]);
+            return [$resp->getStatusCode(), (string) $resp->getBody()];
+        } catch (GuzzleException) {
+            return [0, ''];
+        }
     }
 }

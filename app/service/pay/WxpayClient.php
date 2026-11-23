@@ -3,6 +3,9 @@ declare(strict_types=1);
 
 namespace app\service\pay;
 
+use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
+
 use RuntimeException;
 
 /**
@@ -303,36 +306,23 @@ class WxpayClient implements PayInterface
     private function postJsonV3(string $path, array $body): array
     {
         $json = json_encode($body, JSON_UNESCAPED_UNICODE);
-        $ch = curl_init(self::HOST_V3 . $path);
-        if ($ch === false) {
-            throw new RuntimeException('curl init failed');
+        try {
+            $r = HttpFactory::client()->post(self::HOST_V3 . $path, [
+                'timeout' => 20,
+                'body'    => $json,
+                'headers' => [
+                    'Content-Type'  => 'application/json',
+                    'Accept'        => 'application/json',
+                    'Authorization' => $this->authorizationV3('POST', $path, $json),
+                ],
+            ]);
+        } catch (GuzzleException $e) {
+            throw new RuntimeException('微信请求失败：' . $e->getMessage());
         }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $json,
-            CURLOPT_HTTPHEADER     => [
-                'Content-Type: application/json',
-                'Accept: application/json',
-                'Authorization: ' . $this->authorizationV3('POST', $path, $json),
-            ],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 6,
-        ]);
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
-        }
-        $resp = curl_exec($ch);
-        if ($resp === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException('微信请求失败：' . $err);
-        }
-        curl_close($ch);
-        $decoded = json_decode((string) $resp, true);
+        $resp = (string) $r->getBody();
+        $decoded = json_decode($resp, true);
         if (!is_array($decoded)) {
-            throw new RuntimeException('微信响应非 JSON：' . mb_substr((string) $resp, 0, 200));
+            throw new RuntimeException('微信响应非 JSON：' . mb_substr($resp, 0, 200));
         }
         return $decoded;
     }
@@ -409,29 +399,26 @@ class WxpayClient implements PayInterface
         }
         $params['sign'] = $this->signV2($params);
 
-        $ch = curl_init(self::HOST_V2 . '/secapi/pay/refund');
-        if ($ch === false) {
-            return ['ok' => false, 'msg' => 'curl init failed'];
+        /**
+         * 双向证书：Guzzle 用 cert + ssl_key 两个选项传客户端证书。
+         *
+         * 注意：证书必须是 PEM 格式，且 cert 里要包含完整证书链；
+         * 微信商户平台下载的 apiclient_cert.pem + apiclient_key.pem 直接可用。
+         */
+        try {
+            $r = HttpFactory::client()->post(self::HOST_V2 . '/secapi/pay/refund', [
+                'timeout' => 25,
+                'body'    => $this->toXml($params),
+                'headers' => ['Content-Type' => 'text/xml; charset=utf-8'],
+                'cert'    => $certPath,
+                'ssl_key' => $keyPath,
+            ]);
+        } catch (GuzzleException $e) {
+            return ['ok' => false, 'msg' => '退款请求失败：' . $e->getMessage()];
         }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $this->toXml($params),
-            CURLOPT_HTTPHEADER     => ['Content-Type: text/xml; charset=utf-8'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 25,
-            CURLOPT_CONNECTTIMEOUT => 6,
-            CURLOPT_SSLCERT        => $certPath,
-            CURLOPT_SSLKEY         => $keyPath,
-        ]);
-        $body = curl_exec($ch);
-        if ($body === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            return ['ok' => false, 'msg' => '退款请求失败：' . $err];
-        }
-        curl_close($ch);
+        $body = (string) $r->getBody();
 
-        $resp = $this->fromXml((string) $body);
+        $resp = $this->fromXml($body);
         if (($resp['return_code'] ?? '') !== 'SUCCESS' || ($resp['result_code'] ?? '') !== 'SUCCESS') {
             return ['ok' => false, 'msg' => (string) ($resp['err_code_des'] ?? $resp['return_msg'] ?? '退款失败'), 'raw' => $resp];
         }
@@ -574,26 +561,16 @@ class WxpayClient implements PayInterface
 
     private function postXml(string $url, string $xml): array
     {
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl init failed');
+        try {
+            $r = HttpFactory::client()->post($url, [
+                'timeout' => 20,
+                'body'    => $xml,
+                'headers' => ['Content-Type' => 'text/xml; charset=utf-8'],
+            ]);
+        } catch (GuzzleException $e) {
+            throw new RuntimeException('微信请求失败：' . $e->getMessage());
         }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => $xml,
-            CURLOPT_HTTPHEADER     => ['Content-Type: text/xml; charset=utf-8'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 6,
-        ]);
-        $body = curl_exec($ch);
-        if ($body === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException('微信请求失败：' . $err);
-        }
-        curl_close($ch);
-        return $this->fromXml((string) $body);
+        return $this->fromXml((string) $r->getBody());
     }
 
     /** XML → 数组（禁用外部实体，防 XXE） */

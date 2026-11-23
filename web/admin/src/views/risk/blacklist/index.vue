@@ -35,6 +35,10 @@
               <template #icon><icon-plus /></template>
               新增拉黑
             </a-button>
+            <a-button @click="$router.push({ name: 'PhotoClean' })">
+              <template #icon><icon-delete /></template>
+              照片清理
+            </a-button>
           </a-space>
         </a-col>
         <a-col :span="12" class="toolbar-right">
