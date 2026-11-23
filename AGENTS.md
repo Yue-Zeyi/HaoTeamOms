@@ -724,6 +724,42 @@ HttpClient::get($url, $timeout)                  // 下载（返回含 content_t
 
 **未改造**：`apizes/*`、`captcha/*`、`pay/*`（支付涉及资金，风险高，留待后续单独一轮）。
 
+### 腾讯云 COS 签名：XML 签名，不是 TC3 ⚠️
+
+**这是本系统踩过的真实坑，务必记牢：**
+
+| 场景 | 签名算法 |
+|---|---|
+| COS **对象操作**（PUT/GET/DELETE Object） | **XML 签名** `q-sign-algorithm=sha1` |
+| 腾讯云**云 API**（如验证码 DescribeCaptchaResult） | TC3-HMAC-SHA256 |
+
+早期误把 COS 当成云 API 用 TC3 签名，结果稳定返回 `403 AccessDenied`。
+
+XML 签名的关键点：
+
+```php
+SignKey      = HMAC-SHA1(SecretKey, KeyTime)          // KeyTime = "起;止" 时间戳
+HttpString   = "put\n/{原始key}\n\n{headers}\n"       // 方法小写，路径不编码
+StringToSign = "sha1\n{KeyTime}\nSHA1(HttpString)\n"
+Signature    = HMAC-SHA1(SignKey, StringToSign)
+Authorization = q-sign-algorithm=sha1&q-ak=..&q-sign-time=..&q-key-time=..
+               &q-header-list=..&q-url-param-list=&q-signature=..
+```
+
+**编码陷阱**：
+- 请求 URL 里的 key **必须** `rawurlencode`（逐段编码，保留 `/`）
+- HttpString 里的路径**必须用原始未编码值**（官方示例就是 `/exampleobject(腾讯云)`）
+- 两者写反会 `SignatureDoesNotMatch`
+
+**Content-MD5 参与签名时必须真的发出去**：签名里带了 `content-md5`，请求头缺了它就会签名不匹配。
+
+**403 排查顺序**（`explainError()` 已内置这些提示）：
+1. SecretId/SecretKey 是否属于该 Bucket 的账号
+2. 子账号是否授权 `cos:PutObject` / `cos:GetObject`
+3. Bucket 与 Region 是否匹配
+4. 本机时钟是否准确（KeyTime 前后各留 60s 余量）
+5. Bucket 权限是否私有（私有读会导致 GET 失败但 PUT 成功）
+
 ### 存储凭证安全
 
 - 读取时 `/admin/setting/all` 对 `secret` 字段**脱敏**（前 4 + 掩码 + 后 4）并附 `{key}_set` 标记

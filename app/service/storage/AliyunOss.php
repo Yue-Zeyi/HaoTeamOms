@@ -160,9 +160,17 @@ final class AliyunOss implements StorageInterface
     }
 
     /** Bucket 公网访问地址（虚拟主机风格） */
+    /**
+     * 实际请求 URL
+     *
+     * key 必须逐段 rawurlencode（保留 '/'）：OSS 对象名允许中文/空格，
+     * 但 HTTP 请求行里必须编码。签名用的 CanonicalURI 也是编码后的值，
+     * 两者保持一致才不会 SignatureDoesNotMatch。
+     */
     private function objectUrl(string $fullKey): string
     {
-        return 'https://' . $this->cfg['bucket'] . '.' . $this->endpoint() . '/' . $fullKey;
+        $encoded = implode('/', array_map('rawurlencode', explode('/', $fullKey)));
+        return 'https://' . $this->cfg['bucket'] . '.' . $this->endpoint() . '/' . $encoded;
     }
 
     /**
