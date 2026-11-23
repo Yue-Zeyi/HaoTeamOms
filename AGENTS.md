@@ -724,41 +724,43 @@ HttpClient::get($url, $timeout)                  // 下载（返回含 content_t
 
 **未改造**：`apizes/*`、`captcha/*`、`pay/*`（支付涉及资金，风险高，留待后续单独一轮）。
 
-### 腾讯云 COS 签名：XML 签名，不是 TC3 ⚠️
+### 云存储一律用官方 SDK（v70）
 
-**这是本系统踩过的真实坑，务必记牢：**
+**教训：手写签名不可靠。** 两次踩坑都在签名细节上：
 
-| 场景 | 签名算法 |
+| 踩坑 | 现象 | 根因 |
+|---|---|---|
+| COS 用 TC3 签名 | 403 AccessDenied | COS 对象操作是 **XML 签名**，TC3 是云 API 的 |
+| 手写 XML 签名 | 403 SignatureDoesNotMatch | **漏签 `content-length`**（Guzzle 会自动发这个头） |
+
+现在：
+
+| 驱动 | 实现 |
 |---|---|
-| COS **对象操作**（PUT/GET/DELETE Object） | **XML 签名** `q-sign-algorithm=sha1` |
-| 腾讯云**云 API**（如验证码 DescribeCaptchaResult） | TC3-HMAC-SHA256 |
+| `local` | 本地磁盘 |
+| `aliyun` OSS | **官方 SDK** `aliyuncs/oss-sdk-php`（直接可用，SSL 正常） |
+| `tencent` COS | **混合方案**：官方 `Qcloud\Cos\Signature` 签名 + 项目 Guzzle 发请求 |
+| `qiniu` Kodo | 官方 SDK `qiniu/php-sdk` |
 
-早期误把 COS 当成云 API 用 TC3 签名，结果稳定返回 `403 AccessDenied`。
+**COS 为什么用混合方案**：官方 `Qcloud\Cos\Client` 内部固定 `new HttpClient([...])` 且不暴露 `verify`，
+在系统 CA 不完整的环境（macOS 自带 PHP）报 `cURL error 60`；反射替换 `httpClient` 也无效（父类持旧引用）。
 
-XML 签名的关键点：
+混合方案的关键：交给 SDK 签名的 **PSR-7 Request 必须与真实请求逐头一致**
+（Host / Content-Type / Content-Length / Content-MD5），否则签的是 A、发的是 B → 签名不匹配。
 
 ```php
-SignKey      = HMAC-SHA1(SecretKey, KeyTime)          // KeyTime = "起;止" 时间戳
-HttpString   = "put\n/{原始key}\n\n{headers}\n"       // 方法小写，路径不编码
-StringToSign = "sha1\n{KeyTime}\nSHA1(HttpString)\n"
-Signature    = HMAC-SHA1(SignKey, StringToSign)
-Authorization = q-sign-algorithm=sha1&q-ak=..&q-sign-time=..&q-key-time=..
-               &q-header-list=..&q-url-param-list=&q-signature=..
+$psr = new PsrRequest($method, $uri, $headers, $body);
+$signed = $signer->signRequest($psr);          // 官方 SDK 签名
+$headers['Authorization'] = $signed->getHeaderLine('Authorization');
+
+HttpFactory::client()->request($method, $uri, [    // 项目 Guzzle 发请求（带 CA）
+    'headers' => $headers, 'body' => $body,
+]);
 ```
 
-**编码陷阱**：
-- 请求 URL 里的 key **必须** `rawurlencode`（逐段编码，保留 `/`）
-- HttpString 里的路径**必须用原始未编码值**（官方示例就是 `/exampleobject(腾讯云)`）
-- 两者写反会 `SignatureDoesNotMatch`
+**新增云存储驱动时**：优先用官方 SDK；如果 SDK 的 HTTP 层不可控（SSL/代理/超时），
+就抽出它的签名器单独用，传输走 `HttpFactory`。
 
-**Content-MD5 参与签名时必须真的发出去**：签名里带了 `content-md5`，请求头缺了它就会签名不匹配。
-
-**403 排查顺序**（`explainError()` 已内置这些提示）：
-1. SecretId/SecretKey 是否属于该 Bucket 的账号
-2. 子账号是否授权 `cos:PutObject` / `cos:GetObject`
-3. Bucket 与 Region 是否匹配
-4. 本机时钟是否准确（KeyTime 前后各留 60s 余量）
-5. Bucket 权限是否私有（私有读会导致 GET 失败但 PUT 成功）
 
 ### 存储凭证安全
 

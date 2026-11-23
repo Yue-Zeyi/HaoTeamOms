@@ -70,6 +70,17 @@ final class Local implements StorageInterface
         return is_file(public_path() . 'storage/' . ltrim($key, '/'));
     }
 
+    /**
+     * 公开访问 URL
+     *
+     * 本地驱动返回**相对路径**（/storage/{key}），与改造前的行为完全一致，
+     * 所以存量数据不需要任何迁移。前端同源加载，上游取图时由调用方拼站点域名。
+     */
+    public function url(string $key): string
+    {
+        return '/storage/' . ltrim($key, '/');
+    }
+
     public function test(): array
     {
         $probe = 'storage-probe/' . bin2hex(random_bytes(6)) . '.txt';

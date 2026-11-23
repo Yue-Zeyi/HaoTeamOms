@@ -47,6 +47,9 @@ interface StorageInterface
 
     public function exists(string $key): bool;
 
+    /** 公开访问 URL（本地返回 /storage/{key}，云端返回完整 https） */
+    public function url(string $key): string;
+
     /**
      * 测试连接：上传一个 1 字节探针再删除
      * @return array{ok: bool, msg: string}

@@ -4,29 +4,31 @@ declare(strict_types=1);
 namespace app\service\storage;
 
 use app\service\http\HttpFactory;
+use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Request as PsrRequest;
+use Qcloud\Cos\Signature;
 use RuntimeException;
 
 /**
- * 腾讯云 COS
+ * 腾讯云 COS（混合方案：签名用官方 SDK，传输用项目 Guzzle）
  *
- * ⚠️ 签名算法踩坑记录（重要）：
- *   COS **对象操作**（PUT/GET/DELETE Object）用的是 **XML 签名**：
- *     q-sign-algorithm=sha1&q-ak=...&q-sign-time=...&q-key-time=...
- *     &q-header-list=...&q-url-param-list=...&q-signature=...
- *   而 TC3-HMAC-SHA256 是**云 API**（如验证码 DescribeCaptchaResult）的签名，
- *   两者完全不同。早期误用 TC3 调 COS 会稳定返回 403 AccessDenied。
+ * 为什么不直接用 SDK 的 Client：
+ *   SDK 内部固定 `new HttpClient([...])`，不暴露 verify 选项；在系统 CA 不完整的
+ *   环境（如 macOS 自带 PHP）会报 cURL error 60，且无法通过反射替换（父类持有旧引用）。
  *
- * 签名字符串构造（本实现只做无 query 的对象操作，所以 UrlParamList 为空）：
- *   SignKey       = HMAC-SHA1(SecretKey, KeyTime)
- *   HttpString    = "put\n/{key}\n\n{headers}\n"        ← 方法小写；路径不编码
- *   StringToSign  = "sha1\n{KeyTime}\nSHA1(HttpString)\n"
- *   Signature     = HMAC-SHA1(SignKey, StringToSign)
+ * 为什么不全部手写：
+ *   COS 的对象操作用 XML 签名（q-sign-algorithm=sha1），与云 API 的 TC3 是两套体系。
+ *   手写极易漏签头——实测漏签 content-length 就会稳定 SignatureDoesNotMatch，
+ *   因为 Guzzle 会自动发这个头。
  *
- * 参与签名的头只需 host（外加内容相关头，带上更安全）：
- *   host / content-type / content-md5
+ * 混合方案：
+ *   1. 用官方 `Qcloud\Cos\Signature` 对 PSR-7 Request 签名（算法绝对正确）
+ *   2. 用项目自己的 `HttpFactory::client()` 发请求（统一 CA、连接复用、超时可控）
  */
 final class TencentCos implements StorageInterface
 {
+    private ?Signature $signer = null;
+
     public function __construct(private array $cfg = [])
     {
     }
@@ -64,7 +66,8 @@ final class TencentCos implements StorageInterface
     {
         return ($this->cfg['secret_id'] ?? '') !== ''
             && ($this->cfg['secret_key'] ?? '') !== ''
-            && ($this->cfg['bucket'] ?? '') !== '';
+            && ($this->cfg['bucket'] ?? '') !== ''
+            && ($this->cfg['region'] ?? '') !== '';
     }
 
     public function put(string $key, string $binary, string $mime): string
@@ -87,7 +90,7 @@ final class TencentCos implements StorageInterface
         try {
             $this->request('DELETE', $this->fullKey($key));
         } catch (\Throwable) {
-            // 忽略：删除失败不应影响主流程
+            // 删除失败不影响主流程
         }
     }
 
@@ -110,13 +113,80 @@ final class TencentCos implements StorageInterface
             $this->delete($probe);
             return $ok
                 ? ['ok' => true, 'msg' => 'COS 连接正常，读写均通过']
-                : ['ok' => false, 'msg' => '上传成功但读取失败，请检查 Bucket 读权限或是否私有读'];
+                : ['ok' => false, 'msg' => '上传成功但读取失败：Bucket 可能为私有读，请改为公共读'];
         } catch (\Throwable $e) {
             return ['ok' => false, 'msg' => $e->getMessage()];
         }
     }
 
     /* ---------------- 内部 ---------------- */
+
+    /**
+     * 发起 COS 对象操作
+     *
+     * 关键：交给 SDK 的 PSR-7 Request 必须与真实发出的请求**逐头一致**
+     * （Host / Content-Type / Content-Length / Content-MD5），
+     * 否则 SDK 签的是 A 请求、实际发的是 B 请求 → SignatureDoesNotMatch。
+     */
+    private function request(string $method, string $fullKey, string $body = '', string $mime = ''): string
+    {
+        $host = $this->host();
+        // GET/DELETE/HEAD 无 body，不参与签名
+        $hasBody = in_array($method, ['PUT', 'POST'], true);
+
+        $headers = ['Host' => $host];
+        if ($hasBody) {
+            $headers['Content-Type']   = $mime !== '' ? $mime : 'application/octet-stream';
+            $headers['Content-Length'] = (string) strlen($body);
+            if ($body !== '') {
+                $headers['Content-MD5'] = base64_encode(md5($body, true));
+            }
+        }
+
+        $uri = 'https://' . $host . '/' . $this->encodePath($fullKey);
+
+        // 用官方 SDK 签名（PSR-7 Request 与真实请求同构）
+        $psr = new PsrRequest($method, $uri, $headers, $hasBody ? $body : null);
+        $signed = $this->signer()->signRequest($psr);
+        $headers['Authorization'] = $signed->getHeaderLine('Authorization');
+
+        try {
+            $resp = HttpFactory::client()->request($method, $uri, [
+                'timeout' => 30,
+                'headers' => $headers,
+                'body'    => $hasBody ? $body : null,
+            ]);
+        } catch (GuzzleException $e) {
+            throw new RuntimeException("COS {$method} 请求失败: " . $e->getMessage());
+        }
+
+        $status = $resp->getStatusCode();
+        $text = (string) $resp->getBody();
+        if ($status >= 300) {
+            throw new RuntimeException("COS {$method} 失败 http={$status} " . $this->explain($text));
+        }
+        return $text;
+    }
+
+    private function signer(): Signature
+    {
+        return $this->signer ??= new Signature(
+            (string) ($this->cfg['secret_id'] ?? ''),
+            (string) ($this->cfg['secret_key'] ?? ''),
+            [
+                'region'   => (string) ($this->cfg['region'] ?? ''),
+                // SDK 内部会 date_default_timezone_set，必须给合法时区
+                'timezone' => 'Asia/Shanghai',
+                // host 参与签名（COS 要求）
+                'signHost' => true,
+            ]
+        );
+    }
+
+    private function host(): string
+    {
+        return $this->cfg['bucket'] . '.cos.' . $this->cfg['region'] . '.myqcloud.com';
+    }
 
     private function fullKey(string $key): string
     {
@@ -129,122 +199,33 @@ final class TencentCos implements StorageInterface
     {
         $cdn = rtrim((string) ($this->cfg['cdn_domain'] ?? ''), '/');
         $path = $this->fullKey($key);
-        return $cdn !== '' ? $cdn . '/' . $path : $this->objectUrl($path);
+        if ($cdn !== '') {
+            return $cdn . '/' . $path;
+        }
+        return 'https://' . $this->host() . '/' . $this->encodePath($path);
     }
 
-    private function endpoint(): string
+    private function encodePath(string $path): string
     {
-        return $this->cfg['bucket'] . '.cos.' . $this->cfg['region'] . '.myqcloud.com';
-    }
-
-    private function objectUrl(string $fullKey): string
-    {
-        // 路径里的每段都做 URL 编码，但保留 '/'
-        $encoded = implode('/', array_map('rawurlencode', explode('/', $fullKey)));
-        return 'https://' . $this->endpoint() . '/' . $encoded;
-    }
-
-    /**
-     * 发起 COS 对象操作请求（XML 签名）
-     *
-     * @return string 响应体（HEAD 返回空）
-     */
-    private function request(string $method, string $fullKey, string $body = '', string $mime = ''): string
-    {
-        $host = $this->endpoint();
-        $now = time();
-        // KeyTime 有效期：前后各留余量，本实现用 now-60 ~ now+3600
-        $keyTime = ($now - 60) . ';' . ($now + 3600);
-
-        $contentMd5 = $body !== '' ? base64_encode(md5($body, true)) : '';
-
-        // ---- 参与签名的头：host 必带，内容相关的带上更稳 ----
-        $signHeaders = ['host' => $host];
-        if ($mime !== '') {
-            $signHeaders['content-type'] = $mime;
-        }
-        if ($contentMd5 !== '') {
-            $signHeaders['content-md5'] = $contentMd5;
-        }
-        ksort($signHeaders);
-        $headerList = implode(';', array_keys($signHeaders));
-
-        $headerString = '';
-        foreach ($signHeaders as $k => $v) {
-            // key 先 urlencode 再转小写，value 也 urlencode
-            $headerString .= rawurlencode(strtolower($k)) . '=' . rawurlencode((string) $v) . '&';
-        }
-
-        /**
-         * HttpString：method 小写，URI 用**未 URL 编码的原始路径**。
-         *
-         * 这点容易写错：请求 URL 里的 key 必须 rawurlencode（见 objectUrl），
-         * 但签名用的 HttpString 里必须是原始路径（官方示例就是 /exampleobject(腾讯云)）。
-         * 如果这里也编码，签名与请求不匹配 → SignatureDoesNotMatch。
-         */
-        $httpString = strtolower($method) . "\n"
-            . '/' . $fullKey . "\n"
-            . "\n"                     // UrlParamList：本实现无 query
-            . $headerString . "\n";
-
-        $stringToSign = "sha1\n" . $keyTime . "\n" . sha1($httpString) . "\n";
-
-        $signKey = hash_hmac('sha1', $keyTime, (string) $this->cfg['secret_key']);
-        $signature = hash_hmac('sha1', $stringToSign, $signKey);
-
-        $authorization = 'q-sign-algorithm=sha1'
-            . '&q-ak=' . (string) $this->cfg['secret_id']
-            . '&q-sign-time=' . $keyTime
-            . '&q-key-time=' . $keyTime
-            . '&q-header-list=' . $headerList
-            . '&q-url-param-list='
-            . '&q-signature=' . $signature;
-
-        $headers = ['Host' => $host, 'Authorization' => $authorization];
-        if ($mime !== '') {
-            $headers['Content-Type'] = $mime;
-        }
-        if ($contentMd5 !== '') {
-            $headers['Content-MD5'] = $contentMd5;
-        }
-
-        try {
-            $resp = HttpFactory::client()->request($method, $this->objectUrl($fullKey), [
-                'timeout' => 30,
-                'headers' => $headers,
-                'body'    => $body,
-            ]);
-        } catch (\GuzzleHttp\Exception\GuzzleException $e) {
-            throw new RuntimeException("COS {$method} 请求失败: " . $e->getMessage());
-        }
-
-        $status = $resp->getStatusCode();
-        $text = (string) $resp->getBody();
-        if ($status >= 300) {
-            throw new RuntimeException("COS {$method} 失败 http={$status} " . $this->explainError($text, $status));
-        }
-        return $text;
+        return implode('/', array_map('rawurlencode', explode('/', $path)));
     }
 
     /** 把 COS 的 XML 错误翻成可操作的中文提示 */
-    private function explainError(string $xml, int $status): string
+    private function explain(string $xml): string
     {
         $code = '';
         if (preg_match('#<Code>(.*?)</Code>#i', $xml, $m)) {
             $code = $m[1];
         }
-        $hint = match (true) {
-            $code === 'AccessDenied' && $status === 403 =>
-                'AccessDenied：请检查 1) SecretId/SecretKey 是否属于该 Bucket 的账号 '
-                . '2) 子账号是否已授权 cos:PutObject 3) Bucket 与 Region 是否匹配 4) 签名时间是否与本机时钟一致',
-            $code === 'SignatureDoesNotMatch' =>
-                'SignatureDoesNotMatch：签名不匹配，通常是 SecretKey 错误或同步了错误的地域',
-            $code === 'NoSuchBucket' =>
-                'NoSuchBucket：Bucket 名称或 Region 填错（Bucket 需含 -APPID 后缀）',
-            $code === 'InvalidAccessKeyId' =>
-                'InvalidAccessKeyId：SecretId 不存在或已被禁用',
-            default => $code !== '' ? "错误码 {$code}" : mb_substr($xml, 0, 200),
+        $hint = match ($code) {
+            'AccessDenied' => '请检查：1) SecretId/SecretKey 是否属于该 Bucket 账号 '
+                . '2) 子账号是否授权 cos:PutObject 3) Bucket 与 Region 是否匹配',
+            'SignatureDoesNotMatch' => 'SecretKey 错误',
+            'InvalidAccessKeyId' => 'SecretId 不存在或已禁用',
+            'NoSuchBucket' => 'Bucket 不存在，或 Region 与 Bucket 所在地域不一致',
+            'RequestTimeTooSkewed' => '服务器时钟偏差过大，请校准系统时间',
+            default => $code !== '' ? "错误码 {$code}" : '',
         };
-        return $hint . ' | 原始响应: ' . mb_substr($xml, 0, 200);
+        return ($hint !== '' ? $hint . ' | ' : '') . mb_substr($xml, 0, 200);
     }
 }

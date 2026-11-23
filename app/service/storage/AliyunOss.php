@@ -3,35 +3,22 @@ declare(strict_types=1);
 
 namespace app\service\storage;
 
-use app\service\http\HttpFactory;
+use OSS\Core\OssException;
+use OSS\OssClient;
 use RuntimeException;
 
 /**
- * 阿里云 OSS（手写 V4 签名，不引官方 SDK）
+ * 阿里云 OSS（官方 SDK：aliyuncs/oss-sdk-php）
  *
- * 签名要点（易错项已逐条标注）：
- *   1. CanonicalRequest =
- *        HTTPMethod\n
- *        CanonicalURI\n            ← 必须对 key 做一次 urlencode（斜杠保留）
- *        CanonicalQueryString\n
- *        CanonicalHeaders\n        ← 小写键名 + ":value\n"，按字典序
- *        SignedHeaders\n
- *        HashedPayload             ← hex(sha256(body))
- *   2. StringToSign =
- *        OSS4-HMAC-SHA256\n
- *        timestamp\n              ← ISO8601 UTC，如 20261123T101010Z
- *        scope\n                  ← {date}/{region}/oss/aliyun_v4_request
- *        hex(sha256(CanonicalRequest))
- *   3. SigningKey 链：
- *        HMAC("aliyun_v4" + AccessKeySecret, date)
- *        → HMAC(.., region)
- *        → HMAC(.., "oss")
- *        → HMAC(.., "aliyun_v4_request")
- *   4. Authorization =
- *        OSS4-HMAC-SHA256 Credential={AK}/{scope},Signature={hex}
+ * 为什么改用官方 SDK：
+ *   V4 签名的 CanonicalRequest 构造细节很多（URI 编码、header 规范化、
+ *   签名密钥派生链），手写实现容易在边界情况出错且难以自证正确。
+ *   SDK 由官方维护，签名与请求构造都经过验证，稳定性远高于手写。
  */
 final class AliyunOss implements StorageInterface
 {
+    private ?OssClient $client = null;
+
     public function __construct(private array $cfg = [])
     {
     }
@@ -55,7 +42,7 @@ final class AliyunOss implements StorageInterface
             ['key' => 'access_key_secret', 'label' => 'AccessKey Secret', 'type' => 'password',
              'required' => true, 'secret' => true, 'hint' => '禁止使用主账号 AccessKey'],
             ['key' => 'bucket', 'label' => 'Bucket', 'type' => 'text',
-             'required' => true, 'secret' => false, 'hint' => '存储空间名称'],
+             'required' => true, 'secret' => false, 'hint' => '存储空间名称（不含 .oss-xxx.aliyuncs.com）'],
             ['key' => 'region', 'label' => 'Region', 'type' => 'text',
              'required' => true, 'secret' => false, 'default' => 'cn-hangzhou',
              'hint' => '如 cn-hangzhou / cn-shanghai'],
@@ -80,16 +67,24 @@ final class AliyunOss implements StorageInterface
 
     public function put(string $key, string $binary, string $mime): string
     {
-        $fullKey = $this->fullKey($key);
-        $this->request('PUT', $fullKey, $binary, $mime);
+        try {
+            $this->client()->putObject(
+                (string) $this->cfg['bucket'],
+                $this->fullKey($key),
+                $binary,
+                [OssClient::OSS_HEADERS => ['Content-Type' => $mime]]
+            );
+        } catch (OssException $e) {
+            throw new RuntimeException('OSS 上传失败: ' . $this->explain($e));
+        }
         return $this->url($key);
     }
 
     public function get(string $key): ?string
     {
         try {
-            return $this->request('GET', $this->fullKey($key));
-        } catch (\Throwable) {
+            return (string) $this->client()->getObject((string) $this->cfg['bucket'], $this->fullKey($key));
+        } catch (OssException) {
             return null;
         }
     }
@@ -97,8 +92,8 @@ final class AliyunOss implements StorageInterface
     public function delete(string $key): void
     {
         try {
-            $this->request('DELETE', $this->fullKey($key));
-        } catch (\Throwable) {
+            $this->client()->deleteObject((string) $this->cfg['bucket'], $this->fullKey($key));
+        } catch (OssException) {
             // 删除失败不影响主流程
         }
     }
@@ -106,11 +101,8 @@ final class AliyunOss implements StorageInterface
     public function exists(string $key): bool
     {
         try {
-            $resp = HttpFactory::client()->head($this->objectUrl($this->fullKey($key)), [
-                'timeout' => 8,
-            ]);
-            return $resp->getStatusCode() === 200;
-        } catch (\Throwable) {
+            return (bool) $this->client()->doesObjectExist((string) $this->cfg['bucket'], $this->fullKey($key));
+        } catch (OssException) {
             return false;
         }
     }
@@ -123,8 +115,8 @@ final class AliyunOss implements StorageInterface
             $ok = $this->get($probe) === 'ok';
             $this->delete($probe);
             return $ok
-                ? ['ok' => true, 'msg' => 'OSS 连接正常，读写均已验证']
-                : ['ok' => false, 'msg' => '上传成功但读取失败，请检查 Bucket 读权限'];
+                ? ['ok' => true, 'msg' => 'OSS 连接正常，读写均通过']
+                : ['ok' => false, 'msg' => '上传成功但读取失败，请检查 Bucket 读权限（需公共读）'];
         } catch (\Throwable $e) {
             return ['ok' => false, 'msg' => $e->getMessage()];
         }
@@ -132,22 +124,20 @@ final class AliyunOss implements StorageInterface
 
     /* ---------------- 内部 ---------------- */
 
-    private function fullKey(string $key): string
+    private function client(): OssClient
     {
-        $prefix = trim((string) ($this->cfg['prefix'] ?? ''), '/');
-        $key = ltrim($key, '/');
-        return $prefix === '' ? $key : $prefix . '/' . $key;
-    }
-
-    /** 对外访问 URL：优先 CDN 域名 */
-    public function url(string $key): string
-    {
-        $cdn = rtrim((string) ($this->cfg['cdn_domain'] ?? ''), '/');
-        $path = $this->fullKey($key);
-        if ($cdn !== '') {
-            return $cdn . '/' . $path;
+        if ($this->client !== null) {
+            return $this->client;
         }
-        return $this->objectUrl($path);
+        try {
+            return $this->client = new OssClient(
+                (string) ($this->cfg['access_key_id'] ?? ''),
+                (string) ($this->cfg['access_key_secret'] ?? ''),
+                $this->endpoint()
+            );
+        } catch (OssException $e) {
+            throw new RuntimeException('OSS 客户端初始化失败: ' . $e->getMessage());
+        }
     }
 
     private function endpoint(): string
@@ -156,109 +146,46 @@ final class AliyunOss implements StorageInterface
         if ($ep === '') {
             $ep = 'oss-' . ($this->cfg['region'] ?? 'cn-hangzhou') . '.aliyuncs.com';
         }
-        return $ep;
+        // SDK 要求 endpoint 不带协议头
+        return preg_replace('#^https?://#i', '', $ep) ?? $ep;
     }
 
-    /** Bucket 公网访问地址（虚拟主机风格） */
-    /**
-     * 实际请求 URL
-     *
-     * key 必须逐段 rawurlencode（保留 '/'）：OSS 对象名允许中文/空格，
-     * 但 HTTP 请求行里必须编码。签名用的 CanonicalURI 也是编码后的值，
-     * 两者保持一致才不会 SignatureDoesNotMatch。
-     */
-    private function objectUrl(string $fullKey): string
+    private function fullKey(string $key): string
     {
-        $encoded = implode('/', array_map('rawurlencode', explode('/', $fullKey)));
-        return 'https://' . $this->cfg['bucket'] . '.' . $this->endpoint() . '/' . $encoded;
+        $prefix = trim((string) ($this->cfg['prefix'] ?? ''), '/');
+        $key = ltrim($key, '/');
+        return $prefix === '' ? $key : $prefix . '/' . $key;
     }
 
-    /**
-     * 发起签名请求
-     * @return string 响应体
-     */
-    private function request(string $method, string $fullKey, string $body = '', string $mime = ''): string
+    public function url(string $key): string
     {
-        $host = $this->cfg['bucket'] . '.' . $this->endpoint();
-        $now = time();
-        $date = gmdate('Ymd', $now);
-        $timestamp = gmdate('Ymd\THis\Z', $now);
-        $region = (string) ($this->cfg['region'] ?? 'cn-hangzhou');
-
-        // CanonicalURI：key 必须编码一次，但保留 '/'
-        $canonicalUri = '/' . implode('/', array_map('rawurlencode', explode('/', $fullKey)));
-
-        $payloadHash = hash('sha256', $body);
-
-        $headers = [
-            'host'                 => $host,
-            'x-oss-content-sha256' => $payloadHash,
-            'x-oss-date'           => $timestamp,
-        ];
-        if ($mime !== '') {
-            $headers['content-type'] = $mime;
+        $cdn = rtrim((string) ($this->cfg['cdn_domain'] ?? ''), '/');
+        $path = $this->fullKey($key);
+        if ($cdn !== '') {
+            return $cdn . '/' . $path;
         }
-
-        // CanonicalHeaders：键名下划线转连字符后小写，按字典序
-        ksort($headers);
-        $canonicalHeaders = '';
-        foreach ($headers as $k => $v) {
-            $canonicalHeaders .= $k . ':' . trim((string) $v) . "\n";
-        }
-        $signedHeaders = implode(';', array_keys($headers));
-
-        $canonicalRequest = implode("\n", [
-            $method,
-            $canonicalUri,
-            '',              // CanonicalQueryString（本实现无 query 参数）
-            $canonicalHeaders,
-            $signedHeaders,
-            $payloadHash,
-        ]);
-
-        $scope = "{$date}/{$region}/oss/aliyun_v4_request";
-        $stringToSign = implode("\n", [
-            'OSS4-HMAC-SHA256',
-            $timestamp,
-            $scope,
-            hash('sha256', $canonicalRequest),
-        ]);
-
-        $signingKey = $this->signingKey((string) $this->cfg['access_key_secret'], $date, $region);
-        $signature = hash_hmac('sha256', $stringToSign, $signingKey);
-
-        // 注意：Authorization 里 Credential 与 Signature 用逗号分隔，且格式固定
-        $authorization = "OSS4-HMAC-SHA256 Credential={$this->cfg['access_key_id']}/{$scope},Signature={$signature}";
-
-        $reqHeaders = [
-            'Host'                 => $host,
-            'x-oss-content-sha256' => $payloadHash,
-            'x-oss-date'           => $timestamp,
-            'Authorization'        => $authorization,
-        ];
-        if ($mime !== '') {
-            $reqHeaders['Content-Type'] = $mime;
-        }
-
-        $resp = HttpFactory::client()->request($method, $this->objectUrl($fullKey), [
-            'timeout' => 30,
-            'headers' => $reqHeaders,
-            'body'    => $body,
-        ]);
-
-        $status = $resp->getStatusCode();
-        $text = (string) $resp->getBody();
-        if ($status >= 300) {
-            throw new RuntimeException("OSS {$method} 失败 http={$status} " . mb_substr($text, 0, 300));
-        }
-        return $text;
+        return 'https://' . $this->cfg['bucket'] . '.' . $this->endpoint() . '/' . $this->encodePath($path);
     }
 
-    private function signingKey(string $secret, string $date, string $region): string
+    /** 路径逐段编码（保留 '/'），用于拼公网 URL */
+    private function encodePath(string $path): string
     {
-        $k = hash_hmac('sha256', $date, 'aliyun_v4' . $secret, true);
-        $k = hash_hmac('sha256', $region, $k, true);
-        $k = hash_hmac('sha256', 'oss', $k, true);
-        return hash_hmac('sha256', 'aliyun_v4_request', $k, true);
+        return implode('/', array_map('rawurlencode', explode('/', $path)));
+    }
+
+    /** 把 OSS 的异常信息翻成可操作的中文提示 */
+    private function explain(OssException $e): string
+    {
+        $msg = $e->getMessage();
+        $code = (string) $e->getErrorCode();
+        $hint = match ($code) {
+            'AccessDenied' => '请检查：1) AccessKey 是否属于该账号 2) RAM 子账号是否授权 oss:PutObject '
+                . '3) Bucket 与 Endpoint 是否匹配 4) Bucket 是否开启了公共读',
+            'InvalidAccessKeyId' => 'AccessKey ID 不存在或已禁用',
+            'SignatureDoesNotMatch' => 'AccessKey Secret 错误',
+            'NoSuchBucket' => 'Bucket 不存在，或 Endpoint 的 region 与 Bucket 不一致',
+            default => $code !== '' ? "错误码 {$code}" : '',
+        };
+        return $hint !== '' ? "{$hint} | {$msg}" : $msg;
     }
 }
