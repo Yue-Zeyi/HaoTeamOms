@@ -4,7 +4,6 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
-use app\service\AuditLog;
 use app\service\Rbac;
 use app\service\SettingService;
 use app\service\system\AppInfo;
@@ -25,25 +24,18 @@ use think\Request;
 class System extends BaseController
 {
     /** 打码占位符 */
-    private const MASK = '••••••';
 
     /**
      * GET /admin/system/info
      *
-     * @param bool reveal 是否显示敏感信息（前端点「显示详情」时传 1）
+     * 服务器内部信息（数据库名 / 路径 / 内核 / 主机名）全部直接返回：
+     * 本页已由 system.info（高危权限）把关，默认只给超管，
+     * 再在此处打码会让运营排查问题时反复点展开，得不偿失。
      */
     public function info(Request $request)
     {
         if ($deny = Rbac::guard($request, 'system.info')) {
             return $deny;
-        }
-
-        $reveal = (bool) $request->get('reveal', false);
-        if ($reveal) {
-            // 展开敏感信息要留痕：谁在什么时候看了服务器详情
-            AuditLog::write($request, 'system.info.reveal', '查看系统敏感信息', [
-                'ip' => $request->ip(),
-            ], ['category' => 'system', 'level' => 2]);
         }
 
         // ---- 版本 ----
@@ -60,20 +52,18 @@ class System extends BaseController
         // ---- 服务器资源 ----
         $os = ServerInfo::os();
         $server = [
-            'osFamily' => $os['family'],
-            'osName'   => $os['name'],
-            // 内核版本 / 主机名属于敏感项
-            'osRelease' => $reveal ? $os['release'] : self::MASK,
+            'osFamily'  => $os['family'],
+            'osName'    => $os['name'],
+            'osRelease' => $os['release'],
             'osMachine' => $os['machine'],
-            'hostname'  => $reveal ? $os['hostname'] : self::MASK,
+            'hostname'  => $os['hostname'],
             'cpuCores'  => ServerInfo::cpuCores(),
             'memory'    => self::fmtUsage(ServerInfo::memory()),
             'disk'      => self::fmtUsage(ServerInfo::disk(root_path())),
             'load'      => ServerInfo::load(),
             'uptime'    => ServerInfo::duration((int) (ServerInfo::uptime() ?? 0)),
             'phpMemory' => EnvInfo::requestMemory(),
-            // 站点绝对路径属于敏感项
-            'rootPath'  => $reveal ? root_path() : self::MASK,
+            'rootPath'  => root_path(),
         ];
 
         // ---- 环境版本 ----
@@ -84,27 +74,24 @@ class System extends BaseController
             'webServer' => EnvInfo::webServer(),
             'extensions' => EnvInfo::extensions(),
             'database'  => [
-                'version' => $db['version'],
-                // 库名属于敏感项
-                'name'    => $reveal ? $db['name'] : self::MASK,
-                'tables'  => $db['tables'],
-                'size'    => $db['size'],
+                'version'  => $db['version'],
+                'name'     => $db['name'],
+                'tables'   => $db['tables'],
+                'size'     => $db['size'],
                 'sizeText' => $db['sizeText'],
-                'charset' => $db['charset'],
+                'charset'  => $db['charset'],
             ],
         ];
 
-        // ---- 应用数据 ----
+        // ---- 应用数据（渠道适配器不再展示） ----
         $app = [
-            'tables'   => AppInfo::tables(),
-            'channels' => AppInfo::channels(),
+            'tables' => AppInfo::tables(),
         ];
 
         // ---- 定时任务 ----
         $cron = CronHealth::check();
 
         return json_ok([
-            'reveal'  => $reveal,
             'version' => $version,
             'server'  => $server,
             'env'     => $env,

@@ -1,7 +1,7 @@
 import { App } from 'vue';
 import { use } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { BarChart, LineChart, PieChart, RadarChart } from 'echarts/charts';
+import { BarChart, GaugeChart, LineChart, PieChart, RadarChart } from 'echarts/charts';
 import {
   GridComponent,
   TooltipComponent,
@@ -22,6 +22,8 @@ use([
   LineChart,
   PieChart,
   RadarChart,
+  // 仪表盘：关于系统的内存/磁盘使用率环形图
+  GaugeChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,

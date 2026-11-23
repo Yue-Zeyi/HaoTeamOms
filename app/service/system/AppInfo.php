@@ -117,40 +117,6 @@ final class AppInfo
         return $out;
     }
 
-    /** 渠道适配器分布：code → [名称, 账户数, 启用数] */
-    public static function channels(): array
-    {
-        try {
-            $rows = Db::name('channels')
-                ->field('code, COUNT(*) AS total, SUM(CASE WHEN status=1 THEN 1 ELSE 0 END) AS active')
-                ->group('code')
-                ->select()->toArray();
-        } catch (\Throwable) {
-            return [];
-        }
-
-        $labels = [
-            'kaye'       => '卡业联盟',
-            'guangmeng'  => '广梦云',
-            'haoyi'      => '号易',
-            'gantanhao'  => '敢探号',
-            'haoka172'   => '172 号卡',
-            'jituan'     => '极团',
-        ];
-
-        $out = [];
-        foreach ($rows as $r) {
-            $code = (string) $r['code'];
-            $out[] = [
-                'code'   => $code,
-                'label'  => $labels[$code] ?? $code,
-                'total'  => (int) $r['total'],
-                'active' => (int) $r['active'],
-            ];
-        }
-        return $out;
-    }
-
     /** 存储驱动 */
     public static function storageDriver(): array
     {
