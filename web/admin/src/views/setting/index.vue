@@ -741,7 +741,7 @@
               </section>
 
               <!-- ============ 图片清理 ============ -->
-              <section class="setting-section mt16">
+              <section class="setting-section">
                 <header class="section-head">
                   <h3 class="section-title">图片清理</h3>
                   <p class="section-desc">
@@ -804,7 +804,7 @@
               </section>
 
               <!-- ============ 定时任务 ============ -->
-              <section class="setting-section mt16">
+              <section class="setting-section">
                 <header class="section-head">
                   <h3 class="section-title">定时任务</h3>
                   <p class="section-desc">
@@ -852,7 +852,7 @@
               </section>
 
               <!-- ============ 预览结果 ============ -->
-              <section v-if="previewData" class="setting-section mt16">
+              <section v-if="previewData" class="setting-section">
                 <header class="section-head">
                   <h3 class="section-title">预览结果</h3>
                   <p class="section-desc">按当前启用的策略预估，实际删除量以执行时为准</p>
@@ -894,7 +894,7 @@
               </section>
 
               <!-- ============ 清理记录 ============ -->
-              <section class="setting-section mt16">
+              <section class="setting-section">
                 <header class="section-head">
                   <h3 class="section-title">清理记录</h3>
                   <p class="section-desc">每次执行（手动或定时）都记录，含策略快照与各类型明细</p>
@@ -1505,13 +1505,19 @@
 
 <style scoped lang="less">
   .setting-tabs {
+    // Tab 栏与内容之间留出呼吸空间，4px 会让首个区块贴着标签栏
     :deep(.arco-tabs-content) {
-      padding-top: 4px;
+      padding-top: 20px;
     }
 
     // 内容区去掉默认内边距，交给 pane-wrap 控制
     :deep(.arco-tabs-content-item) {
       padding: 0;
+    }
+
+    // 标签 → 控件：Arco 纵向表单默认贴得很近
+    :deep(.arco-form-item-label-col) {
+      padding-bottom: 6px;
     }
   }
 
@@ -1520,27 +1526,58 @@
     width: 100%;
   }
 
-  // ===== 设置区块（每个功能分组一张浅灰卡片）=====
+  /**
+   * 设置区块：浅灰底分组（无边框）
+   *
+   * 历史教训：
+   *   1. 边框卡片 + 外层 a-card → 同色白底叠两层线，显得脏
+   *   2. 完全去边框去底色 → 1600px 宽区域白茫茫一片，分组感全无
+   *
+   * 最终方案：浅灰底（fill-2）+ 圆角，不用任何 border。
+   * 底色自带边界，圆角柔化，视觉分组明确且不与外层卡片边框打架。
+   * fill-1 太浅（#f7f8fa）在白底上几乎看不出，必须用 fill-2（#f2f3f5）。
+   *
+   * 间距基准：
+   *   区块之间   20px
+   *   区块内边距  20px 24px
+   *   区块标题   下 18px
+   *   字段之间   24px
+   */
   .setting-section {
-    padding: 20px 24px 4px;
-    margin-bottom: 16px;
-    background: var(--color-bg-2);
-    border: 1px solid var(--color-border-1);
+    padding: 20px 24px;
+    margin-bottom: 20px;
+    background: var(--color-fill-2);
     border-radius: 8px;
 
     &:last-child {
       margin-bottom: 0;
     }
 
-    :deep(.arco-form-item:last-child) {
-      margin-bottom: 20px;
+    // 字段间距：Arco 默认 0（被全局规则清掉了），必须显式声明。
+    // 24px 是因为 a-form-item 高度不一（有的带 extra 提示、有的是 textarea），
+    // 20px 时上下两行看起来会「粘」在一起。
+    :deep(.arco-form-item) {
+      margin-bottom: 24px;
+    }
+
+    // 只清「区块里最后一个」的底边距，避免末尾多出一截空白。
+    // 注意不能用裸 .arco-form-item:last-child：栅格里的 a-col 会让每个
+    // form-item 都成为父容器的 last-child，从而把全部间距都清成 0。
+    :deep(> .arco-form > .arco-form-item:last-child),
+    :deep(> .arco-form > .arco-row:last-child .arco-col:last-child .arco-form-item) {
+      margin-bottom: 0;
+    }
+
+    // 浅灰底区块内的输入框改白底（与区块底色区分）
+    :deep(.arco-input-wrapper),
+    :deep(.arco-textarea-wrapper),
+    :deep(.arco-select-view) {
+      background-color: var(--color-bg-2);
     }
   }
 
   .section-head {
-    padding-bottom: 12px;
-    margin-bottom: 16px;
-    border-bottom: 1px solid var(--color-border-1);
+    margin-bottom: 18px;
   }
 
   .section-title {
@@ -1552,18 +1589,25 @@
   }
 
   .section-desc {
-    margin: 2px 0 0;
+    margin: 4px 0 0;
     color: var(--color-text-3);
     font-size: 12px;
     line-height: 18px;
   }
 
-  // 图片上传区横排
+  // 字段下方的提示文字（a-form-item extra）：贴近控件、不额外撑高行
+  .setting-section :deep(.arco-form-item-extra) {
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  // 图片上传区横排（区块本身已有 20px 内边距，这里不再额外加）
   .upload-row {
     display: flex;
     align-items: flex-start;
     gap: 32px;
-    padding: 16px 0 8px;
   }
 
   .upload-item {
@@ -1586,16 +1630,6 @@
 
   .pane-form {
     width: 100%;
-  }
-
-  .pane-tip {
-    padding: 10px 14px;
-    margin-bottom: 16px;
-    color: var(--color-text-2);
-    font-size: 13px;
-    line-height: 1.7;
-    background: var(--color-fill-1);
-    border-radius: 6px;
   }
 
   .inline-hint {
@@ -1654,7 +1688,7 @@
     width: 96px;
     height: 96px;
     overflow: hidden;
-    background: var(--color-fill-1);
+    background: var(--color-bg-2);
     border: 1px dashed var(--color-border-2);
     border-radius: 6px;
 
@@ -1674,14 +1708,12 @@
     font-size: 12px;
   }
 
-
-
-
-
+  // ===== 支付方式 → 网关 =====
 
   // ===== 支付方式 → 网关 =====
+  // 区块本身已有内边距，这里不再额外加（否则底部多出一截空白）
   .gateway-list {
-    padding: 4px 0 16px;
+    padding: 0;
   }
 
   .gateway-row {
@@ -1690,7 +1722,7 @@
     align-items: center;
     gap: 12px 16px;
     padding: 14px 0;
-    border-bottom: 1px dashed var(--color-border-1);
+    border-bottom: 1px solid var(--color-border-2);
 
     &:last-child {
       border-bottom: none;
@@ -1730,25 +1762,40 @@
     opacity: 0.55;
   }
 
+  // pay-block 是白底卡片，提示用浅灰底区分
   .pay-tip {
     padding: 8px 12px;
     margin-bottom: 12px;
-    color: var(--color-text-2);
+    color: var(--color-text-3);
     font-size: 12px;
     line-height: 1.6;
     background: var(--color-fill-1);
     border-radius: 4px;
   }
 
+  /**
+   * 支付通道分组
+   *
+   * setting-section 已是浅灰底，这里改白底形成层次（灰底里的白色卡片），
+   * 不再使用 border —— 用底色差异表达层级，避免层层画线。
+   *
+   * 注意：白底卡片里的输入框不能也是白底，否则边界完全消失（只剩光标），
+   * 这里反过来填浅灰。
+   */
   .pay-block {
-    padding: 16px;
+    padding: 16px 18px;
     margin-bottom: 12px;
     background: var(--color-bg-2);
-    border: 1px solid var(--color-border-1);
-    border-radius: 6px;
+    border-radius: 8px;
 
     &:last-of-type {
-      margin-bottom: 16px;
+      margin-bottom: 0;
+    }
+
+    :deep(.arco-input-wrapper),
+    :deep(.arco-textarea-wrapper),
+    :deep(.arco-select-view) {
+      background-color: var(--color-fill-1);
     }
   }
 
@@ -1777,29 +1824,28 @@
     code {
       padding: 2px 6px;
       color: rgb(var(--arcoblue-6));
-      background: var(--color-bg-2);
+      background: var(--color-fill-1);
       border-radius: 3px;
     }
   }
 
+  // 底部提交行：与内容之间只留一条 hairline
   .setting-footer {
     display: flex;
     justify-content: flex-end;
-    padding-top: 16px;
-    margin-top: 8px;
-    border-top: 1px solid var(--color-border-1);
+    padding-top: 18px;
+    margin-top: 24px;
+    border-top: 1px solid var(--color-border-2);
   }
 
   // ===== 数据清理 Tab =====
+  // 顶部操作条：无边框，靠留白与下方区块分开
   .cl-toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 16px;
-    padding: 12px 16px;
-    background: var(--color-bg-2);
-    border: 1px solid var(--color-border-1);
-    border-radius: 8px;
+    padding-bottom: 20px;
+    margin-bottom: 4px;
   }
 
   /**
@@ -1808,11 +1854,13 @@
    * 为什么不用 a-table：这里的每一行是"配置项"而不是数据记录，
    * 需要在单元格里放输入框/开关，a-table 的单元格 padding 与内容宽度
    * 会让输入框参差不齐。用 CSS Grid 固定列宽，左对齐更整齐。
+   *
+   * 区块底色是浅灰，表格用白底 + 圆角立起来，不再画外框线。
    */
   .cl-table {
-    border: 1px solid var(--color-border-1);
-    border-radius: 8px;
     overflow: hidden;
+    background: var(--color-bg-2);
+    border-radius: 6px;
   }
 
   /**
@@ -1821,21 +1869,23 @@
    * 名称列表头与内容都是「左对齐的说明型文本」，让它吃掉多余宽度不会产生断裂感
    * （1919 屏：名称列约 1100px，控件列贴着右侧整齐排布）。
    * 唯一注意：控件本身不拉伸（days-input 固定 88px），所以宽列里内容仍在左边。
+   *
+   * 行内边距 10px：单元格是「名称 + 说明」双行，8px 会让两行贴住上下分隔线。
    */
   .cl-tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 132px 72px 132px 84px;
     align-items: center;
-    min-height: 52px;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--color-border-1);
+    min-height: 56px;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--color-border-2);
 
     &:last-child { border-bottom: none; }
     &:not(.cl-th):hover { background: var(--color-fill-1); }
   }
 
   .cl-th {
-    min-height: 38px;
+    min-height: 40px;
     padding: 0 16px;
     color: var(--color-text-3);
     font-size: 12px;
@@ -1957,22 +2007,21 @@
     }
   }
 
-  // 命令块
+  // 命令块：区块是灰底，每行用白底卡片
   .cmd-list {
-    margin-top: 16px;
-    border: 1px solid var(--color-border-1);
-    border-radius: 8px;
-    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 14px;
   }
 
   .cmd-item {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 14px;
-    border-bottom: 1px solid var(--color-border-1);
-
-    &:last-child { border-bottom: none; }
+    padding: 8px 12px;
+    background: var(--color-bg-2);
+    border-radius: 6px;
   }
 
   .cmd-tag {
@@ -2007,7 +2056,7 @@
     flex-direction: column;
     gap: 4px;
     padding: 14px 16px;
-    background: var(--color-fill-1);
+    background: var(--color-bg-2);
     border-radius: 8px;
   }
 
