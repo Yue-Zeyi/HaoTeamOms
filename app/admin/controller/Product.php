@@ -79,6 +79,85 @@ class Product extends BaseController
             $query->where('upstream_status', (int) $upStatus);
         }
 
+        // ---- 以下为「产品管理」筛选完善新增 ----
+
+        // 下单验证方式：0无 1短信 2三要素 3两者都要
+        $verifyMode = (string) $request->get('verifyMode', '');
+        if ($verifyMode !== '') {
+            $query->where('verify_mode', (int) $verifyMode);
+        }
+
+        // 第四照：1需要 0不需要
+        $needPhoto4 = (string) $request->get('needPhoto4', '');
+        if ($needPhoto4 !== '') {
+            $query->where('need_photo4', (int) $needPhoto4);
+        }
+
+        // 归属地（模糊）
+        $location = trim((string) $request->get('location', ''));
+        if ($location !== '') {
+            $query->whereLike('location_desc', "%{$location}%");
+        }
+
+        // 可发省份
+        // 语义：全国可发（service_regions 为 NULL 或空对象）也算命中，
+        // 因为运营问的是「这个省能卖哪些产品」，全国可发的当然能卖。
+        // JSON_CONTAINS_PATH 用于判断是否明确包含该省。
+        $province = trim((string) $request->get('province', ''));
+        if ($province !== '') {
+            $query->where(function ($q) use ($province) {
+                $q->whereNull('service_regions')
+                  ->whereOr('service_regions', '')
+                  ->whereOr('service_regions', '[]')
+                  ->whereOr('service_regions', '{}')
+                  ->whereOrRaw('JSON_LENGTH(service_regions) = 0')
+                  ->whereOrRaw(
+                      'JSON_CONTAINS_PATH(service_regions, "one", ?)',
+                      ['$."' . str_replace('"', '', $province) . '"']
+                  );
+            });
+        }
+
+        // 客户年龄：产品能覆盖该年龄即可（区间重叠判定，不是简单的 >= / <=）
+        $age = (string) $request->get('age', '');
+        if ($age !== '') {
+            $a = (int) $age;
+            // age_min 为空视为不限下限，age_max 为空视为不限上限
+            $query->where(function ($q) use ($a) {
+                $q->whereNull('age_min')->whereOr('age_min', '<=', $a);
+            })->where(function ($q) use ($a) {
+                $q->whereNull('age_max')->whereOr('age_max', '>=', $a);
+            });
+        }
+
+        // 销售价区间（0=免费申领）
+        $priceMin = (string) $request->get('priceMin', '');
+        $priceMax = (string) $request->get('priceMax', '');
+        if ($priceMin !== '') {
+            $query->where('sale_price', '>=', (float) $priceMin);
+        }
+        if ($priceMax !== '') {
+            $query->where('sale_price', '<=', (float) $priceMax);
+        }
+
+        // 创建时间区间
+        $createdStart = trim((string) $request->get('createdStart', ''));
+        $createdEnd = trim((string) $request->get('createdEnd', ''));
+        if ($createdStart !== '') {
+            $query->where('created_at', '>=', $createdStart . ' 00:00:00');
+        }
+        if ($createdEnd !== '') {
+            $query->where('created_at', '<=', $createdEnd . ' 23:59:59');
+        }
+
+        // 定时下架：1已设置 / 0未设置
+        $hasTakeDown = (string) $request->get('hasTakeDown', '');
+        if ($hasTakeDown === '1') {
+            $query->whereNotNull('take_down_time');
+        } elseif ($hasTakeDown === '0') {
+            $query->whereNull('take_down_time');
+        }
+
         $page    = max(1, (int) $request->get('page', 1));
         $pageSize = min(50, max(1, (int) $request->get('pageSize', 15)));
 

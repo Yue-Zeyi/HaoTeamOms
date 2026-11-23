@@ -531,6 +531,20 @@
       .map((c) => ({ label: `${c.name}（${c.adapter_name || c.code}）`, value: c.id }))
   );
 
+  /**
+   * 筛选用的渠道列表：**包含已停用账户**
+   *
+   * channelOptions 只列启用中的（导入时只能选启用的），
+   * 但筛选要看全部——否则账户停用后，它名下的历史产品就筛不出来了。
+   * 停用的加「已停用」后缀以示区分。
+   */
+  const channelFilterOptions = computed(() =>
+    channels.value.map((c) => ({
+      label: `${c.name}（${c.adapter_name || c.code}）${c.status === 1 ? '' : ' · 已停用'}`,
+      value: c.id,
+    }))
+  );
+
   /** 切换渠道：清空上游编码（换了渠道编码必然不同）；清空则表示转纯本地 */
   const onChannelChange = () => {
     form.value.channel_product_code = '';
@@ -541,29 +555,60 @@
   const moneyText = (v: any) => moneyShort(v, { prefix: '' });
 
   const queryForm = reactive<Record<string, any>>({
+    // 定位类
     title: '',
     productCode: '',
     status: undefined,
+    channelId: undefined,
+    // 产品属性
     productType: undefined,
     operator: undefined,
     rebateType: undefined,
+    verifyMode: undefined,
     needPhoto: undefined,
+    needPhoto4: undefined,
+    // 办理要求
     needSelect: undefined,
-    sourceType: undefined,
-    upstreamStatus: undefined,
+    location: '',
+    province: undefined,
+    age: undefined,
+    // 价格与佣金
     feeMin: undefined,
     feeMax: undefined,
     commissionMin: undefined,
     commissionMax: undefined,
+    priceMin: undefined,
+    priceMax: undefined,
+    // 来源与时间
+    sourceType: undefined,
+    upstreamStatus: undefined,
+    createdRange: [],
+    // 状态组合
+    hasTakeDown: undefined,
   });
 
+  /** 省份下拉（用于「可发省份」筛选） */
+  const PROVINCES = [
+    '北京市', '天津市', '河北省', '山西省', '内蒙古自治区', '辽宁省', '吉林省', '黑龙江省',
+    '上海市', '江苏省', '浙江省', '安徽省', '福建省', '江西省', '山东省', '河南省',
+    '湖北省', '湖南省', '广东省', '广西壮族自治区', '海南省', '重庆市', '四川省', '贵州省',
+    '云南省', '西藏自治区', '陕西省', '甘肃省', '青海省', '宁夏回族自治区', '新疆维吾尔自治区',
+  ];
+
   const queryItems = computed(() => [
+    // ---- 定位类（primary：常驻按钮行）----
     { field: 'title', label: '产品标题', type: 'input' as const, placeholder: '产品标题', primary: true },
     { field: 'productCode', label: '上游编码', type: 'input' as const, placeholder: '上游产品编码' },
     {
       field: 'status', label: '上架状态', type: 'select' as const, primary: true,
       options: [{ label: '草稿', value: 0 }, { label: '上架', value: 1 }, { label: '下架', value: 2 }],
     },
+    {
+      field: 'channelId', label: '渠道账户', type: 'select' as const,
+      options: channelFilterOptions.value,
+    },
+
+    // ---- 产品属性 ----
     {
       field: 'productType', label: '产品类型', type: 'select' as const,
       options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }],
@@ -580,13 +625,42 @@
       options: [{ label: '月返', value: 1 }, { label: '秒返', value: 2 }],
     },
     {
+      field: 'verifyMode', label: '验证方式', type: 'select' as const,
+      options: [
+        { label: '无需验证', value: 0 }, { label: '短信验证码', value: 1 },
+        { label: '三要素核验', value: 2 }, { label: '两者都要', value: 3 },
+      ],
+    },
+    {
       field: 'needPhoto', label: '三照要求', type: 'select' as const,
       options: [{ label: '需要三照', value: 1 }, { label: '无需三照', value: 0 }],
     },
     {
+      field: 'needPhoto4', label: '第四照', type: 'select' as const,
+      options: [{ label: '需要', value: 1 }, { label: '不需要', value: 0 }],
+    },
+
+    // ---- 办理要求 ----
+    {
       field: 'needSelect', label: '选号要求', type: 'select' as const,
       options: [{ label: '需要选号', value: 1 }, { label: '无需选号', value: 0 }],
     },
+    { field: 'location', label: '归属地', type: 'input' as const, placeholder: '如 成都' },
+    {
+      field: 'province', label: '可发省份', type: 'select' as const,
+      options: PROVINCES.map((p) => ({ label: p, value: p })),
+    },
+    { field: 'age', label: '客户年龄', type: 'input' as const, placeholder: '客户年龄' },
+
+    // ---- 价格与佣金 ----
+    { field: 'feeMin', label: '月租下限', type: 'input' as const, placeholder: '月租下限' },
+    { field: 'feeMax', label: '月租上限', type: 'input' as const, placeholder: '月租上限' },
+    { field: 'commissionMin', label: '佣金下限', type: 'input' as const, placeholder: '佣金下限' },
+    { field: 'commissionMax', label: '佣金上限', type: 'input' as const, placeholder: '佣金上限' },
+    { field: 'priceMin', label: '售价下限', type: 'input' as const, placeholder: '售价下限' },
+    { field: 'priceMax', label: '售价上限', type: 'input' as const, placeholder: '售价上限' },
+
+    // ---- 来源与时间 ----
     {
       field: 'sourceType', label: '来源', type: 'select' as const,
       options: [{ label: '本地创建', value: 1 }, { label: '上游导入', value: 2 }],
@@ -595,10 +669,13 @@
       field: 'upstreamStatus', label: '上游状态', type: 'select' as const,
       options: [{ label: '上游在售', value: 1 }, { label: '上游已下架', value: 2 }],
     },
-    { field: 'feeMin', label: '月租下限', type: 'input' as const, placeholder: '月租下限' },
-    { field: 'feeMax', label: '月租上限', type: 'input' as const, placeholder: '月租上限' },
-    { field: 'commissionMin', label: '佣金下限', type: 'input' as const, placeholder: '佣金下限' },
-    { field: 'commissionMax', label: '佣金上限', type: 'input' as const, placeholder: '佣金上限' },
+    { field: 'createdRange', label: '创建时间', type: 'range' as const },
+
+    // ---- 状态组合 ----
+    {
+      field: 'hasTakeDown', label: '定时下架', type: 'select' as const,
+      options: [{ label: '已设置', value: '1' }, { label: '未设置', value: '0' }],
+    },
   ]);
   const pagination = reactive({
     total: 0, current: 1, pageSize: 15,
@@ -655,6 +732,11 @@
   const load = async () => {
     loading.value = true;
     try {
+      // 创建时间区间：[start, end]
+      const created = Array.isArray(queryForm.createdRange) && queryForm.createdRange.length === 2
+        ? queryForm.createdRange
+        : ['', ''];
+
       const res = await getProductList({
         page: pagination.current,
         pageSize: pagination.pageSize,
@@ -672,6 +754,18 @@
         feeMax: queryForm.feeMax || undefined,
         commissionMin: queryForm.commissionMin || undefined,
         commissionMax: queryForm.commissionMax || undefined,
+        // ---- 本轮新增 ----
+        channel_id: queryForm.channelId ?? undefined,
+        verifyMode: queryForm.verifyMode,
+        needPhoto4: queryForm.needPhoto4,
+        location: queryForm.location || undefined,
+        province: queryForm.province || undefined,
+        age: queryForm.age || undefined,
+        priceMin: queryForm.priceMin || undefined,
+        priceMax: queryForm.priceMax || undefined,
+        createdStart: created[0] || undefined,
+        createdEnd: created[1] || undefined,
+        hasTakeDown: queryForm.hasTakeDown ?? undefined,
       });
       list.value = res.data.list ?? [];
       pagination.total = res.data.total ?? 0;
@@ -691,10 +785,14 @@
   };
   const resetQuery = () => {
     Object.assign(queryForm, {
-      title: '', productCode: '', status: undefined, productType: undefined, operator: undefined,
-      rebateType: undefined, needPhoto: undefined, needSelect: undefined,
-      sourceType: undefined, upstreamStatus: undefined,
+      title: '', productCode: '', status: undefined, channelId: undefined,
+      productType: undefined, operator: undefined, rebateType: undefined,
+      verifyMode: undefined, needPhoto: undefined, needPhoto4: undefined,
+      needSelect: undefined, location: '', province: undefined, age: undefined,
       feeMin: undefined, feeMax: undefined, commissionMin: undefined, commissionMax: undefined,
+      priceMin: undefined, priceMax: undefined,
+      sourceType: undefined, upstreamStatus: undefined, createdRange: [],
+      hasTakeDown: undefined,
     });
     pagination.current = 1;
     load();
