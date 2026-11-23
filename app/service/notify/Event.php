@@ -120,13 +120,26 @@ final class Event
     }
 
     /** 默认订阅：事件 => {enabled, channels, level} */
+    /**
+     * 默认订阅
+     *
+     * 站内信默认**只推新订单**：铃铛是「来单了」的即时提醒，
+     * 其余事件（发货/激活/异常/产品/渠道）默认不进站内信，避免未读数一直涨。
+     * 需要的话用户可在自己的通知设置里单独勾上。
+     *
+     * 所以 enabled 与 channels 是两件事：
+     *   enabled  事件是否参与投递
+     *   channels 投递到哪些通道（空数组 = 事件开着但没选通道，等于不发）
+     */
     public static function defaults(): array
     {
         $out = [];
         foreach (self::CATALOG as $code => $meta) {
+            // 只有新订单默认进站内信
+            $siteDefault = $code === 'order.created';
             $out[$code] = [
                 'enabled'  => $meta['defaultOn'],
-                'channels' => $meta['defaultOn'] ? ['site'] : [],
+                'channels' => $siteDefault ? ['site'] : [],
                 'level'    => $meta['level'],
             ];
         }

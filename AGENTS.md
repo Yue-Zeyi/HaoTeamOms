@@ -1349,11 +1349,56 @@ app/service/risk/
    ↓                    Webhook 目标（shared 标记决定普通用户能否用）+ 邮件 SMTP
 全局默认订阅（超管）     settings.notify_config.defaults
    ↓                    新用户继承这套
-个人订阅（用户自助）     admins.notify_config
+个人订阅（用户自助）     admins.notify_config + admins.notify_email
                         use_default=true 时完全继承全局；否则按事件覆盖
 ```
 
 `Subscription::forUser()` 做合并，并**过滤掉该用户无权使用的通道**（`shared=false` 的只给超管）。
+
+### 邮件收件人是「每个人自己的」
+
+**SMTP 配置只定义「怎么发」，不定义「发给谁」**：
+
+| 配置 | 存哪里 | 内容 |
+|---|---|---|
+| 发件服务器 | `settings.notify_config.channels.mail` | host / port / secure / username / password / from_name / timeout |
+| 收件人 | `admins.notify_email`（每人一列） | 该用户自己的邮箱 |
+
+为什么这么分：邮件通道如果配一个全局收件人，那「用户订阅邮件」就没有意义了——所有人都会收到同一封。
+现在每个用户在「通知设置」里填自己的邮箱，`RecipientResolver::targetsOf()` 按人解析：
+
+```php
+$mail = trim((string) ($admin['notify_email'] ?? ''));
+if ($mail === '' || !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+    continue;   // 没填邮箱就跳过邮件通道
+}
+$out[] = ['channel'=>'mail', 'target_id'=>'mail_'.$admin['id'], 'admin_id'=>$admin['id'], 'to'=>[$mail]];
+```
+
+**测试邮件发给当前登录人自己的邮箱**（`Notify::test`），不再用全局收件人。
+
+### 站内信默认只推新订单
+
+`Event::defaults()` 里只有 `order.created` 默认进站内信。
+
+铃铛是「来单了」的即时提醒，其余事件（发货/激活/异常/产品/渠道）如果都进站内信，
+未读数会一直涨、反而没人看。需要的用户可在自己的通知设置里单独勾上。
+
+### ⚠️ 空 channels 是有意义的状态
+
+```json
+"order.shipped": {"enabled": true, "channels": []}
+```
+
+意思是「事件启用，但没选任何通道 → 不发」。
+
+**早期实现写成 `$channels !== [] ? $channels : ['site']`**，导致「取消勾选所有通道」
+存不住，刷新又弹回站内信（实际踩到的 bug）。正确写法：只有配置里完全没有该事件时
+才用 `Event::defaults()` 兜底。
+
+修改订阅表这类「空值有意义」的配置时，务必区分：
+- `array_key_exists` —— 配置存在（哪怕是空数组）
+- `?? 默认值` —— 配置缺失才兜底
 
 ### ⚠️ 数据隔离（最关键的一段）
 

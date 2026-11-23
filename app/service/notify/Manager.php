@@ -95,7 +95,23 @@ final class Manager
         }
         $merged['channels']['webhook'] = $webhooks;
 
+        // 邮件配置只保留白名单字段：旧版本存过 to/shared（收件人已改为按用户配置），
+        // array_replace_recursive 会把它们带出来，必须显式裁剪
+        $mailRow = is_array($merged['channels']['mail'] ?? null) ? $merged['channels']['mail'] : [];
+        $merged['channels']['mail'] = [
+            'enabled'   => (bool) ($mailRow['enabled'] ?? false),
+            'host'      => (string) ($mailRow['host'] ?? ''),
+            'port'      => (int) ($mailRow['port'] ?? 465),
+            'secure'    => in_array(($mailRow['secure'] ?? 'ssl'), ['ssl', 'tls', 'none'], true)
+                ? (string) $mailRow['secure'] : 'ssl',
+            'username'  => (string) ($mailRow['username'] ?? ''),
+            'password'  => (string) ($mailRow['password'] ?? ''),
+            'from_name' => (string) ($mailRow['from_name'] ?? ''),
+            'timeout'   => max(5, min(60, (int) ($mailRow['timeout'] ?? 15))),
+        ];
+
         // 默认订阅：只保留目录里存在的事件，缺失的用 Event::defaults() 补
+        $eventDefaults = Event::defaults();
         $outDefaults = [];
         foreach (Event::CATALOG as $code => $meta) {
             $row = $merged['defaults'][$code] ?? [];
@@ -104,9 +120,18 @@ final class Manager
                 fn($c) => isset(self::LABELS[$c])
             )));
             $outDefaults[$code] = [
-                'enabled'  => (bool) ($row['enabled'] ?? $meta['defaultOn']),
-                'channels' => $channels !== [] ? $channels : ($meta['defaultOn'] ? ['site'] : []),
-                'level'    => max(1, min(3, (int) ($row['level'] ?? $meta['level']))),
+                'enabled' => (bool) ($row['enabled'] ?? $meta['defaultOn']),
+                /**
+                 * 空数组是有意义的状态：「事件启用但没有通道」= 不发。
+                 *
+                 * 早期版本这里写成 `$channels !== [] ? $channels : ['site']`，
+                 * 导致「取消勾选所有通道」存不住，刷新后又变回站内信。
+                 * 只有「配置里完全没有这个事件」时才用 Event::defaults() 兜底。
+                 */
+                'channels' => array_key_exists($code, (array) ($merged['defaults'] ?? []))
+                    ? $channels
+                    : (array) ($eventDefaults[$code]['channels'] ?? []),
+                'level' => max(1, min(3, (int) ($row['level'] ?? $meta['level']))),
             ];
         }
         $merged['defaults'] = $outDefaults;
@@ -123,6 +148,7 @@ final class Manager
             'channels' => [
                 'webhook' => [],
                 'mail'    => [
+                    // 只配「怎么发」，不配「发给谁」——收件人是每个用户自己的邮箱
                     'enabled'   => false,
                     'host'      => '',
                     'port'      => 465,
@@ -130,8 +156,6 @@ final class Manager
                     'username'  => '',
                     'password'  => '',
                     'from_name' => '',
-                    'to'        => [],
-                    'shared'    => true,
                     'timeout'   => 15,
                 ],
             ],
@@ -144,6 +168,18 @@ final class Manager
     public static function enabled(): bool
     {
         return (bool) (self::config()['enabled'] ?? false);
+    }
+
+    /**
+     * 发件人账号（也是 SMTP 登录名）
+     *
+     * 邮件通道的「发给谁」由每个用户的 admins.notify_email 决定，
+     * 这里只提供发件身份。测试邮件需要临时收件人，所以单独留 telegram 参数。
+     */
+    public static function mailFrom(): string
+    {
+        $cfg = \app\service\notify\channels\Mail::config();
+        return trim((string) ($cfg['username'] ?? ''));
     }
 
     /**
@@ -175,12 +211,5 @@ final class Manager
             }
         }
         return null;
-    }
-
-    /** 邮件收件人列表（全局配置） */
-    public static function mailRecipients(): array
-    {
-        $cfg = Mail::config();
-        return array_values(array_filter(array_map('trim', (array) ($cfg['to'] ?? []))));
     }
 }

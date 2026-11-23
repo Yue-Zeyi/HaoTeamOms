@@ -129,17 +129,12 @@ class Notify extends BaseController
         }
 
         // ---- 邮件 ----
+        // 只存「怎么发」（SMTP 凭证），不存「发给谁」——收件人是每个用户自己的 notify_email
         $mailIn = is_array($in['mail'] ?? null) ? $in['mail'] : [];
         $oldMail = $old['channels']['mail'] ?? [];
         $password = trim((string) ($mailIn['password'] ?? ''));
         if ($password === '' || str_contains($password, '***')) {
             $password = (string) ($oldMail['password'] ?? '');
-        }
-        $to = array_values(array_filter(array_map('trim', (array) ($mailIn['to'] ?? []))));
-        foreach ($to as $addr) {
-            if (!filter_var($addr, FILTER_VALIDATE_EMAIL)) {
-                return json_fail(422, "邮件收件人格式不正确：{$addr}");
-            }
         }
         $mail = [
             'enabled'   => (bool) ($mailIn['enabled'] ?? false),
@@ -150,8 +145,6 @@ class Notify extends BaseController
             'username'  => trim((string) ($mailIn['username'] ?? '')),
             'password'  => $password,
             'from_name' => mb_substr(trim((string) ($mailIn['from_name'] ?? '')), 0, 50),
-            'to'        => $to,
-            'shared'    => (bool) ($mailIn['shared'] ?? true),
             'timeout'   => max(5, min(60, (int) ($mailIn['timeout'] ?? 15))),
         ];
 
@@ -217,7 +210,13 @@ class Notify extends BaseController
             }
             $target = $w;
         } elseif ($channel === 'mail') {
-            $target = ['to' => Manager::mailRecipients()];
+            // 测试邮件发给「当前登录人自己的邮箱」，因为邮件收件人是按人配置的
+            $me = Db::name('admins')->where('id', (int) $request->adminId)->find();
+            $myMail = trim((string) ($me['notify_email'] ?? ''));
+            if ($myMail === '') {
+                return json_fail(422, '你的账号还没填通知邮箱，请先在「通知设置」里填写');
+            }
+            $target = ['to' => [$myMail]];
         }
 
         $res = $notifier->send($push, $target);
@@ -251,6 +250,7 @@ class Notify extends BaseController
 
         return json_ok([
             'use_default'       => (bool) ($personal['use_default'] ?? false),
+            'notify_email'      => (string) ($admin['notify_email'] ?? ''),
             'personal_webhooks' => Subscription::personalWebhooks($admin),
             'subscriptions'     => $personal['subscriptions'] ?? [],
             'effective'         => $effective,
@@ -267,9 +267,13 @@ class Notify extends BaseController
     /** POST /admin/notify/saveMy 保存我的通知配置 */
     public function saveMy(Request $request)
     {
-        $adminId = (int) $request->adminId;
-        $cfg = Subscription::savePersonal($adminId, $request->post());
-        return json_ok(['config' => $cfg]);
+        try {
+            $adminId = (int) $request->adminId;
+            $cfg = Subscription::savePersonal($adminId, $request->post());
+            return json_ok(['config' => $cfg]);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        }
     }
 
     /** GET /admin/notify/user?id= 超管查看/代配某用户的通知（脱敏） */
@@ -299,6 +303,7 @@ class Notify extends BaseController
 
         return json_ok([
             'use_default'       => (bool) ($personal['use_default'] ?? false),
+            'notify_email'      => (string) ($admin['notify_email'] ?? ''),
             'personal_webhooks' => $webhooks,
             'subscriptions'     => $personal['subscriptions'] ?? [],
             'effective'         => $effective,
@@ -347,7 +352,11 @@ class Notify extends BaseController
         }
         $in['personal_webhooks'] = $webhooks;
 
-        $cfg = Subscription::savePersonal($id, $in);
+        try {
+            $cfg = Subscription::savePersonal($id, $in);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        }
         return json_ok(['config' => $cfg]);
     }
 

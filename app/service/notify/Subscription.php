@@ -147,6 +147,12 @@ final class Subscription
     {
         $useDefault = (bool) ($incoming['use_default'] ?? false);
 
+        // 通知邮箱存在 admins.notify_email（单独列，不进 JSON）
+        $mail = trim((string) ($incoming['notify_email'] ?? ''));
+        if ($mail !== '' && !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+            throw new \InvalidArgumentException('通知邮箱格式不正确');
+        }
+
         $webhooks = [];
         $seen = [];
         foreach ((array) ($incoming['personal_webhooks'] ?? []) as $w) {
@@ -196,6 +202,7 @@ final class Subscription
 
         Db::name('admins')->where('id', $adminId)->update([
             'notify_config' => json_encode($cfg, JSON_UNESCAPED_UNICODE),
+            'notify_email'  => $mail === '' ? null : $mail,
         ]);
 
         return $cfg;

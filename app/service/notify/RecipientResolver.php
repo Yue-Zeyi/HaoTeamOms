@@ -88,17 +88,20 @@ final class RecipientResolver
             }
 
             if ($ch === 'mail') {
-                $to = Manager::mailRecipients();
-                if ($to === []) {
-                    continue;
+                // 邮件发给「这个收件人自己的邮箱」——不是全局固定收件人
+                $mail = trim((string) ($admin['notify_email'] ?? ''));
+                if ($mail === '' || !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+                    continue;   // 没配邮箱就跳过这个通道
                 }
-                // 共享邮件目标：同一条通知只发一封，admin_id 置 null 便于去重
+                if (!Manager::channel('mail')?->ready()) {
+                    continue;   // SMTP 未配好也跳过
+                }
                 $out[] = [
                     'channel'   => 'mail',
-                    'target_id' => 'mail_shared',
-                    'target'    => implode(',', array_map([self::class, 'maskMail'], $to)),
-                    'admin_id'  => null,
-                    'to'        => $to,
+                    'target_id' => 'mail_' . (int) $admin['id'],
+                    'target'    => self::maskMail($mail),
+                    'admin_id'  => (int) $admin['id'],
+                    'to'        => [$mail],
                 ];
                 continue;
             }

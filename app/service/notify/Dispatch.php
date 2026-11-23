@@ -230,8 +230,16 @@ final class Dispatch
         }
 
         if ($channel === 'mail') {
-            $to = Manager::mailRecipients();
-            return $to !== [] ? ['to' => $to] : null;
+            // 收件人是每个用户自己的邮箱（admins.notify_email）
+            if (empty($delivery['admin_id'])) {
+                return null;
+            }
+            $admin = Db::name('admins')->where('id', (int) $delivery['admin_id'])->find();
+            $mail = trim((string) ($admin['notify_email'] ?? ''));
+            if ($mail === '' || !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
+                return null;
+            }
+            return ['to' => [$mail]];
         }
 
         if ($channel === 'site') {

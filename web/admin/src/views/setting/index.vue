@@ -903,63 +903,67 @@
                 <header class="section-head">
                   <h3 class="section-title">邮件 SMTP</h3>
                   <p class="section-desc">
-                    QQ / 腾讯企业邮请填「授权码」而不是登录密码；465 端口配 SSL，587 端口配 TLS。
+                    只配置发件服务器。收件邮箱由每个用户在「通知设置」里填自己的，不在这里设。
                   </p>
                 </header>
 
                 <a-form :model="notifyCfg.mail" layout="vertical">
+                  <a-form-item label="启用邮件通道">
+                    <a-switch v-model="notifyCfg.mail.enabled" />
+                    <span class="inline-hint">关闭后邮件通道不参与投递，已订阅的用户会跳过</span>
+                  </a-form-item>
+
+                  <!-- 服务器连接：三列等分，端口与加密方式相邻便于对照 -->
                   <a-row :gutter="16">
-                    <a-col :xs="24" :md="6">
-                      <a-form-item label="启用邮件">
-                        <a-switch v-model="notifyCfg.mail.enabled" />
-                      </a-form-item>
-                    </a-col>
-                    <a-col :xs="24" :md="9">
+                    <a-col :xs="24" :md="12">
                       <a-form-item label="SMTP 服务器">
                         <a-input v-model="notifyCfg.mail.host" placeholder="smtp.qq.com" allow-clear />
                       </a-form-item>
                     </a-col>
-                    <a-col :xs="12" :md="4">
+                    <a-col :xs="12" :md="6">
                       <a-form-item label="端口">
                         <a-input-number v-model="notifyCfg.mail.port" :min="1" :max="65535" style="width: 100%" />
                       </a-form-item>
                     </a-col>
-                    <a-col :xs="12" :md="5">
+                    <a-col :xs="12" :md="6">
                       <a-form-item label="加密方式">
                         <a-select v-model="notifyCfg.mail.secure">
-                          <a-option value="ssl">SSL（465）</a-option>
-                          <a-option value="tls">TLS（587）</a-option>
+                          <a-option value="ssl">SSL</a-option>
+                          <a-option value="tls">TLS</a-option>
                           <a-option value="none">不加密</a-option>
                         </a-select>
                       </a-form-item>
                     </a-col>
                   </a-row>
 
+                  <!-- 发件身份：账号 + 密码 + 显示名 -->
                   <a-row :gutter="16">
-                    <a-col :xs="24" :md="8">
-                      <a-form-item label="发件账号">
+                    <a-col :xs="24" :md="10">
+                      <a-form-item label="发件邮箱（也是 SMTP 登录名）" extra="QQ / 腾讯企业邮填完整邮箱地址">
                         <a-input v-model="notifyCfg.mail.username" placeholder="noreply@example.com" allow-clear />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="8">
-                      <a-form-item label="密码 / 授权码">
+                      <a-form-item label="密码 / 授权码" extra="QQ / 腾讯企业邮用「授权码」，不是登录密码">
                         <a-input-password v-model="notifyCfg.mail.password" placeholder="留空表示不修改" allow-clear />
                       </a-form-item>
                     </a-col>
-                    <a-col :xs="24" :md="8">
-                      <a-form-item label="发件人名称">
+                    <a-col :xs="24" :md="6">
+                      <a-form-item label="发件人名称" extra="收件箱里显示的名字">
                         <a-input v-model="notifyCfg.mail.from_name" placeholder="号卡极团Mini" allow-clear />
                       </a-form-item>
                     </a-col>
                   </a-row>
 
-                  <a-form-item label="收件人（可多个，回车分隔）">
-                    <a-input-tag v-model="notifyCfg.mail.to" placeholder="ops@example.com" allow-clear />
+                  <a-form-item label="连接超时（秒）">
+                    <a-input-number v-model="notifyCfg.mail.timeout" :min="5" :max="60" style="width: 140px" />
                   </a-form-item>
 
                   <a-space>
-                    <a-button @click="testNotify('mail')">测试邮件</a-button>
-                    <span class="inline-hint">测试使用「已保存」的配置，请先保存再测试</span>
+                    <a-button @click="testNotify('mail')">发送测试邮件</a-button>
+                    <span class="inline-hint">
+                      测试会发到「你自己的通知邮箱」，使用「已保存」的配置，请先保存再测试
+                    </span>
                   </a-space>
                 </a-form>
               </section>
@@ -1535,7 +1539,7 @@
     webhooks: [] as Array<Record<string, any>>,
     mail: {
       enabled: false, host: '', port: 465, secure: 'ssl',
-      username: '', password: '', from_name: '', to: [] as string[],
+      username: '', password: '', from_name: '', timeout: 15,
     },
     defaults: {} as Record<string, any>,
   });

@@ -10,8 +10,23 @@
     <a-spin :loading="loading" style="width: 100%">
       <a-form-item label="使用系统默认订阅">
         <a-switch v-model="form.use_default" />
-        <span class="hint">开启后下面的事件订阅全部继承系统默认（个人 Webhook 不受影响）</span>
+        <span class="hint">开启后下面的事件订阅全部继承系统默认（个人 Webhook 与邮箱不受影响）</span>
       </a-form-item>
+
+      <!-- 通知邮箱 -->
+      <section class="nt-section">
+        <header class="nt-head">
+          <h4>我的通知邮箱</h4>
+          <p>邮件通道的收件人，只在你自己订阅了「邮件」通道时使用</p>
+        </header>
+        <a-input
+          v-model="form.notify_email"
+          placeholder="you@example.com"
+          allow-clear
+          :error="!!mailError"
+        />
+        <div v-if="mailError" class="nt-err">{{ mailError }}</div>
+      </section>
 
       <!-- 个人 Webhook -->
       <section class="nt-section">
@@ -111,10 +126,13 @@
 
   const form = reactive<Record<string, any>>({
     use_default: false,
+    notify_email: '',
     personal_webhooks: [] as Array<Record<string, any>>,
     subscriptions: {} as Record<string, any>,
     effective: {} as Record<string, any>,
   });
+
+  const mailError = ref('');
 
   const enabledWebhooks = computed(() =>
     (form.personal_webhooks as Array<Record<string, any>>).filter((w) => w.enabled)
@@ -167,6 +185,7 @@
       const d = r.data ?? {};
       Object.assign(meta, { events: d.events ?? [], formats: d.formats ?? [] });
       form.use_default = !!d.use_default;
+      form.notify_email = d.notify_email ?? '';
       form.personal_webhooks = d.personal_webhooks ?? [];
       form.subscriptions = d.subscriptions ?? {};
       form.effective = d.effective ?? {};
@@ -176,15 +195,28 @@
   };
 
   const save = async () => {
+    // 前端先校验邮箱格式，避免提交后才报错
+    mailError.value = '';
+    const mail = String(form.notify_email || '').trim();
+    if (mail !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) {
+      mailError.value = '邮箱格式不正确';
+      return;
+    }
+
     saving.value = true;
     try {
       await axios.post('/admin/notify/saveMy', {
         use_default: !!form.use_default,
+        notify_email: mail,
         personal_webhooks: form.personal_webhooks,
         subscriptions: form.subscriptions,
       });
       Message.success('已保存');
       emit('update:visible', false);
+    } catch (e: any) {
+      const msg = e?.msg || '保存失败';
+      if (msg.includes('邮箱')) mailError.value = msg;
+      else Message.error(msg);
     } finally {
       saving.value = false;
     }
@@ -206,6 +238,12 @@
   .hint {
     margin-left: 8px;
     color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .nt-err {
+    margin-top: 4px;
+    color: rgb(var(--red-6));
     font-size: 12px;
   }
 
