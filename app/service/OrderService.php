@@ -788,6 +788,19 @@ class OrderService
     /**
      * 临时照片转正：photos_tmp/{token} → photos/{token}，并按产品开关校验必传
      *
+     * 两种材料**完全独立**，互不依赖（这是易混淆点，务必理解正确）：
+     *
+     *   need_idcard_photos=1  需要三照  → idcard_front / idcard_back / idcard_hand
+     *   need_photo4=1         需要自定义照片 → photo4（字段名沿用历史命名，语义是「自定义照片」）
+     *
+     * 四种组合都合法：
+     *   ③ 只开三照           → 上传人像面/国徽面/手持
+     *   ① 只开自定义照片     → 只上传自定义那一张（用户下单只需传这一张）
+     *   ④ 两者都开           → 三照 + 自定义照片（业务上叫「四照」，但仍是两个独立开关）
+     *   ⓪ 都不开             → 无需上传
+     *
+     * 注意：产品历史命名里叫「第四照」，实际与三照无耦合关系。
+     *
      * @return array 键 → {file, token, size}
      */
     private static function materializePhotos(array $product, array $photoTokens): array
@@ -796,6 +809,7 @@ class OrderService
         if ((int) $product['need_idcard_photos'] === 1) {
             $required = ['idcard_front', 'idcard_back', 'idcard_hand'];
         }
+        // 自定义照片独立判断：即使没开三照，也要校验这一张
         if ((int) $product['need_photo4'] === 1) {
             $required[] = 'photo4';
         }

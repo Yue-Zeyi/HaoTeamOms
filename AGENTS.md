@@ -1664,6 +1664,58 @@ notify.admin  配置全局通道与默认订阅（高危）
 - `GET /h5/config` 除品牌项外返回 `product_count`（真实在售数），并支持 `h5_slogan`（后台「系统设置 → 基础信息 → 店铺标语」）
 
 
+### ⚠️ 办理材料：三照与自定义照片完全独立（v76）
+
+**这是最容易误解的地方，务必理解正确。**
+
+| 开关 | 字段 | 上传键 |
+|---|---|---|
+| 三照 | `need_idcard_photos=1` | `idcard_front` / `idcard_back` / `idcard_hand` |
+| 自定义照片 | `need_photo4=1` | `photo4` |
+
+**四种组合都合法，且语义独立**：
+
+| 三照 | 自定义照片 | 用户下单要传 | 列表标签 |
+|---|---|---|---|
+| 关 | 开 | **只传自定义那一张**（不是「第四张」） | 自定义照 |
+| 开 | 关 | 三照（人像/国徽/手持） | 三照 |
+| 开 | 开 | 三照 + 自定义（业务上叫「四照」） | 四照 |
+| 关 | 关 | 无需上传 | — |
+
+**历史命名坑**：字段叫 `need_photo4` / `photo4_title` / `photo4_prompt`，
+字面像「第四张照片」，实际语义是「自定义照片」。**表字段保持历史名不改**
+（避免动 4 个适配器），但所有界面文案统一为「自定义照片」。
+
+前端列表标签按组合动态显示：
+```vue
+{{ record.need_idcard_photos === 1 ? '四照' : '自定义照' }}
+```
+
+H5 下单页 `photo4_title` 为空时 fallback「证件照片」（不是「第四照」）。
+
+### 定时下架（v76 完整实现）
+
+`products.take_down_time`，由 `php think product:offline` 每分钟扫描。
+
+| 环节 | 说明 |
+|---|---|
+| 录入 | 产品编辑 → 基础信息 → 定时下架（DateTimePicker，`value-format="YYYY-MM-DD HH:mm:ss"`） |
+| 取消 | 清空即可（`fieldMap` 的 `nstr` 会转成 NULL） |
+| 执行 | 命令扫 `status=1 AND take_down_time <= now`，改 `status=2` 并**清空 take_down_time** |
+| 幂等 | 清空时间后不会重复命中；二次执行输出「无到期待下架产品」 |
+| 前端校验 | 保存时校验时间必须晚于当前，否则会被立刻下架 |
+
+**为什么执行后要清空 `take_down_time`**：下架只该发生一次。留着过去的时间会让
+「定时下架=已设置」这个筛选产生误导（实际已经执行过了）。
+
+**列表展示**只在 `p.take_down_time && p.status === 1` 时显示橙色标签——
+草稿/已下架的产品即使残留时间也不会触发，不必提示。
+
+crontab：
+```bash
+* * * * * cd /path && php think product:offline >> runtime/product_offline.log 2>&1
+```
+
 ### 号卡 / 宽带双产品形态（v64）
 
 `products.product_type`：`sim` 号卡 / `broadband` 宽带。**同一个产品表、同一套下单流程**，仅展示维度不同。

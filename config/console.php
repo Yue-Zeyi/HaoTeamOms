@@ -9,5 +9,6 @@ return [
         'data:clean' => \app\command\DataClean::class,
         'notify:dispatch' => \app\command\NotifyDispatch::class,
         'notify:report' => \app\command\NotifyReport::class,
+        'product:offline' => \app\command\ProductOffline::class,
     ],
 ];

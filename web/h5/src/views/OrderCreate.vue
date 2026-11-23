@@ -148,7 +148,7 @@
         <my-uploader
           v-if="p.need_photo4 === 1"
           v-model="photoTokens.photo4"
-          :label="p.photo4_title || '第四照'"
+          :label="p.photo4_title || '证件照片'"
         />
       </div>
       <p v-if="p.need_photo4 === 1 && p.photo4_prompt && p.photo4_prompt !== p.photo4_title" class="card-note">
@@ -591,7 +591,7 @@
       if (!t.idcard_hand) return '请上传手持身份证照片';
     }
     if (p.value?.need_photo4 === 1 && !photoTokens.value.photo4) {
-      return `请上传${p.value.photo4_title || '第四照'}`;
+      return `请上传${p.value.photo4_title || '证件照片'}`;
     }
     if (needSms.value && !smsCode.value) return '请填写短信验证码';
     if (needThree.value && !threePassed.value) return '请先完成三要素核验';

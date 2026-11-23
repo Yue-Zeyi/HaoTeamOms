@@ -85,6 +85,14 @@
               <span class="meta-label">办理材料</span>
               <span class="meta-dim">{{ materialText(p) }}</span>
             </div>
+            <!-- 定时下架：已上架且设了时间的才提示（草稿/已下架的产品即使有设定也不会触发） -->
+            <div v-if="p.take_down_time && p.status === 1" class="card-row">
+              <span class="meta-label">定时下架</span>
+              <a-tag size="small" color="orange">
+                <template #icon><icon-clock-circle /></template>
+                {{ p.take_down_time.slice(0, 16) }}
+              </a-tag>
+            </div>
             <div v-if="p.channel_note" class="card-note">
               <icon-info-circle /> {{ p.channel_note }}
             </div>
@@ -190,6 +198,32 @@
                 </a-form-item>
               </a-col>
             </a-row>
+
+            <!--
+              定时下架
+              由 product:offline 命令每分钟扫描，到期自动把 status 改为 2（下架）。
+              清空表示取消定时；时间必须在未来（保存时前端校验）。
+            -->
+            <a-form-item
+              label="定时下架"
+              field="take_down_time"
+              extra="到时间后自动下架（宝塔计划任务每分钟扫描）。留空表示不自动下架"
+            >
+              <a-space>
+                <a-date-picker
+                  v-model="form.take_down_time"
+                  show-time
+                  value-format="YYYY-MM-DD HH:mm:ss"
+                  format="YYYY-MM-DD HH:mm"
+                  placeholder="选择下架时间"
+                  style="width: 240px"
+                  @clear="form.take_down_time = ''"
+                />
+                <a-button v-if="form.take_down_time" size="small" @click="form.take_down_time = ''">
+                  取消定时
+                </a-button>
+              </a-space>
+            </a-form-item>
 
             <a-divider orientation="left">来源与上游</a-divider>
             <a-alert v-if="!channelOptions.length" class="mb16" type="warning">
@@ -325,6 +359,11 @@
             </a-form-item>
 
             <a-divider orientation="left">办理材料</a-divider>
+            <a-alert class="mb16" type="info">
+              「三照」与「自定义照片」是<strong>两个独立开关</strong>：
+              只开自定义照片时，用户下单<strong>只上传那一张</strong>；
+              两者都开才算「四照」。
+            </a-alert>
             <a-row :gutter="16">
               <a-col v-if="!isBbForm" :span="8">
                 <a-form-item label="需要选号" field="need_select_number">
@@ -337,20 +376,33 @@
                 </a-form-item>
               </a-col>
               <a-col :span="8">
-                <a-form-item label="第四照" field="need_photo4">
+                <!--
+                  自定义照片：与三照是两个独立开关
+                  只开这个 → 用户下单只传这一张（不是「第四张」的意思）
+                  两个都开 → 业务上叫「四照」，但仍是三照 + 自定义照片
+                -->
+                <a-form-item label="自定义照片" field="need_photo4">
                   <a-switch v-model="form.need_photo4" :checked-value="1" :unchecked-value="0" />
                 </a-form-item>
               </a-col>
             </a-row>
             <a-row v-if="form.need_photo4 === 1" :gutter="16">
               <a-col :span="12">
-                <a-form-item label="第四照标题" field="photo4_title">
+                <a-form-item
+                  label="自定义照片标题"
+                  field="photo4_title"
+                  extra="C 端下单页显示的上传项名称，如「公安码截图」"
+                >
                   <a-input v-model="form.photo4_title" placeholder="如 公安码截图" />
                 </a-form-item>
               </a-col>
               <a-col :span="12">
-                <a-form-item label="第四照提示" field="photo4_prompt">
-                  <a-input v-model="form.photo4_prompt" />
+                <a-form-item
+                  label="自定义照片说明"
+                  field="photo4_prompt"
+                  extra="上传项的补充提示，可不填"
+                >
+                  <a-input v-model="form.photo4_prompt" placeholder="如 请上传完整清晰的公安码截图" />
                 </a-form-item>
               </a-col>
             </a-row>
@@ -449,7 +501,10 @@
               <a-space wrap size="mini">
                 <a-tag v-if="record.need_select_number === 1" size="small">选号</a-tag>
                 <a-tag v-if="record.need_idcard_photos === 1" size="small" color="orange">三照</a-tag>
-                <a-tag v-if="record.need_photo4 === 1" size="small" color="purple">四照</a-tag>
+                <!-- 两者都开才是「四照」，只开自定义照片就标「自定义照」，避免误读 -->
+                <a-tag v-if="record.need_photo4 === 1" size="small" color="purple">
+                  {{ record.need_idcard_photos === 1 ? '四照' : '自定义照' }}
+                </a-tag>
               </a-space>
             </template>
           </a-table-column>
@@ -636,7 +691,7 @@
       options: [{ label: '需要三照', value: 1 }, { label: '无需三照', value: 0 }],
     },
     {
-      field: 'needPhoto4', label: '第四照', type: 'select' as const,
+      field: 'needPhoto4', label: '自定义照片', type: 'select' as const,
       options: [{ label: '需要', value: 1 }, { label: '不需要', value: 0 }],
     },
 
@@ -724,7 +779,7 @@
     const parts: string[] = [];
     if (Number(p.need_select_number) === 1) parts.push('选号');
     if (Number(p.need_idcard_photos) === 1) parts.push('三照');
-    if (Number(p.need_photo4) === 1) parts.push('第四照');
+    if (Number(p.need_photo4) === 1) parts.push('自定义照');
     if (Number(p.need_sms_code) === 1) parts.push('短信码');
     return parts.length ? parts.join(' / ') : '无';
   };
@@ -810,6 +865,7 @@
     service_regions: null as Record<string, string[]> | null,
     activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '',
     status: 0,
+    take_down_time: '',
   });
 
   const openEdit = async (row?: ProductRow) => {
@@ -831,6 +887,14 @@
   };
 
   const submit = async () => {
+    // 定时下架必须在未来，否则一保存就会被 product:offline 立刻下架
+    const td = String(form.value.take_down_time || '').trim();
+    if (td !== '' && new Date(td.replace(/-/g, '/')).getTime() <= Date.now()) {
+      Message.error('定时下架时间必须晚于当前时间');
+      formTab.value = 'basic';
+      return;
+    }
+
     saving.value = true;
     try {
       await saveProduct(form.value);
