@@ -1,0 +1,203 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service\notify;
+
+use think\facade\Db;
+
+/**
+ * 订阅解析：三层配置合并
+ *
+ *   第一层 全局默认（settings.notify_config.defaults）——超管配，新用户继承
+ *   第二层 个人覆盖（admins.notify_config.subscriptions）——用户自己配
+ *
+ * 合并规则：个人配了就用个人的，没配就落到全局默认。
+ * use_default=true 时完全忽略个人 subscriptions，直接用全局默认。
+ */
+final class Subscription
+{
+    /**
+     * 取某用户对某事件的有效订阅
+     *
+     * @return array{enabled:bool, channels:string[], level:int}
+     */
+    public static function forUser(array $admin, string $event): array
+    {
+        $global = (array) (Manager::config()['defaults'][$event] ?? []);
+        $fallback = [
+            'enabled'  => (bool) ($global['enabled'] ?? false),
+            'channels' => (array) ($global['channels'] ?? []),
+            'level'    => (int) ($global['level'] ?? Event::levelOf($event)),
+        ];
+
+        $personal = self::personalConfig($admin);
+        // 用默认：完全继承全局
+        if (!empty($personal['use_default'])) {
+            return self::filterAllowed($fallback, $admin);
+        }
+
+        $sub = $personal['subscriptions'][$event] ?? null;
+        if (!is_array($sub)) {
+            return self::filterAllowed($fallback, $admin);
+        }
+
+        return self::filterAllowed([
+            'enabled'  => (bool) ($sub['enabled'] ?? $fallback['enabled']),
+            'channels' => isset($sub['channels']) && is_array($sub['channels'])
+                ? array_values(array_unique(array_map('strval', $sub['channels'])))
+                : $fallback['channels'],
+            'level'    => max(1, min(3, (int) ($sub['level'] ?? $fallback['level']))),
+        ], $admin);
+    }
+
+    /**
+     * 过滤掉该用户没权限使用的通道
+     *
+     * 关键：共享 webhook 的 shared=false 时只给超管用；
+     * 个人 webhook 只属于自己（在 personalConfig 里已隔离）。
+     */
+    private static function filterAllowed(array $sub, array $admin): array
+    {
+        $isSuper = (int) ($admin['is_super'] ?? 0) === 1;
+        $allowed = [];
+
+        foreach ($sub['channels'] as $ch) {
+            if ($ch === 'site') {
+                $allowed[] = 'site';
+                continue;
+            }
+            if ($ch === 'mail') {
+                if (Manager::channel('mail')?->ready()) {
+                    $allowed[] = 'mail';
+                }
+                continue;
+            }
+            // webhook：可能是全局共享目标 id，也可能是个人目标 id
+            $shared = Manager::webhookById($ch);
+            if ($shared !== null) {
+                if ($shared['shared'] || $isSuper) {
+                    $allowed[] = $ch;
+                }
+                continue;
+            }
+            // 个人 webhook
+            foreach (self::personalWebhooks($admin) as $pw) {
+                if ($pw['id'] === $ch && $pw['enabled']) {
+                    $allowed[] = $ch;
+                    break;
+                }
+            }
+        }
+
+        $sub['channels'] = array_values(array_unique($allowed));
+        return $sub;
+    }
+
+    /** 个人通知配置（JSON） */
+    public static function personalConfig(array $admin): array
+    {
+        $raw = $admin['notify_config'] ?? null;
+        if (is_string($raw) && $raw !== '') {
+            $decoded = json_decode($raw, true);
+            return is_array($decoded) ? $decoded : [];
+        }
+        return is_array($raw) ? $raw : [];
+    }
+
+    /** 个人 webhook 目标列表 */
+    public static function personalWebhooks(array $admin): array
+    {
+        $cfg = self::personalConfig($admin);
+        $out = [];
+        foreach ((array) ($cfg['personal_webhooks'] ?? []) as $w) {
+            if (!is_array($w)) {
+                continue;
+            }
+            $id = trim((string) ($w['id'] ?? ''));
+            if ($id === '') {
+                continue;
+            }
+            $out[] = [
+                'id'      => $id,
+                'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '我的机器人',
+                'url'     => trim((string) ($w['url'] ?? '')),
+                'format'  => isset(\app\service\notify\channels\Webhook::FORMATS[(string) ($w['format'] ?? '')])
+                    ? (string) $w['format'] : 'wecom',
+                'secret'  => (string) ($w['secret'] ?? ''),
+                'shared'  => false,
+                'enabled' => (bool) ($w['enabled'] ?? true),
+            ];
+        }
+        return $out;
+    }
+
+    /** 按 id 找个人 webhook */
+    public static function personalWebhookById(array $admin, string $id): ?array
+    {
+        foreach (self::personalWebhooks($admin) as $w) {
+            if ($w['id'] === $id) {
+                return $w;
+            }
+        }
+        return null;
+    }
+
+    /** 保存个人配置（入库前做基本清洗） */
+    public static function savePersonal(int $adminId, array $incoming): array
+    {
+        $useDefault = (bool) ($incoming['use_default'] ?? false);
+
+        $webhooks = [];
+        $seen = [];
+        foreach ((array) ($incoming['personal_webhooks'] ?? []) as $w) {
+            if (!is_array($w)) {
+                continue;
+            }
+            $url = trim((string) ($w['url'] ?? ''));
+            if (!preg_match('#^https?://#i', $url)) {
+                continue;
+            }
+            $id = trim((string) ($w['id'] ?? ''));
+            if ($id === '' || isset($seen[$id])) {
+                $id = 'pw_' . bin2hex(random_bytes(4));
+            }
+            $seen[$id] = true;
+            $webhooks[] = [
+                'id'      => $id,
+                'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '我的机器人',
+                'url'     => $url,
+                'format'  => isset(\app\service\notify\channels\Webhook::FORMATS[(string) ($w['format'] ?? '')])
+                    ? (string) $w['format'] : 'wecom',
+                'secret'  => (string) ($w['secret'] ?? ''),
+                'enabled' => (bool) ($w['enabled'] ?? true),
+            ];
+        }
+
+        $subs = [];
+        foreach ((array) ($incoming['subscriptions'] ?? []) as $event => $row) {
+            if (!Event::exists((string) $event) || !is_array($row)) {
+                continue;
+            }
+            $subs[(string) $event] = [
+                'enabled'  => (bool) ($row['enabled'] ?? false),
+                'channels' => array_values(array_unique(array_filter(
+                    array_map('strval', (array) ($row['channels'] ?? [])),
+                    fn($c) => $c !== ''
+                ))),
+                'level'    => max(1, min(3, (int) ($row['level'] ?? Event::levelOf((string) $event)))),
+            ];
+        }
+
+        $cfg = [
+            'use_default'       => $useDefault,
+            'personal_webhooks' => $webhooks,
+            'subscriptions'     => $subs,
+        ];
+
+        Db::name('admins')->where('id', $adminId)->update([
+            'notify_config' => json_encode($cfg, JSON_UNESCAPED_UNICODE),
+        ]);
+
+        return $cfg;
+    }
+}

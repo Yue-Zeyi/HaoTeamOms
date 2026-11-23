@@ -181,8 +181,148 @@
         <a-tab-pane key="channel" title="上游日志">
           <ChannelLogTable />
         </a-tab-pane>
+
+        <!-- ============ 通知日志（发给谁、是否成功）============ -->
+        <a-tab-pane key="notify" title="通知日志">
+          <QueryFilter
+            :model="ntQuery"
+            :items="ntQueryItems"
+            @search="reloadNotify"
+            @reset="resetNotifyQuery"
+          />
+          <a-divider style="margin: 4px 0 12px 0" />
+
+          <a-row style="margin-bottom: 16px">
+            <a-col :span="16">
+              <a-space :size="16">
+                <span class="hint">今日 {{ ntStats.today }} 条</span>
+                <span class="hint">成功 {{ ntStats.ok }}</span>
+                <span class="hint" :class="{ fail: ntStats.failed > 0 }">失败 {{ ntStats.failed }}</span>
+                <span class="hint">待发 {{ ntStats.pending }}</span>
+              </a-space>
+            </a-col>
+            <a-col :span="8" style="text-align: right">
+              <a-button @click="loadNotify">
+                <template #icon><icon-refresh /></template>
+                刷新
+              </a-button>
+            </a-col>
+          </a-row>
+
+          <a-table
+            :data="ntRows"
+            :loading="ntLoading"
+            :bordered="false"
+            :pagination="{ current: ntPage, pageSize: 20, total: ntTotal, showTotal: true }"
+            row-key="id"
+            size="small"
+            :scroll="{ x: 950 }"
+            @page-change="onNotifyPage"
+          >
+            <template #columns>
+              <a-table-column title="时间" :width="140">
+                <template #cell="{ record }">
+                  <div class="cell-title">{{ String(record.created_at).slice(0, 10) }}</div>
+                  <div class="cell-sub">{{ String(record.created_at).slice(11, 19) }}</div>
+                </template>
+              </a-table-column>
+              <a-table-column title="事件" :width="105">
+                <template #cell="{ record }">
+                  <a-tag :color="ntLevelColor(record.level)" size="small">{{ record.eventText }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="标题" data-index="title" :width="200" ellipsis tooltip />
+              <a-table-column title="订单号" :width="105">
+                <template #cell="{ record }">
+                  <span v-if="record.order_no" class="mono">{{ record.order_no }}</span>
+                  <span v-else class="cell-sub">-</span>
+                </template>
+              </a-table-column>
+              <a-table-column title="投递" :width="220">
+                <template #cell="{ record }">
+                  <a-space wrap :size="4">
+                    <a-tag
+                      v-for="d in record.deliveries"
+                      :key="d.id"
+                      :color="d.status === 1 ? 'green' : (d.status === 2 ? 'red' : 'gray')"
+                      size="small"
+                    >
+                      {{ ntChannelLabel(d.channel) }}<template v-if="d.channel === 'site' && d.admin_name">·{{ d.admin_name }}</template>{{ d.status === 2 && d.attempts > 1 ? ` ×${d.attempts}` : '' }}
+                    </a-tag>
+                    <span v-if="!record.deliveries?.length" class="cell-sub">无</span>
+                  </a-space>
+                </template>
+              </a-table-column>
+              <a-table-column title="状态" :width="90">
+                <template #cell="{ record }">
+                  <a-tag :color="ntDispatchColor(record.dispatch)" size="small">
+                    {{ record.dispatchText }}
+                  </a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="操作" :width="90" align="center" fixed="right">
+                <template #cell="{ record }">
+                  <a-button size="mini" class="op-btn op-gray" @click="openNotifyDetail(record)">详情</a-button>
+                </template>
+              </a-table-column>
+            </template>
+          </a-table>
+        </a-tab-pane>
       </a-tabs>
     </a-card>
+
+    <!-- 通知详情 -->
+    <a-drawer v-model:visible="ntDetailVisible" width="680px" title="通知详情" :footer="false">
+      <template v-if="ntDetail">
+        <a-descriptions :column="2" size="medium" bordered>
+          <a-descriptions-item label="事件">{{ ntDetail.eventText }}</a-descriptions-item>
+          <a-descriptions-item label="状态">
+            <a-tag :color="ntDispatchColor(ntDetail.dispatch)">{{ ntDetail.dispatchText }}</a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item label="关联订单">{{ ntDetail.order_no || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="级别">{{ ['-', '普通', '重要', '紧急'][ntDetail.level] || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="标题" :span="2">{{ ntDetail.title }}</a-descriptions-item>
+        </a-descriptions>
+
+        <a-divider orientation="left">消息内容</a-divider>
+        <pre class="json-block">{{ ntDetail.content }}</pre>
+
+        <a-divider orientation="left">投递明细</a-divider>
+        <a-table :data="ntDetail.deliveries || []" :pagination="false" size="mini" :bordered="false">
+          <template #columns>
+            <a-table-column title="通道" :width="90">
+              <template #cell="{ record }">{{ ntChannelLabel(record.channel) }}</template>
+            </a-table-column>
+            <a-table-column title="目标" data-index="target" ellipsis tooltip />
+            <a-table-column title="状态" :width="80">
+              <template #cell="{ record }">
+                <a-tag :color="record.status === 1 ? 'green' : (record.status === 2 ? 'red' : 'gray')" size="small">
+                  {{ ['待发', '成功', '失败'][record.status] || '-' }}
+                </a-tag>
+              </template>
+            </a-table-column>
+            <a-table-column title="尝试" data-index="attempts" :width="60" />
+            <a-table-column title="操作" :width="80">
+              <template #cell="{ record }">
+                <a-button
+                  v-if="record.channel !== 'site' && record.status === 2"
+                  size="mini"
+                  class="op-btn"
+                  @click="retryNotify(record.id)"
+                >
+                  重发
+                </a-button>
+              </template>
+            </a-table-column>
+          </template>
+        </a-table>
+
+        <template v-if="ntDetail.deliveries?.some((d: any) => d.error_msg)">
+          <a-divider orientation="left">错误信息</a-divider>
+          <pre class="json-block fail">{{ ntDetail.deliveries.filter((d: any) => d.error_msg).map((d: any) => `${ntChannelLabel(d.channel)}: ${d.error_msg}`).join('\n') }}</pre>
+        </template>
+      </template>
+    </a-drawer>
 
     <!-- ApiZes 调用详情 -->
     <a-drawer v-model:visible="azDetailVisible" width="720px" title="ApiZes 调用详情" :footer="false">
@@ -259,11 +399,124 @@
    */
   import { useRoute } from 'vue-router';
   const route = useRoute();
-  const tab = ref(route.name === 'ChannelLog' ? 'channel' : 'audit');
+  // 支持 ?tab=notify 直达（navbar 铃铛「查看全部」用）
+  const tabFromQuery = String(route.query.tab || '');
+  const tab = ref(
+    tabFromQuery && ['audit', 'apizes', 'channel', 'notify'].includes(tabFromQuery)
+      ? tabFromQuery
+      : (route.name === 'ChannelLog' ? 'channel' : 'audit')
+  );
   const loading = ref(false);
   const detailVisible = ref(false);
   const detail = ref<Record<string, any> | null>(null);
   const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
+
+  // ===== 通知日志 =====
+  const ntRows = ref<Array<Record<string, any>>>([]);
+  const ntTotal = ref(0);
+  const ntPage = ref(1);
+  const ntLoading = ref(false);
+  const ntStats = reactive<Record<string, any>>({ today: 0, ok: 0, failed: 0, pending: 0 });
+  const ntDetailVisible = ref(false);
+  const ntDetail = ref<Record<string, any> | null>(null);
+
+  const ntQuery = reactive<Record<string, any>>({
+    keyword: '', event: '', dispatch: undefined, dateRange: [],
+  });
+
+  const ntQueryItems = computed(() => [
+    { field: 'keyword', label: '关键词', type: 'input', placeholder: '标题/订单号' },
+    {
+      field: 'event', label: '事件', type: 'select',
+      options: [
+        { value: 'order.created', label: '新订单' },
+        { value: 'order.shipped', label: '已发货' },
+        { value: 'order.activated', label: '已激活' },
+        { value: 'order.problem', label: '订单异常' },
+        { value: 'product.offline', label: '产品下架' },
+        { value: 'system.channel_down', label: '渠道故障' },
+        { value: 'report.daily', label: '经营日报' },
+      ],
+    },
+    {
+      field: 'dispatch', label: '状态', type: 'select',
+      options: [
+        { value: 0, label: '待发' },
+        { value: 1, label: '发送中' },
+        { value: 2, label: '全部成功' },
+        { value: 3, label: '部分失败' },
+        { value: 4, label: '全部失败' },
+      ],
+    },
+    { field: 'dateRange', label: '时间', type: 'range' },
+  ]);
+
+  const ntChannelLabel = (c: string) => ({ site: '站内信', webhook: 'Webhook', mail: '邮件' }[c] || c);
+  const ntLevelColor = (lv: number) => (lv === 3 ? 'red' : lv === 2 ? 'orange' : 'gray');
+  const ntDispatchColor = (d: number) => {
+    if (d === 2) return 'green';
+    if (d === 3) return 'orange';
+    if (d === 4) return 'red';
+    if (d === 5) return 'gray';
+    return 'gray';
+  };
+
+  const loadNotify = async () => {
+    ntLoading.value = true;
+    try {
+      const params: Record<string, any> = { page: ntPage.value, pageSize: 20 };
+      if (ntQuery.keyword) params.keyword = ntQuery.keyword;
+      if (ntQuery.event) params.event = ntQuery.event;
+      if (ntQuery.dispatch !== undefined && ntQuery.dispatch !== null && ntQuery.dispatch !== '') {
+        params.dispatch = ntQuery.dispatch;
+      }
+      if (Array.isArray(ntQuery.dateRange) && ntQuery.dateRange.length === 2) {
+        params.startDate = ntQuery.dateRange[0];
+        params.endDate = ntQuery.dateRange[1];
+      }
+      const r = await axios.get<never, { code: number; data: any }>('/admin/notify/list', { params });
+      ntRows.value = r.data?.list ?? [];
+      ntTotal.value = r.data?.total ?? 0;
+      Object.assign(ntStats, r.data?.stats ?? {});
+    } finally {
+      ntLoading.value = false;
+    }
+  };
+
+  const reloadNotify = () => {
+    ntPage.value = 1;
+    loadNotify();
+  };
+
+  const resetNotifyQuery = () => {
+    Object.assign(ntQuery, { keyword: '', event: '', dispatch: undefined, dateRange: [] });
+    reloadNotify();
+  };
+
+  const onNotifyPage = (p: number) => {
+    ntPage.value = p;
+    loadNotify();
+  };
+
+  const openNotifyDetail = (row: Record<string, any>) => {
+    ntDetail.value = row;
+    ntDetailVisible.value = true;
+  };
+
+  const retryNotify = async (deliveryId: number) => {
+    try {
+      const r = await axios.post<never, { code: number; msg: string }>('/admin/notify/retry', {
+        delivery_id: deliveryId,
+      });
+      Message.success(r.msg || '已重发');
+      await loadNotify();
+      // 刷新抽屉里的数据
+      const fresh = ntRows.value.find((x) => x.id === ntDetail.value?.id);
+      if (fresh) ntDetail.value = fresh;
+    } catch (e: any) {
+      Message.error(e?.msg || '重发失败');
+    }
+  };
 
   // ===== ApiZes 日志 =====
   const azList = ref<Array<Record<string, any>>>([]);
@@ -467,9 +720,14 @@
 
   watch(tab, (v) => {
     if (v === 'apizes' && !azList.value.length) azLoad();
+    if (v === 'notify' && !ntRows.value.length) loadNotify();
   });
 
-  onMounted(load);
+  onMounted(() => {
+    load();
+    // 初始就在通知 Tab（?tab=notify）时，watch 不会触发，需手动加载
+    if (tab.value === 'notify') loadNotify();
+  });
 </script>
 
 <script lang="ts">

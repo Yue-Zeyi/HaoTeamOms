@@ -1,0 +1,534 @@
+<?php
+declare(strict_types=1);
+
+namespace app\admin\controller;
+
+use app\BaseController;
+use app\service\notify\Dispatch;
+use app\service\notify\Event;
+use app\service\notify\Manager;
+use app\service\notify\RecipientResolver;
+use app\service\notify\Subscription;
+use app\service\Rbac;
+use app\service\SettingService;
+use think\facade\Db;
+use think\Request;
+
+/**
+ * 消息通知
+ *
+ * 三组接口：
+ *   1. 全局配置（超管）：通道 + 全局默认订阅 + 报表
+ *   2. 个人配置（自助）：自己的 webhook + 事件订阅
+ *   3. 通知记录：列表 + 详情 + 重发 + 未读
+ */
+class Notify extends BaseController
+{
+    // ------------------------------------------------------------------
+    // 元数据
+    // ------------------------------------------------------------------
+
+    /** GET /admin/notify/meta 事件目录 + 通道 + 格式选项 */
+    public function meta()
+    {
+        return json_ok([
+            'events'   => Event::groups(),
+            'channels' => Manager::options(),
+            'formats'  => array_map(
+                fn($k, $v) => ['value' => $k, 'label' => $v],
+                array_keys(\app\service\notify\channels\Webhook::FORMATS),
+                array_values(\app\service\notify\channels\Webhook::FORMATS)
+            ),
+        ]);
+    }
+
+    // ------------------------------------------------------------------
+    // 全局配置
+    // ------------------------------------------------------------------
+
+    /** GET /admin/notify/config 全局配置（密钥脱敏） */
+    public function config(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.admin')) {
+            return $deny;
+        }
+
+        $cfg = Manager::config();
+
+        // webhook url 脱敏
+        foreach ($cfg['channels']['webhook'] as &$w) {
+            $w['url'] = RecipientResolver::maskUrl((string) $w['url']);
+            $w['url_set'] = true;
+        }
+        unset($w);
+
+        // 邮件密码脱敏
+        $mail = $cfg['channels']['mail'] ?? [];
+        if (!empty($mail['password'])) {
+            $mail['password'] = RecipientResolver::maskSecret((string) $mail['password']);
+            $mail['password_set'] = true;
+        }
+
+        return json_ok([
+            'enabled'  => $cfg['enabled'],
+            'webhooks' => $cfg['channels']['webhook'],
+            'mail'     => $mail,
+            'defaults' => $cfg['defaults'],
+        ]);
+    }
+
+    /** POST /admin/notify/saveConfig 保存全局配置 */
+    public function saveConfig(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.admin')) {
+            return $deny;
+        }
+
+        $in = $request->post();
+        $old = Manager::config();
+
+        // ---- webhook 目标 ----
+        $webhooks = [];
+        $seen = [];
+        foreach ((array) ($in['webhooks'] ?? []) as $w) {
+            if (!is_array($w)) {
+                continue;
+            }
+            $id = trim((string) ($w['id'] ?? ''));
+            if ($id === '' || isset($seen[$id])) {
+                $id = 'w_' . bin2hex(random_bytes(4));
+            }
+            $seen[$id] = true;
+
+            $url = trim((string) ($w['url'] ?? ''));
+            // 传掩码或空 → 保留旧值
+            if ($url === '' || str_contains($url, '***')) {
+                $oldUrl = '';
+                foreach ($old['channels']['webhook'] as $ow) {
+                    if ($ow['id'] === $id) {
+                        $oldUrl = (string) $ow['url'];
+                        break;
+                    }
+                }
+                $url = $oldUrl;
+            }
+            if ($url !== '' && !preg_match('#^https?://#i', $url)) {
+                return json_fail(422, 'Webhook 地址需以 http:// 或 https:// 开头');
+            }
+
+            $webhooks[] = [
+                'id'      => $id,
+                'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '未命名',
+                'url'     => $url,
+                'format'  => isset(\app\service\notify\channels\Webhook::FORMATS[(string) ($w['format'] ?? '')])
+                    ? (string) $w['format'] : 'wecom',
+                'secret'  => (string) ($w['secret'] ?? ''),
+                'shared'  => (bool) ($w['shared'] ?? true),
+                'enabled' => (bool) ($w['enabled'] ?? true),
+            ];
+        }
+
+        // ---- 邮件 ----
+        $mailIn = is_array($in['mail'] ?? null) ? $in['mail'] : [];
+        $oldMail = $old['channels']['mail'] ?? [];
+        $password = trim((string) ($mailIn['password'] ?? ''));
+        if ($password === '' || str_contains($password, '***')) {
+            $password = (string) ($oldMail['password'] ?? '');
+        }
+        $to = array_values(array_filter(array_map('trim', (array) ($mailIn['to'] ?? []))));
+        foreach ($to as $addr) {
+            if (!filter_var($addr, FILTER_VALIDATE_EMAIL)) {
+                return json_fail(422, "邮件收件人格式不正确：{$addr}");
+            }
+        }
+        $mail = [
+            'enabled'   => (bool) ($mailIn['enabled'] ?? false),
+            'host'      => trim((string) ($mailIn['host'] ?? '')),
+            'port'      => max(1, min(65535, (int) ($mailIn['port'] ?? 465))),
+            'secure'    => in_array(($mailIn['secure'] ?? 'ssl'), ['ssl', 'tls', 'none'], true)
+                ? (string) $mailIn['secure'] : 'ssl',
+            'username'  => trim((string) ($mailIn['username'] ?? '')),
+            'password'  => $password,
+            'from_name' => mb_substr(trim((string) ($mailIn['from_name'] ?? '')), 0, 50),
+            'to'        => $to,
+            'shared'    => (bool) ($mailIn['shared'] ?? true),
+            'timeout'   => max(5, min(60, (int) ($mailIn['timeout'] ?? 15))),
+        ];
+
+        // ---- 默认订阅 ----
+        $defaults = [];
+        foreach (Event::CATALOG as $code => $meta) {
+            $row = is_array($in['defaults'][$code] ?? null) ? $in['defaults'][$code] : [];
+            $channels = array_values(array_unique(array_filter(
+                array_map('strval', (array) ($row['channels'] ?? [])),
+                fn($c) => in_array($c, ['site', 'mail', 'webhook'], true)
+            )));
+            $defaults[$code] = [
+                'enabled'  => (bool) ($row['enabled'] ?? $meta['defaultOn']),
+                'channels' => $channels,
+                'level'    => max(1, min(3, (int) ($row['level'] ?? $meta['level']))),
+            ];
+        }
+
+        $cfg = [
+            'enabled'  => (bool) ($in['enabled'] ?? true),
+            'channels' => ['webhook' => $webhooks, 'mail' => $mail],
+            'defaults' => $defaults,
+            'reports'  => (array) ($old['reports'] ?? []),
+        ];
+
+        SettingService::set('notify_config', $cfg);
+        return json_ok();
+    }
+
+    /** POST /admin/notify/test 测试推送 body: {channel, target_id?} */
+    public function test(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.admin')) {
+            return $deny;
+        }
+
+        $channel = (string) $request->post('channel', 'webhook');
+        $targetId = (string) $request->post('target_id', '');
+
+        $push = new \app\service\notify\Push(
+            'test',
+            '测试消息',
+            "这是一条来自「系统设置 → 消息通知」的测试消息。\n"
+            . "收到说明通道配置正确，发送时间：" . date('Y-m-d H:i:s'),
+            1,
+            null,
+            []
+        );
+
+        $notifier = Manager::channel($channel);
+        if ($notifier === null) {
+            return json_fail(422, '未知通道');
+        }
+        if (!$notifier->ready()) {
+            return json_fail(422, '该通道配置不完整，请先填写并保存');
+        }
+
+        $target = [];
+        if ($channel === 'webhook') {
+            $w = Manager::webhookById($targetId);
+            if ($w === null) {
+                return json_fail(422, '未找到该 Webhook 目标，请先保存');
+            }
+            $target = $w;
+        } elseif ($channel === 'mail') {
+            $target = ['to' => Manager::mailRecipients()];
+        }
+
+        $res = $notifier->send($push, $target);
+        if (empty($res['ok'])) {
+            return json_fail(422, '发送失败：' . ($res['error'] ?: '未知原因'));
+        }
+        return json_ok(['msg' => '发送成功']);
+    }
+
+    // ------------------------------------------------------------------
+    // 个人配置
+    // ------------------------------------------------------------------
+
+    /** GET /admin/notify/my 我的通知配置 */
+    public function my(Request $request)
+    {
+        $adminId = (int) $request->adminId;
+        $admin = Db::name('admins')->where('id', $adminId)->find();
+        if (!$admin) {
+            return json_fail(401, '账号不存在');
+        }
+
+        $personal = Subscription::personalConfig($admin);
+        $global = Manager::config();
+
+        // 每个事件的有效订阅（用于前端展示「默认值是什么」）
+        $effective = [];
+        foreach (Event::CATALOG as $code => $meta) {
+            $effective[$code] = Subscription::forUser($admin, $code);
+        }
+
+        return json_ok([
+            'use_default'       => (bool) ($personal['use_default'] ?? false),
+            'personal_webhooks' => Subscription::personalWebhooks($admin),
+            'subscriptions'     => $personal['subscriptions'] ?? [],
+            'effective'         => $effective,
+            'global_defaults'   => $global['defaults'],
+            'events'            => Event::groups(),
+            'formats'           => array_map(
+                fn($k, $v) => ['value' => $k, 'label' => $v],
+                array_keys(\app\service\notify\channels\Webhook::FORMATS),
+                array_values(\app\service\notify\channels\Webhook::FORMATS)
+            ),
+        ]);
+    }
+
+    /** POST /admin/notify/saveMy 保存我的通知配置 */
+    public function saveMy(Request $request)
+    {
+        $adminId = (int) $request->adminId;
+        $cfg = Subscription::savePersonal($adminId, $request->post());
+        return json_ok(['config' => $cfg]);
+    }
+
+    /** GET /admin/notify/user?id= 超管查看/代配某用户的通知（脱敏） */
+    public function user(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.admin')) {
+            return $deny;
+        }
+        $id = (int) $request->get('id', 0);
+        $admin = Db::name('admins')->where('id', $id)->find();
+        if (!$admin) {
+            return json_fail(404, '用户不存在');
+        }
+
+        $personal = Subscription::personalConfig($admin);
+        $effective = [];
+        foreach (Event::CATALOG as $code => $meta) {
+            $effective[$code] = Subscription::forUser($admin, $code);
+        }
+
+        // url 脱敏
+        $webhooks = Subscription::personalWebhooks($admin);
+        foreach ($webhooks as &$w) {
+            $w['url'] = RecipientResolver::maskUrl((string) $w['url']);
+        }
+        unset($w);
+
+        return json_ok([
+            'use_default'       => (bool) ($personal['use_default'] ?? false),
+            'personal_webhooks' => $webhooks,
+            'subscriptions'     => $personal['subscriptions'] ?? [],
+            'effective'         => $effective,
+            'events'            => Event::groups(),
+            'formats'           => array_map(
+                fn($k, $v) => ['value' => $k, 'label' => $v],
+                array_keys(\app\service\notify\channels\Webhook::FORMATS),
+                array_values(\app\service\notify\channels\Webhook::FORMATS)
+            ),
+        ]);
+    }
+
+    /** POST /admin/notify/saveUser 超管代配某用户的通知 */
+    public function saveUser(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.admin')) {
+            return $deny;
+        }
+        $id = (int) $request->post('admin_id', 0);
+        if ($id <= 0 || !Db::name('admins')->where('id', $id)->find()) {
+            return json_fail(404, '用户不存在');
+        }
+
+        $in = $request->post();
+        // 掩码 URL 视为不修改
+        $old = Subscription::personalWebhooks(Db::name('admins')->where('id', $id)->find());
+        $webhooks = [];
+        foreach ((array) ($in['personal_webhooks'] ?? []) as $w) {
+            if (!is_array($w)) {
+                continue;
+            }
+            $url = trim((string) ($w['url'] ?? ''));
+            $wid = trim((string) ($w['id'] ?? ''));
+            if ($url === '' || str_contains($url, '***')) {
+                foreach ($old as $ow) {
+                    if ($ow['id'] === $wid) {
+                        $url = (string) $ow['url'];
+                        break;
+                    }
+                }
+            }
+            if (!preg_match('#^https?://#i', $url)) {
+                continue;
+            }
+            $webhooks[] = ['url' => $url] + $w;
+        }
+        $in['personal_webhooks'] = $webhooks;
+
+        $cfg = Subscription::savePersonal($id, $in);
+        return json_ok(['config' => $cfg]);
+    }
+
+    // ------------------------------------------------------------------
+    // 通知记录
+    // ------------------------------------------------------------------
+
+    /** GET /admin/notify/list 通知日志 */
+    public function list(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.view')) {
+            return $deny;
+        }
+
+        $page = max(1, (int) $request->get('page', 1));
+        $pageSize = max(1, min(200, (int) $request->get('pageSize', 20)));
+
+        $q = Db::name('notifications');
+
+        if (($v = trim((string) $request->get('event', ''))) !== '') {
+            $q->where('event', $v);
+        }
+        if (($v = (int) $request->get('dispatch', -1)) >= 0) {
+            $q->where('dispatch', $v);
+        }
+        if (($v = trim((string) $request->get('orderNo', ''))) !== '') {
+            $q->whereLike('order_no', "%{$v}%");
+        }
+        if (($v = trim((string) $request->get('keyword', ''))) !== '') {
+            $q->where(function ($w) use ($v) {
+                $w->whereLike('title', "%{$v}%")->whereOr('order_no', 'like', "%{$v}%");
+            });
+        }
+        $start = trim((string) $request->get('startDate', ''));
+        $end = trim((string) $request->get('endDate', ''));
+        if ($start !== '') {
+            $q->where('created_at', '>=', $start . ' 00:00:00');
+        }
+        if ($end !== '') {
+            $q->where('created_at', '<=', $end . ' 23:59:59');
+        }
+
+        $total = (clone $q)->count();
+        $rows = $q->order('id', 'desc')->page($page, $pageSize)->select()->toArray();
+
+        $dispatchTexts = [0 => '待发', 1 => '发送中', 2 => '全部成功', 3 => '部分失败', 4 => '全部失败', 5 => '已忽略'];
+        $eventLabels = [];
+        foreach (Event::CATALOG as $code => $meta) {
+            $eventLabels[$code] = $meta['label'];
+        }
+
+        foreach ($rows as &$r) {
+            $r['eventText'] = $eventLabels[$r['event']] ?? $r['event'];
+            $r['dispatchText'] = $dispatchTexts[(int) $r['dispatch']] ?? '-';
+            $r['payload'] = is_string($r['payload'] ?? null) ? (json_decode($r['payload'], true) ?: []) : ($r['payload'] ?? []);
+            $r['deliveries'] = Db::name('notification_deliveries')
+                ->where('notification_id', (int) $r['id'])
+                ->field('id,channel,target,status,attempts,http_code,error_msg,is_read,admin_id')
+                ->select()->toArray();
+
+            // 站内信补收件人姓名，前端直接展示（否则只能看到 admin id）
+            $adminIds = array_values(array_filter(array_unique(
+                array_map(fn($d) => (int) ($d['admin_id'] ?? 0), $r['deliveries'])
+            )));
+            $names = $adminIds !== []
+                ? Db::name('admins')->whereIn('id', $adminIds)->column('name', 'id')
+                : [];
+            foreach ($r['deliveries'] as &$d) {
+                $aid = (int) ($d['admin_id'] ?? 0);
+                $d['admin_name'] = $aid > 0 ? (string) ($names[$aid] ?? ('#' . $aid)) : '';
+            }
+            unset($d);
+        }
+        unset($r);
+
+        return json_ok([
+            'list'  => $rows,
+            'total' => $total,
+            'stats' => $this->buildStats(),
+        ]);
+    }
+
+    /** GET /admin/notify/stats 通知统计 */
+    public function stats(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.view')) {
+            return $deny;
+        }
+        return json_ok($this->buildStats());
+    }
+
+    /** POST /admin/notify/retry 重发 body: {delivery_id} */
+    public function retry(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'notify.admin')) {
+            return $deny;
+        }
+        $id = (int) $request->post('delivery_id', 0);
+        if ($id <= 0) {
+            return json_fail(422, '缺少 delivery_id');
+        }
+        $r = Dispatch::retryDelivery($id);
+        return $r['ok'] ? json_ok(['msg' => $r['msg']]) : json_fail(422, $r['msg']);
+    }
+
+    // ------------------------------------------------------------------
+    // 站内信（navbar 铃铛）
+    // ------------------------------------------------------------------
+
+    /** GET /admin/notify/unread 未读数 + 最近 10 条 */
+    public function unread(Request $request)
+    {
+        $adminId = (int) $request->adminId;
+
+        $base = fn() => Db::name('notification_deliveries')
+            ->where('channel', 'site')
+            ->where('admin_id', $adminId);
+
+        $count = (int) $base()->where('is_read', 0)->count();
+
+        $rows = $base()
+            ->alias('d')
+            ->join('notifications n', 'n.id = d.notification_id')
+            ->field('d.id, d.is_read, d.created_at, n.event, n.title, n.content, n.level, n.order_no, n.id AS notification_id')
+            ->order('d.id', 'desc')
+            ->limit(10)
+            ->select()->toArray();
+
+        $eventLabels = [];
+        foreach (Event::CATALOG as $code => $meta) {
+            $eventLabels[$code] = $meta['label'];
+        }
+        foreach ($rows as &$r) {
+            $r['eventText'] = $eventLabels[$r['event']] ?? $r['event'];
+        }
+        unset($r);
+
+        return json_ok(['count' => $count, 'list' => $rows]);
+    }
+
+    /** POST /admin/notify/read 标记已读 body: {ids:[]} 或 {all:true} */
+    public function read(Request $request)
+    {
+        $adminId = (int) $request->adminId;
+
+        if ((bool) $request->post('all', false)) {
+            Db::name('notification_deliveries')
+                ->where('channel', 'site')
+                ->where('admin_id', $adminId)
+                ->where('is_read', 0)
+                ->update(['is_read' => 1]);
+            return json_ok();
+        }
+
+        $ids = (array) $request->post('ids', []);
+        $ids = array_values(array_filter(array_map('intval', $ids), fn($i) => $i > 0));
+        if ($ids === []) {
+            return json_fail(422, '缺少 ids');
+        }
+        // 只能标记自己的（admin_id 条件不能省，否则可以标记别人的消息）
+        Db::name('notification_deliveries')
+            ->where('channel', 'site')
+            ->where('admin_id', $adminId)
+            ->whereIn('id', $ids)
+            ->update(['is_read' => 1]);
+
+        return json_ok();
+    }
+
+    // ------------------------------------------------------------------
+
+    /** 汇总统计 */
+    private function buildStats(): array
+    {
+        $today = date('Y-m-d 00:00:00');
+
+        return [
+            'today'   => (int) Db::name('notifications')->where('created_at', '>=', $today)->count(),
+            'ok'      => (int) Db::name('notification_deliveries')->where('status', 1)->count(),
+            'failed'  => (int) Db::name('notification_deliveries')->where('status', 2)->count(),
+            'pending' => (int) Db::name('notification_deliveries')->where('status', 0)->count(),
+        ];
+    }
+}

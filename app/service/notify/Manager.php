@@ -1,0 +1,186 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service\notify;
+
+use app\service\notify\channels\Mail;
+use app\service\notify\channels\Site;
+use app\service\notify\channels\Webhook;
+use app\service\SettingService;
+
+/**
+ * 通知通道管理器
+ *
+ * 新增通道只改两处：实现 NotifierInterface + 在 CHANNELS 登记。
+ * 前端下拉由 options() 与 configSchema() 动态渲染，无需改动。
+ */
+final class Manager
+{
+    /** 通道实例缓存 */
+    private static array $instances = [];
+
+    /** 通道清单（顺序即前端展示顺序） */
+    public const CHANNELS = [
+        'site'    => Site::class,
+        'webhook' => Webhook::class,
+        'mail'    => Mail::class,
+    ];
+
+    /** 通道 → 展示名 */
+    public const LABELS = [
+        'site'    => '站内信',
+        'webhook' => 'Webhook',
+        'mail'    => '邮件',
+    ];
+
+    /** 取通道实例 */
+    public static function channel(string $code): ?NotifierInterface
+    {
+        if (isset(self::$instances[$code])) {
+            return self::$instances[$code];
+        }
+        $class = self::CHANNELS[$code] ?? null;
+        if ($class === null) {
+            return null;
+        }
+        return self::$instances[$code] = new $class();
+    }
+
+    /** 通道下拉（前端用） */
+    public static function options(): array
+    {
+        $out = [];
+        foreach (self::LABELS as $code => $label) {
+            $ch = self::channel($code);
+            $out[] = [
+                'value' => $code,
+                'label' => $label,
+                'ready' => $ch ? $ch->ready() : false,
+            ];
+        }
+        return $out;
+    }
+
+    /** 全局通知配置 */
+    public static function config(): array
+    {
+        $cfg = SettingService::get('notify_config', []);
+        if (!is_array($cfg) || $cfg === []) {
+            $cfg = [];
+        }
+        $merged = array_replace_recursive(self::defaults(), $cfg);
+
+        // 通道列表按 id 去重，避免前端重复提交产生脏数据
+        $webhooks = [];
+        $seen = [];
+        foreach ((array) ($merged['channels']['webhook'] ?? []) as $w) {
+            if (!is_array($w)) {
+                continue;
+            }
+            $id = trim((string) ($w['id'] ?? ''));
+            if ($id === '' || isset($seen[$id])) {
+                continue;
+            }
+            $seen[$id] = true;
+            $webhooks[] = [
+                'id'      => $id,
+                'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '未命名',
+                'url'     => trim((string) ($w['url'] ?? '')),
+                'format'  => isset(Webhook::FORMATS[(string) ($w['format'] ?? '')])
+                    ? (string) $w['format'] : 'wecom',
+                'secret'  => (string) ($w['secret'] ?? ''),
+                'shared'  => (bool) ($w['shared'] ?? true),
+                'enabled' => (bool) ($w['enabled'] ?? true),
+            ];
+        }
+        $merged['channels']['webhook'] = $webhooks;
+
+        // 默认订阅：只保留目录里存在的事件，缺失的用 Event::defaults() 补
+        $outDefaults = [];
+        foreach (Event::CATALOG as $code => $meta) {
+            $row = $merged['defaults'][$code] ?? [];
+            $channels = array_values(array_unique(array_filter(
+                array_map('strval', (array) ($row['channels'] ?? [])),
+                fn($c) => isset(self::LABELS[$c])
+            )));
+            $outDefaults[$code] = [
+                'enabled'  => (bool) ($row['enabled'] ?? $meta['defaultOn']),
+                'channels' => $channels !== [] ? $channels : ($meta['defaultOn'] ? ['site'] : []),
+                'level'    => max(1, min(3, (int) ($row['level'] ?? $meta['level']))),
+            ];
+        }
+        $merged['defaults'] = $outDefaults;
+        $merged['enabled'] = (bool) ($merged['enabled'] ?? true);
+
+        return $merged;
+    }
+
+    /** 默认配置（全新安装 / 首次读取） */
+    public static function defaults(): array
+    {
+        return [
+            'enabled'  => true,
+            'channels' => [
+                'webhook' => [],
+                'mail'    => [
+                    'enabled'   => false,
+                    'host'      => '',
+                    'port'      => 465,
+                    'secure'    => 'ssl',
+                    'username'  => '',
+                    'password'  => '',
+                    'from_name' => '',
+                    'to'        => [],
+                    'shared'    => true,
+                    'timeout'   => 15,
+                ],
+            ],
+            'defaults' => Event::defaults(),
+            'reports'  => [],
+        ];
+    }
+
+    /** 全站是否启用了通知 */
+    public static function enabled(): bool
+    {
+        return (bool) (self::config()['enabled'] ?? false);
+    }
+
+    /**
+     * 取可用的 webhook 目标
+     *
+     * @param bool $sharedOnly true=只要共享通道（普通用户能用的）
+     */
+    public static function webhookTargets(bool $sharedOnly = false): array
+    {
+        $out = [];
+        foreach (self::config()['channels']['webhook'] as $w) {
+            if (!$w['enabled']) {
+                continue;
+            }
+            if ($sharedOnly && !$w['shared']) {
+                continue;
+            }
+            $out[] = $w;
+        }
+        return $out;
+    }
+
+    /** 按 id 找 webhook 目标 */
+    public static function webhookById(string $id): ?array
+    {
+        foreach (self::config()['channels']['webhook'] as $w) {
+            if ($w['id'] === $id) {
+                return $w;
+            }
+        }
+        return null;
+    }
+
+    /** 邮件收件人列表（全局配置） */
+    public static function mailRecipients(): array
+    {
+        $cfg = Mail::config();
+        return array_values(array_filter(array_map('trim', (array) ($cfg['to'] ?? []))));
+    }
+}

@@ -72,6 +72,12 @@ class AdminRbac
         'storage/orphans'       => 'setting.write',
         'cleanup/saveconfig'    => 'setting.write',
         'cleanup/run'           => 'setting.write',
+
+        // 通知
+        'notify/saveconfig'     => 'notify.admin',
+        'notify/test'           => 'notify.admin',
+        'notify/saveuser'       => 'notify.admin',
+        'notify/retry'          => 'notify.admin',
     ];
 
     public function handle(Request $request, \Closure $next): Response

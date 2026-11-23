@@ -33,6 +33,49 @@
         </a-tooltip>
       </li>
       <li>
+        <!-- 站内信铃铛：未读数角标 + 最近消息下拉 -->
+        <a-popover
+          v-model:popup-visible="notifyOpen"
+          trigger="click"
+          position="br"
+          :content-style="{ padding: 0, width: '380px' }"
+        >
+          <a-badge :count="notifyCount" :max-count="99" :dot="false" :offset="[2, 2]">
+            <a-button class="nav-btn" type="outline" shape="circle">
+              <template #icon><icon-notification /></template>
+            </a-button>
+          </a-badge>
+          <template #content>
+            <div class="nt-pop">
+              <div class="nt-pop-head">
+                <span class="nt-pop-title">通知</span>
+                <a-link v-if="notifyCount > 0" @click="markAllRead">全部已读</a-link>
+              </div>
+              <div v-if="notifyList.length === 0" class="nt-pop-empty">暂无通知</div>
+              <div v-else class="nt-pop-list">
+                <div
+                  v-for="n in notifyList"
+                  :key="n.id"
+                  class="nt-pop-item"
+                  :class="{ 'is-unread': !n.is_read }"
+                  @click="openNotifyItem(n)"
+                >
+                  <div class="nt-pop-item-title">
+                    <a-tag :color="ntLevelColor(n.level)" size="small">{{ n.eventText }}</a-tag>
+                    <span class="nt-pop-item-text">{{ n.title }}</span>
+                  </div>
+                  <div class="nt-pop-item-time">{{ n.created_at }}</div>
+                </div>
+              </div>
+              <div class="nt-pop-foot">
+                <a-link @click="goNotifyLog">查看全部</a-link>
+                <a-link @click="openNotifySetting">通知设置</a-link>
+              </div>
+            </div>
+          </template>
+        </a-popover>
+      </li>
+      <li>
         <a-tooltip :content="isFullscreen ? '退出全屏' : '进入全屏'">
           <a-button class="nav-btn" type="outline" shape="circle" @click="toggleFullScreen">
             <template #icon>
@@ -52,6 +95,12 @@
             <icon-down />
           </a-space>
           <template #content>
+            <a-doption @click="openNotifySetting">
+              <a-space>
+                <icon-notification />
+                <span>通知设置</span>
+              </a-space>
+            </a-doption>
             <a-doption @click="openPwd">
               <a-space>
                 <icon-lock />
@@ -68,6 +117,9 @@
         </a-dropdown>
       </li>
     </ul>
+
+    <!-- 个人通知设置 -->
+    <NotifySettingDrawer v-model:visible="notifySettingVisible" />
 
     <!-- 修改密码 -->
     <a-modal
@@ -92,14 +144,16 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, inject, onMounted, reactive, ref } from 'vue';
+  import { computed, inject, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
   import { Message } from '@arco-design/web-vue';
   import axios from 'axios';
+  import { useRouter } from 'vue-router';
   import { useDark, useToggle, useFullscreen } from '@vueuse/core';
   import { useAppStore, useUserStore } from '@/store';
   import { useBrandStore } from '@/store/modules/brand';
   import useUser from '@/hooks/user';
   import Menu from '@/components/menu/index.vue';
+  import NotifySettingDrawer from './notify-setting.vue';
 
   const appStore = useAppStore();
   const userStore = useUserStore();
@@ -109,6 +163,77 @@
   const { isFullscreen, toggle: toggleFullScreen } = useFullscreen();
 
   const avatarText = computed(() => (userStore.name || '管').slice(0, 1));
+
+  // ---------------- 站内信铃铛 ----------------
+  const router = useRouter();
+
+  const notifyOpen = ref(false);
+  const notifyCount = ref(0);
+  const notifyList = ref<Array<Record<string, any>>>([]);
+  const notifySettingVisible = ref(false);
+  let notifyTimer: ReturnType<typeof setInterval> | null = null;
+
+  const ntLevelColor = (lv: number) => (lv === 3 ? 'red' : lv === 2 ? 'orange' : 'gray');
+
+  /**
+   * 拉未读
+   *
+   * 30 秒轮询：无 Redis / 无长连接，这是成本最低的方案。
+   * 只返回未读数 + 最近 10 条，响应很小。
+   * 接口失败静默（铃铛不是关键功能，不该弹错误）。
+   */
+  const loadUnread = async () => {
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/notify/unread');
+      notifyCount.value = Number(r.data?.count ?? 0);
+      notifyList.value = r.data?.list ?? [];
+    } catch {
+      // 静默失败
+    }
+  };
+
+  const markAllRead = async () => {
+    try {
+      await axios.post('/admin/notify/read', { all: true });
+      notifyCount.value = 0;
+      notifyList.value = notifyList.value.map((n) => ({ ...n, is_read: 1 }));
+    } catch {
+      Message.error('操作失败');
+    }
+  };
+
+  /** 点击某条：标记已读并跳到通知日志 */
+  const openNotifyItem = async (n: Record<string, any>) => {
+    if (!n.is_read) {
+      try {
+        await axios.post('/admin/notify/read', { ids: [n.id] });
+        n.is_read = 1;
+        notifyCount.value = Math.max(0, notifyCount.value - 1);
+      } catch {
+        // 忽略
+      }
+    }
+    notifyOpen.value = false;
+    router.push({ path: '/logs/index', query: { tab: 'notify' } });
+  };
+
+  const goNotifyLog = () => {
+    notifyOpen.value = false;
+    router.push({ path: '/logs/index', query: { tab: 'notify' } });
+  };
+
+  const openNotifySetting = () => {
+    notifySettingVisible.value = true;
+  };
+
+  onMounted(() => {
+    loadUnread();
+    notifyTimer = setInterval(loadUnread, 30000);
+  });
+
+  onBeforeUnmount(() => {
+    if (notifyTimer) clearInterval(notifyTimer);
+  });
   const theme = computed(() => appStore.theme);
   const topMenu = computed(() => appStore.topMenu && appStore.menu);
   /** 侧栏收起时导航栏只保留 logo 图标，不再显示系统名称 */
@@ -240,6 +365,84 @@
 
   .center-side {
     flex: 1;
+  }
+
+  // ===== 站内信铃铛弹层 =====
+  .nt-pop {
+    display: flex;
+    flex-direction: column;
+    max-height: 420px;
+  }
+
+  .nt-pop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border-2);
+  }
+
+  .nt-pop-title {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .nt-pop-empty {
+    padding: 32px 14px;
+    color: var(--color-text-3);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .nt-pop-list {
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .nt-pop-item {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--color-border-2);
+    cursor: pointer;
+
+    &:last-child { border-bottom: none; }
+    &:hover { background: var(--color-fill-1); }
+
+    // 未读左侧加一条竖线，一眼区分
+    &.is-unread {
+      border-left: 3px solid rgb(var(--arcoblue-6));
+      padding-left: 11px;
+    }
+  }
+
+  .nt-pop-item-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .nt-pop-item-text {
+    overflow: hidden;
+    color: var(--color-text-1);
+    font-size: 13px;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-pop-item-time {
+    margin-top: 3px;
+    color: var(--color-text-3);
+    font-size: 11.5px;
+  }
+
+  .nt-pop-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 14px;
+    border-top: 1px solid var(--color-border-2);
   }
 
   .right-side {

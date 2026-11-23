@@ -55,6 +55,16 @@ class CleanupConfig
             'desc'  => '订单被风控规则拦截的记录，用于调阈值与排查误伤',
             'table' => 'risk_hits',
         ],
+        'notifications' => [
+            'label' => '通知记录',
+            'desc'  => '每条事件的通知发件箱，含已读状态与重发明细',
+            'table' => 'notifications',
+        ],
+        'notification_deliveries' => [
+            'label' => '通知投递明细',
+            'desc'  => '各通道的发送结果与重试记录。建议比通知记录短，避免占用过多空间',
+            'table' => 'notification_deliveries',
+        ],
     ];
 
     /** 全部时间/数量项都是可配置的 */
@@ -70,6 +80,8 @@ class CleanupConfig
             'verify_records' => 7,
             'cleanup_logs' => 180,
             'risk_hits' => 180,
+            'notifications' => 90,
+            'notification_deliveries' => 30,
         ];
         foreach ($days as $k => $d) {
             $policies[$k] = ['days' => $d, 'enabled' => true];

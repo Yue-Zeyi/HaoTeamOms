@@ -20,6 +20,7 @@ CREATE TABLE `admins` (
   `status`        TINYINT          NOT NULL DEFAULT 1      COMMENT '1启用 0禁用',
   `shop_code`     VARCHAR(16)      NULL                    COMMENT '店铺标识码（专属推广链接 ?u=，一对一人人有）',
   `shop_config`   JSON             NULL                    COMMENT 'C 端展示覆盖（site_name/shop_logo/contact/service_qr/notice/slogan），空则回落主系统',
+  `notify_config` JSON             NULL                    COMMENT '个人通知订阅覆盖 {use_default, personal_webhooks, subscriptions}，空则继承全局默认',
   `token_version` INT UNSIGNED     NOT NULL DEFAULT 0      COMMENT '改密/禁用/改权限时+1，旧 Token 立即失效',
   `created_by`    INT UNSIGNED     NULL                    COMMENT '创建人 admin_id',
   `last_login_at` DATETIME         NULL,
@@ -402,6 +403,56 @@ CREATE TABLE `risk_hits` (
   KEY `idx_created` (`created_at`),
   KEY `idx_action_created` (`action`, `created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '风控命中记录';
+
+-- ------------------------------------------------------------------
+-- 8.9 notifications 通知事件实例（一条事件一行，不分收件人）
+-- ------------------------------------------------------------------
+CREATE TABLE `notifications` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `event`      VARCHAR(40)  NOT NULL DEFAULT ''  COMMENT '事件类型 order.created 等',
+  `title`      VARCHAR(200) NOT NULL DEFAULT '',
+  `content`    TEXT         NULL     COMMENT '正文（纯文本/markdown）',
+  `payload`    JSON         NULL     COMMENT '原始事件数据（供排查/重发）',
+  `ref_type`   VARCHAR(20)  NULL     COMMENT '关联对象 order/product/channel',
+  `ref_id`     BIGINT UNSIGNED NULL,
+  `order_no`   VARCHAR(32)  NULL     COMMENT '冗余，便于按单追查',
+  `owner_id`   INT UNSIGNED NULL     COMMENT '归属用户（订单为 promo_user_id），用于数据隔离',
+  `level`      TINYINT      NOT NULL DEFAULT 1   COMMENT '1普通 2重要 3紧急',
+  `dispatch`   TINYINT      NOT NULL DEFAULT 0   COMMENT '0待发 1发送中 2全成功 3部分失败 4全失败 5已忽略',
+  `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_event_created` (`event`, `created_at`),
+  KEY `idx_owner_created` (`owner_id`, `created_at`),
+  KEY `idx_dispatch_created` (`dispatch`, `created_at`),
+  KEY `idx_ref` (`ref_type`, `ref_id`),
+  KEY `idx_created` (`created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '通知事件实例';
+
+-- ------------------------------------------------------------------
+-- 8.10 notification_deliveries 通知投递明细（一行 = 一个投递目标）
+-- ------------------------------------------------------------------
+CREATE TABLE `notification_deliveries` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `notification_id` BIGINT UNSIGNED NOT NULL,
+  `admin_id`        INT UNSIGNED NULL            COMMENT '站内信收件人；共享通道为 NULL',
+  `channel`         VARCHAR(20)  NOT NULL DEFAULT '' COMMENT 'webhook/mail/site',
+  `target_id`       VARCHAR(48)  NULL            COMMENT '通道目标 id；site 为收件人 admin_id',
+  `target`          VARCHAR(500) NOT NULL DEFAULT '' COMMENT '实际地址（webhook url / 邮箱），已脱敏',
+  `status`          TINYINT      NOT NULL DEFAULT 0 COMMENT '0待发 1成功 2失败',
+  `attempts`        TINYINT      NOT NULL DEFAULT 0 COMMENT '已尝试次数',
+  `http_code`       SMALLINT     NULL,
+  `response`        VARCHAR(500) NULL            COMMENT '响应片段',
+  `error_msg`       VARCHAR(255) NULL,
+  `next_retry_at`   DATETIME     NULL            COMMENT '下次重试时间（指数退避）',
+  `sent_at`         DATETIME     NULL,
+  `is_read`         TINYINT      NOT NULL DEFAULT 0 COMMENT '站内信已读',
+  `created_at`      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_notification` (`notification_id`),
+  KEY `idx_retry` (`status`, `next_retry_at`),
+  KEY `idx_admin_read` (`admin_id`, `is_read`, `created_at`),
+  KEY `idx_created` (`created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '通知投递明细';
 
 -- ------------------------------------------------------------------
 -- 9. verify_records 验证记录（短信验证码 / 三要素核验）

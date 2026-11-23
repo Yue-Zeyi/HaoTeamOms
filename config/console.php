@@ -7,5 +7,7 @@ return [
     'commands' => [
         'order:reconcile' => \app\command\OrderReconcile::class,
         'data:clean' => \app\command\DataClean::class,
+        'notify:dispatch' => \app\command\NotifyDispatch::class,
+        'notify:report' => \app\command\NotifyReport::class,
     ],
 ];

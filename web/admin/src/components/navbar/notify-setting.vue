@@ -1,0 +1,327 @@
+<template>
+  <a-drawer
+    :visible="visible"
+    title="通知设置"
+    :width="640"
+    :footer="false"
+    unmount-on-close
+    @cancel="emit('update:visible', false)"
+  >
+    <a-spin :loading="loading" style="width: 100%">
+      <a-form-item label="使用系统默认订阅">
+        <a-switch v-model="form.use_default" />
+        <span class="hint">开启后下面的事件订阅全部继承系统默认（个人 Webhook 不受影响）</span>
+      </a-form-item>
+
+      <!-- 个人 Webhook -->
+      <section class="nt-section">
+        <header class="nt-head">
+          <h4>我的 Webhook</h4>
+          <p>只属于自己的机器人地址（如自己的企业微信群）。可在这里接收自己的订单通知。</p>
+        </header>
+
+        <div v-for="(w, i) in form.personal_webhooks" :key="w.id" class="nt-webhook">
+          <a-row :gutter="8">
+            <a-col :span="8">
+              <a-input v-model="w.name" size="small" placeholder="名称" />
+            </a-col>
+            <a-col :span="6">
+              <a-select v-model="w.format" size="small">
+                <a-option v-for="f in meta.formats" :key="f.value" :value="f.value">{{ f.label }}</a-option>
+              </a-select>
+            </a-col>
+            <a-col :span="10">
+              <a-space :size="6">
+                <a-switch v-model="w.enabled" size="small" />
+                <a-button size="mini" class="op-btn op-danger-btn" @click="removeWebhook(i)">删除</a-button>
+              </a-space>
+            </a-col>
+          </a-row>
+          <a-input v-model="w.url" size="small" class="mt8" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=..." />
+        </div>
+
+        <a-button size="small" class="mt8" @click="addWebhook">
+          <template #icon><icon-plus /></template>
+          添加 Webhook
+        </a-button>
+      </section>
+
+      <!-- 事件订阅 -->
+      <section class="nt-section">
+        <header class="nt-head">
+          <h4>事件订阅</h4>
+          <p v-if="form.use_default" class="is-muted">当前使用系统默认，关闭上面的开关可单独配置</p>
+          <p v-else>只影响你自己的通知，不影响其他人</p>
+        </header>
+
+        <div class="nt-sub">
+          <template v-for="g in meta.events" :key="g.group">
+            <div class="nt-group">{{ g.group }}</div>
+            <div v-for="e in g.items" :key="e.value" class="nt-row">
+              <span class="nt-row-name">
+                <span class="nt-name">{{ e.label }}</span>
+                <span class="nt-desc">{{ e.hint }}</span>
+              </span>
+              <span class="nt-row-on">
+                <a-switch
+                  :model-value="subOf(e.value).enabled"
+                  size="small"
+                  :disabled="form.use_default"
+                  @change="(v: any) => setEnabled(e.value, v)"
+                />
+              </span>
+              <span class="nt-row-ch">
+                <a-checkbox-group
+                  :model-value="subOf(e.value).channels"
+                  :disabled="form.use_default || !subOf(e.value).enabled"
+                  @change="(v: any) => setChannels(e.value, v)"
+                >
+                  <a-checkbox value="site">站内信</a-checkbox>
+                  <a-checkbox value="mail">邮件</a-checkbox>
+                  <a-checkbox v-for="w in enabledWebhooks" :key="w.id" :value="w.id">{{ w.name || 'Webhook' }}</a-checkbox>
+                </a-checkbox-group>
+              </span>
+            </div>
+          </template>
+        </div>
+      </section>
+
+      <div class="nt-foot">
+        <a-space>
+          <a-button @click="emit('update:visible', false)">取消</a-button>
+          <a-button type="primary" :loading="saving" @click="save">保存</a-button>
+        </a-space>
+      </div>
+    </a-spin>
+  </a-drawer>
+</template>
+
+<script lang="ts" setup>
+  import { computed, reactive, ref, watch } from 'vue';
+  import { Message } from '@arco-design/web-vue';
+  import axios from 'axios';
+
+  const props = defineProps<{ visible: boolean }>();
+  const emit = defineEmits<{ 'update:visible': [boolean] }>();
+
+  const loading = ref(false);
+  const saving = ref(false);
+
+  const meta = reactive<Record<string, any>>({ events: [], formats: [] });
+
+  const form = reactive<Record<string, any>>({
+    use_default: false,
+    personal_webhooks: [] as Array<Record<string, any>>,
+    subscriptions: {} as Record<string, any>,
+    effective: {} as Record<string, any>,
+  });
+
+  const enabledWebhooks = computed(() =>
+    (form.personal_webhooks as Array<Record<string, any>>).filter((w) => w.enabled)
+  );
+
+  /** 取某事件当前展示的订阅（未单独配置时展示有效值 = 继承来的） */
+  const subOf = (event: string) => {
+    const own = form.subscriptions[event];
+    if (own) return own;
+    const eff = form.effective[event] ?? { enabled: false, channels: [] };
+    return { enabled: !!eff.enabled, channels: [...(eff.channels || [])] };
+  };
+
+  const setEnabled = (event: string, v: any) => {
+    const cur = subOf(event);
+    form.subscriptions[event] = {
+      enabled: !!v,
+      channels: cur.channels?.length ? cur.channels : ['site'],
+      level: form.effective[event]?.level ?? 1,
+    };
+  };
+
+  const setChannels = (event: string, v: any) => {
+    const cur = subOf(event);
+    form.subscriptions[event] = {
+      enabled: cur.enabled,
+      channels: Array.isArray(v) ? [...v] : [],
+      level: form.effective[event]?.level ?? 1,
+    };
+  };
+
+  const addWebhook = () => {
+    form.personal_webhooks.push({
+      id: `pw_${Date.now().toString(36)}`,
+      name: '',
+      url: '',
+      format: 'wecom',
+      enabled: true,
+    });
+  };
+
+  const removeWebhook = (i: number) => {
+    form.personal_webhooks.splice(i, 1);
+  };
+
+  const load = async () => {
+    loading.value = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/notify/my');
+      const d = r.data ?? {};
+      Object.assign(meta, { events: d.events ?? [], formats: d.formats ?? [] });
+      form.use_default = !!d.use_default;
+      form.personal_webhooks = d.personal_webhooks ?? [];
+      form.subscriptions = d.subscriptions ?? {};
+      form.effective = d.effective ?? {};
+    } finally {
+      loading.value = false;
+    }
+  };
+
+  const save = async () => {
+    saving.value = true;
+    try {
+      await axios.post('/admin/notify/saveMy', {
+        use_default: !!form.use_default,
+        personal_webhooks: form.personal_webhooks,
+        subscriptions: form.subscriptions,
+      });
+      Message.success('已保存');
+      emit('update:visible', false);
+    } finally {
+      saving.value = false;
+    }
+  };
+
+  watch(
+    () => props.visible,
+    (v) => {
+      if (v) load();
+    }
+  );
+</script>
+
+<script lang="ts">
+  export default { name: 'NotifySettingDrawer' };
+</script>
+
+<style scoped lang="less">
+  .hint {
+    margin-left: 8px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .nt-section {
+    padding: 16px;
+    margin-bottom: 14px;
+    background: var(--color-fill-2);
+    border-radius: 8px;
+  }
+
+  .nt-head {
+    margin-bottom: 12px;
+
+    h4 {
+      margin: 0;
+      color: var(--color-text-1);
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    p {
+      margin: 2px 0 0;
+      color: var(--color-text-3);
+      font-size: 12px;
+      line-height: 17px;
+    }
+
+    .is-muted {
+      color: rgb(var(--orange-6));
+    }
+  }
+
+  .nt-webhook {
+    padding: 10px 12px;
+    margin-bottom: 8px;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .nt-sub {
+    overflow: hidden;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .nt-group {
+    padding: 6px 12px;
+    color: var(--color-text-3);
+    font-weight: 600;
+    font-size: 12px;
+    background: var(--color-fill-1);
+  }
+
+  .nt-row {
+    display: grid;
+    // 名称吃掉剩余 / 开关 48 / 通道 148
+    grid-template-columns: minmax(0, 1fr) 48px 148px;
+    align-items: center;
+    gap: 6px;
+    min-height: 52px;
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--color-border-2);
+
+    &:last-child { border-bottom: none; }
+  }
+
+  .nt-row-name {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+    padding-right: 8px;
+  }
+
+  .nt-name {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+
+  .nt-desc {
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  .nt-row-on,
+  .nt-row-ch {
+    display: flex;
+    align-items: center;
+  }
+
+  // 通道复选框允许换行（个人 webhook 多时不会溢出）
+  .nt-row-ch {
+    :deep(.arco-checkbox-group) {
+      display: flex;
+      flex-wrap: wrap;
+      row-gap: 4px;
+    }
+
+    :deep(.arco-checkbox) {
+      margin-right: 10px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+  }
+
+  .nt-foot {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border-2);
+  }
+
+  .mt8 {
+    margin-top: 8px;
+  }
+</style>

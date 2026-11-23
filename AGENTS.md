@@ -1318,6 +1318,155 @@ app/service/risk/
 
 `Rule::assert()` 与前端下拉会自动跟随，无需改动。
 
+## 十一又七分之一、消息通知（v73）
+
+### 事件目录只有 7 个（刻意从简）
+
+| 分组 | 事件 | 默认 | 说明 |
+|---|---|---|---|
+| 订单 | `order.created` 新订单 | 开 | 支付成功并入这里（免费单直接已支付，拆开是重复） |
+| | `order.shipped` 已发货 | 开 | 首次发货（`completed_at` 为空时才算首次） |
+| | `order.activated` 已激活 | 开 | 佣金可结算的关键节点 |
+| | `order.problem` 订单异常 | 开 | 推送失败 / 订单失败 / 订单异常 |
+| 产品 | `product.offline` 被上游下架 | 开 | 只在「在售 → 下架」时通知 |
+| 渠道 | `system.channel_down` 渠道推送故障 | 开 | 连续 3 次基础设施失败 |
+| 报表 | `report.daily` 经营日报 | 关 | `notify:report` 生成 |
+
+**砍掉的事件与理由**（避免以后想加回来）：
+- 支付成功 → 并入新订单
+- 推送成功 → 流程中间步骤，成功是常态
+- 已完成 → 恒等于「已发货且已激活」，由激活触发，再发一条是重复
+- 退款 → 只能后台人工操作，操作人自己知道
+- 风控拦截 → 已有独立命中记录页与统计
+- 回调账户不匹配 → 归入渠道健康告警
+- 产品上架 → 运营自己操作的结果，只有下架是意外信号
+- 渠道恢复 → 恢复是预期结果，不用推
+
+### 三层配置
+
+```
+全局通道（超管）         settings.notify_config.channels
+   ↓                    Webhook 目标（shared 标记决定普通用户能否用）+ 邮件 SMTP
+全局默认订阅（超管）     settings.notify_config.defaults
+   ↓                    新用户继承这套
+个人订阅（用户自助）     admins.notify_config
+                        use_default=true 时完全继承全局；否则按事件覆盖
+```
+
+`Subscription::forUser()` 做合并，并**过滤掉该用户无权使用的通道**（`shared=false` 的只给超管）。
+
+### ⚠️ 数据隔离（最关键的一段）
+
+`RecipientResolver::resolve()` 是防越权的唯一关卡：
+
+```php
+// 订单类事件：没有 order.view.all 且不是自己推广的 → 跳过
+if ($isOrderEvent && !$isSuper) {
+    if (!Rbac::can($adminId, 'order.view.all') && (int) $ownerId !== $adminId) {
+        continue;   // ← 漏了这行，推广员 A 就会收到 B 的订单通知
+    }
+}
+// 系统类事件：只给有 notify.admin 的人
+if ($isSystemEvent && !$isSuper && !Rbac::can($adminId, 'notify.admin')) {
+    continue;
+}
+```
+
+**验收方法**：用只有 `order.view` 的账号，让另一个推广员产生订单，确认收不到。
+`Rbac` 有内存缓存，改权限后要在新进程里验证（同进程内改不生效，踩过）。
+
+### 不阻塞主流程
+
+回调接口对超时敏感，webhook 慢会拖垮上游回调 → 上游重试 → 状态混乱。
+
+```php
+// Dispatch::dispatchAsync()
+register_shutdown_function(function () {
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    self::runOne($notificationId);   // 响应已发出后才执行
+});
+```
+
+`notify:dispatch` 每分钟兜底：补发 `dispatch=0` 且超 2 分钟未发的（异步没跑成功的情况）。
+
+### 重试与限速
+
+指数退避 `60 / 300 / 1800 / 7200` 秒，5 次后放弃（`Dispatch::BACKOFF`）。
+同通道串行间隔 `3 秒`（企业微信/钉钉限流 20 条/分钟）。
+
+**成功判定不能只看 HTTP 200**：
+```php
+wecom/dingtalk → {"errcode":0}
+feishu         → {"code":0}
+```
+非 0 都算失败（常见是 key 失效、被限流、关键词不匹配）。
+
+### 渠道健康：区分「业务失败」和「渠道故障」
+
+`ChannelHealth::isInfraFailure()`：
+
+| 判定为故障 | 判定为业务失败 |
+|---|---|
+| 无 HTTP 状态码（连不上） | `该地区暂不可办理` |
+| HTTP 5xx | `身份证已办理过` |
+| HTTP 401 / 403（凭证失效） | `未找到商品 xxx` |
+| `cURL error` / `Could not resolve host` / `响应非 JSON` | 照片不合格 |
+
+用**连续失败次数**（阈值 3）而不是「时间窗内失败数」——后者在上游变慢时会误报。
+
+状态存 `settings.notify_channel_health`（当前状态，不是历史；历史在 `channel_logs`）。
+
+### 两张表
+
+| 表 | 说明 |
+|---|---|
+| `notifications` | 事件实例，一条事件一行（不分收件人）。`owner_id` 存订单归属人，用于隔离 |
+| `notification_deliveries` | 投递明细，一行 = 一个目标。`admin_id` 站内信为收件人，共享通道为 NULL |
+
+**去重**：同 `notification_id` + 同 `target_id` 只建一行，所以 3 个人都订阅「运营群」时只推一次。
+
+### 页面落点
+
+| 位置 | 内容 |
+|---|---|
+| 系统设置 → 消息通知（第 7 个 Tab） | Webhook 目标 / 邮件 SMTP / 全局默认订阅 |
+| navbar 铃铛 | 未读数角标（30 秒轮询）+ 最近 10 条 + 「通知设置」抽屉 |
+| 系统日志 → 通知日志（第 4 个 Tab） | 列表 / 详情 / 重发。**不新增一级菜单** |
+
+站内信走 `notification_deliveries`（`channel='site'`，`admin_id` 为收件人），不需要单独表。
+
+### 权限点
+
+```
+notify.view   查看通知日志
+notify.admin  配置全局通道与默认订阅（高危）
+```
+
+个人配置（`/admin/notify/my`、`saveMy`）只需登录，无额外权限点——用户只能改自己的。
+
+### 命令与 crontab
+
+```bash
+* * * * * cd /path && php think notify:dispatch >> runtime/notify.log 2>&1
+0 9 * * * cd /path && php think notify:report --type=daily >> runtime/notify.log 2>&1
+```
+
+### 坑
+
+**1. `catch (\Throwable)` 吞掉方法名写错**（同风控模块）：
+`recordHit` 里 `Dimension::comboLabel()` 写成 `Rule::comboLabel()`，被 best-effort 捕获后
+表现为「一条记录都没有但功能正常」。所有 best-effort catch 都补了 `Log::error`。
+
+**2. 模板变量名大小写不一致**：
+`ChannelHealth::statusOf()` 返回 `lastError`（驼峰），模板占位是 `{last_error}`（下划线），
+初版直接传过去导致「最近错误」显示 `-`。`NotifyService::channelDown()` 里做了显式映射。
+
+**3. Webhook URL 掩码里的 `*` 被 URL 编码**：
+`http_build_query` 把 `*` 编成 `%2A`，掩码显示成乱码。改成手动拼接 + `str_replace('%2A','*')`。
+
+**4. 控制器里有 private 方法叫 `stats()` 会与路由动作冲突**：
+`Notify` 和 `RiskHit` 都踩过，私有方法改名 `buildStats()`。
+
 ### C 端页面（v59 重构：参考卡业/极团/号易后重设计，不照抄）
 **路由（history，base `/site/`，直接访问 `/site/order/3` 而非 `/#/order/3`）**
 `/` 店铺首页 → `/product/:id` 详情 → `/order/:id` 下单 → `/pay/:orderNo` 支付 → `/result/:orderNo` 结果；`/guide` 办理须知、`/query` 订单查询

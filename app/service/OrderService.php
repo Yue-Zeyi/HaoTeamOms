@@ -357,6 +357,8 @@ class OrderService
                 'updated_at'       => $now,
             ]);
             self::addEvent($orderId, 'push', "推送上游成功（第{$pushNo}次，上游单号 {$result['upstream_order_no']}）", null, $operator);
+            // 渠道恢复：清零连续失败计数（不发通知，恢复是预期结果）
+            self::healthSuccess((int) ($order['channel_id'] ?? 0));
             return ['ok' => true, 'msg' => '推送成功，上游单号 ' . $result['upstream_order_no']];
         }
 
@@ -368,7 +370,35 @@ class OrderService
             'updated_at'  => $now,
         ]);
         self::addEvent($orderId, 'push', "推送上游失败（第{$pushNo}次）：" . $result['error'], null, $operator);
+        // 渠道健康：连续基础设施故障达阈值时告警（业务失败不告警）
+        self::healthFailure((int) ($order['channel_id'] ?? 0), (string) $result['error'], $result['http_code'] ?? null);
         return ['ok' => false, 'msg' => '推送失败: ' . $result['error']];
+    }
+
+    /** 渠道推送成功：清零失败计数 */
+    private static function healthSuccess(int $channelId): void
+    {
+        try {
+            \app\service\notify\ChannelHealth::recordSuccess($channelId);
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[notify] 渠道健康记录失败: ' . $e->getMessage());
+        }
+    }
+
+    /** 渠道推送失败：累计计数，达阈值发渠道故障告警 */
+    private static function healthFailure(int $channelId, string $error, ?int $httpCode): void
+    {
+        try {
+            $shouldAlert = \app\service\notify\ChannelHealth::recordFailure($channelId, $error, $httpCode);
+            if ($shouldAlert) {
+                \app\service\notify\NotifyService::channelDown(
+                    $channelId,
+                    \app\service\notify\ChannelHealth::statusOf($channelId)
+                );
+            }
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[notify] 渠道故障告警失败: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -604,7 +634,63 @@ class OrderService
         }
         $title = ($source === 'reconcile' ? '对账修正' : '上游回调') . '：' . (implode('；', array_filter($parts)) ?: '数据同步');
         self::addEvent((int) $order['id'], $source, $title, ['normalized' => $normalized], 'system');
+
+        // 发货 / 激活不在 addEvent 的 type 里，需要按字段单独判断
+        self::notifyShipAndActive($order, $update);
+
+        // 状态变为失败/异常 → 订单异常通知（callback/reconcile 走这里，addEvent 不映射）
+        $problemEvent = \app\service\notify\EventMap::byStatus((int) ($update['status'] ?? 0));
+        if ($problemEvent !== null) {
+            try {
+                $fresh = Db::name('orders')->where('id', (int) $order['id'])->find();
+                if ($fresh) {
+                    \app\service\notify\NotifyService::orderEvent($fresh, $problemEvent, [
+                        'problem' => $source === 'reconcile' ? '对账发现订单异常' : '上游回调返回异常/失败状态'
+                            . ($fresh['reject_reason'] ? '：' . $fresh['reject_reason'] : ''),
+                    ]);
+                }
+            } catch (\Throwable $e) {
+                \think\facade\Log::error('[notify] 订单异常通知失败: ' . $e->getMessage());
+            }
+        }
+
         return true;
+    }
+
+    /**
+     * 发货 / 激活通知
+     *
+     * 为什么要单独处理而不是在 addEvent 里：
+     * 这两个不是「事件」，而是 update 里的字段变化，addEvent 的 type 表达不了。
+     *
+     * 发货只在「首次」通知：completed_at 只在第一次发货时写入，
+     * 用它做判据和现有「发货时间只写一次」的语义完全一致，不用额外加标记。
+     */
+    private static function notifyShipAndActive(array $order, array $update): void
+    {
+        try {
+            // 首次发货
+            $willShip = (isset($update['ship_status']) && (int) $update['ship_status'] >= 2)
+                || (isset($update['status']) && (int) $update['status'] >= 3);
+            if ($willShip && empty($order['completed_at'])) {
+                $fresh = Db::name('orders')->where('id', (int) $order['id'])->find();
+                if ($fresh) {
+                    \app\service\notify\NotifyService::orderEvent($fresh, 'order.shipped');
+                }
+            }
+
+            // 激活：只进不退，number_status 变 2 才算新激活
+            $newActive = (int) ($update['active_status'] ?? 0);
+            $oldActive = (int) ($order['active_status'] ?? 0);
+            if ($newActive === 2 && $oldActive !== 2) {
+                $fresh = Db::name('orders')->where('id', (int) $order['id'])->find();
+                if ($fresh) {
+                    \app\service\notify\NotifyService::orderEvent($fresh, 'order.activated');
+                }
+            }
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[notify] 发货/激活通知失败 #' . ($order['id'] ?? 0) . ': ' . $e->getMessage());
+        }
     }
 
     // ------------------------------------------------------------------
@@ -622,6 +708,44 @@ class OrderService
             'operator'   => $operator,
             'created_at' => date('Y-m-d H:i:s'),
         ]);
+
+        // 事件 → 通知（内部自行判断是否需要发、发给谁；任何异常都不影响主流程）
+        self::dispatchNotify($orderId, $type, $title);
+    }
+
+    /**
+     * 把订单事件转成通知
+     *
+     * 单独抽出来是为了让 addEvent 保持简短，并且异常隔离更清晰：
+     * 通知模块出任何问题都不能影响订单时间线写入。
+     */
+    private static function dispatchNotify(int $orderId, string $type, string $title): void
+    {
+        try {
+            $event = \app\service\notify\EventMap::byType($type, $title);
+            if ($event === null) {
+                return;
+            }
+            $order = Db::name('orders')->where('id', $orderId)->find();
+            if (!$order) {
+                return;
+            }
+            $extra = [];
+            if ($event === 'order.problem') {
+                // addEvent 的 title 通常已含具体错误（如「推送上游失败（第1次）：cURL error 28」），
+                // 优先用它；reject_reason 只在 title 是泛化描述时兜底
+                $problem = '';
+                if (str_contains($title, '：') || str_contains($title, ':')) {
+                    $problem = $title;
+                } else {
+                    $problem = (string) ($order['reject_reason'] ?: $title);
+                }
+                $extra['problem'] = $problem;
+            }
+            \app\service\notify\NotifyService::orderEvent($order, $event, $extra);
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[notify] addEvent 转通知失败 #' . $orderId . ': ' . $e->getMessage());
+        }
     }
 
     /** 可发地区校验（service_regions：{省:[市..]}，空数组=整省；NULL=[] 全国可发） */

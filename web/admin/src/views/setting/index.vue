@@ -826,6 +826,194 @@
               </section>
             </div>
           </a-tab-pane>
+          <!-- ==================== 消息通知 ==================== -->
+          <a-tab-pane key="notify" title="消息通知">
+            <div class="pane-wrap">
+              <!-- 总开关 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">消息通知</h3>
+                  <p class="section-desc">
+                    订单 / 产品 / 渠道事件发生时推送到站内信、Webhook 或邮件。
+                    这里配的是「全局通道」与「默认订阅」，用户可在自己的通知设置里覆盖。
+                  </p>
+                </header>
+                <a-form-item label="启用消息通知">
+                  <a-switch v-model="notifyCfg.enabled" />
+                  <span class="inline-hint">关闭后所有规则不生效，但仍可在通知日志里看到历史记录</span>
+                </a-form-item>
+              </section>
+
+              <!-- Webhook 目标 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">Webhook 目标</h3>
+                  <p class="section-desc">
+                    企业微信 / 钉钉 / 飞书群机器人，或自建服务。勾「共享」后普通用户也能订阅这个目标。
+                  </p>
+                </header>
+
+                <div class="nt-table">
+                  <div class="nt-tr nt-th">
+                    <span class="nt-c-name">名称</span>
+                    <span class="nt-c-fmt">格式</span>
+                    <span class="nt-c-url">地址</span>
+                    <span class="nt-c-shared">共享</span>
+                    <span class="nt-c-en">启用</span>
+                    <span class="nt-c-op">操作</span>
+                  </div>
+                  <div v-if="notifyCfg.webhooks.length === 0" class="nt-empty">
+                    还没有配置 Webhook。点击下方「添加 Webhook」开始。
+                  </div>
+                  <div v-for="(w, i) in notifyCfg.webhooks" :key="w.id" class="nt-tr">
+                    <span class="nt-c-name">
+                      <a-input v-model="w.name" size="small" placeholder="运营群" />
+                    </span>
+                    <span class="nt-c-fmt">
+                      <a-select v-model="w.format" size="small">
+                        <a-option v-for="f in notifyMeta.formats" :key="f.value" :value="f.value">
+                          {{ f.label }}
+                        </a-option>
+                      </a-select>
+                    </span>
+                    <span class="nt-c-url">
+                      <a-input v-model="w.url" size="small" placeholder="https://..." />
+                    </span>
+                    <span class="nt-c-shared">
+                      <a-switch v-model="w.shared" size="small" />
+                    </span>
+                    <span class="nt-c-en">
+                      <a-switch v-model="w.enabled" size="small" />
+                    </span>
+                    <span class="nt-c-op">
+                      <a-button size="mini" class="cl-clean-btn" @click="testNotify('webhook', w.id)">测试</a-button>
+                      <a-button size="mini" class="cl-clean-btn is-danger" @click="removeWebhook(i)">删除</a-button>
+                    </span>
+                  </div>
+                </div>
+
+                <a-button class="mt16" @click="addWebhook">
+                  <template #icon><icon-plus /></template>
+                  添加 Webhook
+                </a-button>
+              </section>
+
+              <!-- 邮件 SMTP -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">邮件 SMTP</h3>
+                  <p class="section-desc">
+                    QQ / 腾讯企业邮请填「授权码」而不是登录密码；465 端口配 SSL，587 端口配 TLS。
+                  </p>
+                </header>
+
+                <a-form :model="notifyCfg.mail" layout="vertical">
+                  <a-row :gutter="16">
+                    <a-col :xs="24" :md="6">
+                      <a-form-item label="启用邮件">
+                        <a-switch v-model="notifyCfg.mail.enabled" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="9">
+                      <a-form-item label="SMTP 服务器">
+                        <a-input v-model="notifyCfg.mail.host" placeholder="smtp.qq.com" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="12" :md="4">
+                      <a-form-item label="端口">
+                        <a-input-number v-model="notifyCfg.mail.port" :min="1" :max="65535" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="12" :md="5">
+                      <a-form-item label="加密方式">
+                        <a-select v-model="notifyCfg.mail.secure">
+                          <a-option value="ssl">SSL（465）</a-option>
+                          <a-option value="tls">TLS（587）</a-option>
+                          <a-option value="none">不加密</a-option>
+                        </a-select>
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+
+                  <a-row :gutter="16">
+                    <a-col :xs="24" :md="8">
+                      <a-form-item label="发件账号">
+                        <a-input v-model="notifyCfg.mail.username" placeholder="noreply@example.com" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="8">
+                      <a-form-item label="密码 / 授权码">
+                        <a-input-password v-model="notifyCfg.mail.password" placeholder="留空表示不修改" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="8">
+                      <a-form-item label="发件人名称">
+                        <a-input v-model="notifyCfg.mail.from_name" placeholder="号卡极团Mini" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+
+                  <a-form-item label="收件人（可多个，回车分隔）">
+                    <a-input-tag v-model="notifyCfg.mail.to" placeholder="ops@example.com" allow-clear />
+                  </a-form-item>
+
+                  <a-space>
+                    <a-button @click="testNotify('mail')">测试邮件</a-button>
+                    <span class="inline-hint">测试使用「已保存」的配置，请先保存再测试</span>
+                  </a-space>
+                </a-form>
+              </section>
+
+              <!-- 默认订阅 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">默认订阅</h3>
+                  <p class="section-desc">
+                    新用户默认继承这套设置。用户在「通知设置」里可单独覆盖自己的。
+                    级别决定消息标记：1普通 2重要 3紧急。
+                  </p>
+                </header>
+
+                <div class="nt-sub">
+                  <div class="nt-sub-head">
+                    <span class="nt-sub-name">事件</span>
+                    <span class="nt-sub-on">启用</span>
+                    <span class="nt-sub-ch">推送通道</span>
+                    <span class="nt-sub-lv">级别</span>
+                  </div>
+                  <template v-for="g in notifyMeta.events" :key="g.group">
+                    <div class="nt-sub-group">{{ g.group }}</div>
+                    <div v-for="e in g.items" :key="e.value" class="nt-sub-row">
+                      <span class="nt-sub-name">
+                        <span class="nt-name">{{ e.label }}</span>
+                        <span class="nt-desc">{{ e.hint }}</span>
+                      </span>
+                      <span class="nt-sub-on">
+                        <a-switch v-model="notifyCfg.defaults[e.value].enabled" size="small" />
+                      </span>
+                      <span class="nt-sub-ch">
+                        <a-checkbox-group v-model="notifyCfg.defaults[e.value].channels" :disabled="!notifyCfg.defaults[e.value].enabled">
+                          <a-checkbox value="site">站内信</a-checkbox>
+                          <a-checkbox value="mail">邮件</a-checkbox>
+                          <a-checkbox v-for="w in notifyCfg.webhooks" :key="w.id" :value="w.id">
+                            {{ w.name || 'Webhook' }}
+                          </a-checkbox>
+                        </a-checkbox-group>
+                      </span>
+                      <span class="nt-sub-lv">
+                        <a-select v-model="notifyCfg.defaults[e.value].level" size="small" style="width: 90px" :disabled="!notifyCfg.defaults[e.value].enabled">
+                          <a-option :value="1">普通</a-option>
+                          <a-option :value="2">重要</a-option>
+                          <a-option :value="3">紧急</a-option>
+                        </a-select>
+                      </span>
+                    </div>
+                  </template>
+                </div>
+              </section>
+            </div>
+          </a-tab-pane>
+
           <!-- ==================== 数据清理 ==================== -->
           <a-tab-pane key="cleanup" title="数据清理">
             <div class="pane-wrap">
@@ -1335,6 +1523,123 @@
     return 'gray';
   };
 
+  /* ---------------- 消息通知 ---------------- */
+  /** 元数据：事件目录 / 通道 / 格式 */
+  const notifyMeta = reactive<Record<string, any>>({
+    events: [], channels: [], formats: [],
+  });
+
+  /** 全局配置 */
+  const notifyCfg = reactive<Record<string, any>>({
+    enabled: true,
+    webhooks: [] as Array<Record<string, any>>,
+    mail: {
+      enabled: false, host: '', port: 465, secure: 'ssl',
+      username: '', password: '', from_name: '', to: [] as string[],
+    },
+    defaults: {} as Record<string, any>,
+  });
+
+  const notifySaving = reactive({ saving: false, loading: false });
+
+  const loadNotifyMeta = async () => {
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/notify/meta');
+      Object.assign(notifyMeta, r.data ?? {});
+    } catch {
+      notifyMeta.events = [];
+    }
+  };
+
+  /** 读取全局配置；defaults 缺失的事件用元数据里的默认值补齐 */
+  const loadNotify = async () => {
+    notifySaving.loading = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/notify/config');
+      const d = r.data ?? {};
+      notifyCfg.enabled = !!d.enabled;
+      notifyCfg.webhooks = Array.isArray(d.webhooks) ? d.webhooks : [];
+      Object.assign(notifyCfg.mail, d.mail ?? {});
+
+      // 用元数据的 defaultOn 补齐，避免某个事件没配就渲染出 undefined
+      const defs: Record<string, any> = {};
+      notifyMeta.events.forEach((g: any) => {
+        g.items.forEach((e: any) => {
+          const saved = d.defaults?.[e.value];
+          defs[e.value] = {
+            enabled: saved ? !!saved.enabled : !!e.defaultOn,
+            channels: Array.isArray(saved?.channels) ? [...saved.channels]
+              : (e.defaultOn ? ['site'] : []),
+            level: saved?.level ?? e.level ?? 1,
+          };
+        });
+      });
+      notifyCfg.defaults = defs;
+    } finally {
+      notifySaving.loading = false;
+    }
+  };
+
+  const addWebhook = () => {
+    notifyCfg.webhooks.push({
+      id: `w_${Date.now().toString(36)}`,
+      name: '',
+      url: '',
+      format: 'wecom',
+      shared: true,
+      enabled: true,
+    });
+  };
+
+  const removeWebhook = (i: number) => {
+    const w = notifyCfg.webhooks[i];
+    Modal.confirm({
+      title: '删除 Webhook',
+      content: `确认删除「${w?.name || '未命名'}」？删除后订阅该目标的规则将失效。`,
+      okText: '删除',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: () => {
+        notifyCfg.webhooks.splice(i, 1);
+        // 从默认订阅里一并剔除，避免保存时提交不存在的目标
+        Object.values(notifyCfg.defaults).forEach((row: any) => {
+          row.channels = (row.channels || []).filter((c: string) => c !== w.id);
+        });
+      },
+    });
+  };
+
+  /** 测试推送（用已保存的配置） */
+  const testNotify = async (channel: string, targetId = '') => {
+    try {
+      const r = await axios.post<never, { code: number; msg: string }>('/admin/notify/test', {
+        channel, target_id: targetId,
+      });
+      Message.success(r.msg || '发送成功');
+    } catch (e: any) {
+      Message.error(e?.msg || '发送失败');
+    }
+  };
+
+  const saveNotify = async () => {
+    notifySaving.saving = true;
+    try {
+      await axios.post('/admin/notify/saveConfig', {
+        enabled: !!notifyCfg.enabled,
+        webhooks: (notifyCfg.webhooks as Array<Record<string, any>>).map((w: Record<string, any>) => ({
+          id: w.id, name: w.name, url: w.url, format: w.format,
+          shared: !!w.shared, enabled: !!w.enabled,
+        })),
+        mail: { ...notifyCfg.mail },
+        defaults: notifyCfg.defaults,
+      });
+      Message.success('已保存');
+      await loadNotify();
+    } finally {
+      notifySaving.saving = false;
+    }
+  };
+
   /* ---------------- 数据清理 ---------------- */
   const cleanupCfg = reactive<Record<string, any>>({
     auto_enabled: false,
@@ -1761,6 +2066,12 @@
   const saveCurrent = async () => {
     saving.value = true;
     try {
+      // 消息通知有独立接口（含密钥脱敏合并），不走 setting/save
+      if (tab.value === 'notify') {
+        await saveNotify();
+        return;
+      }
+
       const payload: Record<string, any> = {};
       if (tab.value === 'site') {
         Object.assign(payload, {
@@ -1854,6 +2165,8 @@
     await loadCaptchaMeta();
     await loadStorageMeta();
     await loadRiskMeta();
+    await loadNotifyMeta();
+    await loadNotify();
     await loadCleanup();
     await load();
   });
@@ -2580,5 +2893,137 @@
   .rk-foot-tip {
     color: var(--color-text-3);
     font-size: 12px;
+  }
+
+  // ===== 消息通知 =====
+  // Webhook 目标表：与风控规则表同一套视觉
+  .nt-table {
+    overflow: hidden;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .nt-tr {
+    display: grid;
+    // 名称 140 / 格式 110 / 地址吃掉剩余 / 共享 64 / 启用 64 / 操作 128
+    grid-template-columns: 140px 110px minmax(0, 1fr) 64px 64px 128px;
+    align-items: center;
+    gap: 8px;
+    min-height: 52px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--color-border-2);
+
+    &:last-child { border-bottom: none; }
+
+    // 格子里的输入控件撑满该列，否则会按内容收缩、看起来和相邻列粘在一起
+    :deep(.arco-input-wrapper),
+    :deep(.arco-select-view) {
+      width: 100%;
+    }
+  }
+
+  .nt-th {
+    min-height: 36px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    background: var(--color-fill-1);
+  }
+
+  .nt-empty {
+    padding: 32px 14px;
+    color: var(--color-text-3);
+    font-size: 13px;
+    text-align: center;
+  }
+
+  .nt-c-shared,
+  .nt-c-en {
+    display: flex;
+    justify-content: center;
+  }
+
+  .nt-c-op {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+
+  // 默认订阅表
+  .nt-sub {
+    overflow: hidden;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .nt-sub-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 60px minmax(240px, 1.2fr) 100px;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    padding: 0 14px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    background: var(--color-fill-1);
+  }
+
+  .nt-sub-group {
+    padding: 8px 14px;
+    color: var(--color-text-2);
+    font-weight: 600;
+    font-size: 12px;
+    background: var(--color-fill-1);
+    border-top: 1px solid var(--color-border-2);
+  }
+
+  .nt-sub-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 60px minmax(240px, 1.2fr) 100px;
+    align-items: center;
+    gap: 10px;
+    min-height: 56px;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--color-border-2);
+
+    &:last-child { border-bottom: none; }
+    &:hover { background: var(--color-fill-1); }
+  }
+
+  .nt-sub-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding-right: 12px;
+  }
+
+  .nt-name {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .nt-desc {
+    color: var(--color-text-3);
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+
+  .nt-sub-on,
+  .nt-sub-lv {
+    display: flex;
+    align-items: center;
+  }
+
+  .nt-sub-ch {
+    display: flex;
+    align-items: center;
+
+    :deep(.arco-checkbox) {
+      margin-right: 12px;
+      font-size: 12px;
+    }
   }
 </style>

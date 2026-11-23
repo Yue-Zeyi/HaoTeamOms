@@ -92,11 +92,29 @@ class Channel extends BaseController
         }
         try {
             // 只更新本账户下的产品，避免多账户同编码互相覆盖
-            Db::name('products')
+            $product = Db::name('products')
                 ->where('channel_id', $channel->channelId())
                 ->where('channel_product_code', $normalized['channel_product_code'])
-                ->update(['upstream_status' => $normalized['upstream_status'], 'updated_at' => date('Y-m-d H:i:s')]);
-        } catch (\Throwable) {
+                ->find();
+
+            if ($product) {
+                $oldStatus = (int) ($product['upstream_status'] ?? 0);
+                $newStatus = (int) $normalized['upstream_status'];
+
+                Db::name('products')->where('id', (int) $product['id'])->update([
+                    'upstream_status' => $newStatus,
+                    'updated_at'      => date('Y-m-d H:i:s'),
+                ]);
+
+                // 只在「在售 → 下架」时通知：上架是恢复，不需要打扰
+                if ($oldStatus === 1 && $newStatus === 2) {
+                    $product['upstream_status'] = $newStatus;
+                    \app\service\notify\NotifyService::productEvent($product, 'product.offline');
+                }
+            }
+        } catch (\Throwable $e) {
+            // 通知失败不能影响回调应答（上游会重试，重复更新无害）
+            \think\facade\Log::error('[notify] 产品状态回调处理失败: ' . $e->getMessage());
             return response('ERR');
         }
         return response('OK');
