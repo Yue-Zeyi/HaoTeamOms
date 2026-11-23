@@ -908,25 +908,31 @@
                 </header>
 
                 <a-form :model="notifyCfg.mail" layout="vertical">
-                  <a-form-item label="启用邮件通道">
-                    <a-switch v-model="notifyCfg.mail.enabled" />
-                    <span class="inline-hint">关闭后邮件通道不参与投递，已订阅的用户会跳过</span>
-                  </a-form-item>
-
-                  <!-- 服务器连接：三列等分，端口与加密方式相邻便于对照 -->
                   <a-row :gutter="16">
-                    <a-col :xs="24" :md="12">
-                      <a-form-item label="SMTP 服务器">
+                    <a-col :xs="24" :md="8">
+                      <a-form-item label="启用邮件通道" extra="关闭后该通道不参与投递">
+                        <a-switch v-model="notifyCfg.mail.enabled" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+
+                  <!--
+                    两行都是三等分（8/8/8），列边界严格对齐。
+                    之前第一行 12/6/6、第二行 10/8/6，列宽不一致导致视觉错位。
+                  -->
+                  <a-row :gutter="16">
+                    <a-col :xs="24" :md="8">
+                      <a-form-item label="SMTP 服务器" extra="如 smtp.qq.com / smtp.exmail.qq.com">
                         <a-input v-model="notifyCfg.mail.host" placeholder="smtp.qq.com" allow-clear />
                       </a-form-item>
                     </a-col>
-                    <a-col :xs="12" :md="6">
-                      <a-form-item label="端口">
+                    <a-col :xs="12" :md="8">
+                      <a-form-item label="端口" extra="SSL 常用 465，TLS 常用 587">
                         <a-input-number v-model="notifyCfg.mail.port" :min="1" :max="65535" style="width: 100%" />
                       </a-form-item>
                     </a-col>
-                    <a-col :xs="12" :md="6">
-                      <a-form-item label="加密方式">
+                    <a-col :xs="12" :md="8">
+                      <a-form-item label="加密方式" extra="需与端口匹配">
                         <a-select v-model="notifyCfg.mail.secure">
                           <a-option value="ssl">SSL</a-option>
                           <a-option value="tls">TLS</a-option>
@@ -936,28 +942,31 @@
                     </a-col>
                   </a-row>
 
-                  <!-- 发件身份：账号 + 密码 + 显示名 -->
                   <a-row :gutter="16">
-                    <a-col :xs="24" :md="10">
-                      <a-form-item label="发件邮箱（也是 SMTP 登录名）" extra="QQ / 腾讯企业邮填完整邮箱地址">
+                    <a-col :xs="24" :md="8">
+                      <a-form-item label="发件邮箱" extra="同时也是 SMTP 登录名">
                         <a-input v-model="notifyCfg.mail.username" placeholder="noreply@example.com" allow-clear />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="8">
-                      <a-form-item label="密码 / 授权码" extra="QQ / 腾讯企业邮用「授权码」，不是登录密码">
+                      <a-form-item label="密码 / 授权码" extra="QQ / 腾讯企业邮用授权码，不是登录密码">
                         <a-input-password v-model="notifyCfg.mail.password" placeholder="留空表示不修改" allow-clear />
                       </a-form-item>
                     </a-col>
-                    <a-col :xs="24" :md="6">
+                    <a-col :xs="24" :md="8">
                       <a-form-item label="发件人名称" extra="收件箱里显示的名字">
                         <a-input v-model="notifyCfg.mail.from_name" placeholder="号卡极团Mini" allow-clear />
                       </a-form-item>
                     </a-col>
                   </a-row>
 
-                  <a-form-item label="连接超时（秒）">
-                    <a-input-number v-model="notifyCfg.mail.timeout" :min="5" :max="60" style="width: 140px" />
-                  </a-form-item>
+                  <a-row :gutter="16">
+                    <a-col :xs="24" :md="8">
+                      <a-form-item label="连接超时（秒）" extra="网络慢时可调大">
+                        <a-input-number v-model="notifyCfg.mail.timeout" :min="5" :max="60" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
 
                   <a-space>
                     <a-button @click="testNotify('mail')">发送测试邮件</a-button>
