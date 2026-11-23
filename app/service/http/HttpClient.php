@@ -3,9 +3,17 @@ declare(strict_types=1);
 
 namespace app\service\http;
 
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\GuzzleException;
+
 /**
- * 轻量 HTTP 客户端（cURL 封装）
- * 只服务渠道适配器的出站请求：JSON POST + 超时控制 + 耗时统计
+ * 轻量 HTTP 客户端（Guzzle 封装）
+ *
+ * 服务渠道适配器的出站请求：JSON POST + 超时控制 + 耗时统计。
+ *
+ * v2：底层从手写 cURL 换成 Guzzle，但**方法签名与返回结构完全不变**，
+ *     所有调用方（5 个渠道适配器）无需任何改动。
+ *     换成 Guzzle 的收益：连接复用、统一 CA/超时、后续可挂日志中间件。
  */
 class HttpClient
 {
@@ -17,38 +25,108 @@ class HttpClient
      */
     public static function postJson(string $url, array $data, int $timeout = 15): array
     {
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new ChannelHttpException('curl init failed');
-        }
-        curl_setopt_array($ch, [
-            CURLOPT_POST           => true,
-            CURLOPT_POSTFIELDS     => json_encode($data, JSON_UNESCAPED_UNICODE),
-            CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Accept: application/json'],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => $timeout,
-            CURLOPT_CONNECTTIMEOUT => 5,
-        ]);
-
-        // CA 证书（.env http.cainfo，未配置时走系统默认）
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
+        $start = microtime(true);
+        try {
+            $resp = HttpFactory::client()->post($url, [
+                'timeout' => $timeout,
+                'json'    => $data,
+                'headers' => ['Accept' => 'application/json'],
+                // json 选项会自动设置 Content-Type: application/json
+            ]);
+        } catch (ConnectException $e) {
+            $cost = (int) round((microtime(true) - $start) * 1000);
+            throw new ChannelHttpException('HTTP请求失败: ' . $e->getMessage(), $cost);
+        } catch (GuzzleException $e) {
+            $cost = (int) round((microtime(true) - $start) * 1000);
+            throw new ChannelHttpException('HTTP请求失败: ' . $e->getMessage(), $cost);
         }
 
-        $start  = microtime(true);
-        $body   = curl_exec($ch);
         $costMs = (int) round((microtime(true) - $start) * 1000);
 
-        if ($body === false) {
-            $error  = curl_error($ch);
-            $errno  = curl_errno($ch);
-            curl_close($ch);
-            throw new ChannelHttpException("HTTP请求失败: {$error} (#{$errno})", $costMs);
-        }
-        $httpCode = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
+        return [
+            'http_code' => $resp->getStatusCode(),
+            'body'      => (string) $resp->getBody(),
+            'cost_ms'   => $costMs,
+        ];
+    }
 
-        return ['http_code' => $httpCode, 'body' => (string) $body, 'cost_ms' => $costMs];
+    /**
+     * POST multipart（文件上传）
+     *
+     * 供「上游要求传文件」的适配器使用（如极团 pushorder）。
+     * $multipart 为 Guzzle 原生 multipart 数组。
+     *
+     * @param array<int, array<string, mixed>> $multipart
+     * @return array{http_code: int, body: string, cost_ms: int}
+     * @throws ChannelHttpException
+     */
+    public static function postMultipart(string $url, array $multipart, int $timeout = 30): array
+    {
+        $start = microtime(true);
+        try {
+            $resp = HttpFactory::client()->post($url, [
+                // 上传文件可能较大，超时放宽（默认 30s）
+                'timeout'   => $timeout,
+                'multipart' => $multipart,
+            ]);
+        } catch (GuzzleException $e) {
+            $cost = (int) round((microtime(true) - $start) * 1000);
+            throw new ChannelHttpException('HTTP上传失败: ' . $e->getMessage(), $cost);
+        }
+
+        return [
+            'http_code' => $resp->getStatusCode(),
+            'body'      => (string) $resp->getBody(),
+            'cost_ms'   => (int) round((microtime(true) - $start) * 1000),
+        ];
+    }
+
+    /**
+     * POST form-urlencoded
+     *
+     * 部分上游要求表单编码（如极团 getlist/gethao/query）。
+     */
+    public static function postForm(string $url, array $data, int $timeout = 15): array
+    {
+        $start = microtime(true);
+        try {
+            $resp = HttpFactory::client()->post($url, [
+                'timeout' => $timeout,
+                'form_params' => $data,
+            ]);
+        } catch (GuzzleException $e) {
+            $cost = (int) round((microtime(true) - $start) * 1000);
+            throw new ChannelHttpException('HTTP请求失败: ' . $e->getMessage(), $cost);
+        }
+
+        return [
+            'http_code' => $resp->getStatusCode(),
+            'body'      => (string) $resp->getBody(),
+            'cost_ms'   => (int) round((microtime(true) - $start) * 1000),
+        ];
+    }
+
+    /**
+     * GET 下载（图片等二进制）
+     *
+     * @return array{http_code: int, body: string, content_type: string, cost_ms: int}
+     * @throws ChannelHttpException
+     */
+    public static function get(string $url, int $timeout = 15): array
+    {
+        $start = microtime(true);
+        try {
+            $resp = HttpFactory::client()->get($url, ['timeout' => $timeout]);
+        } catch (GuzzleException $e) {
+            $cost = (int) round((microtime(true) - $start) * 1000);
+            throw new ChannelHttpException('HTTP下载失败: ' . $e->getMessage(), $cost);
+        }
+
+        return [
+            'http_code'    => $resp->getStatusCode(),
+            'body'         => (string) $resp->getBody(),
+            'content_type' => $resp->getHeaderLine('Content-Type'),
+            'cost_ms'      => (int) round((microtime(true) - $start) * 1000),
+        ];
     }
 }

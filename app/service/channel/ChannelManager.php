@@ -7,6 +7,7 @@ use app\service\channel\gantanhao\GantanhaoChannel;
 use app\service\channel\haoka172\Haoka172Channel;
 use app\service\channel\guangmeng\GuangmengChannel;
 use app\service\channel\haoyi\HaoyiChannel;
+use app\service\channel\jituan\JituanChannel;
 use app\service\channel\kaye\KayeChannel;
 use InvalidArgumentException;
 use think\facade\Db;
@@ -24,6 +25,7 @@ class ChannelManager
         'haoyi'     => HaoyiChannel::class,
         'gantanhao' => GantanhaoChannel::class,
         'haoka172'  => Haoka172Channel::class,
+        'jituan'    => JituanChannel::class,
     ];
 
     public static function isSupported(string $code): bool

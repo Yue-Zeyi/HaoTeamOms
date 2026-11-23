@@ -5,11 +5,18 @@ namespace app\service;
 
 use app\service\http\ChannelHttpException;
 use app\service\http\HttpClient;
+use app\service\storage\Manager as StorageManager;
 
 /**
  * 图片存储服务
- * - 产品图：从上游 URL 转存到 public/storage/products/（公开静态目录）
- * - C 端材料照片：见订单模块（临时目录 + /p/{token} 外链，另实现）
+ *
+ * 落盘位置由 settings.storage_config 决定（local / 阿里云 OSS / 腾讯云 COS / 七牛 Kodo），
+ * 上层只关心「拿到一个可访问的 URL」，不关心存到哪。
+ *
+ * 关键约定：
+ *   - 本地驱动返回相对路径 /storage/{key}（与改造前一致，存量数据无需迁移）
+ *   - 云端驱动返回完整 URL https://cdn/{key}
+ *   - 切换驱动时不删 public/storage，老 URL 永久有效
  */
 class ImageStore
 {
@@ -48,40 +55,40 @@ class ImageStore
         return ['path' => $path, 'mime' => $contentType, 'size' => strlen($binary)];
     }
 
-    /** @return array{0: string, 1: string} [二进制, Content-Type] */
+    /**
+     * 下载图片
+     *
+     * v2：改走 Guzzle（HttpClient::get），统一超时与 CA 配置。
+     * 与原实现的差异：不再手动 follow redirect —— Guzzle 默认跟 3 次。
+     *
+     * @return array{0: string, 1: string} [二进制, Content-Type]
+     */
     private static function fetch(string $url): array
     {
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new ChannelHttpException('curl init failed');
+        try {
+            $res = HttpClient::get($url, 20);
+        } catch (ChannelHttpException $e) {
+            throw new ChannelHttpException('图片下载失败: ' . $e->getMessage());
         }
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_TIMEOUT        => 20,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 3,
-        ]);
-        $caInfo = (string) \think\facade\Env::get('http.cainfo', '');
-        if ($caInfo !== '' && is_file($caInfo)) {
-            curl_setopt($ch, CURLOPT_CAINFO, $caInfo);
+
+        $body = $res['body'];
+        if ($res['http_code'] !== 200 || $body === '') {
+            throw new ChannelHttpException("图片下载异常 http={$res['http_code']} size=" . strlen($body));
         }
-        $body = curl_exec($ch);
-        if ($body === false) {
-            $error = curl_error($ch);
-            curl_close($ch);
-            throw new ChannelHttpException("图片下载失败: {$error}");
+        if (strlen($body) > self::MAX_BYTES) {
+            throw new ChannelHttpException('图片超过 10MB 限制');
         }
-        $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $type = (string) curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
-        curl_close($ch);
-        if ($code !== 200 || $body === '' || strlen($body) > self::MAX_BYTES) {
-            throw new ChannelHttpException("图片下载异常 http={$code} size=" . strlen($body));
-        }
-        return [$body, strtok($type, ';') ?: ''];
+
+        return [$body, strtok($res['content_type'], ';') ?: ''];
     }
 
-    /** 落盘：产品图 public/storage/products/{yyyymmdd}/{随机}.{ext}；照片（photos_tmp/photos）public/storage/{scene}/{随机}.{ext} */
+    /**
+     * 落盘：交给 StorageManager 决定去哪
+     *
+     * key 规则保持不变（与改造前一致，所以本地驱动产出的 URL 和存量数据完全同构）：
+     *   products/editor → {scene}/{Ymd}/{random}.{ext}
+     *   photos_tmp/photos → {scene}/{random}.{ext}（平铺，token 即文件名）
+     */
     private static function store(string $binary, string $contentType, string $scene): string
     {
         $ext = self::MIME_EXT[strtolower($contentType)] ?? null;
@@ -93,17 +100,21 @@ class ImageStore
             throw new ChannelHttpException('不支持的图片类型: ' . $contentType);
         }
 
-        // 照片场景平铺存储（token 即文件名）；products/editor 用日期目录
         $flat = in_array($scene, ['photos_tmp', 'photos'], true);
-        $dir = public_path() . 'storage/' . $scene . ($flat ? '' : '/' . date('Ymd'));
-        if (!is_dir($dir) && !mkdir($dir, 0755, true)) {
-            throw new ChannelHttpException('创建存储目录失败');
-        }
-        $filename = bin2hex(random_bytes(16)) . '.' . $ext;
-        if (file_put_contents($dir . '/' . $filename, $binary) === false) {
-            throw new ChannelHttpException('图片写入失败');
-        }
-        return '/storage/' . $scene . ($flat ? '' : '/' . date('Ymd')) . '/' . $filename;
+        $key = $scene . ($flat ? '' : '/' . date('Ymd')) . '/' . bin2hex(random_bytes(16)) . '.' . $ext;
+
+        return StorageManager::put($key, $binary, 'image/' . $ext);
+    }
+
+    /**
+     * 把库里存的地址转成可直接使用的 URL
+     *
+     * 兼容三种情况：绝对 URL（云端/上游原图）、/storage 相对路径（本地存量）、空值。
+     * 所有「把图片地址输出给前端或上游」的地方都应该过这个函数。
+     */
+    public static function url(?string $stored): string
+    {
+        return StorageManager::resolveUrl($stored);
     }
 
     private static function sniff(string $binary): ?string

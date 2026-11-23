@@ -6,6 +6,8 @@ namespace app\service;
 use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
+use app\service\storage\Manager as StorageManager;
+use app\service\storage\PhotoAsset;
 use RuntimeException;
 use think\facade\Db;
 
@@ -276,6 +278,9 @@ class OrderService
         $pushNo  = (int) $order['push_count'] + 1;
         $apiOrderId = $orderId . '-' . $pushNo;
 
+        // 记录当前渠道要的照片形态（url/base64/multipart），供 buildPushPayload 分流
+        self::$currentPhotoMode = $channel->photoMode();
+
         // 推送记录先行落库（含打码 payload）
         $payloadForLog = self::buildPushPayload($order, $product, $apiOrderId, $photoBaseUrl, true);
         $pushId = (int) Db::name('order_pushes')->insertGetId([
@@ -344,10 +349,7 @@ class OrderService
             : Crypto::decryptIdcard((string) $order['receiver_idcard_cipher']);
 
         $photos = self::decode($order['photos'] ?? null) ?? [];
-        $photoUrls = [];
-        foreach ($photos as $key => $p) {
-            $photoUrls[$key] = rtrim($photoBaseUrl, '/') . ($p['file'] ?? '');
-        }
+        $photoUrls = self::preparePhotos($photos, $photoBaseUrl, $masked);
 
         return [
             'api_order_id'     => $apiOrderId,
@@ -364,6 +366,60 @@ class OrderService
             '_masked'          => $masked,
         ];
     }
+
+    /**
+     * 按渠道要求准备照片
+     *
+     * 三种形态（由适配器 photoMode() 决定）：
+     *   url       → 完整外链字符串（绝大多数上游）
+     *   base64    → data:image 前缀的 base64（172）
+     *   multipart → PhotoAsset 对象，适配器自己取 binary() 上传（极团）
+     *
+     * 日志版本（$masked=true）永远只放 URL —— 不能把 base64 或二进制写进 order_pushes.payload，
+     * 否则单条记录会膨胀到几 MB。
+     *
+     * @param array<string, array{file?: string}> $photos 订单里的照片快照
+     */
+    private static function preparePhotos(array $photos, string $photoBaseUrl, bool $masked): array
+    {
+        if ($photos === []) return [];
+
+        // 日志用：一律输出可读 URL
+        if ($masked) {
+            $out = [];
+            foreach ($photos as $key => $p) {
+                $stored = (string) ($p['file'] ?? '');
+                $out[$key] = self::toAbsoluteUrl($stored, $photoBaseUrl);
+            }
+            return $out;
+        }
+
+        $mode = self::$currentPhotoMode ?? 'url';
+        $out = [];
+        foreach ($photos as $key => $p) {
+            $asset = PhotoAsset::fromStored((string) ($p['file'] ?? ''));
+            if ($asset === null) continue;
+
+            $out[$key] = match ($mode) {
+                'base64'    => $asset->base64(),
+                'multipart' => $asset,
+                default     => self::toAbsoluteUrl($asset->url(), $photoBaseUrl),
+            };
+        }
+        return $out;
+    }
+
+    /** 相对路径补域名；已是绝对 URL 则原样返回 */
+    private static function toAbsoluteUrl(string $stored, string $photoBaseUrl): string
+    {
+        if ($stored === '') return '';
+        if (preg_match('#^https?://#i', $stored)) return $stored;
+        if (str_starts_with($stored, 'data:')) return '[base64]';   // 日志里不落 base64
+        return rtrim($photoBaseUrl, '/') . '/' . ltrim($stored, '/');
+    }
+
+    /** 推送期间暂存当前渠道的照片模式（避免层层传参） */
+    private static ?string $currentPhotoMode = null;
 
     // ------------------------------------------------------------------
     // 回调 / 对账 → 状态流转（幂等）
@@ -580,11 +636,15 @@ class OrderService
             $required[] = 'photo4';
         }
 
-        $tmpDir  = public_path() . 'storage/photos_tmp';
-        $mainDir = public_path() . 'storage/photos';
-        if (!is_dir($mainDir) && !mkdir($mainDir, 0755, true)) {
-            throw new RuntimeException('创建照片目录失败');
-        }
+        /**
+         * 临时照片永远在本地（生命周期只有几分钟：上传 → 下单转正），
+         * 正式照片按 settings.storage_config 的驱动保存。
+         *
+         * 为什么不用 rename()：
+         *   换成对象存储后，「临时本地 → 正式云端」是跨介质操作，rename 不成立；
+         *   而且 rename 只在同分区有效。所以统一走「读 → 写 → 删」。
+         */
+        $tmpDir = public_path() . 'storage/photos_tmp';
 
         $result = [];
         foreach ($photoTokens as $key => $token) {
@@ -600,16 +660,30 @@ class OrderService
             if (!$matches) {
                 throw new RuntimeException('照片已过期或不存在，请重新上传');
             }
-            $tmpFile   = $matches[0];
-            $ext       = pathinfo($tmpFile, PATHINFO_EXTENSION);
-            $mainFile  = $mainDir . '/' . $token . '.' . $ext;
-            if (!rename($tmpFile, $mainFile)) {
-                throw new RuntimeException('照片保存失败');
+            $tmpFile = $matches[0];
+            $ext     = strtolower(pathinfo($tmpFile, PATHINFO_EXTENSION));
+            $binary  = (string) file_get_contents($tmpFile);
+            if ($binary === '') {
+                throw new RuntimeException('照片读取失败，请重新上传');
             }
+
+            $mime = match ($ext) {
+                'png'  => 'image/png',
+                'webp' => 'image/webp',
+                'gif'  => 'image/gif',
+                default => 'image/jpeg',
+            };
+
+            // 正式照片落到当前配置的驱动（本地或云端）
+            $url = StorageManager::put("photos/{$token}.{$ext}", $binary, $mime);
+
+            // 转正成功后删临时文件
+            @unlink($tmpFile);
+
             $result[$key] = [
-                'file'  => '/storage/photos/' . $token . '.' . $ext,
+                'file'  => $url,
                 'token' => $token,
-                'size'  => filesize($mainFile),
+                'size'  => strlen($binary),
             ];
         }
 

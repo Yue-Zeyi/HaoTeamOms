@@ -68,6 +68,7 @@ class AdminRbac
 
         // 系统设置
         'setting/save'          => 'setting.write',
+        'storage/test'          => 'setting.write',
     ];
 
     public function handle(Request $request, \Closure $next): Response

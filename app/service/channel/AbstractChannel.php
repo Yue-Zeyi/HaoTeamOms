@@ -5,6 +5,7 @@ namespace app\service\channel;
 
 use app\service\http\ChannelHttpException;
 use app\service\http\HttpClient;
+use app\service\storage\PhotoAsset;
 use think\facade\Cache;
 use think\facade\Db;
 
@@ -31,6 +32,28 @@ abstract class AbstractChannel implements ChannelInterface
     public function channelId(): int
     {
         return $this->channelId;
+    }
+
+    /**
+     * 照片提交方式，默认「传 URL」
+     *
+     * 绝大多数上游接受照片外链，所以默认实现即可；
+     * 172 覆盖为 base64、极团覆盖为 multipart。
+     */
+    public function photoMode(): string
+    {
+        return 'url';
+    }
+
+    /**
+     * 单独上传照片，默认不支持
+     *
+     * 只有提供了「独立照片上传接口」的上游才需要覆盖（如极团 getimg）。
+     * 随提单一起传文件的场景也不需要实现本方法。
+     */
+    public function uploadPhoto(PhotoAsset $photo, string $orderNumber = ''): string
+    {
+        throw new ChannelHttpException('该渠道不支持单独上传照片');
     }
 
     /** 读取凭证字段（带默认值） */

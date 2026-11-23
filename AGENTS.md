@@ -635,6 +635,108 @@ promo_user_code     店铺标识码快照
 
 下单落库由 `OrderService::resolvePromo($rawUser, $rawChannel)` 统一处理，不要在各控制器里手写查询。
 
+## 十一又三分之二、图片存储与 HTTP 层（v68）
+
+### 图片存储：URL 自寻址，零表零探测
+
+`settings.storage_config.driver`：`local`（默认）/ `aliyun` OSS / `tencent` COS / `qiniu` Kodo。
+
+**核心原则：数据库里存的就是 URL，域名即驱动标识。** 不需要注册表、不需要探测文件在哪个驱动：
+
+```php
+// 唯一的统一入口，所有「把图片地址输出给前端或上游」的地方都必须过它
+ImageStore::url($stored)      // = StorageManager::resolveUrl()
+//   https://... → 原样返回（云端文件 / 上游原始图）
+//   /storage/.. → 拼 settings.site_url（本地存量）
+//   空值        → ''
+```
+
+**切换驱动兼容的保证：切换时绝不删除 `public/storage/`。** 本地老文件 URL（相对路径）永久有效，云端新文件是完整 URL，两者共存互不影响，**无需任何迁移**。
+
+本地驱动 `put()` 返回 `/storage/{key}`，与改造前完全同构，所以存量数据一个字都不用改。
+
+### 照片三形态（`app/service/storage/PhotoAsset.php`）
+
+不同上游要的照片形式不同，由适配器 `photoMode()` 声明，框架统一提供：
+
+| photoMode | 传什么 | 哪些上游 |
+|---|---|---|
+| `url` | 完整外链字符串 | kaye / gantanhao / guangmeng / haoyi |
+| `base64` | `data:image/xxx;base64,...` | **haoka172** |
+| `multipart` | `PhotoAsset` 对象（适配器自取 `binary()`/`filename()`） | **jituan** |
+
+`PhotoAsset::binary()` 取二进制：**本地文件优先 → HTTP 下载兜底**。后者同时覆盖「云端文件」和「切换驱动前的老文件」，所以仍不需要探测驱动。
+
+**日志版本必须只存 URL**（`preparePhotos($photos, $base, $masked=true)`）—— 否则 base64 或二进制会把 `order_pushes.payload` 撑到几 MB。
+
+### 材料照片转正不能用 rename()
+
+`OrderService::materializePhotos()` 现在是「读 → 写 → 删」：
+- 临时照片**永远在本地** `photos_tmp/`（生命周期只有几分钟）
+- 正式照片落到当前配置的驱动（可能是云端）
+- 跨介质 rename 不成立，且 rename 只在同分区有效
+
+### 172 的 base64 技术债已清
+
+原 `Haoka172Channel::resendPhotos()` 里有个闭包：
+```php
+// 旧代码：拿到 /storage/xxx 直接返回空 → 照片补传 100% 失败
+if (str_starts_with($v, 'data:image')) return $v;
+return '';
+```
+现在框架按 `photoMode()='base64'` 预先转换，适配器直接取值即可。**新增上游不要在适配器里自己转换照片格式。**
+
+### 极团（`jituan`）适配器要点
+
+文档：https://docs.apipost.net/docs/detail/4c98ce2ce09e000
+
+| 项 | 说明 |
+|---|---|
+| 请求方式 | 普通接口 form-urlencoded；**提单/补照片 multipart** |
+| 密钥 | `apipwd` 必须传 **md5(真实密钥)**，不是明文 |
+| 提单 | `api_xid` = 我方订单号，**全局唯一**（重复只收一条） |
+| 照片 | 随提单以文件字段上传 `face`/`back`/`hand`，≤2MB |
+| 补传 | 独立接口 `POST /order/api/haoteam/getimg`，必须带 `order_id` |
+| 回调 | JSON POST，`ApiKey` = **我方密钥 md5 后大写**，需 `hash_equals` 比对 |
+| 状态 | 中文串：待处理/已提交/待发货/已发货/已激活/待传照片/审核失败/订单终止 |
+
+`uploadPhoto()` 已实现（单张上传），`resendPhotos()` 走 getimg 一次传三张。
+
+「待传照片」状态**只做映射，不自动补传**——需要用户重新上传，由后台手动触发。
+
+### HTTP 层已换 Guzzle
+
+`composer require guzzlehttp/guzzle:^7.9`（七牛 SDK 也依赖它）。
+
+`HttpClient` 底层从手写 cURL 换成 Guzzle，但 **`postJson()` 签名与返回结构不变**，5 个老适配器零改动。新增能力：
+
+```php
+HttpClient::postJson($url, $data, $timeout)      // 现有
+HttpClient::postMultipart($url, $multipart, $timeout)  // 文件上传
+HttpClient::postForm($url, $data, $timeout)      // 表单编码
+HttpClient::get($url, $timeout)                  // 下载（返回含 content_type）
+```
+
+`HttpFactory::client()` 全局单例：连接复用 + 统一 CA（`.env http.cainfo`）+ `http_errors=false`。
+
+**未改造**：`apizes/*`、`captcha/*`、`pay/*`（支付涉及资金，风险高，留待后续单独一轮）。
+
+### 存储凭证安全
+
+- 读取时 `/admin/setting/all` 对 `secret` 字段**脱敏**（前 4 + 掩码 + 后 4）并附 `{key}_set` 标记
+- 保存时**传空或传掩码都视为「不修改」**，用库里旧值合并（`mergeStorageSecrets()`）
+- 与渠道凭证（`channels.credentials`）同一套语义
+
+### CDN 必须配 CORS
+
+管理端海报合成用 Canvas 绘制产品图，跨域图片会污染画布导致 `toDataURL()` 抛错。
+
+1. 云存储控制台配 `Access-Control-Allow-Origin` = 站点域名
+2. `share-poster/index.vue` 的 `new Image()` 已设 `crossOrigin = 'anonymous'`
+
+漏了这一步，切换 CDN 后海报功能会突然坏掉（属于上线才发现的问题）。
+
+
 ## 十一又五分之一、登录防护与人机验证（v67）
 
 ### 三层防爆破（`app/service/LoginGuard.php`）

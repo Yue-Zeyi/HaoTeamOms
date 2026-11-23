@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace app\service\channel;
 
+use app\service\storage\PhotoAsset;
+
 /**
  * 渠道适配器统一契约（多上游核心，见 AGENTS.md 四）
  *
@@ -78,6 +80,31 @@ interface ChannelInterface
 
     /** 当前渠道配置的 apiKey 是否与回调/请求携带的一致 */
     public function verifyApiKey(string $apiKey): bool;
+
+    /**
+     * 照片提交方式
+     *
+     *   url       → 把照片的公网 URL 放进请求参数（卡业/广梦/光梦/敢探号）
+     *   base64    → 把照片转 base64 放进请求参数（172）
+     *   multipart → 照片作为文件字段随表单上传（极团）
+     *
+     * 由框架按此值决定传给适配器的 photos 数组里放什么：
+     *   url       → string（已解析的完整 URL）
+     *   base64    → string（含 data:image 前缀）
+     *   multipart → PhotoAsset 对象（适配器自行取 binary()/filename()）
+     */
+    public function photoMode(): string;
+
+    /**
+     * 单独上传一张照片到上游，返回上游的资源标识（URL / media_id）
+     *
+     * 仅当上游提供「独立的照片上传接口」时需要实现（如极团的 getimg 补传接口）。
+     * 若上游是「随提单一起传文件」（multipart），不需要实现本方法。
+     *
+     * @param \app\service\storage\PhotoAsset $photo
+     * @param string $orderNumber 上游订单号（补传场景必传）
+     */
+    public function uploadPhoto(PhotoAsset $photo, string $orderNumber = ''): string;
 
     /** 适配器显示名（渠道表单下拉用） */
     public static function adapterName(): string;

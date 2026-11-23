@@ -406,6 +406,8 @@ INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 ('site_contact', '""'),
 -- 登录防护 + 人机验证（默认 PoW 无感：零配置、零成本）
 ('login_protect', '{"enabled":true,"captcha_provider":"pow","max_fail":5,"lock_minutes":15,"captcha_after":3,"ip_max_fail":20,"providers":{"geetest":{"captcha_id":"","captcha_key":""},"aliyun":{"access_key_id":"","access_key_secret":"","scene_id":"","prefix":"","endpoint":"captcha.cn-shanghai.aliyuncs.com"},"tencent":{"captcha_app_id":"","app_secret_key":"","secret_id":"","secret_key":""},"pow":{"difficulty":4},"gd":{"length":4,"ttl":60}}}'),
+-- 图片存储（默认本地磁盘；可切阿里云 OSS / 腾讯云 COS / 七牛 Kodo）
+('storage_config', '{"driver":"local","providers":{"aliyun":{"access_key_id":"","access_key_secret":"","bucket":"","region":"cn-hangzhou","endpoint":"oss-cn-hangzhou.aliyuncs.com","cdn_domain":"","prefix":"ownka/"},"tencent":{"secret_id":"","secret_key":"","bucket":"","region":"ap-guangzhou","cdn_domain":"","prefix":"ownka/"},"qiniu":{"access_key":"","secret_key":"","bucket":"","domain":"","prefix":"ownka/"}}}'),
 ('apizes_config', '{"enabled":false,"base_url":"","uid":"","secret_key":""}'),
 ('pay_config', '{"alipay":{"enabled":false},"wxpay":{"enabled":false},"epay":{"enabled":false}}');
 

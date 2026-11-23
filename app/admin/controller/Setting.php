@@ -30,6 +30,7 @@ class Setting extends BaseController
         'order_limit_rules',
         'sms_config',
         'login_protect',
+        'storage_config',
     ];
 
     /** GET /admin/setting/all */
@@ -46,6 +47,10 @@ class Setting extends BaseController
             // 数组类配置与默认值深度合并，保证新增子键有默认值
             if (is_array($default)) {
                 $config[$key] = is_array($stored) ? array_replace_recursive($default, $stored) : $default;
+                // 存储凭证里的 secret 字段必须脱敏返回，且标记「已配置」供前端提示
+                if ($key === 'storage_config') {
+                    $config[$key] = $this->maskStorageConfig($config[$key]);
+                }
             } else {
                 $config[$key] = $stored ?? $default;
             }
@@ -84,6 +89,21 @@ class Setting extends BaseController
         ]);
     }
 
+    /**
+     * GET /admin/setting/storageSchema  存储驱动元数据
+     *
+     * 后台「存储配置」的下拉与各厂商表单都由这里生成，
+     * 新增驱动只写适配器 + 在 Manager::PROVIDERS 登记，前端零改动。
+     */
+    public function storageSchema()
+    {
+        return json_ok([
+            'options' => \app\service\storage\Manager::options(),
+            'schemas' => \app\service\storage\Manager::schemas(),
+            'current' => (string) (\app\service\storage\Manager::config()['driver'] ?? 'local'),
+        ]);
+    }
+
     /** POST /admin/setting/save  body: {key1: value1, ...} */
     public function save(Request $request)
     {
@@ -96,8 +116,12 @@ class Setting extends BaseController
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
             }
-            if (in_array($key, ['order_limit_rules', 'apizes_config', 'pay_config', 'sms_config', 'login_protect'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'apizes_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
+            }
+            // 存储凭证：secret 字段传空表示「不修改」，用库里旧值合并
+            if ($key === 'storage_config') {
+                $value = $this->mergeStorageSecrets($value);
             }
             if ($key === 'apizes_config') {
                 if (!empty($value['enabled'])) {
@@ -293,12 +317,76 @@ class Setting extends BaseController
         return $missing;
     }
 
+    /**
+     * 存储配置脱敏（读取时）
+     *
+     * secret 字段替换成前后各 4 位的掩码，并附 _set 标记；
+     * 前端看到 _set=true 就显示「已配置」，不再明文回显密钥。
+     */
+    private function maskStorageConfig(array $cfg): array
+    {
+        $schemas = \app\service\storage\Manager::schemas();
+        foreach (($cfg['providers'] ?? []) as $code => $fields) {
+            if (!is_array($fields)) continue;
+            foreach (($schemas[$code] ?? []) as $field) {
+                if (empty($field['secret'])) continue;
+                $k = $field['key'];
+                $v = (string) ($fields[$k] ?? '');
+                $cfg['providers'][$code][$k] = $v !== '' ? $this->maskSecret($v) : '';
+                $cfg['providers'][$code][$k . '_set'] = $v !== '';
+            }
+        }
+        return $cfg;
+    }
+
+    /**
+     * 存储配置合并（保存时）
+     *
+     * 前端把脱敏值（如 abcd****wxyz）原样回传时，必须识别为「未修改」并保留库里旧值；
+     * 或者传空串也表示不改。否则会把掩码当成真实密钥写进库。
+     */
+    private function mergeStorageSecrets(array $incoming): array
+    {
+        $schemas = \app\service\storage\Manager::schemas();
+        $old = \app\service\SettingService::get('storage_config', []);
+        $old = is_array($old) ? $old : [];
+
+        foreach (($incoming['providers'] ?? []) as $code => $fields) {
+            if (!is_array($fields)) continue;
+            foreach (($schemas[$code] ?? []) as $field) {
+                if (empty($field['secret'])) continue;
+                $k = $field['key'];
+                $newVal = (string) ($fields[$k] ?? '');
+                $oldVal = (string) ($old['providers'][$code][$k] ?? '');
+
+                // 空值 或 含掩码星号 且与旧值掩码一致 → 保留旧值
+                $isMasked = str_contains($newVal, '*');
+                if ($newVal === '' || $isMasked) {
+                    $incoming['providers'][$code][$k] = $oldVal;
+                }
+                // 清掉前端辅助标记，不落库
+                unset($incoming['providers'][$code][$k . '_set']);
+            }
+        }
+        return $incoming;
+    }
+
+    /** 掩码：保留前 4 后 4 */
+    private function maskSecret(string $v): string
+    {
+        $len = mb_strlen($v);
+        if ($len <= 8) return str_repeat('*', max(4, $len));
+        return mb_substr($v, 0, 4) . str_repeat('*', $len - 8) . mb_substr($v, -4);
+    }
+
     private function defaultOf(string $key): mixed
     {
         return match ($key) {
             // 登录防护 + 人机验证：默认值集中在 CaptchaManager::defaults()，
             // 避免后台默认值与运行时回退逻辑各写一份导致不一致
             'login_protect' => \app\service\captcha\Manager::defaults(),
+            // 存储驱动默认值集中在 StorageManager，避免两处不一致
+            'storage_config' => \app\service\storage\Manager::defaults(),
             'order_limit_rules' => [
                 'enabled' => true, 'phone_per_day' => 3, 'idcard_per_day' => 2,
                 'ip_per_hour' => 5, 'ip_per_day' => 10,

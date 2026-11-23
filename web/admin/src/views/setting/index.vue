@@ -474,7 +474,7 @@
                 </header>
 
                 <a-form :model="protect" layout="vertical">
-                  <a-form-item label="验证方式">
+                  <a-form-item label="验证方式" class="provider-select">
                     <a-select v-model="protect.captcha_provider" style="max-width: 360px">
                       <a-option
                         v-for="o in captchaOptions"
@@ -490,18 +490,24 @@
 
                   <!-- 按所选厂商动态渲染字段（字段声明来自后端适配器 schema） -->
                   <div v-if="currentSchema.length" class="provider-fields">
+                    <!--
+                      布局规则：
+                        number  → 独占一行，控件固定 160px，hint 在下方整行展示
+                                  （数值项只有一个短输入框，占半宽会让旁边的长提示被挤成多行）
+                        text/secret → 半宽，两列并排
+                    -->
                     <a-row :gutter="16">
                       <a-col
                         v-for="f in currentSchema"
                         :key="f.key"
-                        :span="f.type === 'number' ? 6 : 12"
+                        :span="f.type === 'number' ? 24 : 12"
                       >
                         <a-form-item :label="f.label">
                           <a-input-number
                             v-if="f.type === 'number'"
                             v-model="providerCfg[flatKey(f)]"
                             :min="1"
-                            style="width: 100%"
+                            class="num-field"
                           />
                           <a-input-password
                             v-else-if="f.secret"
@@ -563,6 +569,76 @@
                   <a-alert class="mt16">
                     发送冷却依次递增：第 1 次 60 秒、第 2 次 120 秒、第 3 次起 300 秒，用于压慢慢速刷。
                     全局日限额达到后系统停止发送并记录错误日志。
+                  </a-alert>
+                </a-form>
+              </section>
+            </div>
+          </a-tab-pane>
+
+          <!-- ==================== 存储配置 ==================== -->
+          <a-tab-pane key="storage" title="存储配置">
+            <div class="pane-wrap">
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">图片存储方式</h3>
+                  <p class="section-desc">
+                    产品图、材料照片可存本地磁盘或对象存储。
+                    切换后新图片写入新位置，历史图片仍从原位置读取，无需迁移。
+                  </p>
+                </header>
+
+                <a-form :model="storage" layout="vertical">
+                  <a-form-item label="存储驱动" class="provider-select">
+                    <a-select v-model="storage.driver" style="max-width: 320px">
+                      <a-option
+                        v-for="o in storageOptions"
+                        :key="o.value"
+                        :value="o.value"
+                        :label="o.label"
+                      />
+                    </a-select>
+                    <p class="hint-line">
+                      选本地磁盘时无需任何配置；选对象存储需填写下方凭证，配置不全会自动回退本地
+                    </p>
+                  </a-form-item>
+
+                  <!-- 按所选驱动动态渲染字段 -->
+                  <div v-if="storageSchema.length" class="provider-fields">
+                    <a-row :gutter="16">
+                      <a-col
+                        v-for="f in storageSchema"
+                        :key="f.key"
+                        :span="12"
+                      >
+                        <a-form-item :label="f.label">
+                          <a-input-password
+                            v-if="f.secret"
+                            v-model="storageCfg[storageFlatKey(f)]"
+                            :placeholder="f.required ? '必填' : '可选'"
+                            allow-clear
+                          />
+                          <a-input
+                            v-else
+                            v-model="storageCfg[storageFlatKey(f)]"
+                            :placeholder="f.required ? '必填' : '可选'"
+                            allow-clear
+                          />
+                          <p v-if="f.hint" class="hint-line">{{ f.hint }}</p>
+                        </a-form-item>
+                      </a-col>
+                    </a-row>
+                  </div>
+
+                  <a-space class="mt16">
+                    <a-button :loading="testingStorage" @click="testStorage">测试连接</a-button>
+                    <span class="hint-line" style="margin: 0">
+                      测试使用「已保存」的配置，请先保存再测试
+                    </span>
+                  </a-space>
+
+                  <a-alert v-if="storage.driver !== 'local'" type="info" class="mt16">
+                    使用 CDN 域名时，请在该云存储控制台配置 CORS（允许本系统域名），
+                    否则管理端海报合成会因画布跨域被污染而失败。
                   </a-alert>
                 </a-form>
               </section>
@@ -662,6 +738,32 @@
     ip_max_fail: 20,
   });
 
+  /* ---------------- 存储配置 ---------------- */
+  const storage = reactive<Record<string, any>>({ driver: 'local' });
+  const storageOptions = ref<Array<{ value: string; label: string }>>([]);
+  const storageSchemas = ref<Record<string, any[]>>({});
+  const storageCfg = reactive<Record<string, any>>({});
+  const testingStorage = ref(false);
+
+  const storageFlatKey = (f: { key: string }) => `${String(storage.driver ?? '')}.${f.key}`;
+
+  const storageSchema = computed(() => {
+    const code = String(storage.driver ?? '');
+    return storageSchemas.value[code] ?? [];
+  });
+
+  const loadStorageMeta = async () => {
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/setting/storageSchema');
+      const d = r.data ?? {};
+      storageOptions.value = d.options ?? [];
+      storageSchemas.value = d.schemas ?? {};
+    } catch {
+      storageOptions.value = [{ value: 'local', label: '本地磁盘' }];
+    }
+  };
+
+  /* ---------------- 安全防护 ---------------- */
   /** 各厂商字段声明与下拉选项（来自后端适配器 schema，前端不写死） */
   const captchaOptions = ref<Array<{ value: string; label: string }>>([]);
   const captchaSchemas = ref<Record<string, any[]>>({});
@@ -726,6 +828,15 @@
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
       if (d.order_limit_rules) Object.assign(rules, d.order_limit_rules);
+      if (d.storage_config) {
+        const sc = d.storage_config;
+        storage.driver = String(sc.driver ?? 'local');
+        Object.entries(sc.providers ?? {}).forEach(([code, cfg]) => {
+          Object.entries(cfg as Record<string, any>).forEach(([k, v]) => {
+            storageCfg[`${code}.${k}`] = v;
+          });
+        });
+      }
       if (d.login_protect) {
         const lp = d.login_protect;
         ['enabled', 'captcha_provider', 'max_fail', 'lock_minutes', 'captcha_after', 'ip_max_fail']
@@ -809,6 +920,19 @@
     }
   };
 
+  /** 测试存储连接（用已保存的配置） */
+  const testStorage = async () => {
+    testingStorage.value = true;
+    try {
+      const r = await axios.post<never, { code: number; msg: string; data: any }>('/admin/storage/test');
+      Message.success(r.data?.msg || '连接正常');
+    } catch (e: any) {
+      Message.error(e?.message || '连接失败');
+    } finally {
+      testingStorage.value = false;
+    }
+  };
+
   /** 只保存当前 Tab，避免未填完的其它配置被一起提交 */
   const saveCurrent = async () => {
     saving.value = true;
@@ -859,6 +983,15 @@
           providers,
         };
         payload.sms_config = { ...sms };
+      } else if (tab.value === 'storage') {
+        const providers: Record<string, Record<string, any>> = {};
+        Object.entries(storageCfg).forEach(([flatKey, v]) => {
+          const [code, key] = flatKey.split('.');
+          if (!code || !key) return;
+          providers[code] = providers[code] ?? {};
+          providers[code][key] = v;
+        });
+        payload.storage_config = { driver: storage.driver, providers };
       } else if (tab.value === 'risk') {
         payload.order_limit_rules = { ...rules };
       }
@@ -880,6 +1013,7 @@
 
   onMounted(async () => {
     await loadCaptchaMeta();
+    await loadStorageMeta();
     await load();
   });
 </script>
@@ -987,6 +1121,43 @@
     margin-left: 10px;
     color: var(--color-text-3);
     font-size: 12px;
+  }
+
+  /**
+   * 动态 schema 表单的字段样式
+   *
+   * 踩坑：number 类字段若用 span=6（25% 宽），长提示文字只能挤在窄格右侧反复折行，
+   * 视觉上像「文字挂在输入框外面」。改为独占整行 + 控件固定宽度 + 提示另起一行。
+   */
+  .num-field {
+    width: 160px;
+  }
+
+  /**
+   * 提示文字。Arco 的 .arco-form-item-content 是 flex 容器，
+   * 只给 p 设 display:block 没用（会被 flex 拉成同一行），必须把容器改成纵向。
+   */
+  .hint-line {
+    display: block;
+    width: 100%;
+    margin: 6px 0 0;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .provider-fields,
+  .provider-select {
+    :deep(.arco-form-item-content) {
+      display: block;
+    }
+  }
+
+  // 表单纵向更紧凑：每个字段之间留 16px 就够，Arco 默认偏松
+  .provider-fields {
+    :deep(.arco-form-item) {
+      margin-bottom: 16px;
+    }
   }
 
   .img-field {

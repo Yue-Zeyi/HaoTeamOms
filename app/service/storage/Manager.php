@@ -1,0 +1,150 @@
+<?php
+declare(strict_types=1);
+
+namespace app\service\storage;
+
+use app\service\SettingService;
+
+/**
+ * 存储调度中心
+ *
+ * 职责：
+ *   1. 读 settings.storage_config.driver 选适配器
+ *   2. 配置不完整（缺密钥/域名）时自动回退到 Local，业务不中断
+ *   3. 对上层只暴露 driver() / put() / resolveUrl()
+ *
+ * 切换驱动的安全前提：
+ *   **绝不删除 public/storage 目录**。本地老文件的 URL（/storage/xxx）永久有效，
+ *   云端新文件是完整 https URL，两者共存、互不影响，也不需要任何迁移或映射表。
+ */
+final class Manager
+{
+    /** 注册表：新增厂商只加一行 + 写适配器 */
+    private const PROVIDERS = [
+        'local'   => Local::class,
+        'aliyun'  => AliyunOss::class,
+        'tencent' => TencentCos::class,
+        'qiniu'   => QiniuKodo::class,
+    ];
+
+    private static ?StorageInterface $resolved = null;
+
+    /** 当前驱动标识（实际生效的那个，可能是回退后的 local） */
+    public static function driverCode(): string
+    {
+        return self::driver()::code();
+    }
+
+    /** 取得驱动实例（进程内缓存） */
+    public static function driver(): StorageInterface
+    {
+        if (self::$resolved !== null) {
+            return self::$resolved;
+        }
+
+        $cfg = self::config();
+        $code = (string) ($cfg['driver'] ?? 'local');
+        $subs = (array) ($cfg['providers'] ?? []);
+
+        $class = self::PROVIDERS[$code] ?? Local::class;
+        /** @var StorageInterface $inst */
+        $inst = new $class((array) ($subs[$code] ?? []));
+
+        if (!$inst->ready()) {
+            // 配置不全 → 回退本地，并记警告便于运维发现
+            \think\facade\Log::warning("[storage] 驱动 {$code} 配置不完整，已回退 local");
+            $inst = new Local();
+        }
+
+        return self::$resolved = $inst;
+    }
+
+    /** 测试/切换配置后调用，清掉进程缓存 */
+    public static function flush(): void
+    {
+        self::$resolved = null;
+    }
+
+    /**
+     * 上传并返回可访问 URL
+     * 本地驱动返回 /storage/{key}，云端返回完整 https URL
+     */
+    public static function put(string $key, string $binary, string $mime): string
+    {
+        return self::driver()->put($key, $binary, $mime);
+    }
+
+    /**
+     * 把「数据库里存的地址」转成可直接使用的 URL
+     *
+     * 三种情况：
+     *   1. 空值 → ''
+     *   2. 已是绝对 URL（云端文件 / 上游原始图）→ 原样返回
+     *   3. 相对路径（/storage/xxx 本地存量）→ 拼站点域名
+     */
+    public static function resolveUrl(?string $stored): string
+    {
+        $stored = trim((string) $stored);
+        if ($stored === '') return '';
+        if (preg_match('#^https?://#i', $stored)) return $stored;
+        // 协议相对 //cdn/x 也视为绝对
+        if (str_starts_with($stored, '//')) return 'https:' . $stored;
+
+        $base = rtrim((string) SettingService::get('site_url', ''), '/');
+        if ($base === '') {
+            // 兜底：没有配置站点域名时退回相对路径，前端同源仍可加载
+            return $stored;
+        }
+        return $base . '/' . ltrim($stored, '/');
+    }
+
+    /** 读取配置（含默认值） */
+    public static function config(): array
+    {
+        $cfg = SettingService::get('storage_config', []);
+        if (!is_array($cfg) || $cfg === []) $cfg = [];
+        return array_replace_recursive(self::defaults(), $cfg);
+    }
+
+    public static function defaults(): array
+    {
+        return [
+            'driver'    => 'local',
+            'providers' => [
+                'aliyun'  => [
+                    'access_key_id' => '', 'access_key_secret' => '', 'bucket' => '',
+                    'region' => 'cn-hangzhou', 'endpoint' => 'oss-cn-hangzhou.aliyuncs.com',
+                    'cdn_domain' => '', 'prefix' => 'ownka/',
+                ],
+                'tencent' => [
+                    'secret_id' => '', 'secret_key' => '', 'bucket' => '',
+                    'region' => 'ap-guangzhou', 'cdn_domain' => '', 'prefix' => 'ownka/',
+                ],
+                'qiniu'   => [
+                    'access_key' => '', 'secret_key' => '', 'bucket' => '',
+                    'domain' => '', 'prefix' => 'ownka/',
+                ],
+            ],
+        ];
+    }
+
+    /** 后台下拉选项 */
+    public static function options(): array
+    {
+        $out = [];
+        foreach (self::PROVIDERS as $code => $class) {
+            $out[] = ['value' => $code, 'label' => $class::label()];
+        }
+        return $out;
+    }
+
+    /** 各驱动的字段声明（后台动态渲染） */
+    public static function schemas(): array
+    {
+        $out = [];
+        foreach (self::PROVIDERS as $code => $class) {
+            $out[$code] = $class::schema();
+        }
+        return $out;
+    }
+}

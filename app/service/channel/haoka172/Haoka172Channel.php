@@ -513,19 +513,22 @@ class Haoka172Channel extends AbstractChannel
         return null; // 172 无商品上下架回调
     }
 
+    /**
+     * 172 的照片字段要 base64（含 data:image 前缀），不是 URL
+     * 框架会按此把 photos 数组里的值预先转成 base64 字符串
+     */
+    public function photoMode(): string
+    {
+        return 'base64';
+    }
+
     /** 重传证件照（base64 jpg） */
     public function resendPhotos(string $orderNumber, array $photos): bool
     {
-        // 需要本地照片文件转 base64；由调用方传 url 时无法直接取，这里只处理 base64 前缀
-        $toB64 = function (string $v): string {
-            if (str_starts_with($v, 'data:image')) {
-                return $v;
-            }
-            return '';
-        };
-        $head  = $toB64((string) ($photos['idcard_front'] ?? ''));
-        $back  = $toB64((string) ($photos['idcard_back'] ?? ''));
-        $front = $toB64((string) ($photos['idcard_hand'] ?? ''));
+        // 框架已按 photoMode()='base64' 把照片转成 data:image 前缀的字符串，直接用
+        $head  = (string) ($photos['idcard_front'] ?? '');
+        $back  = (string) ($photos['idcard_back'] ?? '');
+        $front = (string) ($photos['idcard_hand'] ?? '');
         if ($head === '' || $back === '' || $front === '') {
             return false;
         }
@@ -539,10 +542,7 @@ class Haoka172Channel extends AbstractChannel
             'FrontImage'  => $front,
         ];
         if (!empty($photos['photo4'])) {
-            $yzt = $toB64((string) $photos['photo4']);
-            if ($yzt !== '') {
-                $params['YztImage'] = $yzt;
-            }
+            $params['YztImage'] = (string) $photos['photo4'];
         }
         $params['user_sign'] = $this->sign([
             'BackImage'   => $params['BackImage'],
