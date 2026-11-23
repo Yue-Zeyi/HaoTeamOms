@@ -1,13 +1,24 @@
 #!/usr/bin/env node
 /**
- * 生成后端省市行政区划对照表
+ * 生成全系统统一的省市区区划数据（**国标 GB/T 2260**）
  *
- * 数据源：china-division（与前端 web/admin、web/h5 依赖的同一份包）
- * 输出：app/service/data/regions.php
+ * 数据源：china-division（web/admin 与 web/h5 依赖的同一个包）
+ *   provinces.json  省  { code: "11",   name: "北京市" }
+ *   cities.json     市  { code: "1101", name: "市辖区", provinceCode: "11" }
+ *   areas.json      区县 { code: "110101", name: "东城区", cityCode: "1101" }
  *
- * 为什么生成而不是手写：
- *   全国 31 省 ~340 个地级市，手写必然出错；而且前后端必须用同一套编码，
- *   否则「后台勾了成都市、C 端提交成都市」会因为编码不一致判定为不可发。
+ * ⚠️ 全系统唯一数据源：后台可发地区、C 端收货地址、后端校验全部读它。
+ *    **不要**把上游（广梦云 uniArea / ess_code）掺进来 —— 上游编码属于渠道层，
+ *    由各适配器自己维护映射（见 app/service/channel/*）。
+ *
+ * 统一为 6 位码（补齐零）：
+ *   省 "11"     → "110000"
+ *   市 "1101"   → "110100"
+ *   区县 "110101" → "110101"
+ *
+ * 产物：
+ *   app/service/data/regions.php   后端查表（PHP 数组，opcache 可缓存）
+ *   public/storage/regions.json    前端 admin + h5 共用（树结构）
  *
  * 用法：node scripts/gen-regions.mjs
  */
@@ -21,64 +32,154 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 const provinces = require(resolve(root, 'web/admin/node_modules/china-division/dist/provinces.json'));
 const cities = require(resolve(root, 'web/admin/node_modules/china-division/dist/cities.json'));
+const areas = require(resolve(root, 'web/admin/node_modules/china-division/dist/areas.json'));
 
 /** 港澳台不参与发卡 */
-const SKIP = ['台湾省', '香港特别行政区', '澳门特别行政区'];
+const SKIP = new Set(['台湾省', '香港特别行政区', '澳门特别行政区']);
 
-/** 省名 → { code, cities: { 市名 → 市编码 } } */
-const out = {};
-provinces
-  .filter((p) => !SKIP.includes(p.name))
-  .forEach((p) => {
-    out[p.name] = { code: p.code, cities: {} };
-  });
+/** 补零到 6 位 */
+const pad6 = (code) => String(code).padEnd(6, '0');
+
+/* ------------------------------------------------------------------ *
+ * 1) 扁平表：6 位码 → [name, level, parent]
+ * ------------------------------------------------------------------ */
+
+const nodes = {};
+const stat = { province: 0, city: 0, district: 0 };
+
+const validProvinces = provinces.filter((p) => !SKIP.has(p.name));
+validProvinces.forEach((p) => {
+  const code = pad6(p.code);
+  nodes[code] = [p.name, 1, ''];
+  stat.province++;
+});
 
 cities.forEach((c) => {
-  const p = provinces.find((x) => x.code === c.provinceCode);
-  if (!p || SKIP.includes(p.name)) return;
-  out[p.name].cities[c.name] = c.code;
+  const pcode = pad6(c.provinceCode);
+  if (!nodes[pcode]) return; // 港澳台
+  const code = pad6(c.code);
+  nodes[code] = [c.name, 2, pcode];
+  stat.city++;
 });
 
-// 生成 PHP 数组字面量（比 json_decode 运行时开销小，且可被 opcache 缓存）
+areas.forEach((a) => {
+  const ccode = pad6(a.cityCode);
+  if (!nodes[ccode]) return;
+  const code = pad6(a.code);
+  nodes[code] = [a.name, 3, ccode];
+  stat.district++;
+});
+
+console.log(`归一化：省 ${stat.province} / 市 ${stat.city} / 区县 ${stat.district} / 合计 ${Object.keys(nodes).length}`);
+
+/* ------------------------------------------------------------------ *
+ * 2) 后端 PHP 表
+ * ------------------------------------------------------------------ */
+
 const phpStr = (s) => `'${String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+const codes = Object.keys(nodes).sort();
 
-const lines = [];
-lines.push('<?php');
-lines.push('declare(strict_types=1);');
-lines.push('');
-lines.push('/**');
-lines.push(' * 中国省市行政区划对照表（GB/T 2260）');
-lines.push(' *');
-lines.push(' * ⚠️ 本文件由 scripts/gen-regions.mjs 从 china-division 自动生成，请勿手工编辑。');
-lines.push(' *');
-lines.push(' * 数据源与前端同源（web/admin 与 web/h5 依赖同一个 china-division 包），');
-lines.push(' * 保证「后台勾选的可发地区」与「C 端提交的收货地址」使用同一套编码。');
-lines.push(' *');
-lines.push(' * 结构：省名 => [code => 省编码, cities => [市名 => 市编码]]');
-lines.push(' * 更新时机：china-division 升级后重跑本脚本（行政区划调整时会有新版）');
-lines.push(' */');
-lines.push('return [');
+const php = [
+  '<?php',
+  'declare(strict_types=1);',
+  '',
+  '/**',
+  ' * 省市区区划表（国标 GB/T 2260，统一 6 位码）',
+  ' *',
+  ' * ⚠️ 本文件由 scripts/gen-regions.mjs 从 china-division 自动生成，请勿手工编辑。',
+  ' * ⚠️ 这是**系统基础地址库**，不含任何上游私有编码。',
+  ` * 条目：${codes.length}（省 ${stat.province} / 市 ${stat.city} / 区县 ${stat.district}）`,
+  ' *',
+  ' * 结构：6位码 => [名称, 层级(1省2市3区县), 上级6位码]',
+  ' */',
+  'return [',
+];
+codes.forEach((code) => {
+  const [name, level, parent] = nodes[code];
+  php.push(`    ${phpStr(code)} => [${phpStr(name)}, ${level}, ${phpStr(parent)}],`);
+});
+php.push('];', '');
 
-Object.entries(out).forEach(([pname, p]) => {
-  lines.push(`    ${phpStr(pname)} => [`);
-  lines.push(`        'code' => ${phpStr(p.code)},`);
-  lines.push('        \'cities\' => [');
-  const entries = Object.entries(p.cities);
-  entries.forEach(([cname, ccode], i) => {
-    const comma = i === entries.length - 1 ? '' : ',';
-    lines.push(`            ${phpStr(cname)} => ${phpStr(ccode)}${comma}`);
+const phpTarget = resolve(root, 'app/service/data/regions.php');
+mkdirSync(dirname(phpTarget), { recursive: true });
+writeFileSync(phpTarget, php.join('\n'), 'utf8');
+console.log(`✅ ${phpTarget}`);
+
+/* ------------------------------------------------------------------ *
+ * 3) 前端 JSON（树结构）
+ * ------------------------------------------------------------------ */
+
+/** 简称：北京市→北京，内蒙古自治区→内蒙古 */
+const shortName = (name) =>
+  name.replace(/(省|市|特别行政区|壮族自治区|回族自治区|维吾尔自治区|自治区)+$/u, '') || name;
+
+const citiesByProvince = {};
+cities.forEach((c) => {
+  const pcode = pad6(c.provinceCode);
+  if (!nodes[pcode]) return;
+  (citiesByProvince[pcode] = citiesByProvince[pcode] ?? []).push({
+    code: pad6(c.code),
+    name: c.name,
+    short: shortName(c.name),
+    children: [],
   });
-  lines.push('        ],');
-  lines.push('    ],');
 });
 
-lines.push('];');
-lines.push('');
+// 区县挂到市下
+const cityIndex = {};
+Object.values(citiesByProvince).forEach((list) => {
+  list.forEach((c) => {
+    cityIndex[c.code] = c;
+  });
+});
+areas.forEach((a) => {
+  const ccode = pad6(a.cityCode);
+  const target = cityIndex[ccode];
+  if (!target) return;
+  target.children.push({ code: pad6(a.code), name: a.name });
+});
 
-const target = resolve(root, 'app/service/data/regions.php');
-mkdirSync(dirname(target), { recursive: true });
-writeFileSync(target, lines.join('\n'), 'utf8');
+const tree = validProvinces
+  .map((p) => {
+    const code = pad6(p.code);
+    return {
+      code,
+      name: p.name,
+      short: shortName(p.name),
+      children: citiesByProvince[code] ?? [],
+    };
+  })
+  .filter((p) => p.children.length > 0);
 
-const cityCount = Object.values(out).reduce((n, p) => n + Object.keys(p.cities).length, 0);
-console.log(`已生成 ${target}`);
-console.log(`  省级 ${Object.keys(out).length} 个 / 市级 ${cityCount} 个`);
+const json = JSON.stringify(tree);
+const jsonTarget = resolve(root, 'public/storage/regions.json');
+mkdirSync(dirname(jsonTarget), { recursive: true });
+writeFileSync(jsonTarget, json, 'utf8');
+console.log(`✅ ${jsonTarget}${(json.length / 1024).toFixed(0)} KB）`);
+
+/* ------------------------------------------------------------------ *
+ * 4) 自检：抽几个已知点验证
+ * ------------------------------------------------------------------ */
+
+const checks = [
+  ['110000', '北京市', 1],
+  ['110100', '市辖区', 2],
+  ['110101', '东城区', 3],
+  ['510000', '四川省', 1],
+  ['510100', '成都市', 2],
+  ['510107', '武侯区', 3],
+  ['440300', '深圳市', 2],
+];
+console.log('\n自检：');
+let ok = true;
+checks.forEach(([code, name, level]) => {
+  const n = nodes[code];
+  const pass = n && n[0] === name && n[1] === level;
+  if (!pass) ok = false;
+  console.log(`  ${pass ? '✓' : '✗'} ${code} → ${n ? `${n[0]} (L${n[1]})` : 'MISSING'}  期望 ${name} (L${level})`);
+});
+if (!ok) {
+  console.error('\n自检失败');
+  process.exit(1);
+}
+console.log('\n全部通过');

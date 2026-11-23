@@ -53,53 +53,48 @@ class Product extends BaseController
             $query->where('sale_price', 0);
         }
 
-        // 可发地区筛选
+        // 可发地区筛选（国标 6 位码，省码做 key）
         //
-        // service_regions 三种存储格式并存（见 RegionTreeSelect 注释）：
-        //   当前 {"四川省":["5101"]}              城市编码
-        //   过渡 {"四川省":[{"code","name"}]}    对象
-        //   最老 {"四川省":["成都市"]}           纯名称
+        // service_regions 唯一格式：
+        //   {"510000": []}                    四川省全省可发
+        //   {"510000": ["510100","510300"]}   只发成都、自贡
         //
-        // ⚠️ 直接 JSON_CONTAINS(对象数组, "成都市") 恒为 0 —— 比的是整个对象，
-        //    要取 $.省[*].name / $.省[*].code 的**标量数组**再比。
+        // 用户提交的是名称，先换成编码再匹配。
+        // ⚠️ JSON_CONTAINS 比的是数组元素，键必须存在才能取到值；
+        //    用 JSON_EXTRACT($."省码") 取该省数组，再判断空/包含。
         $province = trim((string) $request->get('province', ''));
         $city     = trim((string) $request->get('city', ''));
         if ($province !== '') {
-            $path = '$."' . str_replace(['"', '\\'], '', $province) . '"';
+            $pcode = \app\service\Region::codeByName($province, 1);
+            if ($pcode === '') {
+                $pcode = \app\service\Region::codeByShortName($province, 1);
+            }
 
-            if ($city !== '') {
-                $cityCode = \app\service\Region::cityCode($province, $city);
-                $cityJson = json_encode($city, JSON_UNESCAPED_UNICODE);
-                $codeJson = $cityCode !== '' ? json_encode($cityCode) : '""';
+            // 省名识别不了就不做地区限制（宁可多给，不误杀）
+            if ($pcode !== '') {
+                $path = '$."' . $pcode . '"';
 
-                // 每个片段都是独立布尔条件，最后用 OR 串起来，括号清楚不靠数
-                $hitCity = implode(' OR ', [
-                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // ["5101"] 或 ["成都市"]
-                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // 另一种
-                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // 对象 [{"code","name"}] 的 name
-                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // 对象数组的 code
-                ]);
+                if ($city !== '') {
+                    $ccode = \app\service\Region::codeByName($city, 2, $pcode);
+                    if ($ccode === '') {
+                        $siblings = \app\service\Region::cities($pcode);
+                        $ccode = count($siblings) === 1 ? (string) $siblings[0] : '';
+                    }
+                    $codeJson = json_encode($ccode);
 
-                $sql = '(service_regions IS NULL'
-                    . ' OR JSON_LENGTH(service_regions) = 0'                      // 全国可发
-                    . " OR (JSON_CONTAINS_PATH(service_regions, 'one', ?)"        // 该省存在
-                    . ' AND (JSON_LENGTH(JSON_EXTRACT(service_regions, ?)) = 0'   // 该省空数组 = 全省
-                    . " OR ($hitCity))))";
-
-                $query->whereRaw($sql, [
-                    $path,                    // 该省存在
-                    $path,                    // 判空
-                    $path, $cityJson,         // 纯名称
-                    $path, $codeJson,         // 编码
-                    $path . '[*].name', $cityJson,
-                    $path . '[*].code', $codeJson,
-                ]);
-            } else {
-                $query->whereRaw(
-                    '(service_regions IS NULL OR JSON_LENGTH(service_regions) = 0'
-                    . " OR JSON_CONTAINS_PATH(service_regions, 'one', ?))",
-                    [$path]
-                );
+                    $sql = '(service_regions IS NULL'
+                        . ' OR JSON_LENGTH(service_regions) = 0'                       // 全国可发
+                        . " OR (JSON_CONTAINS_PATH(service_regions, 'one', ?)"         // 该省存在
+                        . ' AND (JSON_LENGTH(JSON_EXTRACT(service_regions, ?)) = 0'    // 该省空数组 = 全省
+                        . ' OR JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?))))'; // 该市在列表里
+                    $query->whereRaw($sql, [$path, $path, $path, $codeJson]);
+                } else {
+                    $query->whereRaw(
+                        '(service_regions IS NULL OR JSON_LENGTH(service_regions) = 0'
+                        . " OR JSON_CONTAINS_PATH(service_regions, 'one', ?))",
+                        [$path]
+                    );
+                }
             }
         }
 

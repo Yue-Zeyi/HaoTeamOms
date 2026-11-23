@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "axios": "^1.21.1",
-    "china-division": "^2.7.0",
     "qrcode": "^1.5.4",
     "vant": "^4.9.0",
     "vue": "^3.5.0",

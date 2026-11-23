@@ -183,6 +183,18 @@ class OrderService
             (string) ($in['source'] ?? '')
         );
 
+        /**
+         * 地址编码：**以名称反查为准**，不信任前端传的 code。
+         *
+         * 前端可以随意传 code，若直接采信，一条伪造请求就能让订单的地区统计错乱。
+         * 名称是用户选的、且已被 checkRegion 校验过，用名称反查编码才可靠。
+         */
+        $regionCodes = \app\service\Region::codeByPath(
+            (string) $in['receiver_province'],
+            (string) $in['receiver_city'],
+            (string) ($in['receiver_district'] ?? '')
+        );
+
         $order = [
             'order_no'              => self::genOrderNo(),
             'product_id'            => (int) $product['id'],
@@ -197,10 +209,11 @@ class OrderService
             'receiver_province'     => (string) $in['receiver_province'],
             'receiver_city'         => (string) $in['receiver_city'],
             'receiver_district'     => (string) $in['receiver_district'],
-            // 行政区划编码：名称会因区划调整而变，编码不变，用于统计/对账/对接物流
-            'receiver_province_code' => self::regionCode($in['receiver_province_code'] ?? '', 2),
-            'receiver_city_code'     => self::regionCode($in['receiver_city_code'] ?? '', 4),
-            'receiver_district_code' => self::regionCode($in['receiver_district_code'] ?? '', 6),
+            // 地址编码：以名称反查为准（不信任前端传值，防止伪造/错版）
+            // 名称会因区划调整而变，编码不变，用于统计/对账/对接物流
+            'receiver_province_code' => $regionCodes[0],
+            'receiver_city_code'     => $regionCodes[1],
+            'receiver_district_code' => $regionCodes[2],
             'receiver_address'      => mb_substr(trim((string) $in['receiver_address']), 0, 255),
             'select_number'         => $selectNumber ?: null,
             'photos'                => json_encode($photos, JSON_UNESCAPED_UNICODE),
@@ -753,26 +766,6 @@ class OrderService
     }
 
     /**
-     * 行政区划编码规整
-     *
-     * C 端传的是 china-division 的 code（省2位/市4位/区6位）。
-     * 只保留数字并按期望长度截断；不合规一律存空串 ——
-     * 存量前端版本可能不传这个字段，不能因此阻塞下单。
-     */
-    private static function regionCode(mixed $raw, int $len): string
-    {
-        $code = preg_replace('/\D/', '', (string) $raw);
-        if ($code === '') {
-            return '';
-        }
-        // 编码必须比期望长度长或等长，且首位非零（GB/T 2260 无前导零）
-        if (strlen($code) < $len || $code[0] === '0') {
-            return '';
-        }
-        return substr($code, 0, $len);
-    }
-
-    /**
      * 按 key 从当前存储驱动读回文件内容
      *
      * 用于「临时照片在云端」的情形：本地 photos_tmp 里没有文件，
@@ -785,63 +778,49 @@ class OrderService
     }
 
     /**
-     * 可发地区校验
+     * 可发地区校验（最小粒度到「市」）
      *
-     * service_regions 三种格式都要支持（老数据不迁移，读取时自动识别）：
-     *   当前：{ "四川省": ["5101","5103"] }              城市编码（省名做 key 便于阅读）
-     *   过渡：{ "四川省": [{"code":"5101","name":"成都市"}] }
-     *   最老：{ "四川省": ["成都市"] }                   纯名称
-     *   空数组 { "四川省": [] } = 全省可发；NULL / {} = 全国可发
+     * service_regions 唯一格式（国标 6 位码，省码做 key）：
+     *   { "510000": [] }                       → 四川省全省可发
+     *   { "510000": ["510100","510300"] }      → 只发成都、自贡
+     *   null                                    → 全国可发
      *
-     * 统一换算成「市编码」后比对：用户提交的是名称，先经 Region 换成 5101。
+     * 用户提交的是名称（四川省 / 成都市），先用 Region 换成编码再比对。
      */
     private static function checkRegion(array $product, string $province, string $city): void
     {
         $regions = self::decode($product['service_regions'] ?? null);
-        if (empty($regions)) {
+        if (empty($regions) || !is_array($regions)) {
             return; // 全国可发
         }
-        $allowed = $regions[$province] ?? null;
-        if ($allowed === null) {
+
+        // 用户地址 → 编码
+        $pcode = \app\service\Region::codeByName($province, 1);
+        if ($pcode === '') {
+            $pcode = \app\service\Region::codeByShortName($province, 1);
+        }
+        if ($pcode === '') {
             throw new RuntimeException('该地区暂不可办理');
         }
-        // 空数组 = 整省可发
+
+        $allowed = $regions[$pcode] ?? null;
+        if (!is_array($allowed)) {
+            throw new RuntimeException('该地区暂不可办理');
+        }
+        // 空数组 = 全省可发
         if ($allowed === []) {
             return;
         }
 
-        // 用户提交的市 → 编码
-        $cityCode = \app\service\Region::cityCode($province, $city);
-
-        $hit = false;
-        foreach ((array) $allowed as $item) {
-            if (is_array($item)) {
-                // 过渡格式：{code, name}
-                $code = (string) ($item['code'] ?? '');
-                $name = (string) ($item['name'] ?? '');
-                if (($cityCode !== '' && $code === $cityCode) || ($name !== '' && $name === $city)) {
-                    $hit = true;
-                    break;
-                }
-                continue;
-            }
-            $v = (string) $item;
-            // 当前格式（4 位编码）
-            if (preg_match('/^\d{4}$/', $v)) {
-                if ($cityCode !== '' && $v === $cityCode) {
-                    $hit = true;
-                    break;
-                }
-                continue;
-            }
-            // 最老格式（纯名称）
-            if ($v === $city) {
-                $hit = true;
-                break;
-            }
+        $ccode = \app\service\Region::codeByName($city, 2, $pcode);
+        if ($ccode === '') {
+            // 直辖市：该省下只有一个市级项
+            $siblings = \app\service\Region::cities($pcode);
+            $ccode = count($siblings) === 1 ? (string) $siblings[0] : '';
         }
 
-        if (!$hit) {
+        $codes = array_map('strval', $allowed);
+        if ($ccode === '' || !in_array($ccode, $codes, true)) {
             throw new RuntimeException('该地区暂不可办理');
         }
     }

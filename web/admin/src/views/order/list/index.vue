@@ -684,16 +684,20 @@
             <a-form-item label="区县"><a-input v-model="editForm.receiver_district" /></a-form-item>
           </a-col>
         </a-row>
-        <!-- 行政区划编码：改地区名称时配套修正，留空也允许（老订单本来就没有） -->
+        <!-- 行政区划编码：下单时由后端按名称反查写入，一般不手改 -->
+        <a-alert class="mb12" type="info" :closable="false">
+          地址编码由后端按「省/市/区」名称自动反查写入（国标 6 位码）。修改上面的地区名称并保存后，
+          编码会随之更新；这里仅供核对，手工改动可能造成编码与名称不一致。
+        </a-alert>
         <a-row :gutter="16">
           <a-col :span="8">
-            <a-form-item label="省份编码" extra="GB/T 2260，2 位">
-              <a-input v-model="editForm.receiver_province_code" maxlength="2" placeholder="如 51" />
+            <a-form-item label="省份编码" extra="GB/T 2260，6 位">
+              <a-input v-model="editForm.receiver_province_code" maxlength="6" placeholder="如 510000" />
             </a-form-item>
           </a-col>
           <a-col :span="8">
-            <a-form-item label="城市编码" extra="4 位">
-              <a-input v-model="editForm.receiver_city_code" maxlength="4" placeholder="如 5101" />
+            <a-form-item label="城市编码" extra="6 位">
+              <a-input v-model="editForm.receiver_city_code" maxlength="6" placeholder="如 510100" />
             </a-form-item>
           </a-col>
           <a-col :span="8">

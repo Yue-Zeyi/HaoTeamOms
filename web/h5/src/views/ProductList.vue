@@ -221,6 +221,14 @@
     <footer class="site-foot">
       <p v-if="cfg.h5_footer">{{ cfg.h5_footer }}</p>
       <p class="foot-note">本平台仅办理正规运营商号卡，严禁转售 · 请本人实名办理</p>
+      <!-- ICP 备案号：点击跳工信部备案系统（未配置则不显示） -->
+      <a
+        v-if="cfg.site_icp"
+        class="foot-icp"
+        href="https://beian.miit.gov.cn/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >{{ cfg.site_icp }}</a>
     </footer>
 
     <!-- ============ 地区选择 ============ -->
@@ -235,7 +243,7 @@
             全国
           </button>
           <button
-            v-for="pv in provinces"
+            v-for="pv in regions"
             :key="pv.name"
             class="region-row"
             :class="{ active: draftProvince === pv.name }"
@@ -319,8 +327,6 @@
   import { computed, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
-  import provincesJson from 'china-division/dist/provinces.json';
-  import citiesJson from 'china-division/dist/cities.json';
   import { fetchSiteConfig, getProductList, ProductCard, SiteConfig, OPERATOR_LIST } from '../api';
   import { promoOf, withPromo, linkWithPromo } from '../utils/promo';
 
@@ -458,16 +464,24 @@
 
   /* ---------------- 地区 ---------------- */
   const showRegion = ref(false);
-  const provinces = provincesJson as Array<{ code: string; name: string }>;
-  const cities = citiesJson as Array<{ code: string; name: string; provinceCode: string }>;
+
+  /**
+   * 省市区数据：与后台、下单页共用 public/storage/regions.json
+   * （scripts/gen-regions.mjs 生成，统一 6 位码）
+   */
+  type RCity = { code: string; name: string; short?: string; children?: any[] };
+  type RProvince = { code: string; name: string; short?: string; children: RCity[] };
+  const regions = ref<RProvince[]>([]);
+
   const draftProvince = ref('');
   const draftCity = ref('');
 
   const draftCities = computed(() => {
     if (!draftProvince.value) return [];
-    const pv = provinces.find((p) => p.name === draftProvince.value);
+    const pv = regions.value.find((p) => p.name === draftProvince.value);
     if (!pv) return [];
-    return cities.filter((c) => c.provinceCode === pv.code).map((c) => c.name);
+    // 直辖市的市级是「市辖区」，对用户没意义，展示成省名
+    return (pv.children ?? []).map((c) => (c.name === '市辖区' ? pv.name : c.name));
   });
 
   const regionLabel = computed(() => {
@@ -574,6 +588,12 @@
   };
 
   onMounted(async () => {
+    // 区划数据：与后台、下单页同一份 regions.json
+    fetch('/storage/regions.json')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => { regions.value = d; })
+      .catch(() => { regions.value = []; });
+
     try {
       const saved = localStorage.getItem('h5-region');
       if (saved) {
@@ -915,6 +935,10 @@
 .site-foot { padding: 18px 24px 8px; text-align: center; }
 .site-foot p { margin: 0; font-size: 11px; color: #b6bac2; line-height: 17px; }
 .foot-note { margin-top: 4px !important; font-size: 10px; color: #c8c9cc; }
+.foot-icp {
+  display: inline-block; margin-top: 6px;
+  font-size: 10px; color: #c8c9cc; text-decoration: none;
+}
 
 /* ---------- 弹层 ---------- */
 .sheet-head {

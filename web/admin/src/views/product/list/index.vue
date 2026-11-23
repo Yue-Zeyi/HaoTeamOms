@@ -690,6 +690,7 @@
     getImportList, importProduct, getChannels, ChannelRow, ProductRow, ImportDraft,
   } from '@/api/channel';
   import RegionTreeSelect from './RegionTreeSelect.vue';
+  import { serviceRegionsText, loadRegions } from '@/utils/region';
 
   const list = ref<ProductRow[]>([]);
   const channels = ref<ChannelRow[]>([]);
@@ -872,24 +873,10 @@
   /**
    * 可发地区可读文本
    *
-   * 兼容两种存储结构：
-   *   新：{ "四川省": [{code:"5101",name:"成都市"}] }
-   *   旧：{ "四川省": ["成都市"] }
+   * service_regions 的 key 是省 6 位码、值是市 6 位码数组，
+   * 需要翻成名称展示（转换逻辑见 utils/region.ts，与 C 端同源）。
    */
-  const regionText = (record: any): string => {
-    const r = record.service_regions;
-    if (!r || typeof r !== 'object') return '';
-    const provinces = Object.keys(r);
-    if (!provinces.length) return '';
-    return provinces.map((p) => {
-      const cities = r[p];
-      if (!Array.isArray(cities) || cities.length === 0) return p;
-      const names = cities
-        .map((c: any) => (c && typeof c === 'object' ? String(c.name ?? c.code ?? '') : String(c)))
-        .filter(Boolean);
-      return names.length ? `${p}(${names.join('、')})` : p;
-    }).join('，');
-  };
+  const regionText = (record: any): string => serviceRegionsText(record.service_regions);
 
   const opLabel = (v: string) => ({ mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' } as Record<string, string>)[v] ?? v;
   const opColor = (v: string) => ({ mobile: 'blue', unicom: 'red', telecom: 'green', broadcast: 'purple' } as Record<string, string>)[v] ?? 'gray';
@@ -1257,6 +1244,8 @@
   };
 
   onMounted(async () => {
+    // 区划数据先加载：列表的地区文本、编辑抽屉的树都依赖它
+    await loadRegions();
     await load();
     await loadChannels();
   });

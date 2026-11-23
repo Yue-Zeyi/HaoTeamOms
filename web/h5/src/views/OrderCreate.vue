@@ -328,10 +328,6 @@
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
-  // 直接引 dist JSON：china-division 主入口为 Node CJS（__dirname），不能在浏览器端使用
-  import provincesJson from 'china-division/dist/provinces.json';
-  import citiesJson from 'china-division/dist/cities.json';
-  import areasJson from 'china-division/dist/areas.json';
   import {
     getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree, fetchSiteConfig,
     ProductDetail as Detail, OPERATOR_LABEL, OPERATOR_COLOR,
@@ -340,9 +336,16 @@
   import { promoOf, promoFromLocation } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
 
-  const provList = provincesJson as Array<{ code: string; name: string }>;
-  const cityList = citiesJson as Array<{ code: string; name: string; provinceCode: string }>;
-  const areaListRaw = areasJson as Array<{ code: string; name: string; cityCode: string; provinceCode: string }>;
+  /**
+   * 省市区数据：读 public/storage/regions.json
+   *
+   * 与后台「可发地区」选择器、后端校验**共用同一份数据**（scripts/gen-regions.mjs 生成），
+   * 不再各自引 china-division，避免「后台有、C 端没有」的错位。
+   * 统一 6 位码：省 110000 / 市 110100 / 区县 110101。
+   */
+  type RCity = { code: string; name: string; short?: string; children: { code: string; name: string }[] };
+  type RProvince = { code: string; name: string; short?: string; children: RCity[] };
+  const regions = ref<RProvince[]>([]);
 
   const route = useRoute();
   const router = useRouter();
@@ -359,10 +362,6 @@
     receiver_province: '',
     receiver_city: '',
     receiver_district: '',
-    // 行政区划编码（GB/T 2260；名称会变、编码不会，用于统计与对账）
-    receiver_province_code: '',
-    receiver_city_code: '',
-    receiver_district_code: '',
     receiver_address: '',
     select_number: '',
   });
@@ -504,47 +503,68 @@
 
   /* ---------------- 地区 ---------------- */
   const showArea = ref(false);
+
+  /** 加载区划数据（与后台共用 public/storage/regions.json） */
+  const loadRegions = async () => {
+    try {
+      const res = await fetch('/storage/regions.json');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      regions.value = await res.json();
+    } catch {
+      regions.value = [];
+    }
+  };
+
   const allowed = computed(() => {
     const r = p.value?.service_regions;
     if (!r || !Object.keys(r).length) return null;
-    return r;
+    return r as Record<string, string[]>;
   });
-  const allowedProvinces = computed(() => (allowed.value ? new Set(Object.keys(allowed.value)) : null));
-  const allowedProvincesText = computed(() => Object.keys(allowed.value ?? {}).slice(0, 4).join('、'));
+  /** 可发省份编码集合（6 位码） */
+  const allowedProvinces = computed(() =>
+    allowed.value ? new Set(Object.keys(allowed.value)) : null,
+  );
+  const allowedProvincesText = computed(() => {
+    const codes = Object.keys(allowed.value ?? {});
+    // 编码翻成省名展示
+    return codes
+      .slice(0, 4)
+      .map((c) => regions.value.find((p) => p.code === c)?.name ?? c)
+      .join('、');
+  });
 
   /**
-   * van-area 联动靠 code 前缀匹配（省 2 位 / 市 4 位 / 区 6 位），
-   * 必须使用 china-division 的真实行政区划码，否则各省会共用同一前缀导致三级联动错乱。
+   * van-area 三级联动
+   *
+   * van-area 要求省份/城市/区县三个扁平字典，且靠 code 前缀做联动
+   * （省 2 位 / 市 4 位 / 区 6 位）。我们统一用 6 位码，
+   * 传进去时裁成 van-area 期望的长度，回填时再补回 6 位。
    */
   const areaList = computed(() => {
     const province_list: Record<string, string> = {};
     const city_list: Record<string, string> = {};
     const county_list: Record<string, string> = {};
 
-    provList.forEach((prov) => {
-      const pname = prov.name;
-      if (allowedProvinces.value && !allowedProvinces.value.has(pname)) return;
-      province_list[prov.code] = pname;
+    regions.value.forEach((prov) => {
+      if (allowedProvinces.value && !allowedProvinces.value.has(prov.code)) return;
+      province_list[prov.code.slice(0, 2)] = prov.name;
 
-      const allowCities = allowed.value?.[pname] as string[] | undefined;
-      cityList
-        .filter((c) => c.provinceCode === prov.code)
-        .forEach((city) => {
-          if (allowCities && allowCities.length && !allowCities.includes(city.name)) return;
-          // 直辖市的市级为「市辖区 / 县」，直白的行政区划名对用户不友好，展示时换成省名
-          const cityLabel = city.name === '市辖区'
-            ? pname
-            : city.name === '县'
-              ? `${pname}（郊县）`
+      const allowCities = allowed.value?.[prov.code];
+      (prov.children ?? []).forEach((city) => {
+        // 配了具体市就只放这些市；空数组 = 全省
+        if (allowCities && allowCities.length && !allowCities.includes(city.code)) return;
+
+        // 直辖市的市级为「市辖区 / 县」，对用户不友好，展示时换成省名
+        const cityLabel =
+          city.name === '市辖区' ? prov.name
+            : city.name === '县' ? `${prov.name}（郊县）`
               : city.name;
-          city_list[city.code] = cityLabel;
+        city_list[city.code.slice(0, 4)] = cityLabel;
 
-          areaListRaw
-            .filter((a) => a.cityCode === city.code)
-            .forEach((area) => {
-              county_list[area.code] = area.name;
-            });
+        (city.children ?? []).forEach((area) => {
+          county_list[area.code] = area.name;
         });
+      });
     });
 
     return { province_list, city_list, county_list };
@@ -564,16 +584,6 @@
     const rawCity = cOpt?.text ?? '';
     form.value.receiver_city = rawCity === form.value.receiver_province ? '市辖区' : rawCity;
     form.value.receiver_district = dOpt?.text ?? '';
-    /**
-     * 同时记录行政区划编码（GB/T 2260）
-     *
-     * 名称会因区划调整/更名而变（如「襄樊市」→「襄阳市」），编码不会。
-     * 入库后可按编码精确统计与对账，也便于和上游、物流系统对齐。
-     * van-area 的 value 就是 china-division 的 code（省2位/市4位/区6位）。
-     */
-    form.value.receiver_province_code = String(pOpt?.value ?? '');
-    form.value.receiver_city_code = String(cOpt?.value ?? '');
-    form.value.receiver_district_code = String(dOpt?.value ?? '');
     showArea.value = false;
   };
 
@@ -705,8 +715,9 @@
   };
 
   onMounted(async () => {
-    // 示例图与产品详情互不依赖，并行拉取（示例图失败不影响下单）
+    // 示例图 / 区划数据 / 产品详情三者互不依赖，并行拉取
     loadPhotoDemo();
+    loadRegions();
     try {
       const res = await getProductDetail(route.params.id as string);
       p.value = res.data;

@@ -20,6 +20,7 @@ class Config extends BaseController
     private const PUBLIC_KEYS = [
         'site_name', 'site_logo', 'site_contact', 'site_service_qr', 'site_url',
         'h5_notice', 'h5_footer', 'h5_banner', 'h5_slogan',
+        'site_icp',
     ];
 
     /** 用户可覆盖的键（与全局键同名，便于前端零改动） */

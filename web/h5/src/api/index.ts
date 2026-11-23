@@ -32,6 +32,8 @@ export interface SiteConfig {
   h5_slogan?: string;
   h5_notice?: string;
   h5_footer?: string;
+  /** ICP 备案号（点击跳工信部备案系统） */
+  site_icp?: string;
   /** 在售产品数（后端真实统计） */
   product_count?: number;
   /** 店铺主人名字（?u= 解析出的推广员） */
