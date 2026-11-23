@@ -75,18 +75,28 @@
                   <p class="section-desc">公告显示在 H5 首页顶部，页脚显示在每页底部</p>
                 </header>
                 <a-form :model="form" layout="vertical">
-                  <a-form-item label="店铺标语" field="h5_slogan" extra="显示在 C 端店铺头图下方，如「正规号卡 · 官方直发 · 全程售后」">
-                    <a-input v-model="form.h5_slogan" placeholder="正规号卡 · 官方直发 · 全程售后" allow-clear />
-                  </a-form-item>
-                  <a-form-item label="客服联系方式" field="site_contact">
-                    <a-input v-model="form.site_contact" placeholder="微信 / QQ / 电话" allow-clear />
-                  </a-form-item>
-                  <a-form-item label="C 端公告" field="h5_notice">
-                    <a-textarea v-model="form.h5_notice" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="如：本平台仅办理正规运营商号卡，请勿转售" />
-                  </a-form-item>
-                  <a-form-item label="C 端页脚文案" field="h5_footer">
-                    <a-input v-model="form.h5_footer" placeholder="如：© 2026 号卡极团Mini" allow-clear />
-                  </a-form-item>
+                  <a-row :gutter="20">
+                    <a-col :xs="24" :md="12">
+                      <a-form-item label="店铺标语" field="h5_slogan" extra="显示在 C 端店铺头图下方，如「正规号卡 · 官方直发 · 全程售后」">
+                        <a-input v-model="form.h5_slogan" placeholder="正规号卡 · 官方直发 · 全程售后" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="12">
+                      <a-form-item label="客服联系方式" field="site_contact">
+                        <a-input v-model="form.site_contact" placeholder="微信 / QQ / 电话" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="12">
+                      <a-form-item label="C 端公告" field="h5_notice">
+                        <a-textarea v-model="form.h5_notice" :auto-size="{ minRows: 2, maxRows: 4 }" placeholder="如：本平台仅办理正规运营商号卡，请勿转售" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="12">
+                      <a-form-item label="C 端页脚文案" field="h5_footer">
+                        <a-input v-model="form.h5_footer" placeholder="如：© 2026 号卡极团Mini" allow-clear />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
                 </a-form>
               </section>
             </div>
@@ -739,13 +749,12 @@
                   </p>
                 </header>
 
-                <div class="cl-table">
+                <div class="cl-table img-grid">
                   <div class="cl-tr cl-th">
                     <span class="cl-c1">项目</span>
                     <span class="cl-c2">保留天数</span>
                     <span class="cl-c3">启用</span>
                     <span class="cl-c4">说明</span>
-                    <span class="cl-c5"></span>
                   </div>
                   <div class="cl-tr">
                     <span class="cl-c1"><span class="cl-name">材料照片</span></span>
@@ -765,7 +774,6 @@
                     <span class="cl-c4">
                       <span class="cl-desc-line">订单完结超过保留期后删除</span>
                     </span>
-                    <span class="cl-c5"></span>
                   </div>
                   <div class="cl-tr">
                     <span class="cl-c1"><span class="cl-name">孤儿文件</span></span>
@@ -785,7 +793,6 @@
                     <span class="cl-c4">
                       <span class="cl-desc-line">保护期内的新文件不清理，避免误删</span>
                     </span>
-                    <span class="cl-c5"></span>
                   </div>
                 </div>
 
@@ -805,7 +812,7 @@
                   </p>
                 </header>
 
-                <div class="cl-table">
+                <div class="cl-table cmd-grid">
                   <div class="cl-tr cl-th">
                     <span class="cl-c1">配置项</span>
                     <span class="cl-c4b">值</span>
@@ -1508,9 +1515,9 @@
     }
   }
 
-  // 每个 Tab 的内容容器
+  // 每个 Tab 的内容容器：占满卡片宽度（不做 max-width），大屏不留白
   .pane-wrap {
-    max-width: 1240px;
+    width: 100%;
   }
 
   // ===== 设置区块（每个功能分组一张浅灰卡片）=====
@@ -1578,7 +1585,7 @@
   }
 
   .pane-form {
-    max-width: 1240px;
+    width: 100%;
   }
 
   .pane-tip {
@@ -1808,9 +1815,16 @@
     overflow: hidden;
   }
 
+  /**
+   * 列宽策略：名称列 1fr（吃掉多余宽度）+ 控件列固定宽
+   *
+   * 名称列表头与内容都是「左对齐的说明型文本」，让它吃掉多余宽度不会产生断裂感
+   * （1919 屏：名称列约 1100px，控件列贴着右侧整齐排布）。
+   * 唯一注意：控件本身不拉伸（days-input 固定 88px），所以宽列里内容仍在左边。
+   */
   .cl-tr {
     display: grid;
-    grid-template-columns: 1fr 132px 72px 132px 72px;
+    grid-template-columns: minmax(0, 1fr) 132px 72px 132px 84px;
     align-items: center;
     min-height: 52px;
     padding: 8px 16px;
@@ -1830,6 +1844,13 @@
 
   // 命令行的表格只要两列
   .cl-table.cmd-grid .cl-tr { grid-template-columns: 200px 1fr; }
+
+  // 图片清理：说明列吃掉剩余宽度（默认 5 列里那格只有 132px，长说明必然折行）
+  .cl-table.img-grid .cl-tr { grid-template-columns: 220px 132px 72px minmax(0, 1fr) 72px; }
+  .cl-table.img-grid .cl-c4 {
+    justify-content: flex-start;
+    padding-right: 12px;
+  }
 
   .cl-c1 {
     display: flex;
