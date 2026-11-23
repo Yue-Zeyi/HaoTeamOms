@@ -5,6 +5,8 @@ interface BrandState {
   siteLogo: string;
   siteUrl: string;
   h5Footer: string;
+  /** ICP 备案号（如「湘ICP备2025106344号-3」），点击跳工信部备案系统 */
+  siteIcp: string;
   loaded: boolean;
   /** logo 版本号：换图后 +1，用于给 favicon URL 加参数绕过浏览器缓存 */
   logoVersion: number;
@@ -25,6 +27,7 @@ export const useBrandStore = defineStore('brand', {
     siteLogo: '',
     siteUrl: '',
     h5Footer: '',
+    siteIcp: '',
     loaded: false,
     logoVersion: 0,
   }),
@@ -40,6 +43,10 @@ export const useBrandStore = defineStore('brand', {
     },
     footerText(state: BrandState): string {
       return state.h5Footer || state.siteName || 'HaoTeamMini';
+    },
+    /** 备案号（空则不展示） */
+    displayIcp(state: BrandState): string {
+      return state.siteIcp;
     },
   },
 
@@ -86,6 +93,7 @@ export const useBrandStore = defineStore('brand', {
           this.siteLogo = String(json.data.site_logo ?? '');
           this.siteUrl = String(json.data.site_url ?? '');
           this.h5Footer = String(json.data.h5_footer ?? '');
+          this.siteIcp = String(json.data.site_icp ?? '');
           this.loaded = true;
           this.applyToDocument();
           return;

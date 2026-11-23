@@ -96,6 +96,15 @@
                         <a-input v-model="form.h5_footer" placeholder="如：© 2026 HaoTeamMini" allow-clear />
                       </a-form-item>
                     </a-col>
+                    <a-col :xs="24" :md="12">
+                      <a-form-item
+                        label="ICP 备案号"
+                        field="site_icp"
+                        extra="显示在登录页与后台页脚，点击跳工信部备案系统。留空则不显示"
+                      >
+                        <a-input v-model="form.site_icp" placeholder="如 湘ICP备2025106344号-3" allow-clear />
+                      </a-form-item>
+                    </a-col>
                   </a-row>
                 </a-form>
               </section>
@@ -1633,7 +1642,7 @@
 
   const form = reactive<Record<string, any>>({
     site_url: '', site_name: '', site_logo: '', site_contact: '',
-    site_service_qr: '', h5_notice: '', h5_footer: '', h5_slogan: '',
+    site_service_qr: '', h5_notice: '', h5_footer: '', h5_slogan: '', site_icp: '',
     // 材料示例图（三照全站统一 + 自定义照片的系统默认）
     photo_demo: { front: '', back: '', hand: '', custom: '' } as Record<string, string>,
   });
@@ -2444,7 +2453,7 @@
     try {
       const res = await getSettings();
       const d = res.data ?? {};
-      ['site_url', 'site_name', 'site_logo', 'site_contact', 'site_service_qr', 'h5_notice', 'h5_footer', 'h5_slogan']
+      ['site_url', 'site_name', 'site_logo', 'site_contact', 'site_service_qr', 'h5_notice', 'h5_footer', 'h5_slogan', 'site_icp']
         .forEach((k) => { form[k] = d[k] ?? ''; });
       // 材料示例图（后端已与默认值合并，三照一定有值）
       if (d.photo_demo) {
@@ -2601,6 +2610,7 @@
           site_url: form.site_url, site_name: form.site_name, site_logo: form.site_logo,
           site_contact: form.site_contact, site_service_qr: form.site_service_qr,
           h5_notice: form.h5_notice, h5_footer: form.h5_footer, h5_slogan: form.h5_slogan,
+          site_icp: form.site_icp,
           photo_demo: { ...form.photo_demo },
         });
       } else if (tab.value === 'api') {

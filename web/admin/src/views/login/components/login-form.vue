@@ -82,6 +82,7 @@
   import { useUserStore } from '@/store';
   import useLoading from '@/hooks/loading';
   import { getCaptchaConfig, solveCaptcha, CaptchaConfig } from '@/utils/captcha';
+  import { DEFAULT_ROUTE_NAME } from '@/router/constants';
 
   const router = useRouter();
   const brandStore = useBrandStore();
@@ -160,8 +161,22 @@
         localStorage.removeItem(REMEMBER_KEY);
       }
 
-      const redirect = (router.currentRoute.value.query.redirect || '/dashboard/index') as string;
-      router.push(redirect);
+      /**
+       * 登录后跳转
+       *
+       * ⚠️ 路由守卫回填的 redirect 是**路由 name**（如 `Workplace`），
+       * 而不是 path。直接 router.push('Workplace') 会被当成路径解析成
+       * /manage/Workplace → 404。所以必须用 { name } 形式。
+       */
+      const raw = router.currentRoute.value.query.redirect;
+      const redirectName = typeof raw === 'string' ? raw : '';
+      if (redirectName && router.hasRoute(redirectName)) {
+        router.push({ name: redirectName });
+      } else if (redirectName.startsWith('/')) {
+        router.push(redirectName);
+      } else {
+        router.push({ name: DEFAULT_ROUTE_NAME });
+      }
     } catch (e: any) {
       const data = e?.data ?? {};
       remainFail.value = Number(data.remain_fail ?? 0);

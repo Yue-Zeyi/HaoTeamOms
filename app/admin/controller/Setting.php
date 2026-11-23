@@ -27,6 +27,8 @@ class Setting extends BaseController
         'h5_footer',
         'h5_banner',
         'h5_slogan',
+        // ICP 备案号（登录页与后台页脚展示，点击跳转工信部备案系统）
+        'site_icp',
         // 材料示例图：三照为系统统一配置；自定义照片配的是系统默认（产品可单独覆盖）
         'photo_demo',
         'order_limit_rules',
@@ -66,7 +68,7 @@ class Setting extends BaseController
      */
     public function brand()
     {
-        $keys = ['site_name', 'site_logo', 'site_url', 'h5_footer'];
+        $keys = ['site_name', 'site_logo', 'site_url', 'h5_footer', 'site_icp'];
         $rows = Db::name('settings')->whereIn('s_key', $keys)->column('s_value', 's_key');
         $out = [];
         foreach ($keys as $k) {

@@ -14,11 +14,6 @@
         </template>
       </a-input>
 
-      <a-radio-group v-model="bulkMode" type="button" size="mini" class="rt-mode">
-        <a-radio value="province">按省</a-radio>
-        <a-radio value="city">按市</a-radio>
-      </a-radio-group>
-
       <a-space :size="4">
         <a-button size="mini" @click="expandAll(true)">
           <template #icon><icon-plus /></template>
@@ -56,9 +51,21 @@
       <div v-if="!treeData.length" class="rt-empty">没有匹配的省份或城市</div>
     </div>
 
-    <!-- 已选城市以标签展示，勾选后一眼能核对 -->
+    <!--
+      已选城市以标签展示，勾选后一眼能核对
+      每个标签带关闭按钮，点 × 即可移除该省/该市
+    -->
     <div v-if="selectedTags.length" class="rt-tags">
-      <a-tag v-for="t in selectedTags" :key="t" size="small" color="arcoblue">{{ t }}</a-tag>
+      <a-tag
+        v-for="t in selectedTags"
+        :key="t.key"
+        size="small"
+        color="arcoblue"
+        closable
+        @close="removeTag(t)"
+      >
+        {{ t.label }}
+      </a-tag>
     </div>
   </div>
 </template>
@@ -75,27 +82,30 @@ import citiesJson from 'china-division/dist/cities.json';
  * ⚠️ 历史 bug 1（已修）：早期用「城市名」作为树节点 key（`c:市辖区`），
  * 但「市辖区」「县」「省直辖县级行政区划」这类名字在多个省重复出现
  * （市辖区 4 次：北京/天津/上海/重庆），key 冲突导致勾一个把全部同名的都勾上。
+ * 树节点 key 一律用**行政区划编码**：省 `p:11` / 市 `c:1101`。
  *
  * ⚠️ 历史 bug 2（已修）：默认的父子联动勾选下，搜索「成都」时树里只剩一个城市，
  * 勾它会顺带把父节点「四川省」勾上 → 存成**全省可发**，与用户意图完全相反。
  * 因此树必须 `check-strictly`（父子不联动）：勾省 = 全省，勾市 = 精确到市。
  *
- * 现在一律用**行政区划编码**做 key：
- *   省 `p:11` / 市 `c:1101`
- * 编码全局唯一，彻底消除冲突。
- *
  * 存储结构（products.service_regions）：
- *   { "四川省": [] }                                → 全省可发
- *   { "四川省": [{code:"5101",name:"成都市"}] }     → 精确到市（带区划编码）
- *   null / {}                                        → 全国可发
+ *   { "四川省": [] }                    → 全省可发
+ *   { "四川省": ["5101","5103"] }       → 精确到市（**只存 4 位区划编码**）
+ *   null / {}                            → 全国可发
  *
- * 兼容：旧数据是 { "四川省": ["成都市"] }（纯名称数组），
- * 读取时按名称在本省范围内回查编码，保存时统一升级为新结构。
+ * 为什么城市只存编码不存名称：
+ *   全省可发时 0 字节，逐市勾满 31 省约 3KB（纯编码）vs 约 12KB（带中文名）。
+ *   名称随时可由编码查回（省名做 key 是为了后台列表/日志可读，31 个 key 开销可忽略）。
+ *
+ * 兼容三种历史格式（老数据不迁移，读取时自动识别）：
+ *   { "四川省": ["5101"] }                     ← 当前格式（编码）
+ *   { "四川省": [{code:"5101",name:"成都市"}] } ← 过渡格式（对象）
+ *   { "四川省": ["成都市"] }                    ← 最老格式（纯名称）
  */
 type CityNode = { code: string; name: string; provinceCode: string };
 type ProvinceNode = { code: string; name: string };
 
-/** 存储值：省名 → 城市数组（新结构是对象，旧结构是字符串） */
+/** 存储值：省名 → 城市编码数组（新）或历史格式 */
 export type ServiceRegions =
   | Record<string, Array<{ code: string; name: string }> | string[]>
   | null;
@@ -159,15 +169,16 @@ const renderKey = ref(0);
 type NormalizedRow = {
   province: string;
   pcode: string;
-  cities: Array<{ code: string; name: string }>;
+  /** 只保留编码，名称按需从 cityNameByCode 查 */
+  cityCodes: string[];
 };
 
 /**
- * 归一化存储值
+ * 归一化存储值（兼容三种历史格式）
  *
- * 兼容两种历史格式：
- *   新：{ "四川省": [{code,name}] }
- *   旧：{ "四川省": ["成都市"] }   ← 按名称回查编码
+ *   { "四川省": ["5101"] }                      ← 当前（编码）
+ *   { "四川省": [{code:"5101",name:"成都市"}] }  ← 过渡（对象）
+ *   { "四川省": ["成都市"] }                     ← 最老（纯名称，按名称回查编码）
  */
 const normalize = (val: ServiceRegions): NormalizedRow[] => {
   const out: NormalizedRow[] = [];
@@ -175,45 +186,63 @@ const normalize = (val: ServiceRegions): NormalizedRow[] => {
     const pcode = provinceCodeByName.get(province) ?? '';
     if (!pcode) return; // 省名不认识（区划调整 / 脏数据），跳过
     const arr = (list ?? []) as Array<any>;
-    const cities = arr
+    const cityCodes = arr
       .map((item) => {
         if (item && typeof item === 'object' && item.code) {
-          const code = String(item.code);
-          return { code, name: String(item.name ?? cityNameByCode.get(code) ?? '') };
+          return String(item.code);
         }
-        // 旧格式只有名称：在本省范围内按名称回查编码
-        const name = String(item);
-        const found = (citiesByProvinceCode.value[pcode] ?? []).find((c) => c.name === name);
-        return found ? { code: found.code, name: found.name } : null;
+        const raw = String(item).trim();
+        // 4 位纯数字 → 已是编码
+        if (/^\d{4}$/.test(raw)) return raw;
+        // 否则当名称，在本省范围内回查
+        const found = (citiesByProvinceCode.value[pcode] ?? []).find((c) => c.name === raw);
+        return found ? found.code : null;
       })
-      .filter((x): x is { code: string; name: string } => x !== null);
-    out.push({ province, pcode, cities });
+      .filter((x): x is string => !!x && cityByCode.has(x));
+    out.push({ province, pcode, cityCodes });
   });
   return out;
 };
 
 const rows = computed(() => normalize(props.modelValue));
 
-/** 省数 / 市数 / 标签（用于工具栏统计与核对） */
+/** 省数 / 市数 */
 const selectedProvinceCount = computed(() => rows.value.length);
 const selectedCityCount = computed(() =>
-  rows.value.reduce((n, r) => n + r.cities.length, 0)
+  rows.value.reduce((n, r) => n + r.cityCodes.length, 0)
 );
-const selectedTags = computed(() =>
-  rows.value.map((r) =>
-    r.cities.length === 0
-      ? `${r.province}（全省）`
-      : `${r.province} · ${r.cities.map((c) => c.name).join('、')}`
-  )
-);
+
+/** 已选标签（每项可单独移除） */
+type TagItem = { key: string; label: string; type: 'province' | 'city'; pcode: string; ccode?: string };
+
+const selectedTags = computed<TagItem[]>(() => {
+  const out: TagItem[] = [];
+  rows.value.forEach((r) => {
+    const pname = provinceNameByCode.get(r.pcode) ?? r.province;
+    if (r.cityCodes.length === 0) {
+      out.push({ key: `p:${r.pcode}`, label: `${pname}（全省）`, type: 'province', pcode: r.pcode });
+      return;
+    }
+    r.cityCodes.forEach((code) => {
+      const cname = cityNameByCode.get(code) ?? code;
+      out.push({
+        key: `c:${code}`,
+        label: `${pname} · ${cname}`,
+        type: 'city',
+        pcode: r.pcode,
+        ccode: code,
+      });
+    });
+  });
+  return out;
+});
 
 /**
  * 外部值 → 勾选态（用编码）
  *
  * ⚠️ 必须跳过「自己刚刚 emit 出去的值」。
- * 「全选（按省）」emit 的是 null（= 全国可发，语义最规范），
- * 若不加这道拦截，watch 立刻把 null 解析成空勾选，刚设好的 checkedKeys 被清掉，
- * 表现就是「点全选完全没反应」。
+ * 否则 watch 立刻把我们刚设好的 checkedKeys 重建一遍，
+ * 极端情况下（全选 emit 的值被解析成等价态）表现为「点全选完全没反应」。
  */
 let selfEmitting: ServiceRegions | undefined;
 
@@ -225,11 +254,11 @@ watch(
       return; // 自己的 emit 回声，勾选态已经是对的，别覆盖
     }
     const keys: string[] = [];
-    normalize(val).forEach(({ pcode, cities }) => {
-      if (cities.length === 0) {
+    normalize(val).forEach(({ pcode, cityCodes }) => {
+      if (cityCodes.length === 0) {
         keys.push(`p:${pcode}`); // 整省
       } else {
-        cities.forEach((c) => keys.push(`c:${c.code}`));
+        cityCodes.forEach((code) => keys.push(`c:${code}`));
       }
     });
     checkedKeys.value = keys;
@@ -238,14 +267,14 @@ watch(
   { immediate: true }
 );
 
-/** 勾选态 → 存储值（统一输出带编码的新结构） */
+/** 勾选态 → 存储值（省名做 key，城市存纯编码） */
 const onCheck = (keys: Array<string | number>) => {
   const strKeys = keys.map(String);
   checkedKeys.value = strKeys;
 
-  const result: Record<string, Array<{ code: string; name: string }>> = {};
+  const result: Record<string, string[]> = {};
 
-  // 整省：存空数组表示「全省可发」
+  // 整省：空数组表示「全省可发」
   strKeys.forEach((k) => {
     if (!k.startsWith('p:')) return;
     const pcode = k.slice(2);
@@ -263,8 +292,8 @@ const onCheck = (keys: Array<string | number>) => {
     // 该省已按「整省」勾选 → 不再追加具体市（全省已包含）
     if (pname in result && result[pname].length === 0) return;
     result[pname] = result[pname] ?? [];
-    if (!result[pname].some((c) => c.code === city.code)) {
-      result[pname].push({ code: city.code, name: city.name });
+    if (!result[pname].includes(city.code)) {
+      result[pname].push(city.code);
     }
   });
 
@@ -272,6 +301,12 @@ const onCheck = (keys: Array<string | number>) => {
   const next = hasSelection ? result : null;
   selfEmitting = next; // 标记这是自己的 emit，避免 watch 回声覆盖
   emit('update:modelValue', next);
+};
+
+/** 移除单个已选标签（省 = 整省；市 = 只去这一个市，省变空则整条移除） */
+const removeTag = (tag: TagItem) => {
+  const keys = checkedKeys.value.filter((k) => k !== tag.key);
+  onCheck(keys);
 };
 
 const clearAll = () => {
@@ -294,36 +329,22 @@ const onExpand = (keys: Array<string | number>) => {
 };
 
 /**
- * 全选
+ * 全选 = 所有省都设为「全省可发」
  *
- * 按省：把所有省都设成「全省可发」→ 等价于全国可发，但**存显式映射而不是 null**。
- * 原因：null 在界面上表现为「一个都没勾」，与用户刚点了「全选」的预期相反；
- * 存显式映射后，重新打开编辑页仍是全勾状态，所见即所存。
- * （「清空」才存 null —— 那是用户明确表示「不限地区」）
+ * 为什么不直接存 null：null 在界面上表现为「一个都没勾」，
+ * 与用户刚点了「全选」的预期相反；存显式映射后重新打开编辑页仍是全勾状态，
+ * 所见即所存。（「清空」才存 null —— 那是用户明确表示「不限地区」）
  *
- * 按市：逐市勾满，用于「只发部分城市」的精细控制。
+ * 省名做 key、值固定为空数组 {"北京市":[],"天津市":[],...}，
+ * 31 个省约 400 字节，可忽略。
  */
-const bulkMode = ref<'province' | 'city'>('province');
-
 const selectAll = () => {
-  const result: Record<string, Array<{ code: string; name: string }>> = {};
+  const result: Record<string, string[]> = {};
+  rawProvinces.forEach((p) => {
+    result[p.name] = [];
+  });
 
-  if (bulkMode.value === 'province') {
-    rawProvinces.forEach((p) => { result[p.name] = []; });
-  } else {
-    rawProvinces.forEach((p) => {
-      const cities = citiesByProvinceCode.value[p.code] ?? [];
-      if (cities.length) {
-        result[p.name] = cities.map((c) => ({ code: c.code, name: c.name }));
-      }
-    });
-  }
-
-  const keys = bulkMode.value === 'province'
-    ? [...allProvinceKeys.value]
-    : Object.values(result).flat().map((c) => `c:${c.code}`);
-
-  checkedKeys.value = keys;
+  checkedKeys.value = [...allProvinceKeys.value];
   renderKey.value++;
   selfEmitting = result;
   emit('update:modelValue', result);
@@ -354,10 +375,6 @@ export default { name: 'RegionTreeSelect' };
 
   .rt-search {
     width: 180px;
-  }
-
-  .rt-mode {
-    flex: 0 0 auto;
   }
 
   /* 计数与右侧批量操作分开，视觉上不挤在一起 */

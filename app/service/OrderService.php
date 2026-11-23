@@ -787,10 +787,13 @@ class OrderService
     /**
      * 可发地区校验
      *
-     * service_regions 两种格式都要支持（老数据未迁移）：
-     *   新：{ "四川省": [{"code":"5101","name":"成都市"}] }   带行政区划编码
-     *   旧：{ "四川省": ["成都市"] }                          仅名称
+     * service_regions 三种格式都要支持（老数据不迁移，读取时自动识别）：
+     *   当前：{ "四川省": ["5101","5103"] }              城市编码（省名做 key 便于阅读）
+     *   过渡：{ "四川省": [{"code":"5101","name":"成都市"}] }
+     *   最老：{ "四川省": ["成都市"] }                   纯名称
      *   空数组 { "四川省": [] } = 全省可发；NULL / {} = 全国可发
+     *
+     * 统一换算成「市编码」后比对：用户提交的是名称，先经 Region 换成 5101。
      */
     private static function checkRegion(array $product, string $province, string $city): void
     {
@@ -798,30 +801,47 @@ class OrderService
         if (empty($regions)) {
             return; // 全国可发
         }
-        $allowedCities = $regions[$province] ?? null;
-        if ($allowedCities === null) {
+        $allowed = $regions[$province] ?? null;
+        if ($allowed === null) {
             throw new RuntimeException('该地区暂不可办理');
         }
         // 空数组 = 整省可发
-        if ($allowedCities === []) {
+        if ($allowed === []) {
             return;
         }
 
-        $names = [];
-        foreach ((array) $allowedCities as $item) {
+        // 用户提交的市 → 编码
+        $cityCode = \app\service\Region::cityCode($province, $city);
+
+        $hit = false;
+        foreach ((array) $allowed as $item) {
             if (is_array($item)) {
-                // 新结构：{code, name}
-                $n = (string) ($item['name'] ?? '');
-                if ($n !== '') {
-                    $names[] = $n;
+                // 过渡格式：{code, name}
+                $code = (string) ($item['code'] ?? '');
+                $name = (string) ($item['name'] ?? '');
+                if (($cityCode !== '' && $code === $cityCode) || ($name !== '' && $name === $city)) {
+                    $hit = true;
+                    break;
                 }
-            } else {
-                // 旧结构：纯名称
-                $names[] = (string) $item;
+                continue;
+            }
+            $v = (string) $item;
+            // 当前格式（4 位编码）
+            if (preg_match('/^\d{4}$/', $v)) {
+                if ($cityCode !== '' && $v === $cityCode) {
+                    $hit = true;
+                    break;
+                }
+                continue;
+            }
+            // 最老格式（纯名称）
+            if ($v === $city) {
+                $hit = true;
+                break;
             }
         }
 
-        if (!in_array($city, $names, true)) {
+        if (!$hit) {
             throw new RuntimeException('该地区暂不可办理');
         }
     }

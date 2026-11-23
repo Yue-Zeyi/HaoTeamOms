@@ -53,37 +53,53 @@ class Product extends BaseController
             $query->where('sale_price', 0);
         }
 
-        // 可发地区：service_regions 为 {"省":[市...]}，省下空数组表示全省可发
-        // 城市两种存储格式都要支持（见 RegionTreeSelect / OrderService::checkRegion）：
-        //   新：{"四川省":[{"code":"5101","name":"成都市"}]}
-        //   旧：{"四川省":["成都市"]}
+        // 可发地区筛选
         //
-        // ⚠️ 新格式必须用 `$.省[*].name` 取出名称数组再 JSON_CONTAINS。
-        // 直接对对象数组 JSON_CONTAINS(..., "成都市") 永远是 0 —— 比的是整个对象。
+        // service_regions 三种存储格式并存（见 RegionTreeSelect 注释）：
+        //   当前 {"四川省":["5101"]}              城市编码
+        //   过渡 {"四川省":[{"code","name"}]}    对象
+        //   最老 {"四川省":["成都市"]}           纯名称
+        //
+        // ⚠️ 直接 JSON_CONTAINS(对象数组, "成都市") 恒为 0 —— 比的是整个对象，
+        //    要取 $.省[*].name / $.省[*].code 的**标量数组**再比。
         $province = trim((string) $request->get('province', ''));
         $city     = trim((string) $request->get('city', ''));
         if ($province !== '') {
-            $path     = '$."' . str_replace(['"', '\\'], '', $province) . '"';
-            $namePath = $path . '[*].name';
-            $base     = '(service_regions IS NULL OR JSON_LENGTH(service_regions) = 0';
+            $path = '$."' . str_replace(['"', '\\'], '', $province) . '"';
 
             if ($city !== '') {
+                $cityCode = \app\service\Region::cityCode($province, $city);
                 $cityJson = json_encode($city, JSON_UNESCAPED_UNICODE);
-                // 空数组 = 全省可发 → 任何市都命中
-                // 非空：旧格式字符串数组命中 OR 新格式按 name 命中
-                $sql = $base
-                    . " OR (JSON_CONTAINS_PATH(service_regions, 'one', ?)"
-                    . ' AND (JSON_LENGTH(JSON_EXTRACT(service_regions, ?)) = 0'
-                    . ' OR JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)'
-                    . ' OR JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?))))';
+                $codeJson = $cityCode !== '' ? json_encode($cityCode) : '""';
+
+                // 每个片段都是独立布尔条件，最后用 OR 串起来，括号清楚不靠数
+                $hitCity = implode(' OR ', [
+                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // ["5101"] 或 ["成都市"]
+                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // 另一种
+                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // 对象 [{"code","name"}] 的 name
+                    'JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)',        // 对象数组的 code
+                ]);
+
+                $sql = '(service_regions IS NULL'
+                    . ' OR JSON_LENGTH(service_regions) = 0'                      // 全国可发
+                    . " OR (JSON_CONTAINS_PATH(service_regions, 'one', ?)"        // 该省存在
+                    . ' AND (JSON_LENGTH(JSON_EXTRACT(service_regions, ?)) = 0'   // 该省空数组 = 全省
+                    . " OR ($hitCity))))";
+
                 $query->whereRaw($sql, [
-                    $path,                      // 省存在
-                    $path,                      // 取该省数组判空
-                    $path, $cityJson,           // 旧格式 ["成都市"]
-                    $namePath, $cityJson,       // 新格式 [{"code","name"}]
+                    $path,                    // 该省存在
+                    $path,                    // 判空
+                    $path, $cityJson,         // 纯名称
+                    $path, $codeJson,         // 编码
+                    $path . '[*].name', $cityJson,
+                    $path . '[*].code', $codeJson,
                 ]);
             } else {
-                $query->whereRaw($base . " OR JSON_CONTAINS_PATH(service_regions, 'one', ?))", [$path]);
+                $query->whereRaw(
+                    '(service_regions IS NULL OR JSON_LENGTH(service_regions) = 0'
+                    . " OR JSON_CONTAINS_PATH(service_regions, 'one', ?))",
+                    [$path]
+                );
             }
         }
 
