@@ -1324,7 +1324,7 @@
           <!-- ==================== 关于系统（仪表盘） ==================== -->
           <a-tab-pane key="about" title="关于系统">
             <div class="pane-wrap dash-wrap">
-              <!-- ===== 顶部：版本横幅 + 关键指标 ===== -->
+              <!-- ===== 顶部：版本横幅 ===== -->
               <div class="sys-banner">
                 <div class="sys-banner-main">
                   <div class="sys-banner-title">
@@ -1337,6 +1337,7 @@
                     <span v-if="sysInfo.version.siteUrl"> · {{ sysInfo.version.siteUrl }}</span>
                   </div>
                 </div>
+
                 <div class="sys-banner-side">
                   <div class="sys-banner-item">
                     <span class="sys-bi-label">运行时长</span>
@@ -3535,18 +3536,23 @@
   }
 
   /**
-   * 版本横幅：Logo 四色渐变（提亮 v2）
+   * 版本横幅：浅色底 + 四色三角装饰
    *
-   * Logo 配色：亮蓝 #1D5BFF / 绿 #3ECF8E / 紫 #7B3FE4 / 粉 #FF5BC1
+   * 放弃整幅渐变（试过三版，紫色/粉色比例怎么调都不对，且铺满大面积色块显得花）。
+   * 改为：白底 + 极淡品牌色光晕 + 右侧四个彩色三角形。
    *
-   * 两处关键调整：
-   *   1. 紫色只留很薄一段（62% 附近一个色标），不再占 38%~68% 共 30% 宽度
-   *      原版 `#4a35e8 → #8b34d8` 两个色标都是紫，视觉上被紫色吞掉
-   *   2. 整体提亮：起点 #2f6bff（比 #1d5bff 亮）、终点 #ff6ec7（比 #d63fb8 亮）
-   *      去掉暗沉感
+   * 设计意图：
+   *   - 色彩只作「点缀」，不再承担背景，信息可读性优先
+   *   - 四个三角对应 Logo 四色（蓝/绿/紫/粉），呼应品牌但不喧宾夺主
+   *   - 三角用 clip-path 画，不需要额外图片资源
+   */
+  /**
+   * 版本横幅：亮蓝渐变
    *
-   * 绿色高光放在右上角，与蓝段自然衔接成青蓝过渡；
-   * 右下角叠一层粉色径向，让收尾更柔和。
+   * 用 Logo 主色（亮蓝 #1D5BFF）的同一色相做深浅渐变，
+   * 不用多色混排——之前试过蓝紫粉三段，紫色/粉色比例怎么调都显花。
+   *
+   * 单色相渐变的好处：色彩统一、不抢内容、白字对比度高。
    */
   .sys-banner {
     position: relative;
@@ -3557,41 +3563,32 @@
     overflow: hidden;
     padding: 22px 26px;
     color: #fff;
-    background:
-      /*
-       * 绿色高光只压在**左上蓝段**，不能碰右侧粉段：
-       * 绿 rgba(62,207,142) 与粉 rgba(255,110,199) 叠加后 红+绿 ≈ 灰，
-       * 会把粉段染成灰紫（实测放大截图确认过）。
-       *
-       * 所以圆心放在左上 18%/-30%、半径收到 38%，
-       * 让它只在蓝段产生一点青绿过渡，右侧粉色保持纯度。
-       */
-      radial-gradient(circle at 18% -30%, rgba(62, 207, 142, 0.4) 0%, transparent 38%),
-      linear-gradient(100deg, #2f6bff 0%, #4a83ff 28%, #7f8aff 48%, #c77dff 68%, #ff6ec7 88%, #ff92d6 100%);
+    background: linear-gradient(100deg, #3f86ff 0%, #2f7bff 40%, #1d5bff 100%);
     border-radius: 8px;
 
-    // 斜向光带：让平面渐变多一点层次，不显死板
-    &::after {
+    // 右上角淡光斑：让纯色渐变不显死板，不影响文字
+    &::before {
       position: absolute;
-      top: -60%;
-      right: 8%;
-      width: 260px;
-      height: 220%;
+      top: -70%;
+      right: -6%;
+      width: 340px;
+      height: 340px;
       content: '';
-      background: linear-gradient(
-        90deg,
-        rgba(255, 255, 255, 0) 0%,
-        rgba(255, 255, 255, 0.12) 50%,
-        rgba(255, 255, 255, 0) 100%
-      );
-      transform: rotate(18deg);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.18) 0%, transparent 62%);
       pointer-events: none;
     }
   }
 
-  .sys-banner-title {
+  .sys-banner-main,
+  .sys-banner-side {
     position: relative;
     z-index: 1;
+  }
+
+  .sys-banner-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     font-weight: 600;
     font-size: 20px;
     line-height: 28px;
@@ -3601,30 +3598,24 @@
   .sys-ver {
     display: inline-block;
     padding: 1px 8px;
-    margin-left: 10px;
     color: #fff;
     font-weight: 500;
     font-size: 12px;
     line-height: 20px;
-    vertical-align: 3px;
-    background: rgba(255, 255, 255, 0.2);
+    background: rgba(255, 255, 255, 0.18);
     border-radius: 4px;
   }
 
   .sys-banner-meta {
-    position: relative;
-    z-index: 1;
     margin-top: 6px;
-    color: rgba(255, 255, 255, 0.78);
+    color: rgba(255, 255, 255, 0.76);
     font-size: 12.5px;
     line-height: 18px;
   }
 
   .sys-banner-side {
-    position: relative;
-    z-index: 1;
     display: flex;
-    gap: 32px;
+    gap: 30px;
     flex: 0 0 auto;
   }
 
@@ -3636,7 +3627,7 @@
   }
 
   .sys-bi-label {
-    color: rgba(255, 255, 255, 0.6);
+    color: rgba(255, 255, 255, 0.62);
     font-size: 12px;
   }
 
@@ -3647,7 +3638,6 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-
   .gauge-empty {
     display: flex;
     align-items: center;
