@@ -197,6 +197,10 @@ class OrderService
             'receiver_province'     => (string) $in['receiver_province'],
             'receiver_city'         => (string) $in['receiver_city'],
             'receiver_district'     => (string) $in['receiver_district'],
+            // 行政区划编码：名称会因区划调整而变，编码不变，用于统计/对账/对接物流
+            'receiver_province_code' => self::regionCode($in['receiver_province_code'] ?? '', 2),
+            'receiver_city_code'     => self::regionCode($in['receiver_city_code'] ?? '', 4),
+            'receiver_district_code' => self::regionCode($in['receiver_district_code'] ?? '', 6),
             'receiver_address'      => mb_substr(trim((string) $in['receiver_address']), 0, 255),
             'select_number'         => $selectNumber ?: null,
             'photos'                => json_encode($photos, JSON_UNESCAPED_UNICODE),
@@ -749,6 +753,38 @@ class OrderService
     }
 
     /**
+     * 行政区划编码规整
+     *
+     * C 端传的是 china-division 的 code（省2位/市4位/区6位）。
+     * 只保留数字并按期望长度截断；不合规一律存空串 ——
+     * 存量前端版本可能不传这个字段，不能因此阻塞下单。
+     */
+    private static function regionCode(mixed $raw, int $len): string
+    {
+        $code = preg_replace('/\D/', '', (string) $raw);
+        if ($code === '') {
+            return '';
+        }
+        // 编码必须比期望长度长或等长，且首位非零（GB/T 2260 无前导零）
+        if (strlen($code) < $len || $code[0] === '0') {
+            return '';
+        }
+        return substr($code, 0, $len);
+    }
+
+    /**
+     * 按 key 从当前存储驱动读回文件内容
+     *
+     * 用于「临时照片在云端」的情形：本地 photos_tmp 里没有文件，
+     * 但对象存储里有，必须通过驱动读回来才能转正。
+     */
+    private static function readStorage(string $key): string
+    {
+        $bin = StorageManager::get($key);
+        return $bin === null ? '' : $bin;
+    }
+
+    /**
      * 可发地区校验
      *
      * service_regions 两种格式都要支持（老数据未迁移）：
@@ -841,12 +877,15 @@ class OrderService
         }
 
         /**
-         * 临时照片永远在本地（生命周期只有几分钟：上传 → 下单转正），
-         * 正式照片按 settings.storage_config 的驱动保存。
+         * 临时照片的位置取决于**上传时**的存储驱动：
+         *   本地驱动 → public/storage/photos_tmp/{token}.{ext}
+         *   云端驱动 → 对象存储里的 photos_tmp/{token}.{ext}（本地压根没有这个文件）
          *
-         * 为什么不用 rename()：
-         *   换成对象存储后，「临时本地 → 正式云端」是跨介质操作，rename 不成立；
-         *   而且 rename 只在同分区有效。所以统一走「读 → 写 → 删」。
+         * 旧实现只在本地 glob，一旦运营切了云端存储，下单会 100% 报
+         * 「照片已过期或不存在」。现在两条路都走：
+         *   1. 本地文件存在就直接读（快，且兼容历史数据）
+         *   2. 否则用当前驱动把 photos_tmp/{token}.{ext} 读回来
+         *      （PhotoAsset 已有「本地优先 → HTTP 下载」的能力，直接复用）
          */
         $tmpDir = public_path() . 'storage/photos_tmp';
 
@@ -861,14 +900,27 @@ class OrderService
                 continue; // 产品未开启的材料忽略
             }
             $matches = glob($tmpDir . '/' . $token . '.*');
-            if (!$matches) {
-                throw new RuntimeException('照片已过期或不存在，请重新上传');
+            $tmpFile = $matches[0] ?? '';
+            $ext     = $tmpFile !== '' ? strtolower(pathinfo($tmpFile, PATHINFO_EXTENSION)) : '';
+            $binary  = '';
+
+            if ($tmpFile !== '') {
+                // 情况 1：本地有临时文件（本地驱动，或切换驱动前上传的）
+                $binary = (string) file_get_contents($tmpFile);
+            } else {
+                // 情况 2：临时文件在云端 —— 按当前驱动逐个扩展名尝试读取
+                foreach (['jpg', 'jpeg', 'png', 'webp', 'gif'] as $tryExt) {
+                    try {
+                        $binary = self::readStorage("photos_tmp/{$token}.{$tryExt}");
+                        if ($binary !== '') { $ext = $tryExt; break; }
+                    } catch (\Throwable) {
+                        // 该扩展名不存在，继续试下一个
+                    }
+                }
             }
-            $tmpFile = $matches[0];
-            $ext     = strtolower(pathinfo($tmpFile, PATHINFO_EXTENSION));
-            $binary  = (string) file_get_contents($tmpFile);
+
             if ($binary === '') {
-                throw new RuntimeException('照片读取失败，请重新上传');
+                throw new RuntimeException('照片已过期或不存在，请重新上传');
             }
 
             $mime = match ($ext) {
@@ -881,8 +933,10 @@ class OrderService
             // 正式照片落到当前配置的驱动（本地或云端）
             $url = StorageManager::put("photos/{$token}.{$ext}", $binary, $mime);
 
-            // 转正成功后删临时文件
-            @unlink($tmpFile);
+            // 转正成功后删临时文件（本地文件直接删；云端由存储层生命周期清理）
+            if ($tmpFile !== '') {
+                @unlink($tmpFile);
+            }
 
             $result[$key] = [
                 'file'  => $url,

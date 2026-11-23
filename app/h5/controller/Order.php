@@ -22,6 +22,8 @@ class Order extends BaseController
         $data = $request->only([
             'product_id', 'receiver_name', 'receiver_phone', 'receiver_idcard',
             'receiver_province', 'receiver_city', 'receiver_district', 'receiver_address',
+            // 行政区划编码（可选：老版本 H5 不传也能下单）
+            'receiver_province_code', 'receiver_city_code', 'receiver_district_code',
             'select_number', 'photos', 'source', 'promo_user', 'sms_code', 'verify_token',
             'captcha_token',
         ]);

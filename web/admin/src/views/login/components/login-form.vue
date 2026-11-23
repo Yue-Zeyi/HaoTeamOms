@@ -1,9 +1,9 @@
 <template>
   <div class="login-card">
-    <!-- 品牌 -->
-    <div class="brand">
-      <img v-if="brandStore.displayLogo" :src="brandStore.displayLogo" alt="" class="brand-logo" />
-      <div class="brand-name">{{ brandStore.displayName }}</div>
+    <!-- 标题：图标在左、系统名在右，同一行（参考同业后台登录页） -->
+    <div class="login-head">
+      <img v-if="brandStore.displayLogo" :src="brandStore.displayLogo" alt="" class="login-logo" />
+      <h2 class="login-title">{{ brandStore.displayName }}</h2>
     </div>
 
     <!-- 表单 -->
@@ -14,7 +14,7 @@
         :validate-trigger="['change', 'blur']"
         hide-label
       >
-        <a-input v-model="form.username" placeholder="账号" size="large" allow-clear>
+        <a-input v-model="form.username" placeholder="请输入账号" size="large" allow-clear>
           <template #prefix><icon-user /></template>
         </a-input>
       </a-form-item>
@@ -25,7 +25,7 @@
         :validate-trigger="['change', 'blur']"
         hide-label
       >
-        <a-input-password v-model="form.password" placeholder="密码" size="large" allow-clear>
+        <a-input-password v-model="form.password" placeholder="请输入密码" size="large" allow-clear>
           <template #prefix><icon-lock /></template>
         </a-input-password>
       </a-form-item>
@@ -45,11 +45,16 @@
         </div>
       </a-form-item>
 
+      <!-- 记住账号 + 剩余次数 -->
+      <div class="form-row">
+        <a-checkbox v-model="remember">记住账号</a-checkbox>
+        <em v-if="remainFail > 0" class="remain">还可尝试 {{ remainFail }} 次</em>
+      </div>
+
       <!-- 错误提示（内联，不用 toast） -->
       <div v-if="errorText" class="err-line">
         <icon-exclamation-circle />
         <span>{{ errorText }}</span>
-        <em v-if="remainFail > 0">还可尝试 {{ remainFail }} 次</em>
       </div>
 
       <a-button
@@ -66,13 +71,11 @@
 
     <!-- 阿里云验证码需要挂载点；其它厂商用弹窗，不依赖此节点 -->
     <div id="aliyun-captcha-host" class="captcha-host"></div>
-
-    <div class="copyright">{{ copyright }}</div>
   </div>
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref } from 'vue';
+  import { onMounted, reactive, ref } from 'vue';
   import { useRouter } from 'vue-router';
   import type { ValidatedError } from '@arco-design/web-vue/es/form/interface';
   import { useBrandStore } from '@/store/modules/brand';
@@ -89,19 +92,26 @@
   const form = reactive({ username: '', password: '' });
   const gdCode = ref('');
 
+  /** 记住账号：只存用户名，**绝不存密码** */
+  const REMEMBER_KEY = 'login_remember_username';
+  const remember = ref(false);
+
   /** 人机验证配置：进页面就取，避免提交时才发现需要验证 */
   const captcha = ref<CaptchaConfig | null>(null);
   /** 后端返回的剩余可尝试次数 */
   const remainFail = ref(0);
   const errorText = ref('');
 
-  const copyright = computed(() => {
-    const y = new Date().getFullYear();
-    return `© ${y} ${brandStore.displayName}`;
-  });
-
   onMounted(async () => {
     brandStore.load();
+
+    // 回填上次记住的账号
+    const saved = localStorage.getItem(REMEMBER_KEY);
+    if (saved) {
+      form.username = saved;
+      remember.value = true;
+    }
+
     try {
       captcha.value = await getCaptchaConfig();
     } catch {
@@ -143,6 +153,13 @@
         captcha_token: captchaToken,
       });
 
+      // 记住账号（只存用户名）
+      if (remember.value) {
+        localStorage.setItem(REMEMBER_KEY, form.username);
+      } else {
+        localStorage.removeItem(REMEMBER_KEY);
+      }
+
       const redirect = (router.currentRoute.value.query.redirect || '/dashboard/index') as string;
       router.push(redirect);
     } catch (e: any) {
@@ -166,37 +183,55 @@
 </script>
 
 <style lang="less" scoped>
+  /**
+   * 表单卡片
+   *
+   * 外层 login/index.vue 负责双栏布局与卡片外壳，这里只管表单本身，
+   * 不再自带背景 / 圆角 / 阴影（否则会嵌成「卡片里的卡片」）。
+   */
   .login-card {
-    width: 360px;
-    padding: 36px 32px 24px;
-    background: var(--color-bg-2);
-    border-radius: 12px;
-    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.06);
+    width: 100%;
+    max-width: 340px;
+    padding: 8px 8px 4px;
   }
 
-  .brand {
+  .login-head {
     display: flex;
-    flex-direction: column;
     align-items: center;
+    justify-content: center;
     gap: 10px;
-    margin-bottom: 28px;
+    margin-bottom: 26px;
   }
 
-  .brand-logo {
-    width: 52px;
-    height: 52px;
+  .login-logo {
+    width: 30px;
+    height: 30px;
     object-fit: contain;
   }
 
-  .brand-name {
+  .login-title {
+    margin: 0;
     color: var(--color-text-1);
     font-weight: 600;
-    font-size: 19px;
-    letter-spacing: 0.2px;
+    font-size: 20px;
+    line-height: 28px;
   }
 
   .login-form {
     margin-bottom: 8px;
+  }
+
+  .form-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: -4px 0 14px;
+  }
+
+  .remain {
+    color: var(--color-text-3);
+    font-style: normal;
+    font-size: 12px;
   }
 
   .gd-row {
@@ -223,12 +258,6 @@
     color: rgb(var(--red-6));
     font-size: 12.5px;
     line-height: 18px;
-
-    em {
-      color: var(--color-text-3);
-      font-style: normal;
-      font-size: 12px;
-    }
   }
 
   .submit-btn {
@@ -244,10 +273,4 @@
     overflow: hidden;
   }
 
-  .copyright {
-    margin-top: 20px;
-    color: var(--color-text-3);
-    font-size: 12px;
-    text-align: center;
-  }
 </style>

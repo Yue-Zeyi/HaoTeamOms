@@ -75,6 +75,16 @@ final class Manager
     }
 
     /**
+     * 按 key 读回文件内容（不存在返回 null）
+     *
+     * 场景：临时照片可能落在云端（上传时的驱动），下单转正时要跨驱动读回来。
+     */
+    public static function get(string $key): ?string
+    {
+        return self::driver()->get($key);
+    }
+
+    /**
      * 把「数据库里存的地址」转成可直接使用的 URL
      *
      * 三种情况：

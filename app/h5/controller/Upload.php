@@ -44,9 +44,16 @@ class Upload extends BaseController
 
         // token = 文件名去扩展名（32 位随机十六进制）
         $token = pathinfo(basename($saved['path']), PATHINFO_FILENAME);
+        /**
+         * preview 必须用 resolveUrl 解析，不能硬编码 /storage/photos_tmp/
+         *
+         * 存储驱动可能是云端（OSS/COS/Kodo），此时 path 是完整 URL，
+         * 拼 /storage/ 前缀会 404，C 端上传后立刻变成破图。
+         */
         return json_ok([
             'token'    => $token,
-            'preview'  => '/storage/photos_tmp/' . basename($saved['path']),
+            'preview'  => \app\service\storage\Manager::resolveUrl($saved['path']),
+            'path'     => $saved['path'],   // 原始存储地址，下单时回传，避免跨驱动找不到临时文件
             'size'     => $saved['size'],
         ]);
     }

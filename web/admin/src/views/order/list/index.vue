@@ -423,6 +423,16 @@
                 </a-descriptions-item>
                 <a-descriptions-item label="收货地区" :span="2">
                   {{ detail.receiver_province }} {{ detail.receiver_city }} {{ detail.receiver_district }}
+                  <!-- 行政区划编码：名称可能重复/变更，编码唯一，便于与物流、上游对账 -->
+                  <span
+                    v-if="detail.receiver_province_code"
+                    class="region-code"
+                    :title="'行政区划编码（省 / 市 / 区县）'"
+                  >
+                    {{ detail.receiver_province_code }}
+                    <template v-if="detail.receiver_city_code">/{{ detail.receiver_city_code }}</template>
+                    <template v-if="detail.receiver_district_code">/{{ detail.receiver_district_code }}</template>
+                  </span>
                 </a-descriptions-item>
                 <a-descriptions-item label="详细地址" :span="2">{{ detail.receiver_address }}</a-descriptions-item>
                 <a-descriptions-item label="选号">{{ detail.select_number || '-' }}</a-descriptions-item>
@@ -672,6 +682,24 @@
           </a-col>
           <a-col :span="8">
             <a-form-item label="区县"><a-input v-model="editForm.receiver_district" /></a-form-item>
+          </a-col>
+        </a-row>
+        <!-- 行政区划编码：改地区名称时配套修正，留空也允许（老订单本来就没有） -->
+        <a-row :gutter="16">
+          <a-col :span="8">
+            <a-form-item label="省份编码" extra="GB/T 2260，2 位">
+              <a-input v-model="editForm.receiver_province_code" maxlength="2" placeholder="如 51" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="8">
+            <a-form-item label="城市编码" extra="4 位">
+              <a-input v-model="editForm.receiver_city_code" maxlength="4" placeholder="如 5101" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="8">
+            <a-form-item label="区县编码" extra="6 位">
+              <a-input v-model="editForm.receiver_district_code" maxlength="6" placeholder="如 510107" />
+            </a-form-item>
           </a-col>
         </a-row>
         <a-form-item label="详细地址">
@@ -1429,6 +1457,9 @@
       receiver_province: record.receiver_province ?? '',
       receiver_city: record.receiver_city ?? '',
       receiver_district: record.receiver_district ?? '',
+      receiver_province_code: (record as any).receiver_province_code ?? '',
+      receiver_city_code: (record as any).receiver_city_code ?? '',
+      receiver_district_code: (record as any).receiver_district_code ?? '',
       receiver_address: record.receiver_address ?? '',
       select_number: record.select_number ?? '',
       receiver_idcard: '',
@@ -1587,7 +1618,8 @@
     try {
       const payload: Record<string, any> = { id: editForm.value.id };
       ['receiver_name', 'receiver_phone', 'receiver_province', 'receiver_city',
-       'receiver_district', 'receiver_address', 'select_number', 'admin_note',
+       'receiver_district', 'receiver_province_code', 'receiver_city_code', 'receiver_district_code',
+       'receiver_address', 'select_number', 'admin_note',
        'express_company', 'express_no', 'iccid', 'source', 'promo_channel_id', 'reject_reason'].forEach((k) => {
         payload[k] = editForm.value[k] ?? '';
       });
@@ -2064,6 +2096,18 @@
     color: var(--color-text-3);
     font-size: 11px;
     font-family: Menlo, Consolas, monospace;
+  }
+
+  /* 行政区划编码：弱化的等宽小字，跟在地区名后面 */
+  .region-code {
+    margin-left: 8px;
+    padding: 1px 6px;
+    color: var(--color-text-3);
+    font-size: 11px;
+    font-family: Menlo, Consolas, monospace;
+    background: var(--color-fill-1);
+    border-radius: 3px;
+    cursor: help;
   }
 
   .need-photo-alert {

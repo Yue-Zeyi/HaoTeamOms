@@ -1,6 +1,6 @@
 <template>
   <div class="region-tree">
-    <!-- 工具栏：搜索 + 已选统计 + 清空 -->
+    <!-- 工具栏：搜索 + 批量操作 + 已选统计 -->
     <div class="rt-bar">
       <a-input
         v-model="keyword"
@@ -13,11 +13,32 @@
           <icon-search />
         </template>
       </a-input>
+
+      <a-radio-group v-model="bulkMode" type="button" size="mini" class="rt-mode">
+        <a-radio value="province">按省</a-radio>
+        <a-radio value="city">按市</a-radio>
+      </a-radio-group>
+
+      <a-space :size="4">
+        <a-button size="mini" @click="expandAll(true)">
+          <template #icon><icon-plus /></template>
+          全部展开
+        </a-button>
+        <a-button size="mini" @click="expandAll(false)">
+          <template #icon><icon-minus /></template>
+          全部收起
+        </a-button>
+      </a-space>
+
       <span class="rt-count">
         已选 <b>{{ selectedProvinceCount }}</b> 省
         <template v-if="selectedCityCount"> · <b>{{ selectedCityCount }}</b> 市</template>
       </span>
-      <a-button v-if="checkedKeys.length" size="mini" type="text" @click="clearAll">清空</a-button>
+
+      <a-space :size="4" class="rt-actions">
+        <a-button size="mini" type="primary" @click="selectAll">全选</a-button>
+        <a-button v-if="checkedKeys.length" size="mini" type="text" @click="clearAll">清空</a-button>
+      </a-space>
     </div>
 
     <div class="rt-body">
@@ -25,10 +46,12 @@
         :key="renderKey"
         :data="treeData"
         :checked-keys="checkedKeys"
+        :expanded-keys="expandedKeys"
         checkable
         check-strictly
         size="small"
         @check="onCheck"
+        @expand="onExpand"
       />
       <div v-if="!treeData.length" class="rt-empty">没有匹配的省份或城市</div>
     </div>
@@ -184,10 +207,23 @@ const selectedTags = computed(() =>
   )
 );
 
-// 外部值 → 勾选态（用编码）
+/**
+ * 外部值 → 勾选态（用编码）
+ *
+ * ⚠️ 必须跳过「自己刚刚 emit 出去的值」。
+ * 「全选（按省）」emit 的是 null（= 全国可发，语义最规范），
+ * 若不加这道拦截，watch 立刻把 null 解析成空勾选，刚设好的 checkedKeys 被清掉，
+ * 表现就是「点全选完全没反应」。
+ */
+let selfEmitting: ServiceRegions | undefined;
+
 watch(
   () => props.modelValue,
   (val) => {
+    if (val === selfEmitting) {
+      selfEmitting = undefined;
+      return; // 自己的 emit 回声，勾选态已经是对的，别覆盖
+    }
     const keys: string[] = [];
     normalize(val).forEach(({ pcode, cities }) => {
       if (cities.length === 0) {
@@ -233,13 +269,64 @@ const onCheck = (keys: Array<string | number>) => {
   });
 
   const hasSelection = Object.keys(result).length > 0;
-  emit('update:modelValue', hasSelection ? result : null);
+  const next = hasSelection ? result : null;
+  selfEmitting = next; // 标记这是自己的 emit，避免 watch 回声覆盖
+  emit('update:modelValue', next);
 };
 
 const clearAll = () => {
   checkedKeys.value = [];
   renderKey.value++;
+  selfEmitting = null;
   emit('update:modelValue', null);
+};
+
+/** 展开/收起：受控的 expandedKeys，全展开就是所有省节点 */
+const expandedKeys = ref<string[]>([]);
+const allProvinceKeys = computed(() => rawProvinces.map((p) => `p:${p.code}`));
+
+const expandAll = (open: boolean) => {
+  expandedKeys.value = open ? [...allProvinceKeys.value] : [];
+};
+
+const onExpand = (keys: Array<string | number>) => {
+  expandedKeys.value = keys.map(String);
+};
+
+/**
+ * 全选
+ *
+ * 按省：把所有省都设成「全省可发」→ 等价于全国可发，但**存显式映射而不是 null**。
+ * 原因：null 在界面上表现为「一个都没勾」，与用户刚点了「全选」的预期相反；
+ * 存显式映射后，重新打开编辑页仍是全勾状态，所见即所存。
+ * （「清空」才存 null —— 那是用户明确表示「不限地区」）
+ *
+ * 按市：逐市勾满，用于「只发部分城市」的精细控制。
+ */
+const bulkMode = ref<'province' | 'city'>('province');
+
+const selectAll = () => {
+  const result: Record<string, Array<{ code: string; name: string }>> = {};
+
+  if (bulkMode.value === 'province') {
+    rawProvinces.forEach((p) => { result[p.name] = []; });
+  } else {
+    rawProvinces.forEach((p) => {
+      const cities = citiesByProvinceCode.value[p.code] ?? [];
+      if (cities.length) {
+        result[p.name] = cities.map((c) => ({ code: c.code, name: c.name }));
+      }
+    });
+  }
+
+  const keys = bulkMode.value === 'province'
+    ? [...allProvinceKeys.value]
+    : Object.values(result).flat().map((c) => `c:${c.code}`);
+
+  checkedKeys.value = keys;
+  renderKey.value++;
+  selfEmitting = result;
+  emit('update:modelValue', result);
 };
 </script>
 
@@ -258,24 +345,36 @@ export default { name: 'RegionTreeSelect' };
   /* 工具栏 */
   .rt-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
+    gap: 8px 10px;
     padding: 8px 12px;
     border-bottom: 1px solid var(--color-border-1);
   }
 
   .rt-search {
-    width: 220px;
+    width: 180px;
   }
 
+  .rt-mode {
+    flex: 0 0 auto;
+  }
+
+  /* 计数与右侧批量操作分开，视觉上不挤在一起 */
   .rt-count {
+    margin-left: auto;
     color: var(--color-text-3);
     font-size: 12px;
+    white-space: nowrap;
 
     b {
       color: rgb(var(--arcoblue-6));
       font-weight: 600;
     }
+  }
+
+  .rt-actions {
+    flex: 0 0 auto;
   }
 
   /* 树体：占满宽度，高度固定内部滚动

@@ -152,7 +152,14 @@ export function getNumbers(productId: number | string, province: string, city: s
 export function uploadImage(file: File) {
   const form = new FormData();
   form.append('file', file);
-  return http.post<never, HttpResponse<{ token: string; preview: string }>>('/h5/upload/image', form, {
+  return http.post<never, HttpResponse<{
+    token: string;
+    /** 可直接展示的预览地址（本地相对路径或云端完整 URL） */
+    preview: string;
+    /** 原始存储地址，调试用 */
+    path?: string;
+    size?: number;
+  }>>('/h5/upload/image', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
   });
 }

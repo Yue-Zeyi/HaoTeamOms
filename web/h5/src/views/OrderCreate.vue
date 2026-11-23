@@ -359,6 +359,10 @@
     receiver_province: '',
     receiver_city: '',
     receiver_district: '',
+    // 行政区划编码（GB/T 2260；名称会变、编码不会，用于统计与对账）
+    receiver_province_code: '',
+    receiver_city_code: '',
+    receiver_district_code: '',
     receiver_address: '',
     select_number: '',
   });
@@ -560,6 +564,16 @@
     const rawCity = cOpt?.text ?? '';
     form.value.receiver_city = rawCity === form.value.receiver_province ? '市辖区' : rawCity;
     form.value.receiver_district = dOpt?.text ?? '';
+    /**
+     * 同时记录行政区划编码（GB/T 2260）
+     *
+     * 名称会因区划调整/更名而变（如「襄樊市」→「襄阳市」），编码不会。
+     * 入库后可按编码精确统计与对账，也便于和上游、物流系统对齐。
+     * van-area 的 value 就是 china-division 的 code（省2位/市4位/区6位）。
+     */
+    form.value.receiver_province_code = String(pOpt?.value ?? '');
+    form.value.receiver_city_code = String(cOpt?.value ?? '');
+    form.value.receiver_district_code = String(dOpt?.value ?? '');
     showArea.value = false;
   };
 

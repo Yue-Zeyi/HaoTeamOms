@@ -167,6 +167,9 @@ CREATE TABLE `orders` (
   `receiver_province`      VARCHAR(20)     NOT NULL DEFAULT ''    COMMENT '收货省',
   `receiver_city`          VARCHAR(50)     NOT NULL DEFAULT ''    COMMENT '收货市',
   `receiver_district`      VARCHAR(50)     NOT NULL DEFAULT ''    COMMENT '收货区县',
+  `receiver_province_code` CHAR(2)         NOT NULL DEFAULT ''    COMMENT '省行政区划编码 GB/T 2260（名称会变、编码不变）',
+  `receiver_city_code`     CHAR(4)         NOT NULL DEFAULT ''    COMMENT '市行政区划编码',
+  `receiver_district_code` CHAR(6)         NOT NULL DEFAULT ''    COMMENT '区县行政区划编码',
   `receiver_address`       VARCHAR(255)    NOT NULL DEFAULT ''    COMMENT '详细地址',
   `select_number`          VARCHAR(20)     NULL                   COMMENT '所选号码',
   `photos`                 JSON            NULL                   COMMENT '材料照片 {type:{file,token,size}}',
@@ -218,7 +221,8 @@ CREATE TABLE `orders` (
   KEY `idx_active_status` (`active_status`),
   KEY `idx_charge_status` (`charge_status`),
   KEY `idx_receiver_name` (`receiver_name`),
-  KEY `idx_region` (`receiver_province`, `receiver_city`, `receiver_district`)
+  KEY `idx_region` (`receiver_province`, `receiver_city`, `receiver_district`),
+  KEY `idx_region_code` (`receiver_province_code`, `receiver_city_code`)
 ) ENGINE = InnoDB AUTO_INCREMENT = 10000 DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单';
 
 -- ------------------------------------------------------------------
