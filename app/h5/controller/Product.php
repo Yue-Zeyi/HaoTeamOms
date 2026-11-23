@@ -53,18 +53,35 @@ class Product extends BaseController
             $query->where('sale_price', 0);
         }
 
-        // 可发地区：service_regions 为 {"省":["市"...]}，省下空数组表示全省可发
+        // 可发地区：service_regions 为 {"省":[市...]}，省下空数组表示全省可发
+        // 城市两种存储格式都要支持（见 RegionTreeSelect / OrderService::checkRegion）：
+        //   新：{"四川省":[{"code":"5101","name":"成都市"}]}
+        //   旧：{"四川省":["成都市"]}
+        //
+        // ⚠️ 新格式必须用 `$.省[*].name` 取出名称数组再 JSON_CONTAINS。
+        // 直接对对象数组 JSON_CONTAINS(..., "成都市") 永远是 0 —— 比的是整个对象。
         $province = trim((string) $request->get('province', ''));
         $city     = trim((string) $request->get('city', ''));
         if ($province !== '') {
-            $path = '$."' . str_replace(['"', '\\'], '', $province) . '"';
-            $base = '(service_regions IS NULL OR JSON_LENGTH(service_regions) = 0';
+            $path     = '$."' . str_replace(['"', '\\'], '', $province) . '"';
+            $namePath = $path . '[*].name';
+            $base     = '(service_regions IS NULL OR JSON_LENGTH(service_regions) = 0';
+
             if ($city !== '') {
-                $sql  = $base
+                $cityJson = json_encode($city, JSON_UNESCAPED_UNICODE);
+                // 空数组 = 全省可发 → 任何市都命中
+                // 非空：旧格式字符串数组命中 OR 新格式按 name 命中
+                $sql = $base
                     . " OR (JSON_CONTAINS_PATH(service_regions, 'one', ?)"
                     . ' AND (JSON_LENGTH(JSON_EXTRACT(service_regions, ?)) = 0'
+                    . ' OR JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?)'
                     . ' OR JSON_CONTAINS(JSON_EXTRACT(service_regions, ?), ?))))';
-                $query->whereRaw($sql, [$path, $path, $path, json_encode($city, JSON_UNESCAPED_UNICODE)]);
+                $query->whereRaw($sql, [
+                    $path,                      // 省存在
+                    $path,                      // 取该省数组判空
+                    $path, $cityJson,           // 旧格式 ["成都市"]
+                    $namePath, $cityJson,       // 新格式 [{"code","name"}]
+                ]);
             } else {
                 $query->whereRaw($base . " OR JSON_CONTAINS_PATH(service_regions, 'one', ?))", [$path]);
             }

@@ -406,28 +406,44 @@
               只开自定义照片时，用户下单<strong>只上传那一张</strong>；
               两者都开才算「四照」。
             </a-alert>
-            <a-row :gutter="16">
-              <a-col v-if="!isBbForm" :span="8">
-                <a-form-item label="需要选号" field="need_select_number">
-                  <a-switch v-model="form.need_select_number" :checked-value="1" :unchecked-value="0" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item :label="isBbForm ? '身份证明照片' : '三照（人像/国徽/手持）'" field="need_idcard_photos">
-                  <a-switch v-model="form.need_idcard_photos" :checked-value="1" :unchecked-value="0" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <!--
-                  自定义照片：与三照是两个独立开关
-                  只开这个 → 用户下单只传这一张（不是「第四张」的意思）
-                  两个都开 → 业务上叫「四照」，但仍是三照 + 自定义照片
-                -->
-                <a-form-item label="自定义照片" field="need_photo4">
-                  <a-switch v-model="form.need_photo4" :checked-value="1" :unchecked-value="0" />
-                </a-form-item>
-              </a-col>
-            </a-row>
+
+            <!--
+              材料开关：卡片式一行三项，每项带一句说明
+              原来用 a-form-item 竖排，右侧大片空白且看不出开关含义
+            -->
+            <div class="mat-switches">
+              <label v-if="!isBbForm" class="mat-switch" :class="{ 'is-on': form.need_select_number === 1 }">
+                <div class="ms-main">
+                  <div class="ms-title">需要选号</div>
+                  <div class="ms-desc">C 端下单时可选手机号</div>
+                </div>
+                <a-switch v-model="form.need_select_number" :checked-value="1" :unchecked-value="0" size="small" />
+              </label>
+              <label class="mat-switch" :class="{ 'is-on': form.need_idcard_photos === 1 }">
+                <div class="ms-main">
+                  <div class="ms-title">{{ isBbForm ? '身份证明照片' : '三照' }}</div>
+                  <div class="ms-desc">
+                    {{ isBbForm ? '身份证人像面 + 国徽面' : '人像面 / 国徽面 / 自拍半身照' }}
+                  </div>
+                </div>
+                <a-switch v-model="form.need_idcard_photos" :checked-value="1" :unchecked-value="0" size="small" />
+              </label>
+              <!--
+                自定义照片：与三照是两个独立开关
+                只开这个 → 用户下单只传这一张（不是「第四张」的意思）
+                两个都开 → 业务上叫「四照」，但仍是三照 + 自定义照片
+              -->
+              <label class="mat-switch" :class="{ 'is-on': form.need_photo4 === 1 }">
+                <div class="ms-main">
+                  <div class="ms-title">自定义照片</div>
+                  <div class="ms-desc">
+                    上游要求的补充材料，如公安码截图
+                  </div>
+                </div>
+                <a-switch v-model="form.need_photo4" :checked-value="1" :unchecked-value="0" size="small" />
+              </label>
+            </div>
+
             <a-row v-if="form.need_photo4 === 1" :gutter="16">
               <a-col :span="12">
                 <a-form-item
@@ -501,7 +517,11 @@
             </a-form-item>
 
             <a-divider orientation="left">可发地区</a-divider>
-            <a-form-item field="service_regions" extra="全部不选 = 全国可发；勾省 = 全省；展开勾市 = 精确到市">
+            <a-form-item
+              field="service_regions"
+              extra="全部不选 = 全国可发；勾省 = 全省；展开勾市 = 精确到市"
+              class="region-form-item"
+            >
               <RegionTreeSelect v-model="form.service_regions" />
             </a-form-item>
           </a-form>
@@ -1374,10 +1394,63 @@
     padding: 4px 2px 70px;
   }
 
+  /**
+   * 材料开关卡片
+   *
+   * 原来三个开关用 a-form-item 竖排，每个只占 1/3 列宽、下方大片空白，
+   * 也看不出开关具体管什么。改成横排卡片：标题 + 一句说明 + 右侧开关。
+   */
+  .mat-switches {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+  }
 
-  // ===== 产品表单 =====
-  .form-block {
-    padding: 4px 2px 70px;
+  .mat-switch {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    background: var(--color-fill-1);
+    border: 1px solid transparent;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+
+    &:hover { border-color: var(--color-border-2); }
+
+    // 开启态：淡蓝底 + 边框，让「已启用」一眼可见
+    &.is-on {
+      background: rgba(var(--arcoblue-1), 0.6);
+      border-color: rgb(var(--arcoblue-3));
+    }
+  }
+
+  .ms-main { min-width: 0; }
+
+  .ms-title {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .ms-desc {
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 17px;
+  }
+
+  // 可发地区：树占满整个表单项宽度
+  .region-form-item {
+    :deep(.arco-form-item-wrapper-col),
+    :deep(.arco-form-item-content-wrapper),
+    :deep(.arco-form-item-content) {
+      width: 100%;
+    }
   }
 
 
