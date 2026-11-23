@@ -28,7 +28,7 @@
         :pagination="pagination"
         :bordered="false"
         :size="tableSize"
-        :stripe="true"
+        :stripe="false"
         :scroll="{ x: scrollWidth }"
         
         @page-change="onPage"

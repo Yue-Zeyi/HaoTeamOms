@@ -145,7 +145,7 @@
     <!-- 编辑/新建产品抽屉（Tab 分组） -->
     <a-drawer
       v-model:visible="editVisible"
-      :width="820"
+      :width="1080"
       :title="form.id ? `编辑产品 #${form.id}` : '新建产品'"
       :mask-closable="false"
     >
@@ -204,60 +204,69 @@
               由 product:offline 命令每分钟扫描，到期自动把 status 改为 2（下架）。
               清空表示取消定时；时间必须在未来（保存时前端校验）。
             -->
-            <a-form-item
-              label="定时下架"
-              field="take_down_time"
-              extra="到时间后自动下架（宝塔计划任务每分钟扫描）。留空表示不自动下架"
-            >
-              <a-space>
-                <a-date-picker
-                  v-model="form.take_down_time"
-                  show-time
-                  value-format="YYYY-MM-DD HH:mm:ss"
-                  format="YYYY-MM-DD HH:mm"
-                  placeholder="选择下架时间"
-                  style="width: 240px"
-                  @clear="form.take_down_time = ''"
-                />
-                <a-button v-if="form.take_down_time" size="small" @click="form.take_down_time = ''">
-                  取消定时
-                </a-button>
-              </a-space>
-            </a-form-item>
+            <a-row :gutter="16">
+              <a-col :span="8">
+                <a-form-item
+                  label="定时下架"
+                  field="take_down_time"
+                  extra="到时间后自动下架（宝塔每分钟扫描）。留空则不自动下架"
+                >
+                  <a-date-picker
+                    v-model="form.take_down_time"
+                    show-time
+                    value-format="YYYY-MM-DD HH:mm:ss"
+                    format="YYYY-MM-DD HH:mm"
+                    placeholder="选择下架时间"
+                    style="width: 100%"
+                    @clear="form.take_down_time = ''"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label=" " v-if="form.take_down_time">
+                  <a-button size="small" @click="form.take_down_time = ''">取消定时</a-button>
+                </a-form-item>
+              </a-col>
+            </a-row>
 
             <a-divider orientation="left">来源与上游</a-divider>
             <a-alert v-if="!channelOptions.length" class="mb16" type="warning">
               还没有可用的上游渠道账户，请先到「对接渠道」新增并启用
             </a-alert>
-            <a-form-item
-              label="上游渠道"
-              field="channel_id"
-              extra="选择后该产品下单会推送至此上游账户；留空表示纯本地产品（不推上游）"
-            >
-              <a-select
-                v-model="form.channel_id"
-                :options="channelOptions"
-                placeholder="纯本地产品（不推上游）"
-                allow-clear
-                allow-search
-                @change="onChannelChange"
-              />
-            </a-form-item>
-            <a-form-item
-              label="上游产品编码"
-              field="channel_product_code"
-              :extra="form.channel_id
-                ? '该产品在上游的商品编码，提单时按此编码下单（必填）'
-                : '选择上游渠道后填写；纯本地产品无需填'"
-            >
-              <a-input
-                v-model="form.channel_product_code"
-                :max-length="50"
-                :disabled="!form.channel_id"
-                :placeholder="form.channel_id ? '如上游商品编码' : '请先选择上游渠道'"
-                allow-clear
-              />
-            </a-form-item>
+            <!-- 渠道与编码是强关联的两个字段，并排两栏（12/12） -->
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item
+                  label="上游渠道"
+                  field="channel_id"
+                  extra="留空表示纯本地产品，下单不推上游"
+                >
+                  <a-select
+                    v-model="form.channel_id"
+                    :options="channelOptions"
+                    placeholder="纯本地产品（不推上游）"
+                    allow-clear
+                    allow-search
+                    @change="onChannelChange"
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item
+                  label="上游产品编码"
+                  field="channel_product_code"
+                  :extra="form.channel_id ? '提单时按此编码下单（必填）' : '选择渠道后填写'"
+                >
+                  <a-input
+                    v-model="form.channel_product_code"
+                    :max-length="50"
+                    :disabled="!form.channel_id"
+                    :placeholder="form.channel_id ? '如上游商品编码' : '请先选择上游渠道'"
+                    allow-clear
+                  />
+                </a-form-item>
+              </a-col>
+            </a-row>
           </a-form>
         </a-tab-pane>
 
@@ -265,6 +274,10 @@
         <a-tab-pane key="package" title="套餐与价格">
           <a-form :model="form" layout="vertical" class="form-block">
             <a-divider orientation="left">套餐参数</a-divider>
+            <!--
+              套餐参数统一三栏（8/8/8），每行 3 项，边界严格对齐。
+              号卡 6 项 = 2 行；宽带的「附加说明」单独占整行（16+8 会破坏栅格）。
+            -->
             <a-row :gutter="16">
               <a-col :span="8">
                 <a-form-item label="月租（元）" field="monthly_fee">
@@ -276,49 +289,78 @@
                   <a-input v-model="form.data_general" :placeholder="isBbForm ? '如 1000M' : '如 192G'" />
                 </a-form-item>
               </a-col>
+              <a-col :span="8">
+                <a-form-item
+                  v-if="!isBbForm"
+                  label="定向流量"
+                  field="data_directional"
+                >
+                  <a-input v-model="form.data_directional" placeholder="如 30G" />
+                </a-form-item>
+                <a-form-item v-else label="合约期" field="contract_period">
+                  <a-input v-model="form.contract_period" placeholder="如 6个月" />
+                </a-form-item>
+              </a-col>
+
               <template v-if="!isBbForm">
-                <a-col :span="8">
-                  <a-form-item label="定向流量" field="data_directional">
-                    <a-input v-model="form.data_directional" placeholder="如 30G" />
-                  </a-form-item>
-                </a-col>
                 <a-col :span="8">
                   <a-form-item label="通话分钟" field="voice_minutes">
                     <a-input v-model="form.voice_minutes" placeholder="如 100分钟" />
                   </a-form-item>
                 </a-col>
+                <a-col :span="8">
+                  <a-form-item label="合约期" field="contract_period">
+                    <a-input v-model="form.contract_period" placeholder="如 6个月" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="配送方式" field="delivery_method">
+                    <a-input v-model="form.delivery_method" placeholder="如 京东" />
+                  </a-form-item>
+                </a-col>
               </template>
-              <a-col v-else :span="16">
-                <a-form-item label="附加说明" field="data_directional" extra="宽带可选：如「送IPTV」「含光猫」">
-                  <a-input v-model="form.data_directional" placeholder="如 送IPTV + 光猫" />
-                </a-form-item>
-              </a-col>
+              <template v-else>
+                <a-col :span="8">
+                  <a-form-item label="安装方式" field="delivery_method">
+                    <a-input v-model="form.delivery_method" placeholder="如 上门安装" />
+                  </a-form-item>
+                </a-col>
+              </template>
+
               <a-col :span="8">
-                <a-form-item label="合约期" field="contract_period">
-                  <a-input v-model="form.contract_period" placeholder="如 6个月" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item :label="isBbForm ? '安装方式' : '配送方式'" field="delivery_method">
-                  <a-input v-model="form.delivery_method" :placeholder="isBbForm ? '如 上门安装' : '如 京东'" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="12">
                 <a-form-item label="下单年龄下限" field="age_min">
                   <a-input-number v-model="form.age_min" :min="16" :max="80" style="width: 100%" placeholder="如 18" />
                 </a-form-item>
               </a-col>
-              <a-col :span="12">
+              <a-col :span="8">
                 <a-form-item label="下单年龄上限" field="age_max">
                   <a-input-number v-model="form.age_max" :min="16" :max="85" style="width: 100%" placeholder="如 70" />
                 </a-form-item>
               </a-col>
             </a-row>
 
-            <a-divider orientation="left">销售价格</a-divider>
-            <a-form-item label="商品价格（元，0 = 免费申领）" field="sale_price" extra="大于 0 时 C 端下单需先支付，支付成功才推送上游">
-              <a-input-number v-model="form.sale_price" :min="0" :precision="2" style="width: 240px" />
+            <!-- 宽带的附加说明：单独占整行，避免破坏三栏栅格 -->
+            <a-form-item
+              v-if="isBbForm"
+              label="附加说明"
+              field="data_directional"
+              extra="宽带可选，如「送IPTV」「含光猫」"
+            >
+              <a-input v-model="form.data_directional" placeholder="如 送IPTV + 光猫" />
             </a-form-item>
+
+            <a-divider orientation="left">销售价格</a-divider>
+            <a-row :gutter="16">
+              <a-col :span="8">
+                <a-form-item
+                  label="商品价格（元）"
+                  field="sale_price"
+                  extra="0 = 免费申领；大于 0 时需先支付才推送上游"
+                >
+                  <a-input-number v-model="form.sale_price" :min="0" :precision="2" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+            </a-row>
 
             <a-divider orientation="left">佣金结算</a-divider>
             <a-row :gutter="16">
@@ -722,7 +764,7 @@
       options: [{ label: '需要选号', value: 1 }, { label: '无需选号', value: 0 }],
     },
     // 号码归属地：手机号号段属地（如 成都/吉林/河南），不是能发到哪
-    { field: 'location', label: '号码归属地', type: 'input' as const, placeholder: '号段属地城市' },
+    { field: 'location', label: '号码归属地', type: 'input' as const, placeholder: '号码归属地' },
     // 可发省份：能发货到哪些地区（含全国可发）；与上面的「号码归属地」是两个概念
     {
       field: 'province', label: '可发省份', type: 'select' as const,
