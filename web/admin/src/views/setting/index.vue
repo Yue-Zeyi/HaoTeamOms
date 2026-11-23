@@ -644,6 +644,255 @@
               </section>
             </div>
           </a-tab-pane>
+          <!-- ==================== 数据清理 ==================== -->
+          <a-tab-pane key="cleanup" title="数据清理">
+            <div class="pane-wrap">
+              <!-- 保留策略 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">保留策略</h3>
+                  <p class="section-desc">
+                    所有时间都可自定义。每类数据可单独启用/停用，停用后不参与清理。
+                    修改后点下方「保存策略」生效
+                  </p>
+                </header>
+
+                <a-table
+                  :data="cleanupRows"
+                  :bordered="false"
+                  :pagination="false"
+                  row-key="code"
+                  size="small"
+                >
+                  <template #columns>
+                    <a-table-column title="数据类型" :width="220">
+                      <template #cell="{ record }">
+                        <div class="cl-label">{{ record.label }}</div>
+                        <div class="cl-desc">{{ record.desc }}</div>
+                      </template>
+                    </a-table-column>
+                    <a-table-column title="保留天数" :width="130" align="center">
+                      <template #cell="{ record }">
+                        <a-input-number
+                          v-model="cleanupPolicy[record.code].days"
+                          :min="1"
+                          :max="3650"
+                          size="small"
+                          class="days-input"
+                        />
+                      </template>
+                    </a-table-column>
+                    <a-table-column title="启用" :width="80" align="center">
+                      <template #cell="{ record }">
+                        <a-switch v-model="cleanupPolicy[record.code].enabled" size="small" />
+                      </template>
+                    </a-table-column>
+                    <a-table-column title="可清理 / 总量" :width="140" align="center">
+                      <template #cell="{ record }">
+                        <span :class="record.count > 0 ? 'c-bad' : 'c-weak'">{{ record.count }}</span>
+                        <span class="c-weak"> / {{ record.total }}</span>
+                      </template>
+                    </a-table-column>
+                    <a-table-column title="操作" :width="90" align="center">
+                      <template #cell="{ record }">
+                        <a-button
+                          type="text"
+                          size="mini"
+                          :disabled="!record.count"
+                          @click="runOne(record.code)"
+                        >
+                          清理
+                        </a-button>
+                      </template>
+                    </a-table-column>
+                  </template>
+                </a-table>
+
+                <a-space class="mt16">
+                  <a-button type="primary" :loading="savingCleanup" @click="saveCleanup">
+                    保存策略
+                  </a-button>
+                  <a-button :loading="loadingCleanup" @click="loadCleanup">
+                    刷新统计
+                  </a-button>
+                </a-space>
+              </section>
+
+              <!-- 图片清理 -->
+              <section class="setting-section mt16">
+                <header class="section-head">
+                  <h3 class="section-title">图片清理</h3>
+                  <p class="section-desc">
+                    材料照片只清理终态订单；孤儿文件只清理本地无引用图片（系统资源永不删）
+                  </p>
+                </header>
+
+                <a-form :model="cleanupCfg" layout="vertical">
+                  <a-row :gutter="16">
+                    <a-col :span="6">
+                      <a-form-item label="材料照片清理">
+                        <a-switch v-model="cleanupCfg.photo.enabled" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="照片保留天数">
+                        <a-input-number v-model="cleanupCfg.photo.retain_days" :min="1" :max="3650" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="孤儿文件清理">
+                        <a-switch v-model="cleanupCfg.orphan.enabled" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="6">
+                      <a-form-item label="孤儿保护期（天）">
+                        <a-input-number v-model="cleanupCfg.orphan.retain_days" :min="0" :max="365" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                  <a-form-item label="保护推送失败订单的照片">
+                    <a-switch v-model="cleanupCfg.photo.keep_failed_push" />
+                    <span class="inline-hint">推送失败的订单可能还要重推，照片保留</span>
+                  </a-form-item>
+                </a-form>
+              </section>
+
+              <!-- 一键执行 -->
+              <section class="setting-section mt16">
+                <header class="section-head">
+                  <h3 class="section-title">手动清理</h3>
+                  <p class="section-desc">先预览看清将删除多少，再执行。执行记录可在下方「清理记录」查看</p>
+                </header>
+
+                <a-space>
+                  <a-button :loading="previewing" @click="doPreview">
+                    <template #icon><icon-search /></template>
+                    预览
+                  </a-button>
+                  <a-button type="primary" status="danger" :loading="runningCleanup" @click="doRunAll">
+                    <template #icon><icon-delete /></template>
+                    执行全部清理
+                  </a-button>
+                </a-space>
+
+                <div v-if="previewData" class="mt16">
+                  <a-descriptions :column="3" size="medium" bordered>
+                    <a-descriptions-item label="可清理总数">{{ previewData.total }} 条</a-descriptions-item>
+                    <a-descriptions-item label="可释放空间">{{ fmtBytes(previewData.freed_bytes) }}</a-descriptions-item>
+                    <a-descriptions-item label="执行范围">按上方开关生效</a-descriptions-item>
+                  </a-descriptions>
+                  <div class="pv-list mt16">
+                    <div v-for="(v, k) in previewData.scopes.logs || {}" :key="k" class="pv-row">
+                      <span class="pv-name">{{ v.label }}</span>
+                      <span class="pv-num" :class="v.count > 0 ? 'c-bad' : 'c-weak'">{{ v.count }}</span>
+                      <span class="pv-days">{{ v.days }} 天{{ v.enabled ? '' : '（停用）' }}</span>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 定时任务 -->
+              <section class="setting-section mt16">
+                <header class="section-head">
+                  <h3 class="section-title">宝塔定时任务</h3>
+                  <p class="section-desc">
+                    在宝塔「计划任务」中新建 Shell 脚本，粘贴下方命令即可。
+                    未开启「允许自动执行」时，定时任务只做预览不会真删
+                  </p>
+                </header>
+
+                <a-form :model="cleanupCfg" layout="vertical">
+                  <a-row :gutter="16">
+                    <a-col :span="8">
+                      <a-form-item label="允许自动执行">
+                        <a-switch v-model="cleanupCfg.auto_enabled" />
+                        <p class="hint-line">关闭时定时任务仅预览，不会真删数据</p>
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="8">
+                      <a-form-item label="单次处理上限（条）">
+                        <a-input-number v-model="cleanupCfg.batch_limit" :min="1" :max="10000" style="width: 100%" />
+                        <p class="hint-line">防止一次删太多锁表</p>
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                </a-form>
+
+                <div class="cmd-box">
+                  <div class="cmd-row">
+                    <span class="cmd-label">执行命令</span>
+                    <code class="cmd-text">{{ crontab.command }}</code>
+                    <a-button size="mini" @click="copyText(crontab.command)">复制</a-button>
+                  </div>
+                  <div class="cmd-row">
+                    <span class="cmd-label">预览命令</span>
+                    <code class="cmd-text">{{ crontab.preview }}</code>
+                    <a-button size="mini" @click="copyText(crontab.preview)">复制</a-button>
+                  </div>
+                  <div class="cmd-row">
+                    <span class="cmd-label">建议周期</span>
+                    <code class="cmd-text">{{ crontab.schedule }}（{{ crontab.frequency }}）</code>
+                  </div>
+                  <a-button type="primary" class="mt16" :loading="savingCleanup" @click="saveCleanup">
+                    保存策略与开关
+                  </a-button>
+                </div>
+              </section>
+
+              <!-- 清理记录 -->
+              <section class="setting-section mt16">
+                <header class="section-head">
+                  <h3 class="section-title">清理记录</h3>
+                  <p class="section-desc">每次执行（手动或定时）都记录，含策略快照与各类型明细</p>
+                </header>
+
+                <a-table
+                  :data="cleanupLogs"
+                  :loading="logsLoading"
+                  :bordered="false"
+                  :pagination="{ current: logPage, pageSize: 20, total: logTotal, showTotal: true }"
+                  row-key="id"
+                  size="small"
+                  :scroll="{ x: 900 }"
+                  @page-change="onLogPage"
+                >
+                  <template #columns>
+                    <a-table-column title="时间" data-index="created_at" :width="165" />
+                    <a-table-column title="方式" :width="70" align="center">
+                      <template #cell="{ record }">
+                        <a-tag :color="record.mode === 2 ? 'arcoblue' : 'gray'" size="small">
+                          {{ record.mode === 2 ? '定时' : '手动' }}
+                        </a-tag>
+                      </template>
+                    </a-table-column>
+                    <a-table-column title="范围" data-index="scope" :width="80" />
+                    <a-table-column title="操作人" data-index="operator" :width="100" />
+                    <a-table-column title="删除" :width="80" align="right">
+                      <template #cell="{ record }"><span class="c-strong">{{ record.deleted }}</span></template>
+                    </a-table-column>
+                    <a-table-column title="释放" :width="90" align="right">
+                      <template #cell="{ record }">{{ fmtBytes(record.freed_bytes) }}</template>
+                    </a-table-column>
+                    <a-table-column title="明细" :width="300">
+                      <template #cell="{ record }">
+                        <span class="c-weak">{{ detailText(record.details) }}</span>
+                      </template>
+                    </a-table-column>
+                    <a-table-column title="耗时" :width="80" align="right">
+                      <template #cell="{ record }">{{ record.cost_ms }}ms</template>
+                    </a-table-column>
+                    <a-table-column title="状态" :width="90" align="center">
+                      <template #cell="{ record }">
+                        <a-tag :color="record.status === 1 ? 'green' : (record.status === 2 ? 'orange' : 'red')" size="small">
+                          {{ record.status === 1 ? '成功' : (record.status === 2 ? '部分失败' : '失败') }}
+                        </a-tag>
+                      </template>
+                    </a-table-column>
+                  </template>
+                </a-table>
+              </section>
+            </div>
+          </a-tab-pane>
         </a-tabs>
 
         <div class="setting-footer">
@@ -659,7 +908,7 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, reactive, ref } from 'vue';
-  import { Message } from '@arco-design/web-vue';
+  import { Message, Modal } from '@arco-design/web-vue';
   import axios from 'axios';
   import { getSettings, saveSettings } from '@/api/channel';
   import { useBrandStore } from '@/store/modules/brand';
@@ -727,6 +976,183 @@
   const rules = reactive<Record<string, any>>({
     enabled: true, phone_per_day: 3, idcard_per_day: 2, ip_per_hour: 5, ip_per_day: 10,
   });
+
+  /* ---------------- 数据清理 ---------------- */
+  const cleanupCfg = reactive<Record<string, any>>({
+    auto_enabled: false,
+    batch_limit: 500,
+    policies: {},
+    photo: { enabled: false, retain_days: 90, keep_failed_push: true },
+    orphan: { enabled: false, retain_days: 7 },
+  });
+  const cleanupPolicy = reactive<Record<string, { days: number; enabled: boolean }>>({});
+  const cleanupStats = ref<Record<string, any>>({});
+  const cleanupTypes = ref<Record<string, any>>({});
+  const crontab = reactive<Record<string, string>>({ command: '', preview: '', schedule: '', frequency: '' });
+  const savingCleanup = ref(false);
+  const loadingCleanup = ref(false);
+  const previewing = ref(false);
+  const runningCleanup = ref(false);
+  const previewData = ref<any>(null);
+
+  /** 表格行：合并 stats + types */
+  const cleanupRows = computed(() =>
+    Object.entries(cleanupStats.value).map(([code, v]: [string, any]) => ({
+      code,
+      label: v.label,
+      desc: v.desc,
+      count: v.count,
+      total: v.total,
+    })),
+  );
+
+  const loadCleanup = async () => {
+    loadingCleanup.value = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/cleanup/config');
+      const d = r.data ?? {};
+      Object.assign(cleanupCfg, d.config ?? {});
+      cleanupStats.value = d.stats ?? {};
+      cleanupTypes.value = d.types ?? {};
+      Object.assign(crontab, d.crontab ?? {});
+      // policies 提到独立 reactive，方便 v-model
+      Object.entries(cleanupCfg.policies ?? {}).forEach(([code, v]: [string, any]) => {
+        cleanupPolicy[code] = { days: Number(v.days), enabled: !!v.enabled };
+      });
+    } finally {
+      loadingCleanup.value = false;
+    }
+  };
+
+  const saveCleanup = async () => {
+    savingCleanup.value = true;
+    try {
+      await axios.post('/admin/cleanup/saveConfig', {
+        auto_enabled: cleanupCfg.auto_enabled,
+        batch_limit: cleanupCfg.batch_limit,
+        policies: cleanupPolicy,
+        photo: cleanupCfg.photo,
+        orphan: cleanupCfg.orphan,
+      });
+      Message.success('清理策略已保存');
+      await loadCleanup();
+    } finally {
+      savingCleanup.value = false;
+    }
+  };
+
+  const doPreview = async () => {
+    previewing.value = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/cleanup/preview', {
+        params: { scope: 'all' },
+      });
+      previewData.value = r.data;
+      if (!r.data?.total) Message.info('没有需要清理的数据');
+    } finally {
+      previewing.value = false;
+    }
+  };
+
+  const doRunAll = async () => {
+    const total = previewData.value?.total ?? 0;
+    Modal.confirm({
+      title: '确认执行清理？',
+      content: total > 0
+        ? `将清理约 ${total} 条数据${previewData.value?.freed_bytes ? '，释放 ' + fmtBytes(previewData.value.freed_bytes) : ''}。删除后不可恢复。`
+        : '将按当前已启用的策略执行清理，删除后不可恢复。',
+      okText: '确认清理',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        runningCleanup.value = true;
+        try {
+          const r = await axios.post<never, { code: number; data: any }>('/admin/cleanup/run', {
+            scope: 'all',
+            dry_run: false,
+          });
+          const d = r.data ?? {};
+          Message.success(`已清理 ${d.deleted} 条数据${d.freed_bytes ? '，释放 ' + fmtBytes(d.freed_bytes) : ''}`);
+          previewData.value = null;
+          await loadCleanup();
+          await loadCleanupLogs();
+        } finally {
+          runningCleanup.value = false;
+        }
+      },
+    });
+  };
+
+  /** 单类型清理 */
+  const runOne = async (code: string) => {
+    const row = cleanupRows.value.find((r) => r.code === code);
+    Modal.confirm({
+      title: `确认清理「${row?.label}」？`,
+      content: `将删除 ${row?.count} 条记录，删除后不可恢复。`,
+      okText: '确认',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        // 后端支持 type 参数：只清这一类，不用临时改配置
+        const r = await axios.post<never, { code: number; data: any }>('/admin/cleanup/run', {
+          scope: 'logs',
+          type: code,
+          dry_run: false,
+        });
+        Message.success(`已清理 ${r.data?.deleted ?? 0} 条`);
+        await loadCleanup();
+        await loadCleanupLogs();
+      },
+    });
+  };
+
+  /* 清理记录 */
+  const cleanupLogs = ref<any[]>([]);
+  const logTotal = ref(0);
+  const logPage = ref(1);
+  const logsLoading = ref(false);
+
+  const loadCleanupLogs = async () => {
+    logsLoading.value = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/cleanup/logs', {
+        params: { page: logPage.value, pageSize: 20 },
+      });
+      cleanupLogs.value = r.data?.list ?? [];
+      logTotal.value = r.data?.total ?? 0;
+    } finally {
+      logsLoading.value = false;
+    }
+  };
+
+  const onLogPage = (p: number) => {
+    logPage.value = p;
+    loadCleanupLogs();
+  };
+
+  const fmtBytes = (b: any) => {
+    const n = Number(b || 0);
+    if (n < 1024) return `${n} B`;
+    if (n < 1048576) return `${(n / 1024).toFixed(1)} KB`;
+    return `${(n / 1024 / 1024).toFixed(2)} MB`;
+  };
+
+  const detailText = (d: any) => {
+    if (!d || typeof d !== 'object') return '-';
+    return Object.entries(d)
+      .filter(([, v]) => Number(v) > 0)
+      .map(([k, v]) => `${k}:${v}`)
+      .join(' · ') || '-';
+  };
+
+  const copyText = async (t: string) => {
+    try {
+      await navigator.clipboard.writeText(t);
+      Message.success('已复制');
+    } catch {
+      Message.warning('复制失败，请手动选择');
+    }
+  };
 
   /* ---------------- 安全防护 ---------------- */
   const protect = reactive<Record<string, any>>({
@@ -1014,6 +1440,7 @@
   onMounted(async () => {
     await loadCaptchaMeta();
     await loadStorageMeta();
+    await loadCleanup();
     await load();
   });
 </script>

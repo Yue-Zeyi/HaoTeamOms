@@ -356,25 +356,27 @@ CREATE TABLE `apizes_logs` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'ApiZes 接口调用日志';
 
 -- ------------------------------------------------------------------
--- 8.7 photo_cleanup_logs 照片清理日志
 -- ------------------------------------------------------------------
-CREATE TABLE `photo_cleanup_logs` (
-  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `mode`          TINYINT         NOT NULL DEFAULT 1     COMMENT '1手动 2定时',
-  `operator`      VARCHAR(50)     NOT NULL DEFAULT ''    COMMENT '操作人（定时为 system）',
-  `policy`        VARCHAR(500)    NOT NULL DEFAULT ''    COMMENT '本次使用的规则 JSON 快照',
-  `scanned`       INT UNSIGNED    NOT NULL DEFAULT 0     COMMENT '扫描到的候选文件数',
-  `deleted`       INT UNSIGNED    NOT NULL DEFAULT 0     COMMENT '实际删除数',
-  `freed_bytes`   BIGINT UNSIGNED NOT NULL DEFAULT 0     COMMENT '释放字节数',
-  `failed`        INT UNSIGNED    NOT NULL DEFAULT 0     COMMENT '删除失败数',
-  `detail`        JSON            NULL                   COMMENT '删除明细（抽样，最多 200 条）',
-  `status`        TINYINT         NOT NULL DEFAULT 1     COMMENT '1成功 2部分失败 3失败',
-  `error_msg`     VARCHAR(500)    NULL,
-  `cost_ms`       INT UNSIGNED    NOT NULL DEFAULT 0,
-  `created_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+-- 8.7 cleanup_logs 数据清理日志（日志/图片/孤儿文件，通用）
+-- ------------------------------------------------------------------
+CREATE TABLE `cleanup_logs` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `mode`        TINYINT         NOT NULL DEFAULT 1     COMMENT '1手动 2定时',
+  `scope`       VARCHAR(30)     NOT NULL DEFAULT ''    COMMENT 'logs/photo/orphan/all',
+  `operator`    VARCHAR(50)     NOT NULL DEFAULT ''    COMMENT '操作人（定时为 system）',
+  `policy`      JSON            NULL                   COMMENT '本次策略快照',
+  `details`     JSON            NULL                   COMMENT '各类型明细 {channel_logs:125,...}',
+  `deleted`     INT UNSIGNED    NOT NULL DEFAULT 0     COMMENT '总删除数',
+  `freed_bytes` BIGINT UNSIGNED NOT NULL DEFAULT 0     COMMENT '释放字节（图片用）',
+  `failed`      INT UNSIGNED    NOT NULL DEFAULT 0,
+  `status`      TINYINT         NOT NULL DEFAULT 1     COMMENT '1成功 2部分失败 3失败',
+  `error_msg`   VARCHAR(500)    NULL,
+  `cost_ms`     INT UNSIGNED    NOT NULL DEFAULT 0,
+  `created_at`  DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_created` (`created_at`)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '材料照片清理日志';
+  KEY `idx_created` (`created_at`),
+  KEY `idx_scope_created` (`scope`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '数据清理日志';
 
 -- ------------------------------------------------------------------
 -- 9. verify_records 验证记录（短信验证码 / 三要素核验）
@@ -430,8 +432,8 @@ INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 ('login_protect', '{"enabled":true,"captcha_provider":"pow","max_fail":5,"lock_minutes":15,"captcha_after":3,"ip_max_fail":20,"providers":{"geetest":{"captcha_id":"","captcha_key":""},"aliyun":{"access_key_id":"","access_key_secret":"","scene_id":"","prefix":"","endpoint":"captcha.cn-shanghai.aliyuncs.com"},"tencent":{"captcha_app_id":"","app_secret_key":"","secret_id":"","secret_key":""},"pow":{"difficulty":4},"gd":{"length":4,"ttl":60}}}'),
 -- 图片存储（默认本地磁盘；可切阿里云 OSS / 腾讯云 COS / 七牛 Kodo）
 ('storage_config', '{"driver":"local","providers":{"aliyun":{"access_key_id":"","access_key_secret":"","bucket":"","region":"cn-hangzhou","endpoint":"oss-cn-hangzhou.aliyuncs.com","cdn_domain":"","prefix":"ownka/"},"tencent":{"secret_id":"","secret_key":"","bucket":"","region":"ap-guangzhou","cdn_domain":"","prefix":"ownka/"},"qiniu":{"access_key":"","secret_key":"","bucket":"","domain":"","prefix":"ownka/"}}}'),
--- 材料照片清理规则（默认关闭，需人工开启）
-('photo_cleanup', '{"enabled":false,"retain_days":90,"batch_limit":500,"keep_failed_push":true,"dry_run":true}'),
+-- 数据清理策略（全部时间可配；默认值均为保守值）
+('cleanup_config', '{"auto_enabled":false,"batch_limit":500,"policies":{"channel_logs":{"days":30,"enabled":true},"audit_logs":{"days":180,"enabled":true},"apizes_logs":{"days":90,"enabled":true},"order_events":{"days":365,"enabled":true},"order_pushes":{"days":365,"enabled":true},"verify_records":{"days":7,"enabled":true},"cleanup_logs":{"days":180,"enabled":true}},"photo":{"enabled":false,"retain_days":90,"keep_failed_push":true},"orphan":{"enabled":false,"retain_days":7}}'),
 ('apizes_config', '{"enabled":false,"base_url":"","uid":"","secret_key":""}'),
 ('pay_config', '{"alipay":{"enabled":false},"wxpay":{"enabled":false},"epay":{"enabled":false}}');
 

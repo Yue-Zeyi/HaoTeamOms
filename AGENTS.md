@@ -579,6 +579,60 @@ ImageGc::gcDeletedProduct($product);
 **路径拼接的坑**：`str_replace(public_path(), '', $abs)` 结果已含 `storage/` 段，
 不能再拼 `/storage/`，否则变成 `/storage/storage/...` 导致全部误判为孤儿。
 
+### 数据清理中心（`系统设置 → 数据清理`，v71）
+
+**所有保留天数都是后台可配项**，存 `settings.cleanup_config`，不硬编码。
+
+| 类型 | 默认 | 特殊规则 |
+|---|---|---|
+| `channel_logs` 渠道日志 | 30 天 | — |
+| `audit_logs` 操作审计 | 180 天 | **`level=3`（错误级）永不删** |
+| `apizes_logs` ApiZes | 90 天 | — |
+| `order_events` 订单事件 | 365 天 | — |
+| `order_pushes` 推送记录 | 365 天 | **每单最新一次永不删**（重推要拿 api_order_id） |
+| `verify_records` 验证记录 | 7 天 | **只删已核销的**（未核销防重放） |
+| `cleanup_logs` 清理日志 | 180 天 | — |
+| `photo` 材料照片 | 90 天 | 只清终态订单，可保护推送失败单 |
+| `orphan` 孤儿文件 | 7 天保护期 | 只清本地无引用，系统资源永不删 |
+
+`auto_enabled`：**默认关闭**。关闭时 `data:clean` 只做预览不会真删——防止误配后半夜把数据清了。
+
+### 三处特殊清理规则（不能简单按时间删）
+
+```php
+// 审计：错误级是追责凭证，永不删
+$q->where('level', '<>', 3);
+
+// 推送：每单最新一次必须留，重推要靠它拿 api_order_id
+$q->whereRaw('id NOT IN (SELECT MAX(id) FROM (SELECT MAX(id) AS id FROM order_pushes GROUP BY order_id) t)');
+
+// 验证：只删已核销的，未核销的留着防重放
+$q->whereNotNull('used_at');
+```
+
+### 入口
+
+- **页面**：系统设置 → 数据清理（保留策略 / 图片清理 / 手动清理 / 宝塔定时 / 清理记录）
+- **命令**：`php think data:clean [--dry-run] [--type=logs|photo|orphan|all] [--force]`
+- **宝塔计划任务**：页面直接给出可复制命令，建议 `0 3 * * *`（每天凌晨 3 点）
+
+`--force` 可绕过 `auto_enabled`（应急手动跑一次）。
+
+### 批量删除要分批
+
+单次上限 `batch_limit`（默认 500），且删除时按 ID 分批（每批 500）执行，
+避免一个大 DELETE 长时间锁表。
+
+### 单类型清理
+
+接口 `POST /admin/cleanup/run {scope:'logs', type:'channel_logs'}`，
+`type` 为空时按配置清全部。页面表格每行的「清理」按钮用这个。
+
+### 已下线
+
+`/risk/photo-clean` 页面、`PhotoClean` 控制器、`log:clean` / `photo:clean` 命令全部移除。
+底层能力（`PhotoCleanup`、`ImageGc`）保留，由 `Cleanup` 统一调度。
+
 数据概览 0 / 用户管理 1 / 产品管理 2 / 订单管理 3 / 销售渠道 4 / 渠道管理 5 / 系统日志 6 / 风控管理 7 / 系统设置 8
 
 新增一级菜单时选一个未被占用的 order 值，并同步更新此表。

@@ -250,7 +250,13 @@ class ImageGc
      * @param int  $limit   单次最多处理文件数
      * @return array{scanned:int, orphans:array, deleted:int, freed_bytes:int}
      */
-    public static function scanOrphans(bool $execute = false, int $limit = 2000): array
+    /**
+     * @param bool $execute      true=真删
+     * @param int  $limit        单次上限
+     * @param int  $retainDays   保护期：只清「修改时间」早于 N 天的文件
+     *                           避免刚上传但还没写库的文件被误删
+     */
+    public static function scanOrphans(bool $execute = false, int $limit = 2000, int $retainDays = 7): array
     {
         $scenes = ['products', 'photos', 'photos_tmp', 'poster'];
         $scanned = 0;
@@ -282,6 +288,12 @@ class ImageGc
                 $url = '/' . $rel;
 
                 if (in_array($url, self::PROTECTED, true)) continue;
+
+                // 保护期：刚上传的文件可能还没来得及写库，不能当孤儿删
+                if ($retainDays > 0 && $file->getMTime() > time() - $retainDays * 86400) {
+                    continue;
+                }
+
                 if (self::referenced($url)) continue;
 
                 $size = (int) $file->getSize();

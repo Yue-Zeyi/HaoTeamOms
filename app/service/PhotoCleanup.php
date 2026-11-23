@@ -20,7 +20,9 @@ use think\facade\Db;
  *   4. 只删文件，**订单里的 photos 字段保留**（留 token 与 size 供审计），
  *      并把 file 替换为标记值，避免前端渲染出破图
  *
- * 所有操作都写 photo_cleanup_logs，支持「预览 → 确认 → 执行」两步。
+ * 日志统一写 cleanup_logs（scope=photo），支持「预览 → 确认 → 执行」两步。
+ *
+ * 本类是可被 Cleanup 统一调度的底层能力，不再有独立的控制器/页面。
  */
 class PhotoCleanup
 {
@@ -36,10 +38,22 @@ class PhotoCleanup
         ];
     }
 
+    /**
+     * 读配置
+     *
+     * 已合并进 cleanup_config.photo（旧的 photo_cleanup 键废弃）。
+     * 保留本方法是为了 PhotoCleanup 内部调用方便。
+     */
     public static function config(): array
     {
-        $cfg = SettingService::get('photo_cleanup', []);
-        return array_replace_recursive(self::defaults(), is_array($cfg) ? $cfg : []);
+        $all = CleanupConfig::get();
+        $photo = $all['photo'] ?? [];
+        return array_replace_recursive(self::defaults(), [
+            'enabled'          => (bool) ($photo['enabled'] ?? false),
+            'retain_days'      => (int) ($photo['retain_days'] ?? 90),
+            'batch_limit'      => (int) ($all['batch_limit'] ?? 500),
+            'keep_failed_push' => (bool) ($photo['keep_failed_push'] ?? true),
+        ]);
     }
 
     /**
@@ -140,10 +154,20 @@ class PhotoCleanup
      * @param bool $dryRun true=只统计不删除
      * @return array{scanned:int, deleted:int, freed_bytes:int, failed:int, detail:array, cost_ms:int}
      */
-    public static function run(string $operator, bool $dryRun = false, int $mode = 1): array
-    {
+    /**
+     * @param array|null $policy   策略（null=读配置；由 Cleanup 统一调度时传入）
+     * @param bool       $writeLog 是否写 photo_cleanup 自己的日志
+     *                             （由 Cleanup 调度时传 false，统一写 cleanup_logs）
+     */
+    public static function run(
+        string $operator,
+        bool $dryRun = false,
+        int $mode = 1,
+        ?array $policy = null,
+        bool $writeLog = true
+    ): array {
         $t0 = microtime(true);
-        $policy = self::config();
+        $policy = $policy ?? self::config();
         $scan = self::scan($policy);
 
         $deleted = 0;
@@ -203,7 +227,9 @@ class PhotoCleanup
             'dry_run'     => $dryRun,
         ];
 
-        self::writeLog($operator, $mode, $policy, $result, $dryRun);
+        if ($writeLog) {
+            self::writeLog($operator, $mode, $policy, $result, $dryRun);
+        }
 
         return $result;
     }
@@ -234,15 +260,15 @@ class PhotoCleanup
     {
         try {
             $status = $result['failed'] > 0 ? ($result['deleted'] > 0 ? 2 : 3) : 1;
-            Db::name('photo_cleanup_logs')->insert([
+            Db::name('cleanup_logs')->insert([
                 'mode'        => $mode,
+                'scope'       => 'photo',
                 'operator'    => mb_substr($operator, 0, 50),
-                'policy'      => mb_substr(json_encode(array_merge($policy, ['dry_run' => $dryRun]), JSON_UNESCAPED_UNICODE), 0, 500),
-                'scanned'     => $result['scanned'],
+                'policy'      => json_encode(array_merge($policy, ['dry_run' => $dryRun]), JSON_UNESCAPED_UNICODE),
+                'details'     => json_encode(['scanned' => $result['scanned'], 'detail' => $result['detail']], JSON_UNESCAPED_UNICODE),
                 'deleted'     => $result['deleted'],
                 'freed_bytes' => $result['freed_bytes'],
                 'failed'      => $result['failed'],
-                'detail'      => json_encode($result['detail'], JSON_UNESCAPED_UNICODE),
                 'status'      => $status,
                 'cost_ms'     => $result['cost_ms'],
                 'created_at'  => date('Y-m-d H:i:s'),
@@ -255,8 +281,8 @@ class PhotoCleanup
     /** 清理日志列表 */
     public static function logs(int $page, int $pageSize): array
     {
-        $total = Db::name('photo_cleanup_logs')->count();
-        $list = Db::name('photo_cleanup_logs')
+        $total = Db::name('cleanup_logs')->count();
+        $list = Db::name('cleanup_logs')
             ->order('id', 'desc')
             ->page($page, $pageSize)
             ->select()->toArray();
@@ -286,7 +312,7 @@ class PhotoCleanup
         return [
             'files'      => $count,
             'bytes'      => $total,
-            'last_run'   => (string) (Db::name('photo_cleanup_logs')->order('id', 'desc')->value('created_at') ?? ''),
+            'last_run'   => (string) (Db::name('cleanup_logs')->order('id', 'desc')->value('created_at') ?? ''),
         ];
     }
 }

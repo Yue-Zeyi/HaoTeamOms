@@ -6,7 +6,6 @@ return [
     // 指令定义
     'commands' => [
         'order:reconcile' => \app\command\OrderReconcile::class,
-        'log:clean' => \app\command\ChannelLogClean::class,
-        'photo:clean' => \app\command\PhotoCleanCommand::class,
+        'data:clean' => \app\command\DataClean::class,
     ],
 ];
