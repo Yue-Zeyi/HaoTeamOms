@@ -231,14 +231,15 @@ class KayeChannel extends AbstractChannel
     {
         $this->throttle('resend', 10, 60); // 上游限频 10 次/分钟
 
+        // 框架统一用 idcard_* 键名，这里映射成上游的 picXxxUrl
         $payload = [
             'orderNumber' => $orderNumber, // 上游单号或 apiOrderId 均可
-            'picFaceUrl'  => (string) ($photos['picFaceUrl'] ?? ''),
-            'picBackUrl'  => (string) ($photos['picBackUrl'] ?? ''),
-            'picHandUrl'  => (string) ($photos['picHandUrl'] ?? ''),
+            'picFaceUrl'  => (string) ($photos['idcard_front'] ?? ''),
+            'picBackUrl'  => (string) ($photos['idcard_back'] ?? ''),
+            'picHandUrl'  => (string) ($photos['idcard_hand'] ?? ''),
         ];
-        if (!empty($photos['fourPhotos'])) {
-            $payload['fourPhotos'] = (string) $photos['fourPhotos'];
+        if (!empty($photos['photo4'])) {
+            $payload['fourPhotos'] = (string) $photos['photo4'];
         }
 
         $res = $this->post(self::API_RESEND_PHOTOS, $payload);

@@ -825,9 +825,12 @@ class Order extends BaseController
         }
 
         // token 转正 + 替换 photos JSON
-        $current  = is_string($order['photos']) ? (json_decode($order['photos'], true) ?: []) : [];
-        $tmpDir   = public_path() . 'storage/photos_tmp';
-        $photos   = [];
+        //
+        // 注意：不能用 rename()，因为照片要落到当前配置的存储驱动（可能在云端），
+        // 跨介质 rename 不成立。走「读 → 写 → 删」与 OrderService::materializePhotos 一致。
+        $current = is_string($order['photos']) ? (json_decode($order['photos'], true) ?: []) : [];
+        $tmpDir  = public_path() . 'storage/photos_tmp';
+        $photos  = [];
         foreach ($tokens as $key => $token) {
             $token = strtolower(trim((string) $token));
             if (!preg_match('/^[0-9a-f]{32}$/', $token) || !isset(OrderService::PHOTO_LABELS[$key])) {
@@ -837,19 +840,34 @@ class Order extends BaseController
             if (!$matches) {
                 return json_fail(422, '照片已过期，请重新上传');
             }
-            $ext  = pathinfo($matches[0], PATHINFO_EXTENSION);
-            $path = '/storage/photos/' . $token . '.' . $ext;
-            rename($matches[0], public_path() . 'storage/photos/' . $token . '.' . $ext);
-            $photos[$key] = ['file' => $path, 'token' => $token, 'size' => filesize(public_path() . 'storage/photos/' . $token . '.' . $ext)];
+            $tmpFile = $matches[0];
+            $ext  = strtolower(pathinfo($tmpFile, PATHINFO_EXTENSION));
+            $binary = (string) file_get_contents($tmpFile);
+            if ($binary === '') {
+                return json_fail(422, '照片读取失败，请重新上传');
+            }
+            $mime = match ($ext) {
+                'png'  => 'image/png',
+                'webp' => 'image/webp',
+                'gif'  => 'image/gif',
+                default => 'image/jpeg',
+            };
+
+            // 落到当前存储驱动（本地或云端），返回可访问 URL
+            $path = \app\service\storage\Manager::put("photos/{$token}.{$ext}", $binary, $mime);
+            @unlink($tmpFile);
+
+            $photos[$key] = ['file' => $path, 'token' => $token, 'size' => strlen($binary)];
         }
         if ($photos === []) {
             return json_fail(422, '没有有效的照片 token');
         }
-        // 删除被替换的旧文件
+        // 删除被替换的旧文件（仅本地文件；云端文件不删，保证历史 URL 仍可访问）
         foreach (array_keys($photos) as $key) {
-            if (isset($current[$key]['file']) && is_file(public_path() . ltrim((string) $current[$key]['file'], '/'))) {
-                @unlink(public_path() . ltrim((string) $current[$key]['file'], '/'));
-            }
+            $oldFile = (string) ($current[$key]['file'] ?? '');
+            if ($oldFile === '' || !str_starts_with($oldFile, '/storage/')) continue;
+            $local = public_path() . ltrim($oldFile, '/');
+            if (is_file($local)) @unlink($local);
         }
         $newPhotos = array_merge($current, $photos);
         Db::name('orders')->where('id', $id)->update([
@@ -857,18 +875,28 @@ class Order extends BaseController
             'updated_at' => date('Y-m-d H:i:s'),
         ]);
 
-        // 调上游重传（键名转换：idcard_front→picFaceUrl 等）
-        $siteUrl = (string) \think\facade\Config::get('site.url', '') ?: $this->photoBaseUrl($request);
-        $map = ['idcard_front' => 'picFaceUrl', 'idcard_back' => 'picBackUrl', 'idcard_hand' => 'picHandUrl', 'photo4' => 'fourPhotos'];
-        $urls = [];
+        // 调上游重传：按渠道要求的形态准备照片
+        //
+        //   url       → 键名转 picFaceUrl/picBackUrl...（多数上游）
+        //   base64    → 含 data:image 前缀的字符串（172）
+        //   multipart → PhotoAsset 对象，适配器自己取 binary() 上传（极团）
+        $channel = ChannelManager::makeById((int) $order['channel_id']);
+        $mode = $channel->photoMode();
+
+        $resendPayload = [];
         foreach ($photos as $key => $p) {
-            $urls[$map[$key]] = rtrim($this->photoBaseUrl($request), '/') . $p['file'];
+            $asset = \app\service\storage\PhotoAsset::fromStored((string) $p['file']);
+            if ($asset === null) continue;
+            $resendPayload[$key] = match ($mode) {
+                'base64'    => $asset->base64(),
+                'multipart' => $asset,
+                default     => $asset->url(),
+            };
         }
 
         try {
-            $channel  = ChannelManager::makeById((int) $order['channel_id']);
-            $target   = $order['channel_order_no'] ?: Db::name('order_pushes')->where('order_id', $id)->order('id', 'desc')->value('api_order_id');
-            $channel->resendPhotos((string) $target, $urls);
+            $target = $order['channel_order_no'] ?: Db::name('order_pushes')->where('order_id', $id)->order('id', 'desc')->value('api_order_id');
+            $channel->resendPhotos((string) $target, $resendPayload);
         } catch (ChannelHttpException $e) {
             OrderService::addEvent($id, 'photo_resend', '重传照片失败：' . $e->getMessage(), null, (string) $request->adminName);
             return json_fail(422, '照片已替换本地，上游重传失败: ' . $e->getMessage());
