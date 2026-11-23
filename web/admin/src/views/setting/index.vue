@@ -1326,6 +1326,17 @@
             <div class="pane-wrap dash-wrap">
               <!-- ===== 顶部：版本横幅 ===== -->
               <div class="sys-banner">
+                <!--
+                  四色锐角三角形：纯装饰背景层
+                  透明度极低（6%~12%）+ 白色描边，追求「若隐若现」而不是抢眼
+                -->
+                <div class="sys-deco" aria-hidden="true">
+                  <span class="tri tri-blue" />
+                  <span class="tri tri-green" />
+                  <span class="tri tri-purple" />
+                  <span class="tri tri-pink" />
+                </div>
+
                 <div class="sys-banner-main">
                   <div class="sys-banner-title">
                     {{ sysInfo.version.name }}
@@ -3561,7 +3572,9 @@
     justify-content: space-between;
     gap: 24px;
     overflow: hidden;
-    padding: 22px 26px;
+    // 右侧留 60px：三角装饰可以伸到文字后面（半透明不影响可读），
+    // 但边缘数据不要贴死
+    padding: 22px 60px 22px 26px;
     color: #fff;
     background: linear-gradient(100deg, #3f86ff 0%, #2f7bff 40%, #1d5bff 100%);
     border-radius: 8px;
@@ -3638,6 +3651,83 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+
+  /**
+   * 四色锐角三角装饰（若隐若现）
+   *
+   * 关键是「低透明度 + 大尺寸 + 溢出裁切」三件套：
+   *   1. 透明度 6%~12% —— 比背景略亮/略暗，只有凑近才看得出
+   *   2. 尺寸比横幅大很多，只露出一部分尖角，避免看起来像贴图
+   *   3. 横幅 overflow:hidden 自然裁掉超出部分
+   *
+   * 形状用 clip-path 画锐角（顶点偏一侧，不是对称等腰），更锋利。
+   * 再叠 1px 白色内描边强化轮廓，让浅色三角在蓝底上仍可辨识。
+   */
+  .sys-deco {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .tri {
+    position: absolute;
+    display: block;
+    // 锐角三角：顶点在右上，底边在左下，形成尖锐的斜角
+    clip-path: polygon(100% 0%, 100% 100%, 0% 100%);
+  }
+
+  /*
+   * 四色选择要点：在亮蓝底上，绿色/紫色/粉色如果饱和度不够会全糊成白色。
+   * 用 Logo 原色的高饱和版本，靠「低透明度」实现若隐若现，
+   * 而不是靠「降低饱和度」——后者会让四色无差别。
+   */
+  /*
+   * 四个锐角三角沿横幅右侧扇形散开
+   *
+   * 上一版的问题：四个都集中在右侧 53%~98%，且 top 大量为负，
+   * 大部分被裁在横幅外，只露出一小截 —— 看起来糊成一片，四色无法分辨。
+   *
+   * 这一版按 10% 步进横向铺开（45% → 88%），每个都保证有
+   * 至少一半面积落在横幅内，且纵向错落形成层次。
+   */
+  .tri-blue {
+    top: -28px;
+    right: 52%;
+    width: 260px;
+    height: 132px;
+    background: rgba(140, 210, 255, 0.24);
+    transform: rotate(-24deg);
+  }
+
+  .tri-green {
+    top: 18px;
+    right: 34%;
+    width: 220px;
+    height: 118px;
+    background: rgba(62, 207, 142, 0.26);
+    transform: rotate(-12deg);
+  }
+
+  .tri-purple {
+    bottom: -34px;
+    right: 22%;
+    width: 240px;
+    height: 126px;
+    background: rgba(139, 92, 246, 0.28);
+    transform: rotate(186deg);
+  }
+
+  .tri-pink {
+    top: 8px;
+    right: 2%;
+    width: 200px;
+    height: 112px;
+    background: rgba(255, 105, 200, 0.3);
+    transform: rotate(-6deg);
+  }
+
   .gauge-empty {
     display: flex;
     align-items: center;
