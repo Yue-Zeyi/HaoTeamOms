@@ -1,8 +1,10 @@
 <template>
   <div>
+      <!-- 4 个筛选项都较窄，cellMinWidth=170 让它们并进一行（默认 210 会 3+1 折行） -->
       <QueryFilter
         :model="query"
         :items="queryItems"
+        :cell-min-width="170"
         @search="reload"
         @reset="resetQuery"
       />
@@ -111,7 +113,7 @@
       field: 'direction', label: '方向', type: 'select' as const,
       options: [{ label: '出站请求', value: 1 }, { label: '入站回调', value: 2 }],
     },
-    { field: 'apiPath', label: '接口路径', type: 'input' as const, placeholder: '如 selectProduct', primary: true },
+    { field: 'apiPath', label: '接口路径', type: 'input' as const, placeholder: '如 selectProduct' },
     { field: 'dateRange', label: '时间范围', type: 'range' as const },
   ]);
 

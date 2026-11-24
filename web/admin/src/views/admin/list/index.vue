@@ -69,7 +69,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="店铺链接" :width="150">
+          <a-table-column title="店铺链接" :width="190">
             <template #cell="{ record }">
               <div v-if="record.shop_code" class="shop-cell">
                 <span class="code-chip">{{ record.shop_code }}</span>
@@ -997,6 +997,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
+    white-space: nowrap;
   }
 
   .poster-mini {
@@ -1008,11 +1009,14 @@
     }
   }
 
+  /* 标识码不能被压成竖排：不收缩 + 不换行 */
   .code-chip {
+    flex-shrink: 0;
     padding: 1px 6px;
     color: var(--color-text-2);
     font-size: 12px;
     font-family: Menlo, Consolas, monospace;
+    white-space: nowrap;
     background: var(--color-fill-2);
     border-radius: 4px;
   }

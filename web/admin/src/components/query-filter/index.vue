@@ -83,6 +83,13 @@
   const props = defineProps<{
     model: Record<string, any>;
     items: QueryItem[];
+    /**
+     * 单个筛选项的最小宽度（决定一行能放几列）
+     *
+     * 默认 210px；筛选项较多且都较窄的页面（如上游日志：渠道/方向/时间/路径）
+     * 可以传更小的值，让它们挤进一行，避免只显示 3 个就换行。
+     */
+    cellMinWidth?: number;
   }>();
 
   const emit = defineEmits<{
@@ -95,7 +102,7 @@
   const barRef = ref<HTMLElement | null>(null);
   const gridRef = ref<HTMLElement | null>(null);
 
-  const CELL_MIN_WIDTH = 210;
+  const CELL_MIN_WIDTH = computed(() => props.cellMinWidth ?? 210);
 
   const primaryItems = computed(() => props.items.filter((i) => i.primary));
   const restItems = computed(() => props.items.filter((i) => !i.primary));
@@ -115,7 +122,7 @@
     const target = gridRef.value ?? barRef.value;
     const w = target?.clientWidth
       ?? (typeof window !== 'undefined' ? window.innerWidth - 280 : 1200);
-    cols.value = Math.max(1, Math.min(6, Math.floor(w / CELL_MIN_WIDTH)));
+    cols.value = Math.max(1, Math.min(6, Math.floor(w / CELL_MIN_WIDTH.value)));
   };
 
   const gridStyle = computed(() => ({
