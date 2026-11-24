@@ -436,6 +436,23 @@
             <a-form-item label="渠道备注（内部使用）" field="channel_note">
               <a-input v-model="form.channel_note" :max-length="255" show-word-limit placeholder="如：仅工作日发货、需提前报备" />
             </a-form-item>
+
+            <!--
+              首充说明：通常就一句话（如「快递员处充值 100 元享受优惠」），
+              用普通输入框即可，不必上富文本
+            -->
+            <a-form-item
+              label="首充说明"
+              field="first_charge_desc"
+              extra="一句话即可，C 端详情页「首充说明」区块直接展示"
+            >
+              <a-input
+                v-model="form.first_charge_desc"
+                :max-length="200"
+                show-word-limit
+                placeholder="如：快递员处充值 100 元即可享受优惠"
+              />
+            </a-form-item>
           </a-form>
         </a-tab-pane>
 
@@ -605,14 +622,11 @@
           </a-form>
         </a-tab-pane>
 
-        <!-- ========== Tab5 激活与首充 ========== -->
-        <a-tab-pane key="guide" title="激活与首充">
-          <a-form :model="form" layout="vertical" class="form-block">
+        <!-- ========== Tab5 激活说明（富文本撑满） ========== -->
+        <a-tab-pane key="guide" title="激活说明">
+          <a-form :model="form" layout="vertical" class="form-block is-fill">
             <a-form-item label="激活说明" field="activation_desc" extra="C 端详情页「激活说明」区块">
-              <RichEditor v-model="form.activation_desc" :height="260" />
-            </a-form-item>
-            <a-form-item label="首充说明" field="first_charge_desc" extra="C 端详情页「首充说明」区块">
-              <RichEditor v-model="form.first_charge_desc" :height="260" />
+              <RichEditor v-model="form.activation_desc" :height="editorFillHeight" />
             </a-form-item>
           </a-form>
         </a-tab-pane>
@@ -622,7 +636,7 @@
           <a-form :model="form" layout="vertical" class="form-block">
             <a-form-item label="详情正文" field="detail_content"
               extra="C 端详情页正文，可插入图片、表格等富文本内容">
-              <RichEditor v-model="form.detail_content" :height="420" />
+              <RichEditor v-model="form.detail_content" :height="editorFillHeight" />
             </a-form-item>
           </a-form>
         </a-tab-pane>
@@ -731,7 +745,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
   import { getShareConfig, getShareProduct, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
@@ -1056,6 +1070,28 @@
     take_down_time: '',
   });
 
+  /**
+   * 富文本高度：跟随窗口
+   *
+   * 抽屉是全屏高度的，编辑器要「撑满」只能按视口算：
+   * 减去 tab 头(54) + 表单项标题/说明(约 60) + 抽屉上下留白(约 90) 。
+   * 窗口 resize 时重算，避免缩放后编辑器高度不跟着变。
+   */
+  const editorFillHeight = ref(420);
+  const calcEditorHeight = () => {
+    editorFillHeight.value = Math.max(260, window.innerHeight - 300);
+  };
+
+  /** 富文本 → 纯文本（用于把历史 HTML 灌进普通输入框） */
+  const stripHtml = (html: unknown): string => {
+    const raw = String(html ?? '').trim();
+    if (raw === '') return '';
+    if (!/[<>]/.test(raw)) return raw; // 本来就是纯文本
+    const div = document.createElement('div');
+    div.innerHTML = raw;
+    return (div.textContent ?? '').trim();
+  };
+
   const openEdit = async (row?: ProductRow) => {
     if (row) {
       const res = await getProductDetail(row.id);
@@ -1067,6 +1103,8 @@
         detail_images: Array.isArray(d.detail_images) ? d.detail_images : [],
         service_regions: d.service_regions && typeof d.service_regions === 'object' ? d.service_regions : null,
         upstream_commission: d.upstream_commission,
+        // 首充说明已改为纯文本输入；历史数据可能存的是富文本，这里剥掉标签
+        first_charge_desc: stripHtml(d.first_charge_desc),
       };
     } else {
       form.value = blankForm();
@@ -1357,10 +1395,18 @@
   };
 
   onMounted(async () => {
+    // 富文本高度按视口算一次，并在窗口缩放时重算
+    calcEditorHeight();
+    window.addEventListener('resize', calcEditorHeight);
+
     // 区划数据先加载：列表的地区文本、编辑抽屉的树都依赖它
     await loadRegions();
     await load();
     await loadChannels();
+  });
+
+  onBeforeUnmount(() => {
+    window.removeEventListener('resize', calcEditorHeight);
   });
 </script>
 
@@ -1494,6 +1540,11 @@
   // ===== 产品表单 =====
   .form-block {
     padding: 4px 2px 70px;
+  }
+
+  /* 编辑器类 Tab：底部无需预留 70px，编辑器自身已按视口算高度 */
+  .form-block.is-fill {
+    padding-bottom: 8px;
   }
 
   /**
