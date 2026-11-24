@@ -1085,11 +1085,8 @@
               <!-- ============ 顶部操作条 ============ -->
               <div class="cl-toolbar">
                 <div class="cl-toolbar-left">
+                  <!-- 保存统一走页面底部「保存当前页」，这里只放查询/执行类动作 -->
                   <a-space :size="12">
-                    <a-button type="primary" :loading="savingCleanup" @click="saveCleanup">
-                      <template #icon><icon-save /></template>
-                      保存策略
-                    </a-button>
                     <a-button :loading="loadingCleanup" @click="loadCleanup">
                       <template #icon><icon-refresh /></template>
                       刷新统计
@@ -2224,7 +2221,12 @@
     }
   };
 
-  const saveCleanup = async () => {
+  /**
+   * 保存清理策略
+   *
+   * @param silent true 时不弹提示、不重新拉配置（供预览/执行前静默落盘用）
+   */
+  const saveCleanup = async (silent = false) => {
     savingCleanup.value = true;
     try {
       await axios.post('/admin/cleanup/saveConfig', {
@@ -2234,8 +2236,10 @@
         photo: cleanupCfg.photo,
         orphan: cleanupCfg.orphan,
       });
-      Message.success('清理策略已保存');
-      await loadCleanup();
+      if (!silent) {
+        Message.success('清理策略已保存');
+        await loadCleanup();
+      }
     } finally {
       savingCleanup.value = false;
     }
@@ -2243,6 +2247,8 @@
 
   const doPreview = async () => {
     previewing.value = true;
+    // 先把页面上的开关/天数落盘，否则预览用的是旧配置
+    await saveCleanup(true);
     try {
       const r = await axios.get<never, { code: number; data: any }>('/admin/cleanup/preview', {
         params: { scope: 'all' },
@@ -2268,6 +2274,8 @@
       const key = `${scope}-${dryRun ? 'preview' : 'run'}`;
       photoBusy.value = key;
       try {
+        // 同上：静默保存，避免「开关已开但没保存 → 提示未启用」
+        await saveCleanup(true);
         const r = await axios.post<never, { code: number; data: any }>('/admin/cleanup/run', {
           scope,
           dry_run: dryRun,
@@ -2318,6 +2326,7 @@
       onOk: async () => {
         runningCleanup.value = true;
         try {
+          await saveCleanup(true);
           const r = await axios.post<never, { code: number; data: any }>('/admin/cleanup/run', {
             scope: 'all',
             dry_run: false,
@@ -2679,6 +2688,12 @@
       // 消息通知有独立接口（含密钥脱敏合并），不走 setting/save
       if (tab.value === 'notify') {
         await saveNotify();
+        return;
+      }
+      // 数据清理也有独立接口（/admin/cleanup/saveConfig）
+      if (tab.value === 'cleanup') {
+        await saveCleanup(true);
+        Message.success('已保存');
         return;
       }
 

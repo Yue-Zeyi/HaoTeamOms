@@ -79,7 +79,6 @@
               <div class="pd-cell"><span class="pd-cell-label">产品类型</span><span class="pd-cell-value">{{ typeText(data) }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">运营商</span><span class="pd-cell-value">{{ data.operatorText || opName(data.operator) }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">上架状态</span><span class="pd-cell-value">{{ statusText(data) }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">自动推单</span><span class="pd-cell-value">{{ Number(data.auto_push) === 1 ? '开启' : '关闭' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">定时下架</span><span class="pd-cell-value">{{ data.take_down_time || '未设置' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">归属地说明</span><span class="pd-cell-value">{{ data.location_desc || '—' }}</span></div>
               <div class="pd-cell is-wide"><span class="pd-cell-label">产品标题</span><span class="pd-cell-value is-wrap">{{ data.title || '—' }}</span></div>
@@ -139,13 +138,6 @@
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">下单验证方式</span><span class="pd-cell-value">{{ verifyModeText(data.verify_mode) }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">需要选号</span><span class="pd-cell-value">{{ Number(data.need_select_number) === 1 ? '是' : '否' }}</span></div>
-              <div class="pd-cell">
-                <span class="pd-cell-label" title="上游原始字段 need_sms_code：上游要求下单时提交短信验证码。与上面的「下单验证方式」是两回事">
-                  上游短信码（原始标记）
-                  <icon-question-circle class="pd-help" />
-                </span>
-                <span class="pd-cell-value">{{ Number(data.need_sms_code) === 1 ? '要求' : '不要求' }}</span>
-              </div>
               <div class="pd-cell"><span class="pd-cell-label">三照</span><span class="pd-cell-value">{{ Number(data.need_idcard_photos) === 1 ? '需要' : '不需要' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片</span><span class="pd-cell-value">{{ Number(data.need_photo4) === 1 ? '需要' : '不需要' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">照片需求</span><span class="pd-cell-value">{{ photoText(data) }}</span></div>
@@ -171,11 +163,9 @@
           <div class="pd-pane">
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">来源</span><span class="pd-cell-value">{{ data.sourceText || (Number(data.source_type) === 2 ? '上游导入' : '本地创建') }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">渠道 ID</span><span class="pd-cell-value pd-mono">{{ data.channel_id ?? '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">对接渠道</span><span class="pd-cell-value">{{ data.channelName || '本地' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">上游产品编码</span><span class="pd-cell-value pd-mono">{{ data.channel_product_code || '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">上游在售状态</span><span class="pd-cell-value">{{ upstreamText(data.upstream_status) }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">本地状态值</span><span class="pd-cell-value pd-mono">{{ data.status }}</span></div>
               <div class="pd-cell is-wide"><span class="pd-cell-label">渠道备注（内部）</span><span class="pd-cell-value is-wrap">{{ data.channel_note || '—' }}</span></div>
             </div>
 
@@ -587,14 +577,6 @@
       white-space: normal;
       word-break: break-all;
     }
-  }
-
-  /* 字段名旁的疑问图标：hover 显示原生 title 说明 */
-  .pd-help {
-    margin-left: 3px;
-    color: var(--color-text-3);
-    font-size: 11px;
-    cursor: help;
   }
 
   .pd-mono {
