@@ -67,12 +67,11 @@
               <div class="card-head-main">
                 <!-- 标题行：运营商标签跟在标题后面（与标题同排，不再占描述行） -->
                 <div class="head-line1">
-                  <span class="card-title" :title="p.title">{{ p.title }}</span>
                   <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')" class="head-tag">
                     {{ p.operatorText }}
                   </a-tag>
+                  <span class="card-title" :title="p.title">{{ p.title }}</span>
                   <a-tag v-if="p.status !== 1" color="gray" size="small" class="head-tag">{{ p.statusText }}</a-tag>
-                  <a-tag v-if="p.upstream_status === 2" color="red" size="small" class="head-tag">上游下架</a-tag>
                 </div>
 
                 <div class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
@@ -117,7 +116,11 @@
                 运营扫一眼就知道这产品要不要材料，不用去详情里查
               -->
               <div class="req-row">
-                <span v-if="p.rebateText" class="req-item">
+                <span
+                  v-if="p.rebateText"
+                  class="req-item"
+                  :class="Number(p.rebate_type) === 2 ? 'is-seconds' : 'is-monthly'"
+                >
                   <span class="req-icon"><icon-swap /></span>{{ p.rebateText }}结算
                 </span>
                 <span class="req-item" :class="{ 'is-none': Number(p.need_select_number) !== 1 }">
@@ -319,6 +322,26 @@
                 </a-form-item>
               </a-col>
             </a-row>
+
+            <a-form-item label="产品封面（C 端卡片主图）" field="cover_img"
+              extra="建议 1:1 或 4:3，小于 2MB。C 端产品列表与详情页顶部使用">
+              <div class="img-uploader">
+                <a-upload :custom-request="uploadCover" :show-file-list="false" accept="image/*">
+                  <template #upload-button>
+                    <div class="cover-box">
+                      <img v-if="form.cover_img" :src="form.cover_img" alt="" />
+                      <div v-else class="cover-add">
+                        <icon-plus />
+                        <span>上传封面</span>
+                      </div>
+                    </div>
+                  </template>
+                </a-upload>
+                <a-button v-if="form.cover_img" size="mini" type="text" status="danger" @click="form.cover_img = ''">
+                  移除
+                </a-button>
+              </div>
+            </a-form-item>
           </a-form>
         </a-tab-pane>
 
@@ -596,32 +619,6 @@
           </a-form>
         </a-tab-pane>
 
-        <!-- ========== Tab4 图片与文案 ========== -->
-        <!-- ========== Tab4 封面图 ========== -->
-        <a-tab-pane key="cover" title="封面图">
-          <a-form :model="form" layout="vertical" class="form-block">
-            <a-form-item label="产品封面（C 端卡片主图）" field="cover_img"
-              extra="建议 1:1 或 4:3，小于 2MB。C 端产品列表与详情页顶部使用">
-              <div class="img-uploader">
-                <a-upload :custom-request="uploadCover" :show-file-list="false" accept="image/*">
-                  <template #upload-button>
-                    <div class="cover-box">
-                      <img v-if="form.cover_img" :src="form.cover_img" alt="" />
-                      <div v-else class="cover-add">
-                        <icon-plus />
-                        <span>上传封面</span>
-                      </div>
-                    </div>
-                  </template>
-                </a-upload>
-                <a-button v-if="form.cover_img" size="mini" type="text" status="danger" @click="form.cover_img = ''">
-                  移除
-                </a-button>
-              </div>
-            </a-form-item>
-          </a-form>
-        </a-tab-pane>
-
         <!-- ========== Tab5 激活说明（富文本撑满） ========== -->
         <a-tab-pane key="guide" title="激活说明">
           <a-form :model="form" layout="vertical" class="form-block is-fill">
@@ -795,7 +792,7 @@
     // 定位类
     title: '',
     productCode: '',
-    status: undefined,
+    status: 1,
     channelId: undefined,
     // 产品属性
     productType: undefined,
@@ -818,7 +815,6 @@
     priceMax: undefined,
     // 来源与时间
     sourceType: undefined,
-    upstreamStatus: undefined,
     createdRange: [],
     // 状态组合
     hasTakeDown: undefined,
@@ -903,10 +899,6 @@
     {
       field: 'sourceType', label: '来源', type: 'select' as const,
       options: [{ label: '本地创建', value: 1 }, { label: '上游导入', value: 2 }],
-    },
-    {
-      field: 'upstreamStatus', label: '上游状态', type: 'select' as const,
-      options: [{ label: '上游在售', value: 1 }, { label: '上游已下架', value: 2 }],
     },
     { field: 'createdRange', label: '创建时间', type: 'range' as const },
 
@@ -1006,7 +998,6 @@
         needPhoto: queryForm.needPhoto,
         needSelect: queryForm.needSelect,
         sourceType: queryForm.sourceType,
-        upstreamStatus: queryForm.upstreamStatus,
         feeMin: queryForm.feeMin || undefined,
         feeMax: queryForm.feeMax || undefined,
         commissionMin: queryForm.commissionMin || undefined,
@@ -1042,13 +1033,13 @@
   };
   const resetQuery = () => {
     Object.assign(queryForm, {
-      title: '', productCode: '', status: undefined, channelId: undefined,
+      title: '', productCode: '', status: 1, channelId: undefined,
       productType: undefined, operator: undefined, rebateType: undefined,
       verifyMode: undefined, needPhoto: undefined, needPhoto4: undefined,
       needSelect: undefined, location: '', province: undefined, age: undefined,
       feeMin: undefined, feeMax: undefined, commissionMin: undefined, commissionMax: undefined,
       priceMin: undefined, priceMax: undefined,
-      sourceType: undefined, upstreamStatus: undefined, createdRange: [],
+      sourceType: undefined, createdRange: [],
       hasTakeDown: undefined,
     });
     pagination.current = 1;
@@ -1854,6 +1845,23 @@
     align-items: center;
     color: var(--color-text-3);
     font-size: 13px;
+  }
+
+  /* 结算方式用颜色区分：月返=蓝、秒返=粉，扫一眼就能分辨 */
+  .req-item.is-monthly {
+    color: rgb(var(--arcoblue-6));
+
+    .req-icon {
+      color: rgb(var(--arcoblue-6));
+    }
+  }
+
+  .req-item.is-seconds {
+    color: rgb(var(--magenta-6));
+
+    .req-icon {
+      color: rgb(var(--magenta-6));
+    }
   }
 
   /* ---------- 第二层：对接信息 + 卖点 ---------- */

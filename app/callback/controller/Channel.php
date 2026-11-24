@@ -101,10 +101,25 @@ class Channel extends BaseController
                 $oldStatus = (int) ($product['upstream_status'] ?? 0);
                 $newStatus = (int) $normalized['upstream_status'];
 
-                Db::name('products')->where('id', (int) $product['id'])->update([
+                $update = [
                     'upstream_status' => $newStatus,
                     'updated_at'      => date('Y-m-d H:i:s'),
-                ]);
+                ];
+
+                /**
+                 * 上游下架必须同步下架我方产品（不能只记一个「上游下架」标记）
+                 *
+                 * 理由：上游下架后提单必然失败，产品停在「上架」状态会让 C 端
+                 * 继续接单然后成批推送失败。本地状态与上游保持一致才不会产生废单。
+                 *
+                 * 反向不自动上架：上游恢复在售时由运营手动上架，
+                 * 避免「运营主动下架的产品被回调悄悄重新上架」。
+                 */
+                if ($newStatus === 2) {
+                    $update['status'] = 2;
+                }
+
+                Db::name('products')->where('id', (int) $product['id'])->update($update);
 
                 // 只在「在售 → 下架」时通知：上架是恢复，不需要打扰
                 if ($oldStatus === 1 && $newStatus === 2) {

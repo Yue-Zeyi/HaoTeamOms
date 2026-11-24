@@ -20,7 +20,6 @@
       <div class="pd-title">
         <span class="pd-title-text">{{ data?.title || '产品详情' }}</span>
         <a-tag v-if="data" :color="statusColor(data.status)" size="small">{{ statusText(data) }}</a-tag>
-        <a-tag v-if="data?.upstream_status === 2" color="red" size="small">上游下架</a-tag>
       </div>
     </template>
 
