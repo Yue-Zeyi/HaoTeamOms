@@ -65,42 +65,23 @@
               </div>
 
               <div class="card-head-main">
-                <!-- 第一行只有标题：窄卡片时标题最容易被打折，独占一行才够显示
-                     运营商/状态标签移到第二行，与资费描述同排 -->
+                <!-- 标题行：运营商标签跟在标题后面（与标题同排，不再占描述行） -->
                 <div class="head-line1">
                   <span class="card-title" :title="p.title">{{ p.title }}</span>
-                </div>
-
-                <div class="head-line2">
-                  <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')" class="line2-tag">
+                  <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')" class="head-tag">
                     {{ p.operatorText }}
                   </a-tag>
-                  <a-tag v-if="p.status !== 1" color="gray" size="small" class="line2-tag">{{ p.statusText }}</a-tag>
-                  <a-tag v-if="p.upstream_status === 2" color="red" size="small" class="line2-tag">上游下架</a-tag>
-                  <span class="line2-text" :title="p.subtitle">{{ p.subtitle || '—' }}</span>
+                  <a-tag v-if="p.status !== 1" color="gray" size="small" class="head-tag">{{ p.statusText }}</a-tag>
+                  <a-tag v-if="p.upstream_status === 2" color="red" size="small" class="head-tag">上游下架</a-tag>
                 </div>
 
-                <!--
-                  第三行：只显示「需要处理」的项目
-                  无需选号 / 无需照片 / 无需验证 一律不渲染 —— 没要求的项占位只是噪音
-                -->
-                <div v-if="hasRequirements(p)" class="head-line3">
-                  <!-- 结算方式：月返 / 秒返 -->
-                  <span v-if="p.rebateText" class="req-item">
-                    <span class="req-icon"><icon-swap /></span>{{ p.rebateText }}
-                  </span>
-                  <!-- 选号：开了才显示 -->
-                  <span v-if="Number(p.need_select_number) === 1" class="req-item">
-                    <span class="req-icon"><icon-apps /></span>可选号
-                  </span>
-                  <!-- 照片：需传一张/三张/四张 -->
-                  <span v-if="photoText(p) !== '无需照片'" class="req-item">
-                    <span class="req-icon"><icon-camera /></span>{{ photoText(p) }}
-                  </span>
-                  <!-- 验证：无需验证不显示 -->
-                  <span v-if="Number(p.verify_mode) !== 0" class="req-item">
-                    <span class="req-icon"><icon-safe /></span>{{ verifyModeText(p.verify_mode) }}
-                  </span>
+                <div class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
+
+                <!-- 卖点标签：紧跟描述（原「要求项」位置） -->
+                <div v-if="(p.selling_points || []).length" class="head-tags">
+                  <a-tag v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" size="small" color="arcoblue">
+                    {{ pt }}
+                  </a-tag>
                 </div>
               </div>
             </div>
@@ -117,7 +98,7 @@
               -->
               <div class="mid-row">
                 <span class="mid-channel" :title="`${p.channelName || '本地'}${p.channel_product_code ? '-' + p.channel_product_code : ''}`">
-                  <span class="mid-dim">渠道:</span>{{ p.channelName || '本地' }}<template
+                  <span class="mid-dim">产品渠道：</span>{{ p.channelName || '本地' }}<template
                     v-if="p.channel_product_code"
                   >-<span
                     class="mid-code is-copy"
@@ -130,10 +111,24 @@
                 </span>
               </div>
 
-              <div v-if="(p.selling_points || []).length" class="mid-tags">
-                <a-tag v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" size="small" color="arcoblue">
-                  {{ pt }}
-                </a-tag>
+              <!--
+                要求项（原在头部第三行，与卖点对调）：
+                结算、选号、照片、验证一律显示，含「无需 xx」——
+                运营扫一眼就知道这产品要不要材料，不用去详情里查
+              -->
+              <div class="req-row">
+                <span v-if="p.rebateText" class="req-item">
+                  <span class="req-icon"><icon-swap /></span>{{ p.rebateText }}结算
+                </span>
+                <span class="req-item" :class="{ 'is-none': Number(p.need_select_number) !== 1 }">
+                  <span class="req-icon"><icon-apps /></span>{{ Number(p.need_select_number) === 1 ? '可选号' : '无需选号' }}
+                </span>
+                <span class="req-item" :class="{ 'is-none': photoText(p) === '无需照片' }">
+                  <span class="req-icon"><icon-camera /></span>{{ photoText(p) }}
+                </span>
+                <span class="req-item" :class="{ 'is-none': Number(p.verify_mode) === 0 }">
+                  <span class="req-icon"><icon-safe /></span>{{ verifyLabel(p.verify_mode) }}
+                </span>
               </div>
 
               <!-- 定时下架：已上架且设了时间的才提示 -->
@@ -949,23 +944,25 @@
   const verifyModeText = (v: number | string) =>
     ({ 0: '无需验证', 1: '短信验证', 2: '三要素', 3: '短信+三要素' } as Record<number, string>)[Number(v)] ?? '无需验证';
 
-  /** 卡片「办理材料」摘要 */
+  /**
+   * 卡片上的验证文案
+   *
+   * 0 无需验证 / 1 短信验证 / 2 实名核验（三要素）/ 3 双重验证（短信+三要素）
+   * 与详情弹窗的措辞不同：卡片要短，且「实名核验」比「三要素」更好懂
+   */
+  const verifyLabel = (v: number | string) =>
+    ({ 0: '无需验证', 1: '短信验证', 2: '实名核验', 3: '双重验证' } as Record<number, string>)[Number(v)] ??
+    '无需验证';
+
   /**
    * 照片需求（四种组合）
    *
    * 三照（need_idcard_photos）与自定义照片（need_photo4）是**两个独立开关**：
-   *   都不开         → 无需照片（卡片上不显示）
+   *   都不开         → 无需照片
    *   只开自定义     → 用户只传那一张，共 1 张
    *   只开三照       → 人像/国徽/手持，共 3 张
    *   两个都开       → 4 张
    */
-  /** 第三行是否有内容（全为空时整行不渲染，避免卡片多出一块空白） */
-  const hasRequirements = (p: Record<string, any>) =>
-    !!p.rebateText
-    || Number(p.need_select_number) === 1
-    || photoText(p) !== '无需照片'
-    || Number(p.verify_mode) !== 0;
-
   const photoText = (p: Record<string, any>) => {
     const idcard = Number(p.need_idcard_photos) === 1;
     const custom = Number(p.need_photo4) === 1;
@@ -1736,13 +1733,19 @@
   .head-line1 {
     display: flex;
     align-items: center;
+    gap: 5px;
     /* 右侧留出上下架开关的位置，避免标题被遮挡 */
     padding-right: 42px;
     min-width: 0;
   }
 
+  .head-tag {
+    flex-shrink: 0;
+  }
+
   .card-title {
     flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     color: var(--color-text-1);
     font-weight: 600;
@@ -1752,22 +1755,9 @@
     text-overflow: ellipsis;
   }
 
-  /* 第二行：运营商/状态标签 + 资费描述（同一行，描述省略） */
+  /* 第二行：资费描述 */
   .head-line2 {
-    display: flex;
-    align-items: center;
-    gap: 4px;
     margin-top: 5px;
-    min-width: 0;
-  }
-
-  .line2-tag {
-    flex-shrink: 0;
-  }
-
-  .line2-text {
-    flex: 1;
-    min-width: 0;
     overflow: hidden;
     color: var(--color-text-3);
     font-size: 12px;
@@ -1776,13 +1766,20 @@
     text-overflow: ellipsis;
   }
 
-  /* 第三行：结算方式 · 照片需求 · 验证要求 */
-  .head-line3 {
+  /* 卖点标签：紧跟描述，原来在 card-mid 里 */
+  .head-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 7px;
+  }
+
+  /* 要求项行：结算 / 选号 / 照片 / 验证（原在头部第三行） */
+  .req-row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 4px 12px;
-    margin-top: 8px;
   }
 
   .req-item {
@@ -1875,11 +1872,6 @@
   }
 
 
-  .mid-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
 
   .mid-timer {
     display: inline-flex;
