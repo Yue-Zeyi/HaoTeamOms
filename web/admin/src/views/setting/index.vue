@@ -1170,7 +1170,7 @@
                 <header class="section-head">
                   <h3 class="section-title">图片清理</h3>
                   <p class="section-desc">
-                    材料照片只清理终态订单；孤儿文件只清理本地无引用图片（系统资源永久保留）
+                    材料照片只清理终态订单；孤儿文件只清理本地无引用图片（系统资源永久保留）。「预览/扫描」只统计不删除，可先确认数量再清理
                   </p>
                 </header>
 
@@ -1180,6 +1180,7 @@
                     <span class="cl-c2">保留天数</span>
                     <span class="cl-c3">启用</span>
                     <span class="cl-c4">说明</span>
+                    <span class="cl-c5">操作</span>
                   </div>
                   <div class="cl-tr">
                     <span class="cl-c1"><span class="cl-name">材料照片</span></span>
@@ -1199,6 +1200,19 @@
                     <span class="cl-c4">
                       <span class="cl-desc-line">订单完结超过保留期后删除</span>
                     </span>
+                    <span class="cl-c5">
+                      <a-button
+                        size="mini"
+                        :loading="photoBusy === 'photo-preview'"
+                        @click="runPhotoScope('photo', true)"
+                      >预览</a-button>
+                      <a-button
+                        size="mini"
+                        status="danger"
+                        :loading="photoBusy === 'photo-run'"
+                        @click="runPhotoScope('photo', false)"
+                      >清理</a-button>
+                    </span>
                   </div>
                   <div class="cl-tr">
                     <span class="cl-c1"><span class="cl-name">孤儿文件</span></span>
@@ -1217,6 +1231,19 @@
                     </span>
                     <span class="cl-c4">
                       <span class="cl-desc-line">保护期内的新文件不清理，避免误删</span>
+                    </span>
+                    <span class="cl-c5">
+                      <a-button
+                        size="mini"
+                        :loading="photoBusy === 'orphan-preview'"
+                        @click="runPhotoScope('orphan', true)"
+                      >扫描</a-button>
+                      <a-button
+                        size="mini"
+                        status="danger"
+                        :loading="photoBusy === 'orphan-run'"
+                        @click="runPhotoScope('orphan', false)"
+                      >清理</a-button>
                     </span>
                   </div>
                 </div>
@@ -2227,6 +2254,57 @@
     }
   };
 
+  /**
+   * 图片清理：单类预览 / 执行
+   *
+   * scope=photo 材料照片、scope=orphan 孤儿文件；dry_run=true 只统计不删。
+   * 未启用时后端返回 skipped，这里提示先去打开开关，避免「点了没反应」。
+   */
+  const photoBusy = ref('');
+  const runPhotoScope = async (scope: 'photo' | 'orphan', dryRun: boolean) => {
+    const label = scope === 'photo' ? '材料照片' : '孤儿文件';
+
+    const doIt = async () => {
+      const key = `${scope}-${dryRun ? 'preview' : 'run'}`;
+      photoBusy.value = key;
+      try {
+        const r = await axios.post<never, { code: number; data: any }>('/admin/cleanup/run', {
+          scope,
+          dry_run: dryRun,
+        });
+        const d = r.data ?? {};
+        if (d.skipped?.[scope]) {
+          Message.warning(`${label}清理未启用，请先打开「启用」开关并保存`);
+          return;
+        }
+        const size = d.freed_bytes ? `，释放 ${fmtBytes(d.freed_bytes)}` : '';
+        if (dryRun) {
+          Message.info(`${label}可清理 ${d.deleted ?? 0} 项${size}（未删除）`);
+        } else {
+          Message.success(`${label}已清理 ${d.deleted ?? 0} 项${size}`);
+          previewData.value = null;
+          await loadCleanup();
+          await loadCleanupLogs();
+        }
+      } finally {
+        photoBusy.value = '';
+      }
+    };
+
+    if (dryRun) {
+      await doIt();
+      return;
+    }
+    Modal.confirm({
+      title: `确认清理${label}？`,
+      content: '删除后不可恢复。建议先点「预览/扫描」确认数量。',
+      okText: '确认清理',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: doIt,
+    });
+  };
+
   const doRunAll = async () => {
     const total = previewData.value?.total ?? 0;
     Modal.confirm({
@@ -3135,7 +3213,7 @@
   .cl-table.cmd-grid .cl-tr { grid-template-columns: 200px 1fr; }
 
   // 图片清理：说明列吃掉剩余宽度（默认 5 列里那格只有 132px，长说明必然折行）
-  .cl-table.img-grid .cl-tr { grid-template-columns: 220px 132px 72px minmax(0, 1fr) 72px; }
+  .cl-table.img-grid .cl-tr { grid-template-columns: 200px 128px 64px minmax(0, 1fr) 132px; }
   .cl-table.img-grid .cl-c4 {
     justify-content: flex-start;
     padding-right: 12px;

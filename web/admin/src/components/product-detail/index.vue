@@ -89,6 +89,15 @@
                 <span class="pd-cell-value is-wrap pd-mono">{{ data.cover_img || '未上传' }}</span>
               </div>
             </div>
+
+            <!-- 卖点属于产品身份的一部分，放概览而不是内容 Tab -->
+            <div class="pd-block">
+              <div class="pd-block-title">产品卖点</div>
+              <div v-if="(data.selling_points || []).length" class="pd-tags">
+                <a-tag v-for="pt in data.selling_points" :key="pt" size="small" color="arcoblue">{{ pt }}</a-tag>
+              </div>
+              <div v-else class="pd-empty-line">未设置卖点</div>
+            </div>
           </div>
         </a-tab-pane>
 
@@ -130,7 +139,13 @@
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">下单验证方式</span><span class="pd-cell-value">{{ verifyModeText(data.verify_mode) }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">需要选号</span><span class="pd-cell-value">{{ Number(data.need_select_number) === 1 ? '是' : '否' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">短信码要求</span><span class="pd-cell-value">{{ Number(data.need_sms_code) === 1 ? '需要' : '不需要' }}</span></div>
+              <div class="pd-cell">
+                <span class="pd-cell-label" title="上游原始字段 need_sms_code：上游要求下单时提交短信验证码。与上面的「下单验证方式」是两回事">
+                  上游短信码（原始标记）
+                  <icon-question-circle class="pd-help" />
+                </span>
+                <span class="pd-cell-value">{{ Number(data.need_sms_code) === 1 ? '要求' : '不要求' }}</span>
+              </div>
               <div class="pd-cell"><span class="pd-cell-label">三照</span><span class="pd-cell-value">{{ Number(data.need_idcard_photos) === 1 ? '需要' : '不需要' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片</span><span class="pd-cell-value">{{ Number(data.need_photo4) === 1 ? '需要' : '不需要' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">照片需求</span><span class="pd-cell-value">{{ photoText(data) }}</span></div>
@@ -177,14 +192,6 @@
         <!-- ============ Tab5 内容 ============ -->
         <a-tab-pane key="content" title="内容">
           <div class="pd-pane">
-            <div class="pd-block">
-              <div class="pd-block-title">产品卖点</div>
-              <div v-if="(data.selling_points || []).length" class="pd-tags">
-                <a-tag v-for="pt in data.selling_points" :key="pt" size="small" color="arcoblue">{{ pt }}</a-tag>
-              </div>
-              <div v-else class="pd-empty-line">未设置卖点</div>
-            </div>
-
             <div v-if="hasDesc(data)" class="pd-block">
               <div class="pd-block-title">说明文案</div>
               <div class="pd-richtext">
@@ -208,7 +215,7 @@
               <div class="pd-rt-body" v-html="data.detail_content" />
             </div>
 
-            <div v-if="!hasDesc(data) && !data.detail_content && !(data.selling_points || []).length" class="pd-empty-line">
+            <div v-if="!hasDesc(data) && !data.detail_content" class="pd-empty-line">
               该产品未配置任何内容
             </div>
           </div>
@@ -580,6 +587,14 @@
       white-space: normal;
       word-break: break-all;
     }
+  }
+
+  /* 字段名旁的疑问图标：hover 显示原生 title 说明 */
+  .pd-help {
+    margin-left: 3px;
+    color: var(--color-text-3);
+    font-size: 11px;
+    cursor: help;
   }
 
   .pd-mono {
