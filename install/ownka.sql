@@ -505,7 +505,7 @@ INSERT INTO `admins` (`username`, `password_hash`, `name`, `role`, `is_super`) V
 -- 默认配置
 INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 ('order_limit_rules', '{"enabled":true,"phone_per_day":3,"idcard_per_day":2,"ip_per_hour":5,"ip_per_day":10}'),
-('site_name', '"HaoTeamMini"'),
+('site_name', '"HaoTeam OMS"'),
 -- 系统默认 logo（可后台替换；文件在 public/storage/brand/logo.png）
 ('site_logo', '"\/storage\/brand\/logo.png"'),
 -- 办理材料示例图（三照全站统一；custom 是自定义照片的系统默认）

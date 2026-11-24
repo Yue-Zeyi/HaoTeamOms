@@ -17,7 +17,7 @@
                   <a-row :gutter="20">
                     <a-col :xs="24" :md="12">
                       <a-form-item label="系统名称" field="site_name">
-                        <a-input v-model="form.site_name" placeholder="如 HaoTeamMini" allow-clear />
+                        <a-input v-model="form.site_name" placeholder="如 HaoTeam OMS" allow-clear />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="12">
@@ -93,7 +93,7 @@
                     </a-col>
                     <a-col :xs="24" :md="12">
                       <a-form-item label="C 端页脚文案" field="h5_footer">
-                        <a-input v-model="form.h5_footer" placeholder="如：© 2026 HaoTeamMini" allow-clear />
+                        <a-input v-model="form.h5_footer" placeholder="如：© 2026 HaoTeam OMS" allow-clear />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="12">
@@ -1007,7 +1007,7 @@
                     </a-col>
                     <a-col :xs="24" :md="8">
                       <a-form-item label="发件人名称" extra="收件箱里显示的名字">
-                        <a-input v-model="notifyCfg.mail.from_name" placeholder="HaoTeamMini" allow-clear />
+                        <a-input v-model="notifyCfg.mail.from_name" placeholder="HaoTeam OMS" allow-clear />
                       </a-form-item>
                     </a-col>
                   </a-row>
@@ -1392,7 +1392,7 @@
                 <div class="sys-banner-main">
                   <div class="sys-banner-title">
                     <!--
-                      这里固定显示本系统（HaoTeamMini）的名称，不读 settings.site_name。
+                      这里固定显示本系统（HaoTeam OMS）的名称，不读 settings.site_name。
                       site_name 是「站长自己的店铺品牌」，是用户可配的业务品牌；
                       本页展示的是软件本身的版本信息，两者不是一回事。
                     -->
@@ -1849,7 +1849,7 @@
    *   site_name       站长可改的业务品牌，显示在 C 端/侧栏/页脚
    *   SYS_PRODUCT_NAME 本软件的名字，永远显示自己的，不跟随业务配置变化
    */
-  const SYS_PRODUCT_NAME = 'HaoTeamMini';
+  const SYS_PRODUCT_NAME = 'HaoTeam OMS';
 
   const sysInfo = reactive<Record<string, any>>({
     version: { name: '', version: '', release: '', siteUrl: '', timezone: '', installedAt: '', storage: { code: '', label: '' } },

@@ -35,14 +35,14 @@ export const useBrandStore = defineStore('brand', {
   getters: {
     /** 系统名称（未配置时回退到默认） */
     displayName(state: BrandState): string {
-      return state.siteName || 'HaoTeamMini';
+      return state.siteName || 'HaoTeam OMS';
     },
     displayLogo(state: BrandState): string {
       // 未配置时回退到系统内置默认 logo（public/storage/brand/logo.png）
       return state.siteLogo || '/storage/brand/logo.png';
     },
     footerText(state: BrandState): string {
-      return state.h5Footer || state.siteName || 'HaoTeamMini';
+      return state.h5Footer || state.siteName || 'HaoTeam OMS';
     },
     /** 备案号（空则不展示） */
     displayIcp(state: BrandState): string {
@@ -58,7 +58,7 @@ export const useBrandStore = defineStore('brand', {
      * 收藏夹图标仍是静态 index.html 里写死的值，运营改完会觉得「没生效」。
      */
     applyToDocument() {
-      const name = this.siteName || 'HaoTeamMini';
+      const name = this.siteName || 'HaoTeam OMS';
       // 标题：路由守卫/页面切换如果自己改过 title，这里以品牌名为准重设一次
       document.title = name;
 

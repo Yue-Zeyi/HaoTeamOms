@@ -9,7 +9,7 @@
           <van-image v-if="cfg.site_logo" :src="cfg.site_logo" class="brand-logo" fit="contain" />
           <div v-else class="brand-badge">{{ (cfg.site_name || '号').slice(0, 1) }}</div>
           <div class="brand-text">
-            <div class="brand-name">{{ cfg.site_name || 'HaoTeamMini' }}</div>
+            <div class="brand-name">{{ cfg.site_name || 'HaoTeam OMS' }}</div>
             <div class="brand-slogan">
               <template v-if="cfg.shop_owner_name">{{ cfg.shop_owner_name }} 的店铺 · </template>
               {{ cfg.h5_slogan || '正规运营商号卡 · 官方直发 · 全程售后' }}

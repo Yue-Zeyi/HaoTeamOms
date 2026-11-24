@@ -42,7 +42,7 @@ class System extends BaseController
         $version = [
             'version' => (string) config('app.app_version', '-'),
             'release' => (string) config('app.app_release', '-'),
-            'name'    => 'HaoTeamMini',
+            'name'    => 'HaoTeam OMS',
             'timezone' => date_default_timezone_get(),
             'installedAt' => AppInfo::installedAt(),
             'storage' => AppInfo::storageDriver(),
