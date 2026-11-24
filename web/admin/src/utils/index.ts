@@ -58,7 +58,8 @@ export function moneyShort(
   };
 
   if (full || abs < 10000) {
-    return `${sign}${prefix}${abs.toFixed(2)}`;
+    // 去掉无意义的尾零：125.00 → 125，19.90 → 19.9（金融场景可用 full 强制两位）
+    return `${sign}${prefix}${full ? abs.toFixed(2) : trim(abs)}`;
   }
   // 用 w 表示时会四舍五入到两位，若结果达到 10000w 说明该进位成「亿」，
   // 否则会出现 99999999 → "10000w" 这种既不准确也不好看的结果

@@ -389,9 +389,10 @@
   // ===== 渠道选择条 =====
   .ch-bar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 10px 12px;
     padding: 10px 14px;
     background: var(--color-fill-1);
     border: 1px solid var(--color-border-1);
@@ -413,19 +414,33 @@
     white-space: nowrap;
   }
 
-  .ch-select {
+  /**
+   * 下拉框必须 min-width + flex-shrink:0
+   *
+   * 只写 width 不够：flex 子项默认 shrink:1，容器一紧就被压到几十像素，
+   * 选中项文字直接被省略成「系...」。min-width 是硬约束，压不下去。
+   *
+   * ⚠️ 必须用 :deep() —— class 加在 <a-select> 上时，
+   *    scoped 的 data-v 属性挂不到子组件根节点，普通选择器完全匹配不到。
+   */
+  :deep(.ch-select) {
+    flex: 0 0 auto;
     width: 220px;
+    min-width: 180px;
   }
 
   .ch-right {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     flex: 0 0 auto;
   }
 
-  .tpl-select {
+  :deep(.tpl-select) {
+    flex: 0 0 auto;
     width: 180px;
+    min-width: 180px;
   }
 
   .ch-hint {

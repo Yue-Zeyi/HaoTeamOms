@@ -31,7 +31,13 @@
       <!-- ===== 卡片网格布局 ===== -->
       <a-spin :loading="loading" style="width: 100%">
         <div class="product-grid">
-          <div v-for="p in list" :key="p.id" class="product-card">
+          <div
+            v-for="p in list"
+            :key="p.id"
+            class="product-card is-clickable"
+            title="点击查看详情"
+            @click="openDetail(p)"
+          >
             <!--
               第一层：封面 + 标题/运营商 + 描述 + 关键要求
                 左：封面（含产品 ID）
@@ -46,6 +52,7 @@
                 size="small"
                 class="card-status-switch"
                 :loading="togglingId === p.id"
+                @click.stop
                 @change="(v: string | number | boolean) => toggleStatus(p, !!v)"
               />
             </a-tooltip>
@@ -115,7 +122,7 @@
                   >-<span
                     class="mid-code is-copy"
                     title="点击复制编码"
-                    @click="copyText(String(p.channel_product_code), '上游编码')"
+                    @click.stop="copyText(String(p.channel_product_code), '上游编码')"
                   >{{ p.channel_product_code }}</span></template>
                 </span>
                 <span v-if="p.channel_note" class="mid-note" :title="p.channel_note">
@@ -147,17 +154,22 @@
                 否则横向空间不足，标签会被挤成竖排
             -->
             <div class="card-foot">
+              <!--
+                金额不写标签：红=佣金、橙=售价
+                为 0 的一律不显示 —— 免费的「¥0」看不出是佣金还是售价，属于噪音
+              -->
               <div class="foot-money">
-                <span class="money-commission" title="推广佣金">¥{{ moneyText(p.upstream_commission ?? 0) }}</span>
+                <span v-if="Number(p.upstream_commission ?? 0) > 0" class="money-commission" title="推广佣金">
+                  ¥{{ moneyText(p.upstream_commission) }}
+                </span>
                 <span v-if="Number(p.sale_price) > 0" class="money-price" title="商品售价">
                   ¥{{ moneyText(p.sale_price) }}
                 </span>
-                <span v-else class="money-free" title="商品售价">免费下单</span>
                 <span class="money-sold">销量 {{ p.sold_count ?? 0 }}</span>
               </div>
 
-              <div class="foot-actions">
-                <a-button size="mini" class="op-btn op-gray" @click="openDetail(p)">详情</a-button>
+              <!-- 详情已改为点击整张卡片触发，这里只保留动作按钮 -->
+              <div class="foot-actions" @click.stop>
                 <a-button size="mini" class="op-btn" @click="openEdit(p)">编辑</a-button>
                 <a-button size="mini" class="op-btn op-green" @click="openShare(p)">推广</a-button>
                 <a-button size="mini" class="op-btn op-danger-btn" @click="confirmRemove(p)">删除</a-button>
@@ -1655,6 +1667,11 @@
       border-color: rgb(var(--arcoblue-5));
       box-shadow: 0 2px 12px rgba(22, 93, 255, 0.08);
     }
+
+    /* 整卡可点开详情 */
+    &.is-clickable {
+      cursor: pointer;
+    }
   }
 
   /* ---------- 第一层：头部 ---------- */
@@ -1839,10 +1856,15 @@
     }
   }
 
-  /* 渠道备注：加浅底标签样式，与渠道名区分；过长省略 */
+  /**
+   * 渠道备注：按内容宽度显示，不撑满整行
+   *
+   * flex 0 1 auto = 不主动扩张、空间不足时才收缩（省略）；
+   * max-width 兜住超长备注，避免把渠道名挤掉。
+   */
   .mid-note {
-    flex: 1;
-    min-width: 0;
+    flex: 0 1 auto;
+    max-width: 62%;
     overflow: hidden;
     padding: 1px 6px;
     color: var(--color-text-3);
