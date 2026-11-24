@@ -62,6 +62,7 @@ class AdminRbac
 
         // 风控
         'blacklist/add'         => 'risk.write',
+        'blacklist/edit'        => 'risk.write',
         'blacklist/fromorder'   => 'risk.write',
         'blacklist/toggle'      => 'risk.write',
         'blacklist/del'         => 'risk.write',

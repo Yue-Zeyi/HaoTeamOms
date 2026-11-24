@@ -19,6 +19,11 @@ export function addBlacklist(data: { type: number; value: string; reason?: strin
   return axios.post<{ id: number; masked: string }>('/admin/blacklist/add', data);
 }
 
+/** 编辑黑名单（类型 / 内容 / 原因；启用状态由 toggle 单独控制） */
+export function editBlacklist(data: { id: number; type: number; value: string; reason?: string }) {
+  return axios.post<{ id: number; masked: string }>('/admin/blacklist/edit', data);
+}
+
 export function toggleBlacklist(id: number, status: number) {
   return axios.post('/admin/blacklist/toggle', { id, status });
 }

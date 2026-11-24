@@ -131,6 +131,106 @@ class Blacklist extends BaseController
         return json_ok(['id' => $id, 'masked' => $masked]);
     }
 
+    /**
+     * 按类型校验并归一「内容」
+     *
+     * 手机号 / IP 存明文；身份证只存 HMAC 哈希（明文入库前即丢弃）。
+     *
+     * @return array{0:string,1:string} [存储值, 打码展示值]
+     * @throws \InvalidArgumentException 格式不合规
+     */
+    private static function normalizeValue(int $type, string $value): array
+    {
+        if ($type === 1) {
+            $value = preg_replace('/\D/', '', $value);
+            if (!preg_match('/^1\d{10}$/', $value)) {
+                throw new \InvalidArgumentException('手机号格式不正确');
+            }
+            return [$value, mask_phone($value)];
+        }
+        if ($type === 2) {
+            $value = strtoupper(preg_replace('/\s/u', '', $value));
+            if (!OrderService::isValidIdcard($value)) {
+                throw new \InvalidArgumentException('身份证号格式不正确');
+            }
+            return [Crypto::idcardHash($value), mask_idcard($value)];
+        }
+        if (filter_var($value, FILTER_VALIDATE_IP) === false) {
+            throw new \InvalidArgumentException('IP 格式不正确');
+        }
+        return [$value, $value];
+    }
+
+    /**
+     * POST /admin/blacklist/edit  编辑黑名单
+     *
+     * 可改类型 / 内容 / 原因；启用状态由列表开关单独控制，这里不动。
+     * 改内容时按新类型重新校验并重算打码值（身份证会重算哈希）。
+     */
+    public function edit(Request $request)
+    {
+        $id = (int) $request->post('id', 0);
+        $row = Db::name('blacklists')->where('id', $id)->find();
+        if (!$row) {
+            return json_fail(404, '记录不存在');
+        }
+
+        $type   = (int) $request->post('type', (int) $row['type']);
+        $value  = trim((string) $request->post('value', ''));
+        $reason = mb_substr(trim((string) $request->post('reason', '')), 0, 255);
+
+        if (!in_array($type, [1, 2, 3], true)) {
+            return json_fail(422, '类型不合法');
+        }
+
+        /**
+         * 内容留空 = 不修改（身份证存的是哈希，回显不了明文，
+         * 只改原因时不该逼用户重新输一遍证件号）
+         */
+        if ($value === '') {
+            if ($type !== (int) $row['type']) {
+                return json_fail(422, '修改类型时必须重新填写内容');
+            }
+            $stored = (string) $row['value'];
+            $masked = (string) $row['value_masked'];
+        } else {
+            try {
+                [$stored, $masked] = self::normalizeValue($type, $value);
+            } catch (\InvalidArgumentException $e) {
+                return json_fail(422, $e->getMessage());
+            }
+        }
+
+        // 与其它「生效中」记录去重（排除自己）
+        $dup = Db::name('blacklists')
+            ->where('type', $type)
+            ->where('value', $stored)
+            ->where('status', 1)
+            ->where('id', '<>', $id)
+            ->count();
+        if ($dup) {
+            return json_fail(422, '该' . self::TYPE_LABELS[$type] . '已在黑名单中');
+        }
+
+        Db::name('blacklists')->where('id', $id)->update([
+            'type'         => $type,
+            'value'        => $stored,
+            'value_masked' => $masked,
+            'reason'       => $reason ?: null,
+        ]);
+
+        $changed = [];
+        if ((int) $row['type'] !== $type) $changed[] = '类型';
+        if ((string) $row['value'] !== $stored) $changed[] = '内容';
+        if ((string) ($row['reason'] ?? '') !== $reason) $changed[] = '原因';
+
+        \app\service\AuditLog::write($request, 'risk.blacklist_edit', '编辑黑名单', [
+            'type' => $type, 'masked' => $masked, 'reason' => $reason, 'changed' => $changed,
+        ], ['category' => 'risk', 'target_type' => 'blacklist', 'target_id' => $id, 'level' => 2]);
+
+        return json_ok(['id' => $id, 'masked' => $masked]);
+    }
+
     /** POST /admin/blacklist/toggle  body: {id, status}  1生效 0解除 */
     public function toggle(Request $request)
     {

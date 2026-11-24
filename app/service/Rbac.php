@@ -71,7 +71,7 @@ class Rbac
 
         // 风控管理
         'risk.view'             => ['group' => '风控管理', 'label' => '查看黑名单', 'high' => false],
-        'risk.write'            => ['group' => '风控管理', 'label' => '新增/解除黑名单', 'high' => false],
+        'risk.write'            => ['group' => '风控管理', 'label' => '新增/编辑/解除黑名单', 'high' => false],
         'risk.hits'             => ['group' => '风控管理', 'label' => '查看风控命中记录', 'high' => false],
 
         // 系统设置

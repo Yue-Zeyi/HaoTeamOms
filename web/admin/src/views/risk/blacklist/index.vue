@@ -99,17 +99,11 @@
             </template>
           </a-table-column>
           <a-table-column title="拉黑时间" data-index="created_at" :width="170" />
-          <a-table-column title="操作" :width="150" fixed="right" align="center">
+          <a-table-column title="操作" :width="130" fixed="right" align="center">
             <template #cell="{ record }">
+              <!-- 启用/解除由「生效」列的开关控制，这里只保留编辑与删除 -->
               <a-space :size="6">
-                <a-popconfirm
-                  :content="record.status === 1 ? '确认解除该黑名单？' : '确认恢复该黑名单？'"
-                  @ok="toggleStatus(record, record.status !== 1)"
-                >
-                  <a-button size="mini" class="op-btn op-gray">
-                    {{ record.status === 1 ? '解除' : '恢复' }}
-                  </a-button>
-                </a-popconfirm>
+                <a-button size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
                 <a-button size="mini" class="op-btn op-danger-btn" @click="confirmRemove(record)">删除</a-button>
               </a-space>
             </template>
@@ -121,7 +115,12 @@
     </a-card>
 
     <!-- 新增拉黑 -->
-    <a-modal v-model:visible="addVisible" title="新增拉黑" @before-ok="submitAdd" :width="520">
+    <a-modal
+      v-model:visible="addVisible"
+      :title="form.id ? '编辑黑名单' : '新增拉黑'"
+      @before-ok="submitForm"
+      :width="520"
+    >
       <a-alert class="mb16">
         身份证号仅存加密哈希不保存明文；IP 与手机号存明文。命中后下单直接拒绝。
       </a-alert>
@@ -133,8 +132,13 @@
             <a-radio :value="3">IP</a-radio>
           </a-radio-group>
         </a-form-item>
-        <a-form-item :label="valueLabel" required field="value">
-          <a-input v-model="form.value" :placeholder="valuePlaceholder" allow-clear />
+        <a-form-item
+          :label="valueLabel"
+          :required="!form.id"
+          field="value"
+          :extra="form.id ? `当前：${form.currentMasked}；留空表示不修改` : ''"
+        >
+          <a-input v-model="form.value" :placeholder="form.id ? '留空表示不修改' : valuePlaceholder" allow-clear />
         </a-form-item>
         <a-form-item label="拉黑原因" field="reason">
           <a-input v-model="form.reason" placeholder="如：恶意刷单 / 资料造假" :max-length="255" allow-clear />
@@ -152,7 +156,7 @@
   import {
     IconCheckCircle, IconCloseCircle, IconLock, IconIdcard, IconDesktop,
   } from '@arco-design/web-vue/es/icon';
-  import { getBlacklist, addBlacklist, toggleBlacklist, deleteBlacklist, BlacklistRow } from '@/api/risk';
+  import { getBlacklist, addBlacklist, editBlacklist, toggleBlacklist, deleteBlacklist, BlacklistRow } from '@/api/risk';
 
   const list = ref<BlacklistRow[]>([]);
   const stats = ref<Record<string, number>>({});
@@ -192,7 +196,14 @@
   ]);
 
   const addVisible = ref(false);
-  const form = reactive<{ type: number; value: string; reason: string }>({ type: 1, value: '', reason: '' });
+  const form = reactive<{
+    id: number;
+    type: number;
+    value: string;
+    reason: string;
+    /** 编辑时回显的打码值（身份证存哈希，拿不到明文） */
+    currentMasked: string;
+  }>({ id: 0, type: 1, value: '', reason: '', currentMasked: '' });
 
   const valueLabel = computed(() => ({ 1: '手机号', 2: '身份证号', 3: 'IP 地址' } as Record<number, string>)[form.type] ?? '内容');
   const valuePlaceholder = computed(() => ({
@@ -231,16 +242,35 @@
 
   const openAdd = () => {
     form.type = 1; form.value = ''; form.reason = '';
+    // 新增：清空编辑态
+    form.id = 0;
+    form.currentMasked = '';
+    form.value = '';
+    form.reason = '';
     addVisible.value = true;
   };
-  const submitAdd = async () => {
-    if (!form.value.trim()) {
+
+  /** 打开编辑：类型与原因回填，内容留空（留空 = 不修改） */
+  const openEdit = (row: BlacklistRow) => {
+    form.id = row.id;
+    form.type = row.type;
+    form.value = '';
+    form.reason = row.reason ?? '';
+    form.currentMasked = row.value_masked ?? '';
+    addVisible.value = true;
+  };
+
+  const submitForm = async () => {
+    // 新增必须填内容；编辑可留空（只改原因时不必重输证件号）
+    if (!form.id && !form.value.trim()) {
       Message.warning('请填写内容');
       return false;
     }
     try {
-      const res = await addBlacklist({ ...form });
-      Message.success('已拉黑：' + res.data.masked);
+      const res = form.id
+        ? await editBlacklist({ id: form.id, type: form.type, value: form.value, reason: form.reason })
+        : await addBlacklist({ type: form.type, value: form.value, reason: form.reason });
+      Message.success(form.id ? `已保存：${res.data.masked}` : `已拉黑：${res.data.masked}`);
       addVisible.value = false;
       await reload();
       return true;
