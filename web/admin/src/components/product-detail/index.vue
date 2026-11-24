@@ -80,6 +80,8 @@
               <div class="pd-cell"><span class="pd-cell-label">上架状态</span><span class="pd-cell-value">{{ statusText(data) }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">定时下架</span><span class="pd-cell-value">{{ data.take_down_time || '未设置' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">归属地说明</span><span class="pd-cell-value">{{ data.location_desc || '—' }}</span></div>
+              <!-- 占位：短字段数需凑满 3 的倍数，否则最后一行会空出半格 -->
+              <div class="pd-cell is-ghost" />
               <div class="pd-cell is-wide"><span class="pd-cell-label">产品标题</span><span class="pd-cell-value is-wrap">{{ data.title || '—' }}</span></div>
               <div class="pd-cell is-wide"><span class="pd-cell-label">资费描述</span><span class="pd-cell-value is-wrap">{{ data.subtitle || '—' }}</span></div>
               <div class="pd-cell is-wide">
@@ -143,6 +145,8 @@
               </div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片标题</span><span class="pd-cell-value">{{ data.photo4_title || '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片提示</span><span class="pd-cell-value">{{ data.photo4_prompt || '—' }}</span></div>
+              <!-- 占位：短字段数需凑满 3 的倍数 -->
+              <div class="pd-cell is-ghost" />
               <div class="pd-cell is-wide">
                 <span class="pd-cell-label">可发地区</span>
                 <span class="pd-cell-value is-wrap">{{ regionText(data) }}</span>
@@ -166,6 +170,9 @@
               <div class="pd-cell"><span class="pd-cell-label">上游产品编码</span><span class="pd-cell-value pd-mono">{{ data.channel_product_code || '—' }}</span></div>
               <!-- 选号接口偶尔与提单接口用不同编码，属于对接细节，放这里更合适 -->
               <div class="pd-cell"><span class="pd-cell-label">选号接口编码</span><span class="pd-cell-value pd-mono">{{ data.select_number_code || '（沿用上游编码）' }}</span></div>
+              <!-- 占位：短字段数需凑满 3 的倍数 -->
+              <div class="pd-cell is-ghost" />
+              <div class="pd-cell is-ghost" />
               <div class="pd-cell is-wide"><span class="pd-cell-label">渠道备注（内部）</span><span class="pd-cell-value is-wrap">{{ data.channel_note || '—' }}</span></div>
             </div>
 
@@ -531,13 +538,19 @@
     white-space: nowrap;
   }
 
-  /* ===== 数据网格 ===== */
+  /**
+   * 数据网格
+   *
+   * ⚠️ 不要用「容器铺灰底 + 1px gap」画分隔线：
+   *    格子数凑不满一行时，空槽位会露出灰底，看起来像一块脏斑（截图里那一块）。
+   *    改为每个单元格自己描边框（inset box-shadow），空槽位就是干净的白底。
+   */
   .pd-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1px;
     overflow: hidden;
-    background: var(--color-border-1);
+    background: var(--color-bg-2);
     border: 1px solid var(--color-border-1);
     border-radius: 6px;
 
@@ -553,9 +566,16 @@
     gap: 3px;
     padding: 9px 12px;
     background: var(--color-bg-2);
+    /* 用内阴影描边，格子间不留可见间隙，空槽位也不会露底色 */
+    box-shadow: inset 0 0 0 1px var(--color-border-1);
 
     &.is-wide {
       grid-column: 1 / -1;
+    }
+
+    /* 占位格：内容和正常格一样是白底描边，只是没有文字 */
+    &.is-ghost {
+      min-height: 52px;
     }
   }
 
