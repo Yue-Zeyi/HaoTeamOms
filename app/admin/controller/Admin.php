@@ -35,6 +35,18 @@ class Admin extends BaseController
             $query->where('username|name', 'like', "%{$keyword}%");
         }
 
+        // 店铺标识码：模糊匹配（运营常只记得后缀，如 s1）
+        $shopCode = trim((string) $request->get('shopCode', ''));
+        if ($shopCode !== '') {
+            $query->whereLike('shop_code', "%{$shopCode}%");
+        }
+
+        // 启用状态：1 启用 / 0 停用；空 = 全部
+        $status = $request->get('status', '');
+        if ($status !== '' && $status !== null) {
+            $query->where('status', (int) $status);
+        }
+
         $page     = max(1, (int) $request->get('page', 1));
         $pageSize = min(100, max(1, (int) $request->get('pageSize', 20)));
         $total    = (clone $query)->count();

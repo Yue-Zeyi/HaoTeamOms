@@ -434,13 +434,24 @@
   const money = (v: any) => moneyShort(v, { prefix: '' });
   const numText = (v: any) => numShort(v);
 
-  const queryForm = reactive({ keyword: '' });
+  const queryForm = reactive<Record<string, any>>({
+    keyword: '',
+    shopCode: '',
+    status: undefined as number | undefined,
+  });
   const queryItems = [
     { field: 'keyword', label: '关键词', type: 'input' as const, placeholder: '登录名/显示名', primary: true },
+    { field: 'shopCode', label: '店铺标识码', type: 'input' as const, placeholder: '店铺标识码', primary: true },
+    {
+      field: 'status', label: '启用状态', type: 'select' as const, primary: true,
+      options: [{ label: '启用中', value: 1 }, { label: '已禁用', value: 0 }],
+    },
   ];
 
   const resetQuery = () => {
     queryForm.keyword = '';
+    queryForm.shopCode = '';
+    queryForm.status = undefined;
     load();
   };
   const onPageChange = (p: number) => {
@@ -492,7 +503,13 @@
   const load = async () => {
     loading.value = true;
     try {
-      const res = await getAdminList({ keyword: queryForm.keyword || undefined, page: page.value, pageSize: pageSize.value });
+      const res = await getAdminList({
+        keyword: queryForm.keyword || undefined,
+        shopCode: queryForm.shopCode || undefined,
+        status: queryForm.status === undefined || queryForm.status === null ? undefined : queryForm.status,
+        page: page.value,
+        pageSize: pageSize.value,
+      });
       list.value = res.data.list;
       total.value = res.data.total;
       groups.value = res.data.groups;

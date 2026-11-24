@@ -31,7 +31,15 @@ export interface PermGroupItem {
 
 export type PermGroups = Record<string, PermGroupItem[]>;
 
-export function getAdminList(params: { keyword?: string; page?: number; pageSize?: number }) {
+export function getAdminList(params: {
+  keyword?: string;
+  /** 店铺标识码（模糊） */
+  shopCode?: string;
+  /** 启用状态：1 启用 / 0 禁用 */
+  status?: number;
+  page?: number;
+  pageSize?: number;
+}) {
   return axios.get<never, {
     code: number;
     msg: string;
