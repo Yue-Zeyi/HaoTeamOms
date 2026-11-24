@@ -105,7 +105,6 @@ export interface ProductRow {
   channel_id: number | null;
   channel_product_code: string | null;
   status: number;
-  upstream_status: number | null;
   sort: number;
   sold_count: number;
   created_at: string;

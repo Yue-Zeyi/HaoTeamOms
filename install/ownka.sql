@@ -120,7 +120,6 @@ CREATE TABLE `products` (
   `channel_id`           INT UNSIGNED    NULL                   COMMENT '来源渠道',
   `channel_product_code` VARCHAR(50)     NULL                   COMMENT '上游产品编码',
   `upstream_raw`         JSON            NULL                   COMMENT '上游原始返回快照',
-  `upstream_status`      TINYINT         NULL                   COMMENT '上游在售标记 1在售 2下架',
   `location_desc`        VARCHAR(100)    NULL                   COMMENT '归属地说明快照',
   `need_select_number`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否选号',
   `select_number_code`   VARCHAR(50)     NULL                   COMMENT '选号接口专用编码（留空则用 channel_product_code，部分上游两者不同）',

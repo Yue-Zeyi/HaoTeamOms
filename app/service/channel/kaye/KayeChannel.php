@@ -289,6 +289,7 @@ class KayeChannel extends AbstractChannel
         }
         return [
             'channel_product_code' => (string) $params['productCode'],
+            // 仅用于「是否要同步下架」的判断，不再入库（products.upstream_status 已移除）
             'upstream_status'      => $onSale,
         ];
     }

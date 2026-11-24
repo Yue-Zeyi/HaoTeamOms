@@ -81,12 +81,6 @@ class Product extends BaseController
         if ($cMax !== '') {
             $query->where('upstream_commission', '<=', (float) $cMax);
         }
-        // 上游在售状态
-        $upStatus = (string) $request->get('upstreamStatus', '');
-        if ($upStatus !== '') {
-            $query->where('upstream_status', (int) $upStatus);
-        }
-
         // ---- 以下为「产品管理」筛选完善新增 ----
 
         // 下单验证方式：0无 1短信 2三要素 3两者都要
@@ -483,7 +477,7 @@ class Product extends BaseController
         return 'id, product_type, title, subtitle, selling_points, operator, cover_img,
             sort, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
-            source_type, channel_id, channel_product_code, upstream_status, location_desc,
+            source_type, channel_id, channel_product_code, location_desc,
             need_select_number, select_number_code, need_sms_code, need_idcard_photos, need_photo4,
             photo4_title, photo4_prompt, photo4_demo,
             service_regions, delivery_method,

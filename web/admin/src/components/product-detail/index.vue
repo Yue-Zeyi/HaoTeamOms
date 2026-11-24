@@ -48,7 +48,6 @@
                     {{ data.operatorText || opName(data.operator) }}
                   </a-tag>
                   <a-tag v-if="rebateName(data)" size="small" color="orange">{{ rebateName(data) }}</a-tag>
-                  <a-tag v-if="data.upstream_status === 2" size="small" color="red">上游已下架</a-tag>
                 </div>
                 <div class="pd-sub">{{ data.subtitle || '—' }}</div>
                 <div class="pd-head-meta">
@@ -142,7 +141,6 @@
                 <span class="pd-cell-label">照片要求</span>
                 <span class="pd-cell-value">{{ photoText(data) }}</span>
               </div>
-              <div class="pd-cell"><span class="pd-cell-label">选号接口编码</span><span class="pd-cell-value pd-mono">{{ data.select_number_code || '（沿用上游编码）' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片标题</span><span class="pd-cell-value">{{ data.photo4_title || '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片提示</span><span class="pd-cell-value">{{ data.photo4_prompt || '—' }}</span></div>
               <div class="pd-cell is-wide">
@@ -166,7 +164,8 @@
               <div class="pd-cell"><span class="pd-cell-label">来源</span><span class="pd-cell-value">{{ data.sourceText || (Number(data.source_type) === 2 ? '上游导入' : '本地创建') }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">对接渠道</span><span class="pd-cell-value">{{ data.channelName || '本地' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">上游产品编码</span><span class="pd-cell-value pd-mono">{{ data.channel_product_code || '—' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">上游在售状态</span><span class="pd-cell-value">{{ upstreamText(data.upstream_status) }}</span></div>
+              <!-- 选号接口偶尔与提单接口用不同编码，属于对接细节，放这里更合适 -->
+              <div class="pd-cell"><span class="pd-cell-label">选号接口编码</span><span class="pd-cell-value pd-mono">{{ data.select_number_code || '（沿用上游编码）' }}</span></div>
               <div class="pd-cell is-wide"><span class="pd-cell-label">渠道备注（内部）</span><span class="pd-cell-value is-wrap">{{ data.channel_note || '—' }}</span></div>
             </div>
 
@@ -297,12 +296,6 @@
       2: '实名核验（三要素）',
       3: '双重验证（短信+三要素）',
     } as Record<number, string>)[Number(v)] ?? '无需验证';
-
-  /** 上游在售状态（null = 纯本地产品，从未同步过） */
-  const upstreamText = (v: unknown) => {
-    if (v === null || v === undefined || v === '') return '—（纯本地）';
-    return Number(v) === 1 ? '在售' : '已下架';
-  };
 
   /**
    * 照片要求（三照 + 自定义照片合并表述）

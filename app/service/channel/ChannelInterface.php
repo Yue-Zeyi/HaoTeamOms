@@ -75,6 +75,7 @@ interface ChannelInterface
     /**
      * 解析商品上下架回调；非法返回 null
      * 出参：['channel_product_code' => .., 'upstream_status' => 1|2]
+     *     （upstream_status 仅用于回调判断是否要同步下架，不再入库）
      */
     public function parseProductCallback(array $params): ?array;
 

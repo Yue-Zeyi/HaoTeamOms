@@ -98,33 +98,28 @@ class Channel extends BaseController
                 ->find();
 
             if ($product) {
-                $oldStatus = (int) ($product['upstream_status'] ?? 0);
                 $newStatus = (int) $normalized['upstream_status'];
 
-                $update = [
-                    'upstream_status' => $newStatus,
-                    'updated_at'      => date('Y-m-d H:i:s'),
-                ];
-
                 /**
-                 * 上游下架必须同步下架我方产品（不能只记一个「上游下架」标记）
+                 * 上游下架 → 直接同步下架我方产品
                  *
-                 * 理由：上游下架后提单必然失败，产品停在「上架」状态会让 C 端
-                 * 继续接单然后成批推送失败。本地状态与上游保持一致才不会产生废单。
+                 * 系统不单独保存「上游在售标记」（products.upstream_status 已移除）：
+                 * 上游下架后提单必然失败，产品若仍停留在「上架」会让 C 端继续接单、
+                 * 推送时成批失败。本地 status 就是唯一事实来源。
                  *
                  * 反向不自动上架：上游恢复在售时由运营手动上架，
                  * 避免「运营主动下架的产品被回调悄悄重新上架」。
                  */
                 if ($newStatus === 2) {
-                    $update['status'] = 2;
-                }
+                    Db::name('products')->where('id', (int) $product['id'])->update([
+                        'status'     => 2,
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
 
-                Db::name('products')->where('id', (int) $product['id'])->update($update);
-
-                // 只在「在售 → 下架」时通知：上架是恢复，不需要打扰
-                if ($oldStatus === 1 && $newStatus === 2) {
-                    $product['upstream_status'] = $newStatus;
-                    \app\service\notify\NotifyService::productEvent($product, 'product.offline');
+                    // 只在「上架 → 下架」时通知：本来就已经下架的不再打扰
+                    if ((int) $product['status'] === 1) {
+                        \app\service\notify\NotifyService::productEvent($product, 'product.offline');
+                    }
                 }
             }
         } catch (\Throwable $e) {

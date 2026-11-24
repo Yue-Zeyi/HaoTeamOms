@@ -215,7 +215,6 @@ class Haoka172Channel extends AbstractChannel
             'need_sms_code'        => 0,
             'need_idcard_photos'   => 0,
             'need_photo4'          => 0,
-            'upstream_status'      => !empty($raw['flag']) ? 1 : 2,
             'upstream_raw'         => $raw,
         ];
     }
