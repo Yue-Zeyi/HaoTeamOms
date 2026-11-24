@@ -111,7 +111,7 @@
             </div>
             <div class="pd-cell">
               <span class="pd-cell-label">办理材料</span>
-              <span class="pd-cell-value">{{ materialText(data) }}</span>
+              <span class="pd-cell-value">{{ photoText(data) }}</span>
             </div>
             <div class="pd-cell">
               <span class="pd-cell-label">配送方式</span>
@@ -120,6 +120,15 @@
             <div class="pd-cell">
               <span class="pd-cell-label">结算模式</span>
               <span class="pd-cell-value">{{ data.rebateText || '—' }}</span>
+            </div>
+            <!-- 短信验证码：与下单验证分开展示，避免「无需验证」与「需要短信」看混 -->
+            <div class="pd-cell">
+              <span class="pd-cell-label">上游短信码</span>
+              <span class="pd-cell-value">{{ Number(data.need_sms_code) === 1 ? '需要' : '不需要' }}</span>
+            </div>
+            <div class="pd-cell">
+              <span class="pd-cell-label">需要选号</span>
+              <span class="pd-cell-value">{{ Number(data.need_select_number) === 1 ? '是' : '否' }}</span>
             </div>
             <!-- 可发地区可能很长，独占一行 -->
             <div class="pd-cell is-wide">
@@ -252,14 +261,19 @@
     ({ 0: '无需验证', 1: '短信验证', 2: '三要素', 3: '短信+三要素' } as Record<number, string>)[Number(v)] ??
     '无需验证';
 
-  /** 办理材料（三照与自定义照片是独立开关，见 AGENTS.md） */
-  const materialText = (p: Record<string, any>) => {
-    const parts: string[] = [];
-    if (Number(p.need_select_number) === 1) parts.push('选号');
-    if (Number(p.need_idcard_photos) === 1) parts.push('三照');
-    if (Number(p.need_photo4) === 1) parts.push('自定义照');
-    if (Number(p.need_sms_code) === 1) parts.push('短信码');
-    return parts.length ? parts.join(' / ') : '无';
+  /**
+   * 照片需求（四种组合，与产品卡片同一套文案）
+   *
+   * 三照（need_idcard_photos）与自定义照片（need_photo4）是独立开关：
+   *   都不开 → 无需照片；只开自定义 → 1 张；只开三照 → 3 张；都开 → 4 张
+   */
+  const photoText = (p: Record<string, any>) => {
+    const idcard = Number(p.need_idcard_photos) === 1;
+    const custom = Number(p.need_photo4) === 1;
+    if (idcard && custom) return '需传四张（三照 + 自定义）';
+    if (idcard) return '需传三张（三照）';
+    if (custom) return '需传一张（自定义）';
+    return '无需照片';
   };
 
   const ageText = (p: Record<string, any>) => {

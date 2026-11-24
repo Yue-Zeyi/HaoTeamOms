@@ -39,6 +39,17 @@
                 右第二行：资费描述（副标题）
                 右第三行：月返/秒返 · 照片需求 · 验证要求
             -->
+            <!-- 上下架开关：卡片右上角，与标题行同高 -->
+            <a-tooltip :content="p.status === 1 ? '已上架，点击下架' : '已下架，点击上架'" mini>
+              <a-switch
+                :model-value="p.status === 1"
+                size="small"
+                class="card-status-switch"
+                :loading="togglingId === p.id"
+                @change="(v: string | number | boolean) => toggleStatus(p, !!v)"
+              />
+            </a-tooltip>
+
             <div class="card-head">
               <div class="card-cover">
                 <img v-if="p.cover_img" :src="p.cover_img" alt="" />
@@ -47,29 +58,41 @@
               </div>
 
               <div class="card-head-main">
+                <!-- 第一行只有标题：窄卡片时标题最容易被打折，独占一行才够显示
+                     运营商/状态标签移到第二行，与资费描述同排 -->
                 <div class="head-line1">
                   <span class="card-title" :title="p.title">{{ p.title }}</span>
-                  <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')">
-                    {{ p.operatorText }}
-                  </a-tag>
-                  <a-tag :color="statusColor(p.status)" size="small">{{ p.statusText }}</a-tag>
-                  <a-tag v-if="p.upstream_status === 2" color="red" size="small">上游下架</a-tag>
                 </div>
 
-                <div class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
+                <div class="head-line2">
+                  <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')" class="line2-tag">
+                    {{ p.operatorText }}
+                  </a-tag>
+                  <a-tag v-if="p.status !== 1" color="gray" size="small" class="line2-tag">{{ p.statusText }}</a-tag>
+                  <a-tag v-if="p.upstream_status === 2" color="red" size="small" class="line2-tag">上游下架</a-tag>
+                  <span class="line2-text" :title="p.subtitle">{{ p.subtitle || '—' }}</span>
+                </div>
 
-                <div class="head-line3">
+                <!--
+                  第三行：只显示「需要处理」的项目
+                  无需选号 / 无需照片 / 无需验证 一律不渲染 —— 没要求的项占位只是噪音
+                -->
+                <div v-if="hasRequirements(p)" class="head-line3">
                   <!-- 结算方式：月返 / 秒返 -->
                   <span v-if="p.rebateText" class="req-item">
-                    <icon-swap class="req-icon" />{{ p.rebateText }}
+                    <span class="req-icon"><icon-swap /></span>{{ p.rebateText }}
                   </span>
-                  <!-- 照片需求 -->
-                  <span class="req-item" :class="{ 'is-none': materialText(p) === '无' }">
-                    <icon-camera class="req-icon" />{{ materialText(p) }}
+                  <!-- 选号：开了才显示 -->
+                  <span v-if="Number(p.need_select_number) === 1" class="req-item">
+                    <span class="req-icon"><icon-apps /></span>可选号
                   </span>
-                  <!-- 验证要求 -->
-                  <span class="req-item" :class="{ 'is-none': Number(p.verify_mode) === 0 }">
-                    <icon-safe class="req-icon" />{{ verifyModeText(p.verify_mode) }}
+                  <!-- 照片：需传一张/三张/四张 -->
+                  <span v-if="photoText(p) !== '无需照片'" class="req-item">
+                    <span class="req-icon"><icon-camera /></span>{{ photoText(p) }}
+                  </span>
+                  <!-- 验证：无需验证不显示 -->
+                  <span v-if="Number(p.verify_mode) !== 0" class="req-item">
+                    <span class="req-icon"><icon-safe /></span>{{ verifyModeText(p.verify_mode) }}
                   </span>
                 </div>
               </div>
@@ -81,21 +104,23 @@
                 第二行：产品卖点标签
             -->
             <div class="card-mid">
+              <!--
+                对接信息：不加字段标题，直接「渠道:卡业联盟-534342」
+                编码可点击复制（运营经常要把编码贴到上游后台查单）
+              -->
               <div class="mid-row">
-                <span class="mid-label">对接渠道</span>
-                <span class="mid-val">{{ p.channelName || '本地' }}</span>
-                <span class="sep" />
-                <span class="mid-label">上游编码</span>
-                <span class="mid-val mid-code">{{ p.channel_product_code || '—' }}</span>
-                <template v-if="p.channel_note">
-                  <span class="sep" />
-                  <span class="mid-label">渠道备注</span>
-                  <span class="mid-val mid-note" :title="p.channel_note">{{ p.channel_note }}</span>
-                </template>
-                <a-link v-if="p.activation_desc || p.first_charge_desc" class="mid-link" @click="openEdit(p)">
-                  <template #icon><icon-file /></template>
-                  产品资料
-                </a-link>
+                <span class="mid-channel" :title="`${p.channelName || '本地'}${p.channel_product_code ? '-' + p.channel_product_code : ''}`">
+                  <span class="mid-dim">渠道:</span>{{ p.channelName || '本地' }}<template
+                    v-if="p.channel_product_code"
+                  >-<span
+                    class="mid-code is-copy"
+                    title="点击复制编码"
+                    @click="copyText(String(p.channel_product_code), '上游编码')"
+                  >{{ p.channel_product_code }}</span></template>
+                </span>
+                <span v-if="p.channel_note" class="mid-note" :title="p.channel_note">
+                  {{ p.channel_note }}
+                </span>
               </div>
 
               <div v-if="(p.selling_points || []).length" class="mid-tags">
@@ -116,51 +141,27 @@
                 左：佣金 / 售价（含销量）
                 右：详情 / 编辑 / 上下架
             -->
+            <!--
+              第三层：金额 + 操作
+                金额去掉「佣金」「售价」标签（¥ 与颜色已能区分），
+                否则横向空间不足，标签会被挤成竖排
+            -->
             <div class="card-foot">
               <div class="foot-money">
-                <span class="money-block">
-                  <span class="money-label">佣金</span>
-                  <span class="money-commission">¥{{ moneyText(p.upstream_commission ?? 0) }}</span>
+                <span class="money-commission" title="推广佣金">¥{{ moneyText(p.upstream_commission ?? 0) }}</span>
+                <span v-if="Number(p.sale_price) > 0" class="money-price" title="商品售价">
+                  ¥{{ moneyText(p.sale_price) }}
                 </span>
-                <span class="money-block">
-                  <span class="money-label">售价</span>
-                  <span v-if="Number(p.sale_price) > 0" class="money-price">¥{{ moneyText(p.sale_price) }}</span>
-                  <span v-else class="money-free">免费下单</span>
-                </span>
+                <span v-else class="money-free" title="商品售价">免费下单</span>
                 <span class="money-sold">销量 {{ p.sold_count ?? 0 }}</span>
               </div>
 
-              <a-space :size="6" class="foot-actions">
-                <a-button size="mini" class="op-btn op-gray" @click="openDetail(p)">
-                  <template #icon><icon-eye /></template>
-                  详情
-                </a-button>
-                <a-button size="mini" class="op-btn" @click="openEdit(p)">
-                  <template #icon><icon-edit /></template>
-                  编辑
-                </a-button>
-                <a-button
-                  v-if="p.status !== 1"
-                  size="mini"
-                  class="op-btn op-primary"
-                  @click="toggle(p, 1)"
-                >
-                  上架
-                </a-button>
-                <a-button v-else size="mini" class="op-btn op-danger-btn" @click="toggle(p, 2)">
-                  下架
-                </a-button>
-                <a-dropdown trigger="click">
-                  <a-button size="mini" class="op-btn op-gray"><icon-more /></a-button>
-                  <template #content>
-                    <a-doption @click="openShare(p)">生成推广海报</a-doption>
-                    <a-doption @click="openEdit(p)">编辑产品</a-doption>
-                    <a-doption divided @click="confirmRemove(p)">
-                      <span class="op-danger">删除产品</span>
-                    </a-doption>
-                  </template>
-                </a-dropdown>
-              </a-space>
+              <div class="foot-actions">
+                <a-button size="mini" class="op-btn op-gray" @click="openDetail(p)">详情</a-button>
+                <a-button size="mini" class="op-btn" @click="openEdit(p)">编辑</a-button>
+                <a-button size="mini" class="op-btn op-green" @click="openShare(p)">推广</a-button>
+                <a-button size="mini" class="op-btn op-danger-btn" @click="confirmRemove(p)">删除</a-button>
+              </div>
             </div>
           </div>
         </div>
@@ -937,13 +938,29 @@
     ({ 0: '无需验证', 1: '短信验证', 2: '三要素', 3: '短信+三要素' } as Record<number, string>)[Number(v)] ?? '无需验证';
 
   /** 卡片「办理材料」摘要 */
-  const materialText = (p: Record<string, any>) => {
-    const parts: string[] = [];
-    if (Number(p.need_select_number) === 1) parts.push('选号');
-    if (Number(p.need_idcard_photos) === 1) parts.push('三照');
-    if (Number(p.need_photo4) === 1) parts.push('自定义照');
-    if (Number(p.need_sms_code) === 1) parts.push('短信码');
-    return parts.length ? parts.join(' / ') : '无';
+  /**
+   * 照片需求（四种组合）
+   *
+   * 三照（need_idcard_photos）与自定义照片（need_photo4）是**两个独立开关**：
+   *   都不开         → 无需照片（卡片上不显示）
+   *   只开自定义     → 用户只传那一张，共 1 张
+   *   只开三照       → 人像/国徽/手持，共 3 张
+   *   两个都开       → 4 张
+   */
+  /** 第三行是否有内容（全为空时整行不渲染，避免卡片多出一块空白） */
+  const hasRequirements = (p: Record<string, any>) =>
+    !!p.rebateText
+    || Number(p.need_select_number) === 1
+    || photoText(p) !== '无需照片'
+    || Number(p.verify_mode) !== 0;
+
+  const photoText = (p: Record<string, any>) => {
+    const idcard = Number(p.need_idcard_photos) === 1;
+    const custom = Number(p.need_photo4) === 1;
+    if (idcard && custom) return '需传四张';
+    if (idcard) return '需传三张';
+    if (custom) return '需传一张';
+    return '无需照片';
   };
 
   const load = async () => {
@@ -1074,6 +1091,29 @@
     await setProductStatus(row.id, status);
     Message.success(status === 1 ? '已上架' : '已下架');
     await load();
+  };
+
+  /**
+   * 卡片左上角开关：直接切换上下架
+   *
+   * 单独一个方法是因为开关要 loading 态（防止连点重复请求），
+   * 且失败时要把开关拨回原位（不能只靠 load 刷新，视觉上会闪烁）。
+   */
+  const togglingId = ref(0);
+  const toggleStatus = async (row: ProductRow, on: boolean) => {
+    const target = on ? 1 : 2;
+    if (row.status === target) return;
+    togglingId.value = row.id;
+    try {
+      await setProductStatus(row.id, target);
+      Message.success(target === 1 ? '已上架' : '已下架');
+      await load();
+    } catch {
+      /* interceptor 已提示，load 会让开关回到真实状态 */
+      await load();
+    } finally {
+      togglingId.value = 0;
+    }
   };
 
   const confirmRemove = (row: ProductRow) => {
@@ -1569,14 +1609,29 @@
   }
 
   // ===== 产品卡片网格 =====
+  /**
+   * 卡片网格
+   *
+   * 330px 起：1600 屏约 4 列、1280 屏约 3 列，避免单卡过宽导致内部大片空白。
+   * minmax(min(330px, 100%), 1fr) 中的 min(...) 是防溢出关键：
+   *   容器比 330px 还窄时（窄屏/侧栏展开），轨道会取 100% 而不是固定 330px，
+   *   否则卡片会横向超出容器、右侧「删除」按钮被裁掉。
+   */
+  /**
+   * 卡片网格
+   *
+   * 列宽 400px 起步（标题不截断 + 第三层一行放得下的下限），
+   * 卡片自身 max-width 520px 封顶 —— 否则只剩 1 列时卡片会被拉满整屏（曾接近 900px）。
+   *
+   * ⚠️ 上限必须写在 .product-card 上，不能写成 minmax(400px, 520px)：
+   *    auto-fill 在轨道上限确定时按**上限**算列数，
+   *    963px 容器会得出 floor(977/534)=1 列，而不是 2 列。
+   */
   .product-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(400px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
+    justify-items: center;
     gap: 14px;
-
-    @media (max-width: 860px) {
-      grid-template-columns: 1fr;
-    }
   }
 
   /**
@@ -1586,8 +1641,11 @@
    *   ③ 底部：佣金 · 售价（左） | 详情 · 编辑 · 上下架（右）
    */
   .product-card {
+    position: relative;
     display: flex;
     flex-direction: column;
+    width: 100%;
+    max-width: 520px;
     background: var(--color-bg-2);
     border: 1px solid var(--color-border-1);
     border-radius: 8px;
@@ -1606,11 +1664,19 @@
     padding: 14px 14px 12px;
   }
 
+  /* 上下架开关：卡片右上角，与标题行垂直居中（标题行高 20px + 头部 padding 14px） */
+  .card-status-switch {
+    position: absolute;
+    top: 16px;
+    right: 14px;
+    z-index: 2;
+  }
+
   .card-cover {
     position: relative;
     flex-shrink: 0;
-    width: 92px;
-    height: 92px;
+    width: 84px;
+    height: 84px;
     overflow: hidden;
     background: var(--color-fill-1);
     border-radius: 6px;
@@ -1653,7 +1719,8 @@
   .head-line1 {
     display: flex;
     align-items: center;
-    gap: 6px;
+    /* 右侧留出上下架开关的位置，避免标题被遮挡 */
+    padding-right: 42px;
     min-width: 0;
   }
 
@@ -1668,9 +1735,22 @@
     text-overflow: ellipsis;
   }
 
-  /* 第二行：资费描述 */
+  /* 第二行：运营商/状态标签 + 资费描述（同一行，描述省略） */
   .head-line2 {
-    margin-top: 4px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 5px;
+    min-width: 0;
+  }
+
+  .line2-tag {
+    flex-shrink: 0;
+  }
+
+  .line2-text {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     color: var(--color-text-3);
     font-size: 12px;
@@ -1696,13 +1776,17 @@
     font-size: 12px;
     line-height: 18px;
 
-    /* 无需处理的项目弱化，避免三项都是重色 */
+    /* 无需处理的项目弱化，避免三项都是重色（text-3 在某些主题下过淡，用 text-2） */
     &.is-none {
       color: var(--color-text-3);
+      opacity: 0.85;
     }
   }
 
+  /* 图标包一层 span：Arco 图标组件不保证转发外部 class，用容器控制颜色字号 */
   .req-icon {
+    display: inline-flex;
+    align-items: center;
     color: var(--color-text-3);
     font-size: 13px;
   }
@@ -1719,46 +1803,55 @@
   .mid-row {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 10px;
     min-width: 0;
     font-size: 12px;
+    line-height: 18px;
   }
 
-  .mid-label {
+  /* 渠道:卡业联盟-534342 —— 不写字段标题，省空间 */
+  .mid-channel {
     flex-shrink: 0;
-    color: var(--color-text-3);
-  }
-
-  .mid-val {
     overflow: hidden;
     color: var(--color-text-2);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
+  .mid-dim {
+    color: var(--color-text-3);
+  }
+
   .mid-code {
     font-family: 'SF Mono', Menlo, Consolas, monospace;
   }
 
-  /* 渠道备注可能较长，占剩余空间并省略 */
+  /* 编码可点击复制，hover 给反馈 */
+  .mid-code.is-copy {
+    padding: 0 2px;
+    border-radius: 3px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+
+    &:hover {
+      color: rgb(var(--arcoblue-6));
+      background: rgba(var(--arcoblue-6), 0.1);
+    }
+  }
+
+  /* 渠道备注：加浅底标签样式，与渠道名区分；过长省略 */
   .mid-note {
     flex: 1;
     min-width: 0;
+    overflow: hidden;
+    padding: 1px 6px;
+    color: var(--color-text-3);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background: var(--color-fill-1);
+    border-radius: 3px;
   }
 
-  .mid-link {
-    flex-shrink: 0;
-    margin-left: auto;
-    font-size: 12px;
-  }
-
-  .sep {
-    flex-shrink: 0;
-    width: 1px;
-    height: 10px;
-    margin: 0 2px;
-    background: var(--color-border-2);
-  }
 
   .mid-tags {
     display: flex;
@@ -1776,37 +1869,40 @@
   }
 
   /* ---------- 第三层：金额 + 操作 ---------- */
+  /**
+   * 第三层：金额（左）+ 操作（右）
+   *
+   * 金额不写「佣金/售价」标签 —— ¥符号与颜色已能区分（红=佣金、橙=售价、
+   * 绿=免费），加标签会把横向空间挤爆，导致「佣/金」竖排。
+   * 全部 nowrap，宁可让卡片稍宽也不让文字换行。
+   */
   .card-foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 10px 14px;
+    gap: 8px;
+    /* 同一行卡片被拉伸等高时，底栏吸底对齐，空白落在中部而不是底栏下方 */
+    margin-top: auto;
+    padding: 9px 14px;
     border-top: 1px solid var(--color-border-1);
   }
 
+  /* 卡片变窄时金额与按钮可换行，避免右侧按钮被裁 */
   .foot-money {
     display: flex;
+    flex: 1 1 auto;
     align-items: baseline;
-    gap: 16px;
+    gap: 10px;
     min-width: 0;
-  }
-
-  .money-block {
-    display: inline-flex;
-    align-items: baseline;
-    gap: 5px;
-  }
-
-  .money-label {
-    color: var(--color-text-3);
-    font-size: 12px;
+    white-space: nowrap;
   }
 
   .money-commission {
     color: rgb(var(--red-6));
     font-weight: 600;
     font-size: 15px;
+    line-height: 20px;
     white-space: nowrap;
   }
 
@@ -1830,8 +1926,17 @@
     white-space: nowrap;
   }
 
+  /* 操作按钮：统一 26px 高；放不下时整组右对齐换行 */
   .foot-actions {
-    flex-shrink: 0;
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+
+    .op-btn {
+      flex: 0 0 auto;
+    }
   }
 
   .card-pager {
