@@ -171,17 +171,6 @@
       <div class="rich-text detail-rich" v-html="p.detail_content" />
     </section>
 
-    <div v-if="p.detail_images?.length" class="block img-block">
-      <van-image
-        v-for="(img, i) in p.detail_images"
-        :key="i"
-        :src="img"
-        width="100%"
-        fit="contain"
-        class="detail-img"
-      />
-    </div>
-
     <!-- ============ 页脚声明 ============ -->
     <footer class="foot-note">
       <p>下单即代表已阅读并同意《办理须知》，请使用本人真实信息实名办理</p>

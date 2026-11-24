@@ -184,7 +184,7 @@ class Product extends BaseController
                 $row['operatorText']   = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'][$row['operator'] ?? ''] ?? '';
                 $row['channelName']    = (int) $row['channel_id'] > 0
                     ? (string) (Db::name('channels')->where('id', $row['channel_id'])->value('name') ?? '') : '';
-                unset($row['detail_images'], $row['upstream_raw']);
+                unset($row['upstream_raw']);
                 return $row;
             });
 
@@ -201,7 +201,7 @@ class Product extends BaseController
         if (!$row) {
             return json_fail(404, '产品不存在');
         }
-        foreach (['selling_points', 'detail_images', 'service_regions', 'upstream_raw'] as $f) {
+        foreach (['selling_points', 'service_regions', 'upstream_raw'] as $f) {
             $row[$f] = $this->decode($row[$f] ?? null);
         }
         return json_ok($row);
@@ -218,7 +218,7 @@ class Product extends BaseController
         $fieldMap = [
             'product_type' => 'str100', 'title' => 'str100', 'subtitle' => 'str200',
             'operator' => 'nstr', 'cover_img' => 'nstr',
-            'detail_images' => 'jsonArr', 'selling_points' => 'jsonStrArr', 'sort' => 'int',
+            'selling_points' => 'jsonStrArr', 'sort' => 'int',
             'monthly_fee' => 'dec', 'data_general' => 'nstr50', 'data_directional' => 'nstr50',
             'voice_minutes' => 'nstr50', 'contract_period' => 'nstr50',
             'age_min' => 'intNull', 'age_max' => 'intNull',
@@ -437,15 +437,6 @@ class Product extends BaseController
             if (!empty($draft['cover_img'])) {
                 $draft['cover_img'] = ImageStore::saveFromUrl($draft['cover_img']);
             }
-            $detailImages = [];
-            foreach ((array) ($draft['detail_images'] ?? []) as $imgUrl) {
-                try {
-                    $detailImages[] = ImageStore::saveFromUrl((string) $imgUrl);
-                } catch (\Throwable) {
-                    $detailImages[] = (string) $imgUrl; // 转存失败用原链
-                }
-            }
-            $draft['detail_images'] = $detailImages;
         } catch (\Throwable $e) {
             // 封面转存失败保留原 URL
         }
@@ -457,7 +448,6 @@ class Product extends BaseController
             'subtitle'            => $draft['subtitle'],
             'operator'            => $draft['operator'],
             'cover_img'           => $draft['cover_img'],
-            'detail_images'       => json_encode($draft['detail_images'], JSON_UNESCAPED_UNICODE),
             'selling_points'      => json_encode([], JSON_UNESCAPED_UNICODE),
             'contract_period'     => $draft['contract_period'],
             'age_min'             => $draft['age_min'],
@@ -490,7 +480,7 @@ class Product extends BaseController
 
     private function listFields(): string
     {
-        return 'id, product_type, title, subtitle, selling_points, operator, cover_img, detail_images,
+        return 'id, product_type, title, subtitle, selling_points, operator, cover_img,
             sort, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, upstream_status, location_desc,

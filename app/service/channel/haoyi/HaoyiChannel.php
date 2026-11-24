@@ -181,7 +181,6 @@ class HaoyiChannel extends AbstractChannel
             'subtitle'             => mb_substr((string) ($raw['point'] ?? ''), 0, 200),
             'operator'             => self::OPERATOR_MAP[$operator] ?? null,
             'cover_img'            => (string) ($raw['title_picture'] ?? ''),
-            'detail_images'        => [],
             'monthly_fee'          => isset($micro['original_monthly']) ? (string) $micro['original_monthly'] : null,
             'data_general'         => $micro['current'] ?? null,
             'data_directional'     => $micro['directional'] ?? null,

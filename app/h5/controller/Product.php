@@ -161,7 +161,6 @@ class Product extends BaseController
             'selling_points'   => is_string($row['selling_points']) ? (json_decode($row['selling_points'], true) ?: []) : [],
             'operator'         => $row['operator'],
             'cover_img'        => $row['cover_img'],
-            'detail_images'    => is_string($row['detail_images']) ? (json_decode($row['detail_images'], true) ?: []) : [],
             'monthly_fee'      => $row['monthly_fee'],
             'data_general'     => $row['data_general'],
             'data_directional' => $row['data_directional'],

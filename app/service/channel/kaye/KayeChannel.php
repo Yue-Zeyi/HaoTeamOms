@@ -90,7 +90,6 @@ class KayeChannel extends AbstractChannel
             'channel_product_code' => (string) ($raw['codeNumber'] ?? ''),
             'is_sku'              => !empty($raw['isSku']),
             'cover_img'           => (string) ($raw['img'] ?? '') ?: null,   // URL，导入时转存
-            'detail_images'       => array_values(array_filter([(string) ($raw['descImg'] ?? '')])),
             'upstream_raw'        => $raw,
         ];
     }

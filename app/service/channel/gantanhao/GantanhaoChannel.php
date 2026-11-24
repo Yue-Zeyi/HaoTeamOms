@@ -83,7 +83,6 @@ class GantanhaoChannel extends AbstractChannel
             'subtitle'             => '',
             'operator'             => null,
             'cover_img'            => '',
-            'detail_images'        => [],
             'monthly_fee'          => null,
             'data_general'         => null,
             'data_directional'     => null,

@@ -101,7 +101,6 @@ CREATE TABLE `products` (
   `selling_points`       JSON            NULL                   COMMENT '卖点数组',
   `operator`             VARCHAR(10)     NULL                   COMMENT 'mobile/unicom/telecom/broadcast',
   `cover_img`            VARCHAR(255)    NULL                   COMMENT '封面图',
-  `detail_images`        JSON            NULL                   COMMENT '详情图数组',
   `sort`                 INT             NOT NULL DEFAULT 0     COMMENT '排序权重',
   `sold_count`           INT             NOT NULL DEFAULT 0     COMMENT '销量冗余',
   `monthly_fee`          DECIMAL(6,2)    NULL                   COMMENT '每月月租',

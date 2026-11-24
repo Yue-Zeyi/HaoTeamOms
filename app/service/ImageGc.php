@@ -19,7 +19,7 @@ use think\facade\Log;
  * 所以删除前一律走 `referenced()` 做全库引用检查。
  *
  * 覆盖的图片字段：
- *   产品：cover_img / detail_images[]
+ *   产品：cover_img
  *   订单：photos{key}.file
  *   用户：shop_config{site_logo, site_service_qr}
  *   设置：site_logo / site_service_qr / poster_config{shop_bg, product_bg}
@@ -117,10 +117,7 @@ class ImageGc
     public static function referenced(string $url): bool
     {
         // 1) 产品封面 / 详情图
-        if (Db::name('products')
-            ->where('cover_img', $url)
-            ->whereOr('detail_images', 'like', '%' . self::likeEscape($url) . '%')
-            ->count() > 0) {
+        if (Db::name('products')->where('cover_img', $url)->count() > 0) {
             return true;
         }
 
@@ -180,13 +177,6 @@ class ImageGc
             $stale[] = $oldCover;
         }
 
-        // 详情图：旧的有、新的没有 → 候选
-        $oldDetail = self::toArray($old['detail_images'] ?? null);
-        $newDetail = self::toArray($new['detail_images'] ?? null);
-        foreach (array_diff($oldDetail, $newDetail) as $u) {
-            $stale[] = $u;
-        }
-
         return self::deleteMany($stale, '产品图片变更');
     }
 
@@ -201,9 +191,6 @@ class ImageGc
         $urls = [];
         $cover = (string) ($product['cover_img'] ?? '');
         if ($cover !== '') $urls[] = $cover;
-        foreach (self::toArray($product['detail_images'] ?? null) as $u) {
-            $urls[] = $u;
-        }
         return self::deleteMany($urls, '删除产品 #' . ($product['id'] ?? ''));
     }
 

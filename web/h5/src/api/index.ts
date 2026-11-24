@@ -101,7 +101,6 @@ export interface ProductCard {
 }
 
 export interface ProductDetail extends ProductCard {
-  detail_images: string[];
   activation_desc: string | null;
   first_charge_desc: string | null;
   delivery_desc: string | null;

@@ -192,10 +192,6 @@ class Haoka172Channel extends AbstractChannel
         $back     = (string) ($raw['BackMoneyType'] ?? '');
         $price    = $raw['Price'] ?? null;
 
-        // 详情图是逗号分隔的字符串
-        $little = (string) ($raw['littlepicture'] ?? '');
-        $images = $little === '' ? [] : array_values(array_filter(array_map('trim', explode(',', $little))));
-
         return [
             'channel_product_code' => (string) ($raw['productID'] ?? ''),
             'product_type'         => 'sim',
@@ -205,7 +201,6 @@ class Haoka172Channel extends AbstractChannel
             'location_desc'        => (string) ($raw['area'] ?? ''),
             'operator'             => self::OPERATOR_MAP[$operator] ?? null,
             'cover_img'            => (string) ($raw['mainPic'] ?? ''),
-            'detail_images'        => $images,
             'monthly_fee'          => null,
             'data_general'         => null,
             'data_directional'     => null,

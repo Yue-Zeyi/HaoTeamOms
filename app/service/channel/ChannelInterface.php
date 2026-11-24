@@ -26,7 +26,7 @@ interface ChannelInterface
      * 出参键：product_type/title/subtitle/operator/contract_period/age_min/age_max/rebate_type/
      *         upstream_commission/settlement_note/location_desc/delivery_method/
      *         need_select_number/need_sms_code/need_idcard_photos/need_photo4/photo4_title/photo4_prompt/
-     *         channel_product_code/is_sku/cover_img/detail_images/upstream_raw
+     *         channel_product_code/is_sku/cover_img/upstream_raw
      */
     public function normalizeProduct(array $raw): array;
 

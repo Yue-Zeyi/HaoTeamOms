@@ -975,9 +975,9 @@
   const photoText = (p: Record<string, any>) => {
     const idcard = Number(p.need_idcard_photos) === 1;
     const custom = Number(p.need_photo4) === 1;
-    if (idcard && custom) return '需传四张';
-    if (idcard) return '需传三张';
-    if (custom) return '需传一张';
+    if (idcard && custom) return '四张照片';
+    if (idcard) return '三张照片';
+    if (custom) return '一张照片';
     return '无需照片';
   };
 
@@ -1051,7 +1051,7 @@
 
   const blankForm = () => ({
     product_type: 'sim', title: '', subtitle: '', operator: null, cover_img: '',
-    selling_points: [] as string[], detail_images: [] as string[], sort: 0,
+    selling_points: [] as string[], sort: 0,
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
     contract_period: '', age_min: null, age_max: null,
     rebate_type: null, settlement_note: '', channel_note: '',
@@ -1094,7 +1094,6 @@
         ...blankForm(),
         ...d,
         selling_points: Array.isArray(d.selling_points) ? d.selling_points : [],
-        detail_images: Array.isArray(d.detail_images) ? d.detail_images : [],
         service_regions: d.service_regions && typeof d.service_regions === 'object' ? d.service_regions : null,
         upstream_commission: d.upstream_commission,
         // 首充说明已改为纯文本输入；历史数据可能存的是富文本，这里剥掉标签

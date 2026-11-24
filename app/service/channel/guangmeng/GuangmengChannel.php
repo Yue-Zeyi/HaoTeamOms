@@ -240,9 +240,6 @@ class GuangmengChannel extends AbstractChannel
         $uploadPhoto  = (int) ($raw['uploadPhoto'] ?? 0);
         $settleMode   = (string) ($raw['settleMode'] ?? '');
 
-        $details = $raw['details'] ?? [];
-        $details = is_array($details) ? array_values(array_filter($details)) : [];
-
         return [
             'channel_product_code' => (string) ($raw['code'] ?? ''),
             'product_type'         => 'sim',
@@ -250,7 +247,6 @@ class GuangmengChannel extends AbstractChannel
             'subtitle'             => mb_substr((string) ($raw['des'] ?? ''), 0, 200),
             'operator'             => self::OPERATOR_MAP[$operatorType] ?? null,
             'cover_img'            => (string) ($raw['tips'] ?? ''),
-            'detail_images'        => $details,
             'monthly_fee'          => isset($raw['favourMonthFee']) && $raw['favourMonthFee'] ? (string) $raw['favourMonthFee']
                 : (isset($raw['monthFee']) ? (string) $raw['monthFee'] : null),
             'data_general'         => isset($raw['commonFlow']) ? $raw['commonFlow'] . 'G' : null,

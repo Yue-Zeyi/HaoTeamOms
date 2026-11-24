@@ -146,7 +146,6 @@ class JituanChannel extends AbstractChannel
             'subtitle'             => mb_substr(trim(strip_tags((string) ($raw['shop_des'] ?? ''))), 0, 200),
             'operator'             => self::OPERATOR_MAP[$operator] ?? null,
             'cover_img'            => (string) ($raw['shop_img'] ?? ''),
-            'detail_images'        => [],
             'detail_content'       => $ruleHtml,
             'monthly_fee'          => self::extractFee((string) ($raw['shop_des'] ?? '')),
             'data_general'         => self::extractData((string) ($raw['shop_des'] ?? ''), '通用'),
