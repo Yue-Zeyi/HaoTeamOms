@@ -195,7 +195,7 @@
     </a-card>
 
     <!-- 产品详情弹窗（只读；产品页与订单页共用同一组件） -->
-    <ProductDetail v-model:visible="detailVisible" :product="detailData" />
+    <ProductDetail v-model:visible="detailVisible" :product="detailData" :loading="detailLoading" />
 
     <!-- 编辑/新建产品抽屉（Tab 分组） -->
     <a-drawer
@@ -1166,14 +1166,35 @@
     });
   };
   /**
-   * 打开产品详情（列表行数据已够用，无需再请求）
+   * 打开产品详情
    *
-   * 额外补一个 regionText：可发地区是 6 位码，详情弹窗要展示名称，
-   * 转换逻辑与卡片列表共用 utils/region，保证两处文案一致。
+   * 必须拉一次详情接口：列表接口只挑常用列（不含 upstream_raw、详情图、
+   * 说明文案等），而详情弹窗要展示 products 表全部字段。
    */
-  const openDetail = (row: ProductRow) => {
-    detailData.value = { ...row, regionText: regionText(row) };
+  const detailLoading = ref(false);
+  const openDetail = async (row: ProductRow) => {
     detailVisible.value = true;
+    detailLoading.value = true;
+    // 先用列表行占位，避免弹窗空白
+    detailData.value = { ...row, regionText: regionText(row) };
+    try {
+      const res = await getProductDetail(row.id);
+      const d = res.data;
+      detailData.value = {
+        ...d,
+        // 派生字段列表接口有、详情接口没有，补回来
+        typeText: d.product_type === 'broadband' ? '宽带' : '号卡',
+        statusText: { 0: '草稿', 1: '上架', 2: '下架' }[Number(d.status)] ?? '',
+        rebateText: { 1: '月返', 2: '秒返' }[Number(d.rebate_type)] ?? '',
+        sourceText: Number(d.source_type) === 2 ? '上游导入' : '本地创建',
+        channelName: row.channelName ?? '',
+        regionText: regionText(d),
+      };
+    } catch {
+      /* 接口失败就保留列表行数据，弹窗仍可看基础信息 */
+    } finally {
+      detailLoading.value = false;
+    }
   };
 
   /** 年龄段文本（宽带产品也有年龄限制） */
