@@ -790,7 +790,7 @@
 
   const queryForm = reactive<Record<string, any>>({
     // 定位类
-    title: '',
+    keyword: '',
     productCode: '',
     status: 1,
     channelId: undefined,
@@ -830,7 +830,10 @@
 
   const queryItems = computed(() => [
     // ---- 定位类（primary：常驻按钮行）----
-    { field: 'title', label: '产品标题', type: 'input' as const, placeholder: '产品标题', primary: true },
+    {
+      field: 'keyword', label: '关键词', type: 'input' as const,
+      placeholder: '标题 / 描述 / 标签', primary: true,
+    },
     { field: 'productCode', label: '上游编码', type: 'input' as const, placeholder: '上游产品编码' },
     {
       field: 'status', label: '上架状态', type: 'select' as const, primary: true,
@@ -847,7 +850,7 @@
       options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }],
     },
     {
-      field: 'operator', label: '运营商', type: 'select' as const,
+      field: 'operator', label: '运营商', type: 'select' as const, primary: true,
       options: [
         { label: '移动', value: 'mobile' }, { label: '联通', value: 'unicom' },
         { label: '电信', value: 'telecom' }, { label: '广电', value: 'broadcast' },
@@ -989,7 +992,7 @@
       const res = await getProductList({
         page: pagination.current,
         pageSize: pagination.pageSize,
-        title: queryForm.title || undefined,
+        keyword: queryForm.keyword || undefined,
         productCode: queryForm.productCode || undefined,
         status: queryForm.status,
         product_type: queryForm.productType,
@@ -1033,7 +1036,7 @@
   };
   const resetQuery = () => {
     Object.assign(queryForm, {
-      title: '', productCode: '', status: 1, channelId: undefined,
+      keyword: '', productCode: '', status: 1, channelId: undefined,
       productType: undefined, operator: undefined, rebateType: undefined,
       verifyMode: undefined, needPhoto: undefined, needPhoto4: undefined,
       needSelect: undefined, location: '', province: undefined, age: undefined,

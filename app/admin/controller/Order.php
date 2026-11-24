@@ -311,7 +311,10 @@ class Order extends BaseController
             $masked = mask_idcard($plain);
             if ($reveal) {
                 $row['receiver_idcard_plain'] = $plain;
-                OrderService::addEvent($id, 'manual', '后台查看身份证明文', null, (string) $request->adminName);
+                // detail 里带上订单号：追查泄露时一眼能定位是哪一单（只记单号，不记明文）
+                OrderService::addEvent($id, 'manual', '后台查看身份证明文', [
+                    'order_no' => (string) $row['order_no'],
+                ], (string) $request->adminName);
             }
         }
         $row['receiver_idcard_masked'] = $masked;

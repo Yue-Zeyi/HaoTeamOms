@@ -33,12 +33,20 @@ class Product extends BaseController
         if ($productCode !== '') {
             $query->whereLike('channel_product_code', "%{$productCode}%");
         }
-        // 兼容旧 keyword
+        /**
+         * 关键词：标题 / 描述（subtitle）/ 卖点标签 模糊匹配
+         *
+         * 上游编码有独立的精确/模糊筛选框（productCode），不并进关键词，
+         * 否则搜「567」会同时命中编码与标题，结果不可控。
+         * selling_points 是 JSON 数组，LIKE 匹配足够（数据量小、非主查询）。
+         */
         $keyword = trim((string) $request->get('keyword', ''));
         if ($keyword !== '') {
             $query->where(function ($q) use ($keyword) {
-                $q->whereLike('title', "%{$keyword}%")
-                  ->whereOr('channel_product_code', $keyword);
+                $like = "%{$keyword}%";
+                $q->whereLike('title', $like)
+                  ->whereOr('subtitle', 'like', $like)
+                  ->whereOr('selling_points', 'like', $like);
             });
         }
         foreach (['status' => 0, 'product_type' => 1, 'operator' => 1, 'channel_id' => 0] as $field => $isString) {
