@@ -138,9 +138,10 @@
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">下单验证方式</span><span class="pd-cell-value">{{ verifyModeText(data.verify_mode) }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">需要选号</span><span class="pd-cell-value">{{ Number(data.need_select_number) === 1 ? '是' : '否' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">三照</span><span class="pd-cell-value">{{ Number(data.need_idcard_photos) === 1 ? '需要' : '不需要' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">自定义照片</span><span class="pd-cell-value">{{ Number(data.need_photo4) === 1 ? '需要' : '不需要' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">照片需求</span><span class="pd-cell-value">{{ photoText(data) }}</span></div>
+              <div class="pd-cell">
+                <span class="pd-cell-label">照片要求</span>
+                <span class="pd-cell-value">{{ photoText(data) }}</span>
+              </div>
               <div class="pd-cell"><span class="pd-cell-label">选号接口编码</span><span class="pd-cell-value pd-mono">{{ data.select_number_code || '（沿用上游编码）' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片标题</span><span class="pd-cell-value">{{ data.photo4_title || '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">自定义照片提示</span><span class="pd-cell-value">{{ data.photo4_prompt || '—' }}</span></div>
@@ -303,13 +304,19 @@
     return Number(v) === 1 ? '在售' : '已下架';
   };
 
-  /** 照片需求：统一按「张数」表述，比「三照/四照」直观 */
+  /**
+   * 照片要求（三照 + 自定义照片合并表述）
+   *
+   * 三照（need_idcard_photos）与自定义照片（need_photo4）是两个独立开关，
+   * 但运营只关心「这个产品一共要几张照片」，所以合并成一个字段：
+   *   都开 → 四张（三照 + 自定义） / 只开三照 → 三张 / 只开自定义 → 一张 / 都不开 → 无需
+   */
   const photoText = (p: Record<string, any>) => {
     const idcard = Number(p.need_idcard_photos) === 1;
     const custom = Number(p.need_photo4) === 1;
-    if (idcard && custom) return '四张照片';
-    if (idcard) return '三张照片';
-    if (custom) return '一张照片';
+    if (idcard && custom) return '四张（三照 + 自定义）';
+    if (idcard) return '三张（三照）';
+    if (custom) return '一张（自定义）';
     return '无需照片';
   };
 
