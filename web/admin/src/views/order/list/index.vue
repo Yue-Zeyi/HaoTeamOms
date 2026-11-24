@@ -143,9 +143,20 @@
                 </div>
                 <div class="cell-row">
                   <span class="cell-label">证件号码</span>
-                  <span class="cell-mono copyable" @click="copyText(record.receiverIdcard, '身份证')">
-                    {{ record.receiverIdcard }}
-                    <span v-if="record.idcardAge" class="cell-sub">(年龄:{{ record.idcardAge }})</span>
+                  <!-- 默认打码；点「查看」调 detail?reveal=1 拿明文，会写审计日志 -->
+                  <span
+                    class="cell-mono"
+                    :class="{ copyable: record.idcardRevealed }"
+                    @click="record.idcardRevealed && copyText(record.receiverIdcard, '身份证')"
+                  >
+                    {{ record.receiverIdcard || '—' }}
+                    <a-link
+                      v-if="record.receiverIdcard && !record.idcardRevealed"
+                      class="idcard-reveal"
+                      :loading="revealingId === record.id"
+                      @click.stop="revealRowIdcard(record)"
+                    >查看</a-link>
+                    <span v-if="record.idcardAge" class="cell-sub">({{ record.idcardAge }}岁)</span>
                   </span>
                 </div>
                 <div class="cell-row">
@@ -1488,6 +1499,27 @@
     if (detailVisible.value) refreshDetail();
   };
 
+  /**
+   * 列表行内查看身份证明文
+   *
+   * 走 detail?reveal=1（后端会写一条「后台查看身份证明文」事件），
+   * 拿到明文后直接把该行单元格替换掉，之后点单元格即复制。
+   */
+  const revealingId = ref(0);
+  const revealRowIdcard = async (record: any) => {
+    revealingId.value = record.id;
+    try {
+      const res = await getOrderDetail(record.id, true);
+      const plain = res.data.order.receiver_idcard_plain;
+      if (plain) {
+        record.receiverIdcard = plain;
+        record.idcardRevealed = true;
+      }
+    } finally {
+      revealingId.value = 0;
+    }
+  };
+
   const revealIdcard = async () => {
     const res = await getOrderDetail(currentId.value, true);
     if (detail.value) detail.value.receiver_idcard_plain = res.data.order.receiver_idcard_plain;
@@ -2217,7 +2249,13 @@
       line-height: 20px;
     }
 
-    .cell-sub {
+    /* 身份证「查看」链接：跟在打码值后面，不抢视觉 */
+  .idcard-reveal {
+    margin-left: 4px;
+    font-size: 12px;
+  }
+
+  .cell-sub {
       margin-top: 2px;
       color: var(--color-text-3);
       font-size: 12px;

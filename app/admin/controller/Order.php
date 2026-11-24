@@ -199,7 +199,9 @@ class Order extends BaseController
         $total = (clone $query)->count();
         $list  = $query->order('id', 'desc')->page($page, $pageSize)
             ->field('id, order_no, product_id, channel_id, channel_order_no, product_snapshot,
-                receiver_name, receiver_phone, receiver_province, receiver_city, receiver_district, receiver_address,
+                receiver_name, receiver_phone,
+                receiver_idcard_cipher, receiver_idcard_hash,
+                receiver_province, receiver_city, receiver_district, receiver_address,
                 receiver_province_code, receiver_city_code, receiver_district_code,
                 select_number, status, push_status, push_count, reject_reason, upstream_status_text,
                 ship_status, active_status, charge_status,
@@ -259,6 +261,8 @@ class Order extends BaseController
                 $row['promoUserCode'] = (string) ($row['promo_user_code'] ?? '');
                 // 渠道维度（?c=）另行展示，前端分别着色
                 $row['receiverIdcard']  = $this->maskIdcard($row);
+                // 密文与哈希不出接口（前端用不到，避免无谓扩散）
+                unset($row['receiver_idcard_cipher'], $row['receiver_idcard_hash']);
                 // 支付信息（免费单：已支付 + 0 + 免费）
                 $row['payText']     = \app\service\pay\PayService::STATUS_LABELS[(int) ($row['pay_status'] ?? 0)] ?? '';
                 $row['payMethodText'] = \app\service\pay\PayService::methodLabel((string) ($row['pay_method'] ?? ''));
@@ -1061,13 +1065,20 @@ class Order extends BaseController
     }
 
     /** 身份证明文（后台列表展示，按业务要求不打码） */
+    /**
+     * 列表用的身份证展示值：**打码**
+     *
+     * 方法名一直叫 maskIdcard，早期实现却直接返回明文（名不副实）。
+     * 列表按行渲染、外发截图风险高，这里统一打码；需要明文时
+     * 前端调 detail?reveal=1，会写一条「后台查看身份证明文」审计事件。
+     */
     private function maskIdcard(array $row): string
     {
         if (empty($row['receiver_idcard_hash'])) {
             return '-';
         }
         try {
-            return Crypto::decryptIdcard((string) ($row['receiver_idcard_cipher'] ?? ''));
+            return mask_idcard(Crypto::decryptIdcard((string) ($row['receiver_idcard_cipher'] ?? '')));
         } catch (\Throwable) {
             return '***';
         }
