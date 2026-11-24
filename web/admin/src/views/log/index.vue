@@ -93,13 +93,7 @@
 
         <!-- ============ ApiZes 日志 ============ -->
         <a-tab-pane key="apizes" title="ApiZes 日志">
-          <a-row :gutter="16" class="mini-stats">
-            <a-col :span="6"><div class="mini-stat"><span class="mini-label">总调用</span><span class="mini-value">{{ azStats.total ?? 0 }}</span></div></a-col>
-            <a-col :span="6"><div class="mini-stat"><span class="mini-label">成功 / 失败</span><span class="mini-value"><span class="ok">{{ azStats.ok ?? 0 }}</span> / <span class="fail">{{ azStats.fail ?? 0 }}</span></span></div></a-col>
-            <a-col :span="6"><div class="mini-stat"><span class="mini-label">累计积分</span><span class="mini-value">{{ azStats.points ?? 0 }}</span></div></a-col>
-            <a-col :span="6"><div class="mini-stat"><span class="mini-label">平均耗时</span><span class="mini-value">{{ azStats.avg_ms ?? 0 }} ms</span></div></a-col>
-          </a-row>
-
+          <!-- 统计卡片（总调用/成功失败/累计积分/平均耗时）已按需求移除 -->
           <QueryFilter
             :model="azQuery"
             :items="azQueryItems"
@@ -520,7 +514,6 @@
 
   // ===== ApiZes 日志 =====
   const azList = ref<Array<Record<string, any>>>([]);
-  const azStats = ref<Record<string, any>>({});
   const azLoading = ref(false);
   const azApiOptions = ref<Record<string, string>>({});
   const azSceneOptions = ref<Record<string, string>>({});
@@ -572,7 +565,6 @@
       const d = res.data;
       azList.value = d.list ?? [];
       azPagination.total = d.total ?? 0;
-      azStats.value = d.stats ?? {};
       azApiOptions.value = d.apiOptions ?? {};
       azSceneOptions.value = d.sceneOptions ?? {};
     } finally {
@@ -803,37 +795,6 @@
     word-break: break-all;
   }
 
-  .mini-stats {
-    margin-bottom: 16px;
-  }
-
-  .mini-stat {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    padding: 12px 16px;
-    background: var(--color-fill-1);
-    border-radius: 8px;
-  }
-
-  .mini-label {
-    color: var(--color-text-3);
-    font-size: 12px;
-  }
-
-  .mini-value {
-    color: var(--color-text-1);
-    font-weight: 600;
-    font-size: 18px;
-  }
-
-  .ok {
-    color: rgb(var(--green-6));
-  }
-
-  .fail {
-    color: rgb(var(--red-6));
-  }
 
   .mono-sm {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
