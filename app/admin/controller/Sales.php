@@ -176,7 +176,11 @@ class Sales extends BaseController
         if ($deny = Rbac::guard($request, 'sales.view')) {
             return $deny;
         }
-        $row = Db::name('sales_channels')->where('id', (int) $request->get('id', 0))->find();
+        $id = (int) $request->get('id', 0);
+        if (!DataScope::canAccessSales($id, $request)) {
+            return json_fail(403, '无权查看该销售渠道');
+        }
+        $row = Db::name('sales_channels')->where('id', $id)->find();
         if (!$row) {
             return json_fail(404, '销售渠道不存在');
         }

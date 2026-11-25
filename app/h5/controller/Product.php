@@ -177,7 +177,6 @@ class Product extends BaseController
             'forbidden_text'   => $row['settlement_note'], // 备注/限制说明透出
             // 办理材料开关（C 端表单动态渲染）
             'need_select_number'   => (int) $row['need_select_number'],
-            'need_sms_code'        => (int) $row['need_sms_code'],
             'need_idcard_photos'   => (int) $row['need_idcard_photos'],
             'need_photo4'          => (int) $row['need_photo4'],
             'photo4_title'         => $row['photo4_title'],

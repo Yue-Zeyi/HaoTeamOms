@@ -118,6 +118,12 @@ class Share extends BaseController
         }
 
         $adminId = (int) $request->get('adminId', 0) ?: (int) $request->adminId;
+        // 非超管且无 admin.view 时，只能为自己的产品生成推广海报
+        if ($adminId !== (int) $request->adminId) {
+            if ($deny = Rbac::guard($request, 'admin.view')) {
+                return $deny;
+            }
+        }
         $shopCode = (string) (Db::name('admins')->where('id', $adminId)->value('shop_code') ?? '');
         $siteUrl = rtrim((string) SettingService::get('site_url', ''), '/') ?: $request->domain();
 

@@ -44,6 +44,9 @@
           </div>
         </div>
         <div class="toolbar-right">
+          <a-tooltip content="接入说明">
+            <div class="action-icon" @click="helpVisible = true"><icon-info-circle :size="18" /></div>
+          </a-tooltip>
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -75,6 +78,9 @@
           <a-table-column title="上游" :width="100" align="center">
             <template #cell="{ record }">
               <a-tag :color="adapterColor(record.code)">{{ record.adapter_name }}</a-tag>
+              <a-tooltip v-if="capList(record).length" :content="capList(record).join(' / ')">
+                <div class="cell-sub cap-count">{{ capList(record).length }} 项能力</div>
+              </a-tooltip>
             </template>
           </a-table-column>
 
@@ -89,14 +95,25 @@
           </a-table-column>
 
           <!-- 4. 回调地址 -->
-          <a-table-column title="回调地址" :width="280">
+          <a-table-column title="回调地址" :width="300">
             <template #cell="{ record }">
-              <div v-if="record.callback_url" class="cb-cell">
-                <span class="mono cb-url" :title="fullCallback(record.callback_url)">
-                  /callback/channel/{{ (record.callback_token || '').slice(0, 8) }}…
-                </span>
-                <a-button size="mini" type="text" @click="copyCallback(record)">复制</a-button>
-              </div>
+              <template v-if="record.callback_url">
+                <div class="cb-cell">
+                  <span class="cb-kind">订单</span>
+                  <span class="mono cb-url" :title="fullCallback(record.callback_url)">
+                    …/{{ (record.callback_token || '').slice(0, 6) }}…/order
+                  </span>
+                  <a-button size="mini" type="text" @click="copyCallback(record)">复制</a-button>
+                </div>
+                <div v-if="record.product_callback_url" class="cb-cell">
+                  <span class="cb-kind is-product">产品</span>
+                  <span class="mono cb-url" :title="fullCallback(record.product_callback_url)">
+                    …/{{ (record.callback_token || '').slice(0, 6) }}…/product
+                  </span>
+                  <a-button size="mini" type="text" @click="copyProductCallback(record)">复制</a-button>
+                </div>
+              </template>
+              <span v-else-if="record.callback_token" class="cell-warn">无订单回调</span>
               <span v-else class="cell-warn">待生成</span>
             </template>
           </a-table-column>
@@ -166,12 +183,88 @@
       <a-empty v-if="!loading && !filteredList.length" description="没有匹配的渠道账户" class="mt16" />
     </a-card>
 
-    <a-alert class="mt16">
-      <template #title>接入顺序</template>
-      1. 选择上游适配器并填账户名；2. 把系统生成的<b>回调地址</b>提交给上游；
-      3. 上游审核通过后按其要求填入<b>对接凭证</b>（不同上游需要的参数不同，表单会按上游自动列出）；
-      4. 用「测试」验证连通性。同一个上游开多个账户时，各自填各自的凭证与回调地址。
-    </a-alert>
+    <a-modal v-model:visible="helpVisible" :width="820" :footer="false">
+      <template #title>对接渠道接入说明</template>
+
+      <div class="help-intro">
+        一个「渠道账户」对应上游的一个账户。同一个上游可以开多个账户，各自使用各自的凭证和回调地址，互不影响。
+      </div>
+
+      <div class="help-section-title">接入步骤</div>
+      <div class="help-steps">
+        <div class="help-step">
+          <span class="help-step-no">1</span>
+          <div>
+            <div class="help-step-title">选择上游适配器并填账户名</div>
+            <div class="help-step-desc">适配器决定对接哪家上游；账户名只用于后台区分，同一适配器下不能重名。</div>
+          </div>
+        </div>
+        <div class="help-step">
+          <span class="help-step-no">2</span>
+          <div>
+            <div class="help-step-title">把系统生成的回调地址提交给上游</div>
+            <div class="help-step-desc">
+              保存账户后系统自动生成回调地址（含商品上下架回调，若该上游支持）。
+              回调地址必须公网可访问，并带上完整的 <span class="mono">http(s)://</span> 域名。
+            </div>
+          </div>
+        </div>
+        <div class="help-step">
+          <span class="help-step-no">3</span>
+          <div>
+            <div class="help-step-title">上游审核通过后填写对接凭证</div>
+            <div class="help-step-desc">
+              不同上游需要的参数不同（如 api_key、appId、secret、userId、推广码等），
+              编辑弹窗会按当前适配器的 schema 自动列出必填项和说明。
+            </div>
+          </div>
+        </div>
+        <div class="help-step">
+          <span class="help-step-no">4</span>
+          <div>
+            <div class="help-step-title">用「测试」验证连通性</div>
+            <div class="help-step-desc">
+              部分上游没有商品列表接口，测试按钮只能提示无法通过商品接口测试，这不代表凭证错误；
+              以真实下单/查单结果为准。
+            </div>
+          </div>
+        </div>
+        <div class="help-step">
+          <span class="help-step-no">5</span>
+          <div>
+            <div class="help-step-title">多账户与 IP 白名单</div>
+            <div class="help-step-desc">
+              同一上游开多个账户时，每个账户都要单独填凭证、单独把回调地址提交给上游。
+              部分上游要求先把服务器 IP 加入白名单（如号易、号氪云），否则接口和凭证菜单都不可用。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="help-section-title">当前支持的适配器</div>
+      <div class="help-adapters">
+        <div v-for="a in adapters" :key="a.code" class="help-adapter">
+          <div class="help-adapter-head">
+            <a-tag color="arcoblue">{{ a.name }}</a-tag>
+            <span class="mono cell-sub">{{ a.code }}</span>
+          </div>
+          <div class="help-adapter-desc">{{ a.description || '—' }}</div>
+          <div class="help-adapter-meta">
+            <span class="help-adapter-label">凭证</span>
+            {{ credentialLabels(a) }}
+          </div>
+          <div class="help-adapter-meta">
+            <span class="help-adapter-label">能力</span>
+            {{ capabilityText(a) }}
+          </div>
+        </div>
+        <a-empty v-if="!adapters.length" description="暂时没有可用适配器" />
+      </div>
+
+      <a-alert type="info" class="mt16">
+        回调地址按账户生成，不要多个账户共用一个地址；否则回调无法区分是哪个账户的订单。
+      </a-alert>
+    </a-modal>
 
     <!-- 新增 / 编辑弹窗 -->
     <a-modal
@@ -235,10 +328,16 @@
           </a-form-item>
         </template>
 
-        <a-form-item v-if="form.id" label="回调地址（已生成，提交给上游）">
+        <a-form-item v-if="form.id" label="订单回调地址（已生成，提交给上游）">
           <div class="cb-cell">
             <a-input :model-value="form.callback_url || '—'" readonly class="mono" />
             <a-button size="small" @click="copyText(form.callback_url ? fullCallback(form.callback_url) : '')">复制</a-button>
+          </div>
+        </a-form-item>
+        <a-form-item v-if="form.id && form.product_callback_url" label="商品上下架回调地址（提交给上游）">
+          <div class="cb-cell">
+            <a-input :model-value="form.product_callback_url" readonly class="mono" />
+            <a-button size="small" @click="copyText(fullCallback(form.product_callback_url))">复制</a-button>
           </div>
         </a-form-item>
         <a-form-item v-else label="回调地址">
@@ -248,9 +347,6 @@
           </div>
         </a-form-item>
 
-        <a-form-item label="上游侧登记的回调地址（选填）" field="back_url" extra="仅作备注记录">
-          <a-input v-model="form.back_url" placeholder="可留空" />
-        </a-form-item>
         <a-form-item label="状态" field="status">
           <a-radio-group v-model="form.status">
             <a-radio :value="1">启用</a-radio>
@@ -280,6 +376,7 @@
   const testingId = ref(0);
   const statusChanging = ref(0);
   const editVisible = ref(false);
+  const helpVisible = ref(false);
   const adapters = ref<ChannelAdapter[]>([]);
   const domain = window.location.origin;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -299,6 +396,27 @@
   );
   const currentSchema = computed<CredentialField[]>(() => currentAdapter.value?.credentials ?? []);
   const adapterDesc = computed(() => currentAdapter.value?.description ?? '');
+
+  /** 接入说明弹窗：凭证/能力摘要 */
+  const capabilityLabels: Record<string, string> = {
+    catalog: '商品拉取',
+    numbers: '选号',
+    submit: '提单',
+    callback_order: '订单回调',
+    callback_product: '商品回调',
+    query: '查单',
+    photos_resend: '补传照片',
+    product_sync: '商品同步',
+  };
+  const credentialLabels = (a: ChannelAdapter) =>
+    (a.credentials ?? [])
+      .map((c) => c.label + (c.required ? '（必填）' : ''))
+      .join('、') || '—';
+  const capabilityText = (a: ChannelAdapter) =>
+    Object.entries(a.capabilities ?? {})
+      .filter(([k, v]) => v === true && capabilityLabels[k])
+      .map(([k]) => capabilityLabels[k])
+      .join(' / ') || '—';
 
   /** 前端筛选（数据量小，无需走接口） */
   const filteredList = computed(() => {
@@ -326,11 +444,27 @@
     { label: '关联订单', value: stats.value.orders ?? 0, icon: IconStorage, bg: 'rgba(var(--cyan-6), .1)', color: 'rgb(var(--cyan-6))' },
   ]);
 
+  // 新增适配器时务必在这里登记颜色，避免落到 gray 与已有渠道撞色
   const ADAPTER_COLORS: Record<string, string> = {
-    kaye: 'arcoblue', guangmeng: 'purple', haoyi: 'green',
-    gantanhao: 'orange', haoka172: 'cyan',
+    kaye: 'arcoblue',
+    guangmeng: 'purple',
+    haoyi: 'green',
+    gantanhao: 'orange',
+    haoka172: 'cyan',
+    jituan: 'magenta',
+    yunhaoka: 'gold',
+    tianhaocheng: 'pinkpurple',
+    haokeyun: 'red',
   };
   const adapterColor = (code: string) => ADAPTER_COLORS[code] ?? 'gray';
+
+  /** 能力徽标（只列核心能力，SKU 等子能力不单独展示） */
+  const CAP_LABELS: Array<[string, string]> = [
+    ['catalog', '商品'], ['numbers', '选号'], ['submit', '下单'],
+    ['callback_order', '回调'], ['query', '查单'], ['photos_resend', '补照'],
+  ];
+  const capList = (record: ChannelRow): string[] =>
+    CAP_LABELS.filter(([key]) => !!record.capabilities?.[key]).map(([, label]) => label);
 
   const fullCallback = (url: string) => `${domain}${url}`;
 
@@ -380,6 +514,9 @@
   const copyCallback = (row: ChannelRow) => {
     if (row.callback_url) copyText(fullCallback(row.callback_url));
   };
+  const copyProductCallback = (row: ChannelRow) => {
+    if (row.product_callback_url) copyText(fullCallback(row.product_callback_url));
+  };
 
   const onAdapterChange = () => {
     const creds: Record<string, any> = {};
@@ -416,7 +553,7 @@
       const creds: Record<string, any> = {};
       (first?.credentials ?? []).forEach((f) => { creds[f.key] = f.default ?? ''; });
       form.value = {
-        status: 1, code: first?.code, name: '', back_url: '',
+        status: 1, code: first?.code, name: '',
         credentials: creds,
       };
     }
@@ -451,7 +588,9 @@
       editVisible.value = false;
       await load();
       if (!form.value.id && res.data?.callback_url) {
-        Message.info({ content: `回调地址已生成：${fullCallback(res.data.callback_url)}`, duration: 6000 });
+        const extra = res.data.product_callback_url
+          ? `；商品回调：${fullCallback(res.data.product_callback_url)}` : '';
+        Message.info({ content: `回调地址已生成：${fullCallback(res.data.callback_url)}${extra}`, duration: 8000 });
       }
       return true;
     } catch {
@@ -723,6 +862,26 @@
     min-width: 0;
   }
 
+  .cap-count {
+    margin-top: 4px;
+    cursor: help;
+  }
+
+  .cb-kind {
+    flex-shrink: 0;
+    padding: 0 5px;
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 16px;
+    background: var(--color-fill-2);
+    border-radius: 3px;
+
+    &.is-product {
+      color: rgb(var(--orange-6));
+      background: rgba(var(--orange-6), 0.1);
+    }
+  }
+
   .cb-url {
     flex: 1;
     min-width: 0;
@@ -776,6 +935,106 @@
     &:hover {
       background: rgba(var(--red-6), 0.16) !important;
     }
+  }
+
+  // 接入说明弹窗
+  .help-intro {
+    padding: 10px 12px;
+    margin-bottom: 16px;
+    color: var(--color-text-2);
+    font-size: 13px;
+    line-height: 1.7;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+  }
+
+  .help-section-title {
+    margin: 18px 0 10px;
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 14px;
+  }
+
+  .help-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .help-step {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+  }
+
+  .help-step-no {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    flex: 0 0 22px;
+    margin-top: 1px;
+    color: #fff;
+    font-weight: 600;
+    font-size: 12px;
+    background: rgb(var(--arcoblue-6));
+    border-radius: 50%;
+  }
+
+  .help-step-title {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 13px;
+  }
+
+  .help-step-desc {
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 1.7;
+  }
+
+  .help-adapters {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 300px;
+    overflow-y: auto;
+    padding-right: 4px;
+  }
+
+  .help-adapter {
+    padding: 10px 12px;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+  }
+
+  .help-adapter-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .help-adapter-desc {
+    margin-top: 4px;
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .help-adapter-meta {
+    margin-top: 4px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .help-adapter-label {
+    display: inline-block;
+    min-width: 32px;
+    margin-right: 6px;
+    color: var(--color-text-2);
   }
 
   .mt16 {

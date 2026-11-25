@@ -15,7 +15,6 @@ CREATE TABLE `admins` (
   `username`      VARCHAR(50)      NOT NULL                COMMENT '登录名',
   `password_hash` VARCHAR(255)     NOT NULL                COMMENT 'password_hash() 产物',
   `name`          VARCHAR(50)      NOT NULL DEFAULT ''     COMMENT '显示名',
-  `role`          VARCHAR(20)      NOT NULL DEFAULT 'super' COMMENT '旧角色字段，已由 is_super + admin_permissions 取代',
   `is_super`      TINYINT          NOT NULL DEFAULT 0      COMMENT '1=超级管理员，绕过权限校验',
   `status`        TINYINT          NOT NULL DEFAULT 1      COMMENT '1启用 0禁用',
   `shop_code`     VARCHAR(16)      NULL                    COMMENT '店铺标识码（专属推广链接 ?u=，一对一人人有）',
@@ -23,7 +22,6 @@ CREATE TABLE `admins` (
   `notify_config` JSON             NULL                    COMMENT '个人通知订阅覆盖 {use_default, personal_webhooks, subscriptions}，空则继承全局默认',
   `notify_email`  VARCHAR(100)     NULL                    COMMENT '接收通知的邮箱（邮件通道的收件人，每人自己的）',
   `token_version` INT UNSIGNED     NOT NULL DEFAULT 0      COMMENT '改密/禁用/改权限时+1，旧 Token 立即失效',
-  `created_by`    INT UNSIGNED     NULL                    COMMENT '创建人 admin_id',
   `last_login_at` DATETIME         NULL,
   `last_login_ip` VARCHAR(45)      NULL,
   `created_at`    DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -57,8 +55,8 @@ CREATE TABLE `sales_channels` (
   `platform`   VARCHAR(20)  NULL                    COMMENT 'xiaohongshu/douyin/kuaishou/wechat/other',
   `owner_id`   INT UNSIGNED NULL                    COMMENT '负责人 admin_id（业绩归属，可空）',
   `remark`     VARCHAR(255) NULL,
-  `status`     TINYINT      NOT NULL DEFAULT 1      COMMENT '1启用 0停用',
   `sort`       INT          NOT NULL DEFAULT 0,
+  `status`     TINYINT      NOT NULL DEFAULT 1      COMMENT '1启用 0停用',
   `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
@@ -76,17 +74,14 @@ CREATE TABLE `poster_templates` (
   `type`       TINYINT      NOT NULL                COMMENT '1=店铺海报 2=产品海报',
   `name`       VARCHAR(50)  NOT NULL                COMMENT '模板名称',
   `bg_image`   VARCHAR(255) NOT NULL                COMMENT '底图 URL',
-  `bg_width`   SMALLINT UNSIGNED NULL               COMMENT '底图原始宽',
-  `bg_height`  SMALLINT UNSIGNED NULL               COMMENT '底图原始高',
   `qr_box`     JSON         NOT NULL                COMMENT '二维码区域 {x,y,w,h} 均为 0-1 比例',
   `img_box`    JSON         NULL                    COMMENT '产品主图区域（仅产品海报）',
   `fill_mode`  VARCHAR(10)  NOT NULL DEFAULT 'contain' COMMENT '主图填充方式 contain=完整显示 cover=填满裁切',
   `is_default` TINYINT      NOT NULL DEFAULT 0      COMMENT '该用户该类型的默认模板',
-  `status`     TINYINT      NOT NULL DEFAULT 1      COMMENT '1启用 0停用',
   `created_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_owner_type` (`owner_id`, `type`, `status`),
+  KEY `idx_owner_type` (`owner_id`, `type`),
   KEY `idx_owner_default` (`owner_id`, `type`, `is_default`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '海报模板（用户自定义底图与区域）';
 
@@ -123,7 +118,6 @@ CREATE TABLE `products` (
   `location_desc`        VARCHAR(100)    NULL                   COMMENT '归属地说明快照',
   `need_select_number`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否选号',
   `select_number_code`   VARCHAR(50)     NULL                   COMMENT '选号接口专用编码（留空则用 channel_product_code，部分上游两者不同）',
-  `need_sms_code`        TINYINT         NOT NULL DEFAULT 0     COMMENT '是否短信验证码',
   `need_idcard_photos`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否三照',
   `need_photo4`          TINYINT         NOT NULL DEFAULT 0     COMMENT '是否第四照',
   `photo4_title`         VARCHAR(100)    NULL                   COMMENT '自定义照片标题',
@@ -136,7 +130,6 @@ CREATE TABLE `products` (
   `detail_content`       MEDIUMTEXT      NULL                   COMMENT '详情图文（富文本 HTML）',
   `delivery_method`      VARCHAR(50)     NULL                   COMMENT '配送方式',
   `status`               TINYINT         NOT NULL DEFAULT 0     COMMENT '0草稿 1上架 2下架',
-  `auto_push`            TINYINT         NOT NULL DEFAULT 0     COMMENT '自动推单，V1留字段',
   `take_down_time`       DATETIME        NULL                   COMMENT '定时下架',
   `created_at`           DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`           DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -171,6 +164,10 @@ CREATE TABLE `orders` (
   `receiver_address`       VARCHAR(255)    NOT NULL DEFAULT ''    COMMENT '详细地址',
   `select_number`          VARCHAR(20)     NULL                   COMMENT '所选号码',
   `photos`                 JSON            NULL                   COMMENT '材料照片 {type:{file,token,size}}',
+  `photo_link_token`       CHAR(32)        NULL                   COMMENT '客户照片上传链接 token（32 位十六进制）',
+  `photo_link_expires_at`  DATETIME        NULL                   COMMENT '客户照片上传链接过期时间',
+  `photo_link_last_at`     DATETIME        NULL                   COMMENT '客户最近一次提交照片时间',
+  `photo_link_count`       INT UNSIGNED    NOT NULL DEFAULT 0     COMMENT '客户通过链接提交照片次数',
   `push_status`            TINYINT         NOT NULL DEFAULT 0     COMMENT '0未推 1已推 2推送失败',
   `push_count`             TINYINT         NOT NULL DEFAULT 0,
   `status`                 TINYINT         NOT NULL DEFAULT 1     COMMENT '1待处理 2已提交 3已完成 4订单失败 5异常',
@@ -207,6 +204,7 @@ CREATE TABLE `orders` (
   `updated_at`             DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_order_no` (`order_no`),
+  UNIQUE KEY `uk_photo_link_token` (`photo_link_token`),
   KEY `idx_status_created` (`status`, `created_at`),
   KEY `idx_receiver_phone` (`receiver_phone`),
   KEY `idx_idcard_hash` (`receiver_idcard_hash`),
@@ -229,8 +227,8 @@ CREATE TABLE `orders` (
 CREATE TABLE `order_pushes` (
   `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `order_id`     BIGINT UNSIGNED NOT NULL,
-  `push_no`      TINYINT         NOT NULL DEFAULT 1     COMMENT '第几次推送',
-  `api_order_id` VARCHAR(50)     NOT NULL               COMMENT '上游单号 {order_id}-{push_no}',
+  `push_no`      TINYINT         NOT NULL DEFAULT 1     COMMENT '第几次推送（本地版本号，非上游单号）',
+  `api_order_id` VARCHAR(50)     NOT NULL               COMMENT '提交给上游的我方系统订单号（重推不变）',
   `payload`      JSON            NULL                   COMMENT '请求快照（身份证打码）',
   `response`     JSON            NULL,
   `status`       TINYINT         NOT NULL DEFAULT 0     COMMENT '0待推 1已提交 2提交失败',
@@ -239,8 +237,8 @@ CREATE TABLE `order_pushes` (
   `created_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  UNIQUE KEY `uk_api_order_id` (`api_order_id`),
-  KEY `idx_order_push` (`order_id`, `push_no`)
+  UNIQUE KEY `uk_order_push` (`order_id`, `push_no`),
+  KEY `idx_api_order_id` (`api_order_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单推送记录';
 
 -- ------------------------------------------------------------------
@@ -284,9 +282,6 @@ CREATE TABLE `channels` (
   `callback_token` VARCHAR(64)  NULL                    COMMENT '回调路径标识，每账户唯一',
   `name`           VARCHAR(50)  NOT NULL                COMMENT '账户名称，如「卡业联盟-主账户」',
   `credentials`    JSON         NULL                    COMMENT '对接凭证（按适配器 schema 存，如 app_id/api_key/base_url）',
-  `api_key`        VARCHAR(128) NULL                    COMMENT '旧字段，保留兼容（新数据存 credentials）',
-  `back_url`       VARCHAR(255) NULL                    COMMENT '提交给上游的回调地址（上游据此签发凭证）',
-  `extra`          JSON         NULL                    COMMENT '渠道特有配置（非凭证类）',
   `status`         TINYINT      NOT NULL DEFAULT 1,
   `created_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -494,11 +489,37 @@ CREATE TABLE `settings` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '系统设置';
 
 -- ------------------------------------------------------------------
+-- 11. visit_daily_stats C 端页面访问日聚合
+-- ------------------------------------------------------------------
+CREATE TABLE `visit_daily_stats` (
+  `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `stat_date`        DATE            NOT NULL                COMMENT '统计日期（Asia/Shanghai）',
+  `dimension_type`   VARCHAR(16)     NOT NULL                COMMENT 'total/product/shop_user/channel',
+  `dimension_id`     BIGINT UNSIGNED NOT NULL DEFAULT 0      COMMENT 'total=0；其余为产品/推广用户/销售渠道 ID',
+  `home_pv`          INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '首页访问次数',
+  `product_pv`       INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '产品详情页访问次数',
+  `order_pv`         INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '下单页访问次数',
+  `pay_pv`           INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '支付页访问次数',
+  `result_pv`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '结果页访问次数',
+  `home_to_product`  INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '首页→产品详情',
+  `product_to_order` INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '产品详情→下单页',
+  `order_to_pay`     INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '下单页→支付页',
+  `order_to_result`  INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '下单页→结果页（免费单直达）',
+  `pay_to_result`    INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '支付页→结果页',
+  `created_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_date_dim` (`stat_date`, `dimension_type`, `dimension_id`),
+  KEY `idx_type_date` (`dimension_type`, `stat_date`),
+  KEY `idx_type_dim_date` (`dimension_type`, `dimension_id`, `stat_date`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'C 端页面访问日聚合统计';
+
+-- ------------------------------------------------------------------
 -- 初始数据
 -- ------------------------------------------------------------------
 -- 默认管理员 admin / admin123（首次登录后立即改密）
-INSERT INTO `admins` (`username`, `password_hash`, `name`, `role`, `is_super`) VALUES
-('admin', '$2y$10$VZ..muluqNvKHEdiKnbnZu5pOeyzcdRjYDwekGssoygdNNlnfesDi', '超级管理员', 'super', 1);
+INSERT INTO `admins` (`username`, `password_hash`, `name`, `is_super`) VALUES
+('admin', '$2y$10$VZ..muluqNvKHEdiKnbnZu5pOeyzcdRjYDwekGssoygdNNlnfesDi', '超级管理员', 1);
 
 -- 默认配置
 INSERT INTO `settings` (`s_key`, `s_value`) VALUES

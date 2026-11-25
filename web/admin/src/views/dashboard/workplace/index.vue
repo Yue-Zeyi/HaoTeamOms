@@ -82,7 +82,13 @@
             </div>
           </template>
           <template #extra>
-            <span class="period-range">{{ periodRange }}</span>
+            <a-space :size="10" align="center">
+              <span class="period-range">{{ periodRange }}</span>
+              <a-button v-if="canVisitStats" size="small" @click="visitVisible = true">
+                <template #icon><icon-bar-chart /></template>
+                访问统计
+              </a-button>
+            </a-space>
           </template>
 
           <div class="metric-grid">
@@ -430,6 +436,9 @@
       </a-spin>
     </a-drawer>
 
+    <!-- ==================== 访问统计 ==================== -->
+    <VisitStatsDrawer v-model:visible="visitVisible" />
+
     <!-- 店铺海报 -->
     <a-modal
       v-model:visible="posterVisible"
@@ -479,6 +488,8 @@
   import { Message, Modal } from '@arco-design/web-vue';
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
+  import VisitStatsDrawer from './components/visit-stats-drawer.vue';
+  import usePermission from '@/hooks/permission';
   import { getShareConfig, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
   import {
     IconArrowRise, IconArrowFall, IconMinus, IconArrowRight,
@@ -493,7 +504,10 @@
   import { moneyShort, numShort } from '@/utils';
 
   const userStore = useUserStore();
+  const perm = usePermission();
   const loading = ref(true);
+  const visitVisible = ref(false);
+  const canVisitStats = computed(() => perm.hasAny(['visit.view', 'visit.view.all']));
   const period = ref<'total' | 'year' | 'month' | 'lastMonth'>('month');
   const trendRange = ref<'daily' | 'monthly'>('daily');
 

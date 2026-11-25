@@ -24,6 +24,12 @@ class ApiZesClient
         'balance'     => 0,
     ];
 
+    /** 单次调用积分估算（唯一事实来源，业务层写成本时也用它） */
+    public static function pointsOf(string $api): float
+    {
+        return (float) (self::POINTS[$api] ?? 0);
+    }
+
     /**
      * @param string $scene    调用场景：verify（C端验证）/ order_query（订单页查询）/ setting_test（后台测试）
      * @param int    $orderId  关联订单 ID（订单页查询时传）

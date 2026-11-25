@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace app\service;
 
+use app\service\apizes\ApiZesClient;
 use RuntimeException;
 use think\facade\Db;
 
@@ -139,7 +140,7 @@ class VerifyService
             // 记录失败，便于后台排查
             Db::name('verify_records')->insert([
                 'type' => self::TYPE_SMS, 'mobile' => $mobile, 'target' => '', 'code' => $code,
-                'result' => 0, 'cost' => 4, 'biz_id' => '', 'ip' => $ip,
+                'result' => 0, 'cost' => ApiZesClient::pointsOf('send_sms'), 'biz_id' => '', 'ip' => $ip,
                 'raw' => json_encode(['error' => $e->getMessage()], JSON_UNESCAPED_UNICODE),
                 'expire_at' => date('Y-m-d H:i:s', time() + $ttl),
                 'created_at' => date('Y-m-d H:i:s'),
@@ -149,7 +150,7 @@ class VerifyService
 
         Db::name('verify_records')->insert([
             'type' => self::TYPE_SMS, 'mobile' => $mobile, 'target' => '', 'code' => $code,
-            'result' => 1, 'cost' => 4, 'biz_id' => $bizId, 'ip' => $ip,
+            'result' => 1, 'cost' => ApiZesClient::pointsOf('send_sms'), 'biz_id' => $bizId, 'ip' => $ip,
             'raw' => json_encode(['ok' => true], JSON_UNESCAPED_UNICODE),
             'expire_at' => date('Y-m-d H:i:s', time() + $ttl),
             'created_at' => date('Y-m-d H:i:s'),
@@ -202,7 +203,7 @@ class VerifyService
         Db::name('verify_records')->insert([
             'type' => self::TYPE_THREE, 'mobile' => $mobile,
             'target' => $realName . '|' . substr_replace($idCard, str_repeat('*', 12), 3, 12),
-            'code' => null, 'result' => $passed ? 1 : 0, 'cost' => 14, 'biz_id' => '',
+            'code' => null, 'result' => $passed ? 1 : 0, 'cost' => ApiZesClient::pointsOf('real_three'), 'biz_id' => '',
             'ip' => $ip,
             'raw' => json_encode($res['raw'], JSON_UNESCAPED_UNICODE),
             'expire_at' => date('Y-m-d H:i:s', time() + 1800),

@@ -13,7 +13,26 @@ use app\service\http\ChannelHttpException;
  */
 class KayeChannel extends AbstractChannel
 {
-    /** 上游服务基础地址（可被 channels.extra.base_url 覆盖） */
+    public static function capabilities(): array
+    {
+        $caps = parent::capabilities();
+        return array_replace($caps, [
+            self::CAP_CATALOG            => true,
+            self::CAP_NUMBERS            => true,
+            self::CAP_SUBMIT             => true,
+            self::CAP_CALLBACK_ORDER     => true,
+            self::CAP_CALLBACK_PRODUCT   => true,
+            self::CAP_QUERY              => true,
+            self::CAP_PHOTOS_RESEND      => true,
+            self::CAP_PHOTOS_INLINE      => true,
+            'query_batch'  => 50,
+            'callback_ack' => 'OK',
+            'photos_mode'  => 'url',
+            'extensions'   => array_replace($caps['extensions'], ['copywriting' => true]),
+        ]);
+    }
+
+    /** 上游服务基础地址（可被渠道凭证 base_url 覆盖） */
     public const BASE_URL = 'https://server.gantanhao.com';
 
     private const API_SELECT_PRODUCT  = '/api/api/selectProduct';
@@ -67,12 +86,43 @@ class KayeChannel extends AbstractChannel
     {
         // ageLimit 形如 "18-70周岁"，解析失败则留空交由运营手填
         [$ageMin, $ageMax] = $this->parseAgeLimit((string) ($raw['ageLimit'] ?? ''));
+        // 上游没有结构化月租/流量/通话字段，只能从资费摘要里解析
+        $desc = trim((string) ($raw['subName'] ?? ''));
+        if ($desc === '') {
+            $desc = (string) ($raw['name'] ?? '');
+        }
+
+        // tags 是逗号分隔的卖点串
+        $tagList = array_values(array_filter(array_map(
+            'trim',
+            preg_split('/[,，]/u', (string) ($raw['tags'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: []
+        )));
+
+        // 激活方式：openCardMethod + againType（后者有时是数字代码，过滤掉）
+        $activationParts = [];
+        $openCard = trim((string) ($raw['openCardMethod'] ?? ''));
+        if ($openCard !== '') {
+            $activationParts[] = $openCard;
+        }
+        $again = trim((string) ($raw['againType'] ?? ''));
+        if ($again !== '' && preg_match('/[\x{4e00}-\x{9fa5}]/u', $again)) {
+            $activationParts[] = $again;
+        }
+        $activationDesc = '';
+        foreach ($activationParts as $part) {
+            $activationDesc .= '<p>' . htmlspecialchars($part, ENT_QUOTES, 'UTF-8') . '</p>';
+        }
 
         return [
             'product_type'        => 'sim',
             'title'               => mb_substr((string) ($raw['name'] ?? ''), 0, 100),
             'subtitle'            => mb_substr((string) ($raw['subName'] ?? ''), 0, 200),
             'operator'            => self::OPERATOR_MAP[(string) ($raw['type'] ?? '')] ?? null,
+            'selling_points'      => array_slice($tagList, 0, 6),
+            'monthly_fee'         => self::extractFee($desc),
+            'data_general'        => self::extractGeneral($desc),
+            'data_directional'    => self::extractDirectional($desc),
+            'voice_minutes'       => self::extractVoice($desc),
             'contract_period'     => (string) ($raw['packageContract'] ?? '') ?: null,
             'age_min'             => $ageMin,
             'age_max'             => $ageMax,
@@ -81,17 +131,54 @@ class KayeChannel extends AbstractChannel
             'settlement_note'     => mb_substr((string) ($raw['settlementRules'] ?? ''), 0, 255) ?: null,
             'location_desc'       => mb_substr((string) ($raw['location'] ?? ''), 0, 100) ?: null,
             'delivery_method'     => mb_substr((string) ($raw['deliveryMethod'] ?? ''), 0, 50) ?: null,
+            'activation_desc'     => $activationDesc ?: null,
+            'first_charge_desc'   => trim((string) ($raw['firstChargeChannel'] ?? '')) ?: null,
+            // 详情图/激活说明图：导入时转存到本地，拼成富文本
+            'detail_img'          => (string) ($raw['descImg'] ?? '') ?: null,
+            'activation_img'      => (string) ($raw['activationImg'] ?? '') ?: null,
             'need_select_number'  => ((int) ($raw['isSelectNumber'] ?? 2)) === 1 ? 1 : 0,
             'need_sms_code'       => ((int) ($raw['needVerificationCode'] ?? 2)) === 1 ? 1 : 0,
             'need_idcard_photos'  => ((int) ($raw['needUploadThreeCertificates'] ?? 2)) === 1 ? 1 : 0,
             'need_photo4'         => ((int) ($raw['isPublicSecurityCode'] ?? 2)) === 1 ? 1 : 0,
             'photo4_title'        => mb_substr((string) ($raw['fourthPhotoTitle'] ?? ''), 0, 100) ?: null,
             'photo4_prompt'       => mb_substr((string) ($raw['fourthPhotoPrompt'] ?? ''), 0, 255) ?: null,
+            'photo4_demo'         => (string) ($raw['fourthPhotoUrl'] ?? '') ?: null,
+            'take_down_time'      => $this->parseDatetime($raw['takeDownTime'] ?? null),
             'channel_product_code' => (string) ($raw['codeNumber'] ?? ''),
             'is_sku'              => !empty($raw['isSku']),
             'cover_img'           => (string) ($raw['img'] ?? '') ?: null,   // URL，导入时转存
             'upstream_raw'        => $raw,
         ];
+    }
+
+    /** 从资费摘要抠月租：「29元包100G」→ 29 */
+    private static function extractFee(string $text): ?string
+    {
+        return preg_match('/(\d+(?:\.\d+)?)\s*元/u', $text, $m) ? $m[1] : null;
+    }
+
+    /** 抠通用流量：「100G通用」优先，否则第一个「N G」 */
+    private static function extractGeneral(string $text): ?string
+    {
+        if (preg_match('/(\d+)\s*G\s*通用/iu', $text, $m)) {
+            return $m[1] . 'G';
+        }
+        return preg_match('/(\d+)\s*G/u', $text, $m) ? $m[1] . 'G' : null;
+    }
+
+    /** 抠定向流量：「30G定向」或「定向 30G」 */
+    private static function extractDirectional(string $text): ?string
+    {
+        if (preg_match('/(\d+)\s*G\s*定向/iu', $text, $m)) {
+            return $m[1] . 'G';
+        }
+        return preg_match('/定向\s*(\d+)\s*G/iu', $text, $m) ? $m[1] . 'G' : null;
+    }
+
+    /** 抠通话：「100分钟」；「0.19元/分钟」不算 */
+    private static function extractVoice(string $text): ?string
+    {
+        return preg_match('/(\d+)\s*分钟/u', $text, $m) ? $m[1] . '分钟' : null;
     }
 
     public function getSkuList(string $productCode): array
@@ -208,9 +295,12 @@ class KayeChannel extends AbstractChannel
             if ($apiOrderId === '') {
                 continue;
             }
+            $statusCode = isset($row['orderStatus']) ? (int) $row['orderStatus'] : null;
             $out[$apiOrderId] = [
-                'upstream_order_status' => isset($row['orderStatus']) ? (int) $row['orderStatus'] : null,
+                'upstream_order_status' => $statusCode,
+                'upstream_status_name'  => self::ORDER_STATUS_MAP[$statusCode]['label'] ?? null,
                 'status'                => self::ORDER_STATUS_MAP[(int) ($row['orderStatus'] ?? 0)]['local_status'] ?? null,
+                'ship_status'           => $statusCode === 3 ? 2 : null,
                 'number_status'         => isset($row['numberStatus']) ? (int) $row['numberStatus'] : null,
                 'financial_status'      => isset($row['financialStatus']) ? (int) $row['financialStatus'] : null,
                 'financial_reason'      => (string) ($row['financialReason'] ?? '') ?: null,
@@ -261,7 +351,9 @@ class KayeChannel extends AbstractChannel
             'api_order_id'          => (string) $params['apiOrderId'],
             'channel_order_no'      => (string) ($params['orderNumber'] ?? '') ?: null,
             'upstream_order_status' => $orderStatus,
+            'upstream_status_name'  => self::ORDER_STATUS_MAP[$orderStatus]['label'] ?? null,
             'status'                => self::ORDER_STATUS_MAP[$orderStatus]['local_status'] ?? null,
+            'ship_status'           => $orderStatus === 3 ? 2 : null,
             'number_status'         => isset($params['numberStatus']) ? (int) $params['numberStatus'] : null,
             'financial_status'      => isset($params['financialStatus']) ? (int) $params['financialStatus'] : null,
             'financial_reason'      => (string) ($params['financialReason'] ?? '') ?: null,

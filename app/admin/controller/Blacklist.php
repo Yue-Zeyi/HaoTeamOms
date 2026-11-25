@@ -5,6 +5,7 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\Rbac;
+use app\service\DataScope;
 use app\service\Crypto;
 use app\service\OrderService;
 use app\service\RiskService;
@@ -255,7 +256,11 @@ class Blacklist extends BaseController
     public function del(Request $request)
     {
         $id = (int) $request->post('id', 0);
-        $masked = (string) Db::name('blacklists')->where('id', $id)->value('value_masked');
+        $row = Db::name('blacklists')->where('id', $id)->find();
+        if (!$row) {
+            return json_fail(404, '记录不存在');
+        }
+        $masked = (string) ($row['value_masked'] ?? '');
         Db::name('blacklists')->where('id', $id)->delete();
         \app\service\AuditLog::write($request, 'risk.blacklist_del', '删除黑名单记录', [
             'masked' => $masked,
@@ -272,7 +277,13 @@ class Blacklist extends BaseController
         $orderId = (int) $request->post('orderId', 0);
         $target  = (string) $request->post('target', 'phone');
         $reason  = mb_substr(trim((string) $request->post('reason', '订单风控拉黑')), 0, 255);
+        if (!in_array($target, ['phone', 'idcard'], true)) {
+            return json_fail(422, 'target 仅支持 phone / idcard');
+        }
 
+        if ($orderId > 0 && !DataScope::canAccessOrder($orderId, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
         $order = Db::name('orders')->where('id', $orderId)->find();
         if (!$order) {
             return json_fail(404, '订单不存在');

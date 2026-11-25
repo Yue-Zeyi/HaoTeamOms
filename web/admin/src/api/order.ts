@@ -34,6 +34,8 @@ export interface OrderRow {
   numberText: string;
   financial_status: number | null;
   financialText: string;
+  shipText?: string;
+  activeText?: string;
   express_company: string | null;
   express_no: string | null;
   source: string | null;
@@ -47,6 +49,14 @@ export interface OrderRow {
   payMethodText?: string;
   pay_transaction_id?: string | null;
   pay_time?: string | null;
+  // ---- 关联单数（同手机号 / 同身份证，受数据范围限制）----
+  phoneOrderCount?: number;
+  idcardOrderCount?: number;
+  // ---- 关联订单弹窗专用 ----
+  productTitle?: string;
+  isCurrent?: boolean;
+  promo_user_name?: string | null;
+  promo_channel_name?: string | null;
 }
 
 export interface OrderEvent {
@@ -69,6 +79,49 @@ export interface OrderPush {
   pushed_at: string | null;
 }
 
+export interface QueryField {
+  key: string;
+  label: string;
+  local: string;
+  upstream: string;
+  changed: boolean;
+}
+
+export interface QueryPreview {
+  token: string;
+  queried_at: string;
+  query_key: string;
+  query_target: string;
+  push_no: number;
+  api_order_id: string;
+  upstream_status_name: string;
+  fields: QueryField[];
+  changed_count: number;
+}
+
+export interface NewOrderAlert {
+  id: number;
+  order_no: string;
+  product_id: number;
+  product_title: string;
+  cover_img: string;
+  receiver_name: string;
+  receiver_phone: string;
+  push_status: number;
+  push_count: number;
+  pushText: string;
+  created_at: string;
+}
+
+export interface PhotoRequirement {
+  key: 'idcard_front' | 'idcard_back' | 'idcard_hand' | 'photo4';
+  label: string;
+  required: boolean;
+  hint: string;
+  demo: string;
+  uploaded: boolean;
+}
+
 export interface OrderDetail extends Record<string, any> {
   id: number;
   order_no: string;
@@ -77,6 +130,9 @@ export interface OrderDetail extends Record<string, any> {
   receiver_idcard_plain?: string;
   photos: Record<string, { file: string; token: string; size: number }>;
   product_snapshot: Record<string, any>;
+  photoRequirements?: PhotoRequirement[];
+  photoLinkExpiresAt?: string;
+  photoLinkActive?: boolean;
   events?: OrderEvent[];
   pushes?: OrderPush[];
 }
@@ -96,8 +152,46 @@ export function getOrderDetail(id: number, reveal?: boolean) {
   );
 }
 
-export function pushOrder(id: number, productId?: number) {
-  return axios.post('/admin/order/push', productId ? { id, productId } : { id });
+/**
+ * 同手机号 / 同身份证的关联订单
+ *
+ * 条件由后端从订单 id 反查，前端不传手机号/身份证原文，
+ * 避免这个接口变成「按任意手机号查单」的入口。
+ */
+export function getRelatedOrders(
+  id: number,
+  type: 'phone' | 'idcard',
+  params?: { page?: number; pageSize?: number }
+) {
+  return axios.get<{ list: OrderRow[]; total: number; page: number; pageSize: number; type: string }>(
+    '/admin/order/related',
+    { params: { id, type, ...(params ?? {}) } }
+  );
+}
+
+export function pushOrder(id: number, productId?: number, receiver?: Record<string, any>) {
+  return axios.post('/admin/order/push', {
+    id,
+    ...(productId ? { productId } : {}),
+    ...(receiver ?? {}),
+  });
+}
+
+/** 手动查单：只返回上游数据与本系统字段对比，不落库 */
+export function queryOrderUpstream(id: number, pushId?: number) {
+  return axios.post<QueryPreview>('/admin/order/queryUpstream', pushId ? { id, pushId } : { id });
+}
+
+/** 确认查单结果写入本系统 */
+export function confirmOrderUpstream(id: number, token: string) {
+  return axios.post<{ changed: string[] }>('/admin/order/confirmUpstream', { id, token });
+}
+
+/** 新订单右下角提醒（afterId=0 只取基线，不返回历史单） */
+export function getNewOrderAlerts(afterId: number) {
+  return axios.get<{ items: NewOrderAlert[]; lastId: number }>('/admin/order/newAlerts', {
+    params: { afterId },
+  });
 }
 
 export function updateOrder(data: Record<string, any>) {
@@ -120,16 +214,41 @@ export function markOrderActivated(id: number) {
   return axios.post('/admin/order/markActivated', { id });
 }
 
+export interface PhotoSaveResult {
+  local_saved: boolean;
+  upstream_synced: boolean | null;
+  upstream_msg: string;
+  changed: string[];
+}
+
 export function uploadOrderPhoto(file: File) {
   const form = new FormData();
   form.append('file', file);
-  return axios.post<{ token: string }>('/admin/order/uploadPhoto', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
+  return axios.post<{ token: string; preview: string; path: string; size: number }>(
+    '/admin/order/uploadPhoto',
+    form,
+    { headers: { 'Content-Type': 'multipart/form-data' } }
+  );
+}
+
+export function resendOrderPhotos(
+  id: number,
+  photos: Record<string, string>,
+  syncOnly = false
+) {
+  return axios.post<PhotoSaveResult>('/admin/order/resendPhotos', {
+    id,
+    photos,
+    sync_only: syncOnly ? 1 : 0,
   });
 }
 
-export function resendOrderPhotos(id: number, photos: Record<string, string>) {
-  return axios.post('/admin/order/resendPhotos', { id, photos });
+/** 获取/重新生成客户专属照片上传链接 */
+export function getOrderPhotoLink(id: number, regenerate = false) {
+  return axios.post<{ url: string; expires_at: string; regenerated: boolean }>(
+    '/admin/order/photoLink',
+    { id, regenerate: regenerate ? 1 : 0 }
+  );
 }
 
 /** 实时在网查询（ApiZes） */

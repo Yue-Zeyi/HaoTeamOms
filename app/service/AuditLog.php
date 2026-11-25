@@ -48,7 +48,7 @@ class AuditLog
     private const SENSITIVE_KEYS = [
         'password', 'old_password', 'new_password', 'confirm_password',
         'password_hash', 'api_key', 'secret', 'secret_key', 'private_key',
-        'api_token', 'key', 'receiver_idcard', 'idcard',
+        'api_token', 'token', 'secret_id', 'key', 'receiver_idcard', 'idcard',
     ];
 
     /**
@@ -121,7 +121,7 @@ class AuditLog
     }
 
     /** 递归脱敏 */
-    private static function mask(array $data): array
+    public static function mask(array $data): array
     {
         foreach ($data as $k => $v) {
             if (is_array($v)) {

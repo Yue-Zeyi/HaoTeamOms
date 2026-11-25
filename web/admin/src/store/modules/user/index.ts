@@ -22,7 +22,7 @@ const useUserStore = defineStore('user', {
     registrationDate: undefined,
     accountId: undefined,
     certification: undefined,
-    role: '',
+    infoLoaded: false,
     // RBAC：权限点必须在 state 里声明，否则 $patch 写入后不响应
     isSuper: false,
     permissions: [],
@@ -35,12 +35,6 @@ const useUserStore = defineStore('user', {
   },
 
   actions: {
-    switchRoles() {
-      return new Promise((resolve) => {
-        this.role = this.role === 'user' ? 'admin' : 'user';
-        resolve(this.role);
-      });
-    },
     // Set user's information
     setInfo(partial: Partial<UserState>) {
       this.$patch(partial);
@@ -57,9 +51,9 @@ const useUserStore = defineStore('user', {
       const d = res.data as any;
       this.setInfo({
         name: d.name,
-        role: (d.role || 'admin') as import('./types').RoleType,
         isSuper: Boolean(d.is_super),
         permissions: Array.isArray(d.permissions) ? d.permissions : [],
+        infoLoaded: true,
       });
     },
 

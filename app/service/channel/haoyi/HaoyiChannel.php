@@ -6,7 +6,9 @@ namespace app\service\channel\haoyi;
 use app\service\channel\AbstractChannel;
 use app\service\http\ChannelHttpException;
 use app\service\http\HttpFactory;
+use app\service\Region;
 use GuzzleHttp\Exception\GuzzleException;
+use think\facade\Cache;
 
 /**
  * 号易（haomifi.com）适配器
@@ -22,10 +24,28 @@ use GuzzleHttp\Exception\GuzzleException;
  */
 class HaoyiChannel extends AbstractChannel
 {
+    public static function capabilities(): array
+    {
+        $caps = parent::capabilities();
+        return array_replace($caps, [
+            self::CAP_CATALOG          => true,
+            self::CAP_PRODUCT_SYNC     => true,
+            self::CAP_NUMBERS          => true,
+            self::CAP_SUBMIT           => true,
+            self::CAP_CALLBACK_ORDER   => true,
+            self::CAP_PHOTOS_RESEND    => true,
+            self::CAP_PHOTOS_INLINE    => true,
+            'callback_ack'      => 'success',
+            'callback_ping_ack' => 'success',
+            'photos_mode'       => 'url',
+        ]);
+    }
+
     private const API_NUMBERS       = '/api/distribution/goods/get_selection_number_list';
     private const API_PRODUCTS      = '/api/distribution/goods/product_list';
     private const API_PRODUCT_CONF  = '/api/distribution/goods/product_details_config';
     private const API_SUBMIT        = '/api/distribution/order/submit_order';
+    private const API_REUPLOAD      = '/api/distribution/order/re_upload';
 
     /** 上游 up_status → 本地主状态 + 并行状态 */
     public const STATUS_MAP = [
@@ -148,61 +168,400 @@ class HaoyiChannel extends AbstractChannel
 
     public function queryProducts(int $page, int $pageSize = 20, array $filters = []): array
     {
-        $body = ['page' => $page];
-        if (!empty($filters['productNumber'])) {
-            $body['good_id'] = (int) $filters['productNumber'];
-        }
-        $res = $this->apiPost(self::API_PRODUCTS, $body);
-        $this->assertOk($res, '查询商品');
+        $all = $this->allProducts();
 
-        $list = $res['data'] ?? [];
-        if (!is_array($list)) {
-            $list = [];
+        // 上游 product_list 的 good_id 过滤实际不生效（传了也返回整页），
+        // 按编码导入时必须在本地精确过滤，否则会把第一个商品当成目标商品导入。
+        $code = trim((string) ($filters['productNumber'] ?? ''));
+        if ($code !== '') {
+            $all = array_values(array_filter(
+                $all,
+                fn ($p) => (string) ($p['id'] ?? '') === $code
+            ));
         }
-        return ['list' => $list, 'total' => count($list)];
+
+        $total   = count($all);
+        $page    = max(1, $page);
+        $pageSize = max(1, min(100, $pageSize));
+        $slice   = array_slice($all, ($page - 1) * $pageSize, $pageSize);
+
+        // 只给当前页拉商品配置（发货区域/照片要求/选号类型），避免一次请求 150 次配置
+        foreach ($slice as &$item) {
+            $item['_config'] = $this->productConfig((int) ($item['id'] ?? 0));
+        }
+        unset($item);
+
+        return ['list' => $slice, 'total' => $total];
+    }
+
+    /**
+     * 上游全量商品（本地分页 + 按编码过滤）
+     *
+     * product_list 只支持 page，每页固定 15 条且 good_id 过滤无效；
+     * 这里一次性拉全量并缓存 5 分钟，列表分页、按编码导入、商品同步共用。
+     */
+    private function allProducts(): array
+    {
+        $key = 'haoyi:catalog:' . $this->cacheScope();
+        $cached = Cache::store('file')->get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $all  = [];
+        $page = 1;
+        $last = 1;
+        do {
+            $res = $this->apiPost(self::API_PRODUCTS, ['page' => $page]);
+            $this->assertOk($res, '查询商品');
+            foreach ((array) ($res['data'] ?? []) as $row) {
+                if (is_array($row) && isset($row['id'])) {
+                    $all[(string) $row['id']] = $row;
+                }
+            }
+            $last = max(1, (int) ($res['last_page'] ?? $page));
+            $page++;
+        } while ($page <= $last && $page <= 50); // 兜底：最多 50 页
+
+        $all = array_values($all);
+        Cache::store('file')->set($key, $all, 300);
+        return $all;
+    }
+
+    /** 商品配置（发货区域、照片数量、是否选号等），缓存 10 分钟 */
+    private function productConfig(int $goodsId): array
+    {
+        if ($goodsId <= 0) {
+            return [];
+        }
+        $key = 'haoyi:cfg:' . $this->cacheScope() . ':' . $goodsId;
+        $cached = Cache::store('file')->get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+        try {
+            $res = $this->apiPost(self::API_PRODUCT_CONF, ['goods_id' => $goodsId]);
+        } catch (\Throwable) {
+            return [];
+        }
+        if ((int) ($res['code'] ?? 0) !== 1) {
+            return [];
+        }
+        unset($res['code'], $res['msg']);
+        Cache::store('file')->set($key, $res, 600);
+        return $res;
+    }
+
+    private function cacheScope(): string
+    {
+        return $this->channelId > 0
+            ? (string) $this->channelId
+            : md5((string) $this->cred('agent_id'));
     }
 
     public function normalizeProduct(array $raw): array
     {
-        $micro = $raw['micro_store_configuration'] ?? [];
-        if (is_string($micro)) {
-            $micro = json_decode($micro, true) ?: [];
-        }
+        $cfg   = is_array($raw['_config'] ?? null) ? $raw['_config'] : [];
+        $doc   = $this->decodeJson($cfg['goods_document'] ?? []);
+        $micro = $this->decodeJson($raw['micro_store_configuration'] ?? []);
+
         $operator = (int) ($raw['operator'] ?? 0);
         $settle   = (int) ($raw['settlement_method'] ?? 0);
 
-        $points = $raw['point'] ?? '';
-        $selling = is_string($points) ? array_values(array_filter(array_map('trim', explode(',', $points)))) : [];
+        // 真实接口商品名是 goods_name（文档没写 title）
+        $title = trim((string) ($raw['goods_name'] ?? ''));
+        if ($title === '') {
+            $title = trim((string) ($doc['title'] ?? ''));
+        }
+
+        $monthly = $micro['current_monthly'] ?? null;
+        if ($monthly === null || $monthly === '') {
+            $monthly = $micro['original_monthly'] ?? null;
+        }
+
+        $sellingPoint = trim((string) ($cfg['selling_point'] ?? ''));
+        $subtitle     = trim((string) ($micro['goods_subtitle'] ?? ''));
+        if ($subtitle === '') {
+            $subtitle = $sellingPoint;
+        }
+
+        $points = [];
+        if ($sellingPoint !== '') {
+            $points = preg_split('/[,，;；\n]+/u', $sellingPoint) ?: [];
+            $points = array_values(array_filter(array_map('trim', $points)));
+            if ($points === []) {
+                $points = [$sellingPoint];
+            }
+        }
+
+        // 详情图文：商品详情图 + 商品配置里的完整优惠详情
+        $detail = trim((string) ($raw['product_details'] ?? ''));
+        $detailMore = trim((string) ($doc['details'] ?? ''));
+        if ($detailMore !== '' && !str_contains($detail, $detailMore)) {
+            $detail .= ($detail !== '' ? '<hr>' : '') . $detailMore;
+        }
+
+        // 激活说明：优先商品级 document_activation，其次配置里的富文本
+        $activation = trim((string) ($raw['document_activation'] ?? ''));
+        if ($activation === '') {
+            $activation = (string) ($doc['activation'] ?? '');
+        }
+        if ($activation === '') {
+            $activation = trim((string) ($doc['activation_method'] ?? ''));
+        }
+
+        // 首充说明：微店配置的一句话优先，其次充值说明（去 HTML）
+        $firstCharge = trim((string) ($micro['charge_description'] ?? ''));
+        if ($firstCharge === '') {
+            $firstCharge = trim((string) ($raw['document_recharge_explanation'] ?? ''));
+        }
+        if ($firstCharge === '') {
+            $firstCharge = $this->plainText($raw['recharge_explanation'] ?? '');
+        }
+
+        $photoNum = (int) ($cfg['photo_num'] ?? 0);
+        $needUpload = (int) ($cfg['is_upload_file'] ?? 0) === 1;
+        $needSelect = (int) ($cfg['select_type'] ?? 2) === 1;
+
+        $isBroadband = preg_match('/宽带|单宽|光纤/u', $title) === 1;
+        $general     = $this->flowText($micro['current'] ?? null, 'G');
+        $directional = $this->flowText($micro['directional'] ?? null, 'G');
+        $voice       = $this->flowText($micro['telephone'] ?? null, '');
+        $monthlyFee  = ($monthly !== null && $monthly !== '') ? (string) $monthly : null;
+
+        // 宽带：micro 里的月租/流量都是 0，速率从标题取（480元包年300M）
+        if ($isBroadband) {
+            $bandwidth = null;
+            if (preg_match('/(\d+)\s*M(?![a-zA-Z]*B)/iu', $title, $m)) {
+                $bandwidth = $m[1] . 'M';
+            } elseif ($general !== null && preg_match('/M/i', $general)) {
+                $bandwidth = $general;
+            }
+            $general     = $bandwidth;
+            $directional = null;
+            $monthlyFee  = null;
+        }
+
+        $rawForStore = $raw;
+        unset($rawForStore['_config']);
 
         return [
             'channel_product_code' => (string) ($raw['id'] ?? ''),
-            'product_type'         => 'sim',
-            'title'                => (string) ($raw['title'] ?? ''),
-            'subtitle'             => mb_substr((string) ($raw['point'] ?? ''), 0, 200),
+            'product_type'         => $isBroadband ? 'broadband' : 'sim',
+            'title'                => $title,
+            'subtitle'             => mb_substr($subtitle, 0, 200),
             'operator'             => self::OPERATOR_MAP[$operator] ?? null,
-            'cover_img'            => (string) ($raw['title_picture'] ?? ''),
-            'monthly_fee'          => isset($micro['original_monthly']) ? (string) $micro['original_monthly'] : null,
-            'data_general'         => $micro['current'] ?? null,
-            'data_directional'     => $micro['directional'] ?? null,
-            'voice_minutes'        => $micro['telephone'] ?? null,
-            'contract_period'      => null,
+            'cover_img'            => (string) ($raw['title_picture'] ?? ($doc['title_picture'] ?? '')),
+            'monthly_fee'          => $monthlyFee,
+            'data_general'         => $general,
+            'data_directional'     => $directional,
+            'voice_minutes'        => $voice,
+            'contract_period'      => $this->textOrNull($doc['contract_period'] ?? null),
             'rebate_type'          => self::SETTLE_MAP[$settle] ?? null,
             'upstream_commission'  => isset($raw['rule']) ? (float) $raw['rule'] : null,
-            'settlement_note'      => mb_substr((string) ($raw['settlement_rule'] ?? ''), 0, 255),
+            'settlement_note'      => mb_substr((string) ($raw['settlement_rule'] ?? ''), 0, 255) ?: null,
             'age_min'              => isset($raw['age_min']) ? (int) $raw['age_min'] : null,
             'age_max'              => isset($raw['age_max']) ? (int) $raw['age_max'] : null,
-            'selling_points'       => array_slice($selling, 0, 6),
-            'need_select_number'   => 0,
+            'selling_points'       => array_slice($points, 0, 6),
+            // 归属地说明：取上游 goods_document.top_level（如「收货地」），不是可发地区
+            'location_desc'        => $this->textOrNull($doc['top_level'] ?? null),
+            'delivery_method'      => mb_substr((string) ($doc['delivery_method'] ?? ''), 0, 50) ?: null,
+            'delivery_desc'        => $this->textOrNull($doc['delivery_method'] ?? null),
+            'service_regions'      => $this->mapServiceRegions($cfg),
+            'need_select_number'   => $needSelect ? 1 : 0,
             'need_sms_code'        => 0,
-            'need_idcard_photos'   => 0,
-            'need_photo4'          => 0,
-            'upstream_raw'         => $raw,
+            'need_idcard_photos'   => $needUpload ? 1 : 0,
+            'need_photo4'          => $photoNum >= 4 ? 1 : 0,
+            'photo4_title'         => $photoNum >= 4 ? '一证通查截图' : null,
+            'photo4_prompt'        => $photoNum >= 4 ? '请上传一证通查结果截图（第四张照片）' : null,
+            'activation_desc'      => $activation !== '' ? $activation : null,
+            'first_charge_desc'    => $firstCharge !== '' ? $firstCharge : null,
+            'detail_content'       => $detail !== '' ? $detail : null,
+            'upstream_raw'         => $rawForStore,
         ];
     }
 
+    /** 号易无多规格 */
     public function getSkuList(string $productCode): array
     {
-        return []; // 号易无多规格
+        return [];
+    }
+
+    /** 主动查询在售商品编码（号易无商品下架回调，靠 product:sync 兜底） */
+    public function productCodesOnSale(): array
+    {
+        $codes = [];
+        foreach ($this->allProducts() as $p) {
+            $id = (string) ($p['id'] ?? '');
+            if ($id !== '') {
+                $codes[$id] = true;
+            }
+        }
+        return array_keys($codes);
+    }
+
+    // ------------------------------------------------------------------
+    // 商品配置转换
+    // ------------------------------------------------------------------
+
+    private function decodeJson(mixed $v): array
+    {
+        if (is_array($v)) {
+            return $v;
+        }
+        if (is_string($v) && trim($v) !== '') {
+            $d = json_decode($v, true);
+            return is_array($d) ? $d : [];
+        }
+        return [];
+    }
+
+    private function plainText(mixed $v): string
+    {
+        $s = html_entity_decode(strip_tags((string) $v), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $s = preg_replace('/\s+/u', ' ', $s) ?? '';
+        return trim($s);
+    }
+
+    private function textOrNull(mixed $v): ?string
+    {
+        $s = trim((string) $v);
+        return $s === '' ? null : $s;
+    }
+
+    /**
+     * 流量/通话数值规范化
+     *
+     * 上游 micro 配置给的是纯数字（230/0），H5 不会自动补流量单位；
+     * 纯数字补 G，0 视为未配置（避免展示「0G」「0分钟」）。
+     */
+    private function flowText(mixed $v, string $unit = 'G'): ?string
+    {
+        $s = trim((string) $v);
+        if ($s === '') {
+            return null;
+        }
+        if (is_numeric($s)) {
+            return (float) $s == 0.0 ? null : $s . $unit;
+        }
+        return $s;
+    }
+
+    /**
+     * 发货区域 → 本地 service_regions（国标编码）
+     *
+     * region=ShippingRegionOnly：province 是允许省份，city 是允许城市（父级为省）
+     * region=NonShippingRegion ：province/city 是禁发区域，取反得到可发区域
+     */
+    private function mapServiceRegions(array $cfg): ?array
+    {
+        $type = strtolower(trim((string) ($cfg['region'] ?? '')));
+        $zone = $this->decodeJson($cfg['region_zone_id'] ?? []);
+        if ($zone === []) {
+            return null;
+        }
+
+        $zoneProv = [];
+        foreach ((array) ($zone['province'] ?? []) as $hid) {
+            $code = $this->haoyiProvinceCode((string) $hid);
+            if ($code !== '') {
+                $zoneProv[$code] = true;
+            }
+        }
+        $zoneCity = [];
+        foreach ((array) ($zone['city'] ?? []) as $cities) {
+            foreach ((array) $cities as $cid) {
+                $code = $this->haoyiCityCode((string) $cid);
+                if ($code !== '') {
+                    $zoneCity[$code] = true;
+                }
+            }
+        }
+
+        if ($type === 'shippingregiononly') {
+            if ($zoneProv === [] && $zoneCity === []) {
+                return null;
+            }
+            $out = [];
+            foreach (array_keys($zoneProv) as $pcode) {
+                $out['' . $pcode] = []; // 全省可发
+            }
+            foreach (array_keys($zoneCity) as $ccode) {
+                $pcode = (string) Region::parent((string) $ccode);
+                if ($pcode === '') {
+                    $pcode = substr((string) $ccode, 0, 2) . '0000';
+                }
+                if (isset($out[$pcode]) && $out[$pcode] === []) {
+                    continue; // 整省已可发
+                }
+                $out[$pcode][] = (string) $ccode;
+            }
+            foreach ($out as $p => $cities) {
+                $out[$p] = array_values(array_unique($cities));
+            }
+            return $out !== [] ? $out : null;
+        }
+
+        // 默认按禁发区域处理（region=NonShippingRegion）
+        if ($zoneProv === [] && $zoneCity === []) {
+            return null;
+        }
+        $map = self::regionMap();
+        $supportedProv = array_flip(array_values($map['provinces'] ?? []));
+        $supportedCity = array_flip(array_values($map['cities'] ?? []));
+
+        $out = [];
+        foreach (Region::provinces() as $pcode => $pname) {
+            $pcode = (string) $pcode;
+            // 号易地址库没有的省份（港澳台等）不上架，避免 C 端能卖但提单必失败
+            if (!isset($supportedProv[$pcode]) || isset($zoneProv[$pcode])) {
+                continue;
+            }
+            $regionCities = array_map('strval', Region::cities($pcode));
+            $cities = array_values(array_filter($regionCities, fn ($c) => isset($supportedCity[$c])));
+            if ($cities === []) {
+                continue;
+            }
+            $allowed = array_values(array_filter($cities, fn ($c) => !isset($zoneCity[$c])));
+            if ($allowed === []) {
+                continue; // 所有市都禁发
+            }
+            // 只有「国标城市与号易城市完全一致且全部可发」才用 [] 表示全省
+            $out[$pcode] = (count($allowed) === count($regionCities)) ? [] : $allowed;
+        }
+        return $out !== [] ? $out : null;
+    }
+
+    /** 号易商品配置里的省份 id → 国标编码 */
+    private function haoyiProvinceCode(string $id): string
+    {
+        $map = self::regionMap();
+        return (string) ($map['provinces'][$id] ?? '');
+    }
+
+    /** 号易商品配置里的城市 id → 国标编码 */
+    private function haoyiCityCode(string $id): string
+    {
+        $map = self::regionMap();
+        return (string) ($map['cities'][$id] ?? '');
+    }
+
+    /** 国标编码 → 号易地址库 id（提单 provinceid 用） */
+    private function haoyiIdByCode(string $code): string
+    {
+        $map = self::regionMap();
+        return (string) ($map['codes'][$code] ?? '');
+    }
+
+    /** @return array{provinces:array<string,string>,cities:array<string,string>,codes:array<string,string>} */
+    private static function regionMap(): array
+    {
+        static $map = null;
+        if ($map === null) {
+            $file = __DIR__ . '/region-map.php';
+            $map = is_file($file) ? (include $file) : [];
+        }
+        return is_array($map) ? $map : [];
     }
 
     // ------------------------------------------------------------------
@@ -225,6 +584,9 @@ class HaoyiChannel extends AbstractChannel
         if (!is_array($data)) {
             return [];
         }
+        if (isset($data['numbers'])) {
+            $data = [$data]; // 兼容单条对象
+        }
         $numbers = [];
         foreach ($data as $row) {
             if (is_array($row) && !empty($row['numbers'])) {
@@ -244,27 +606,58 @@ class HaoyiChannel extends AbstractChannel
     {
         $photos = is_array($order['photos'] ?? null) ? $order['photos'] : [];
 
+        // 号易 provinceid 要的是它自己地址库的 id（如 2,3,4），不是国标编码。
+        // 订单表已存省市区国标码，这里用 region-map 反查；缺失时按名称兜底。
+        $provCode = (string) ($order['receiver_province_code'] ?? '');
+        $cityCode = (string) ($order['receiver_city_code'] ?? '');
+        $distCode = (string) ($order['receiver_district_code'] ?? '');
+        if ($provCode === '') $provCode = $this->regionCode((string) $order['receiver_province']);
+        if ($cityCode === '') $cityCode = $this->regionCode((string) $order['receiver_city']);
+        if ($distCode === '') $distCode = $this->regionCode((string) $order['receiver_district']);
+
+        $provinceIds = [];
+        $pid = $this->haoyiIdByCode($provCode);
+        if ($pid === '') {
+            throw new ChannelHttpException('号易无法识别收货省份编码：' . (string) $order['receiver_province']);
+        }
+        $provinceIds[] = $pid;
+        if ($cityCode !== '' && ($cid = $this->haoyiIdByCode($cityCode)) !== '') {
+            $provinceIds[] = $cid;
+        }
+        if ($distCode !== '' && ($did = $this->haoyiIdByCode($distCode)) !== '') {
+            $provinceIds[] = $did;
+        }
+
         $body = [
             'ext_order_sn'    => (string) $order['api_order_id'],
             'username'        => (string) $order['receiver_name'],
             'card'            => (string) $order['receiver_idcard'],
             'moblie'          => (string) $order['receiver_phone'],
             'province'        => trim((string) $order['receiver_province'] . ' ' . $order['receiver_city'] . ' ' . $order['receiver_district']),
-            'provinceid'      => implode(',', array_filter([
-                $this->regionCode((string) $order['receiver_province']),
-                $this->regionCode((string) $order['receiver_city']),
-                $this->regionCode((string) $order['receiver_district']),
-            ])),
+            'provinceid'      => implode(',', $provinceIds),
             'detailedAddress' => (string) $order['receiver_address'],
             'goods_id'        => (int) $order['product_code'],
         ];
         if (!empty($order['select_number'])) {
             $body['user_card'] = (string) $order['select_number'];
+            // select_type=1 且 is_belonging_place=1 时上游要求号码归属省份
+            $body['ownership'] = (string) $order['receiver_province'];
+
+            // 选号接口返回的 ext（若有）必须随提单带回
+            $meta = is_array($order['number_meta'] ?? null) ? $order['number_meta'] : [];
+            $ext = $meta['ext'] ?? null;
+            if (is_array($ext)) {
+                $ext = json_encode($ext, JSON_UNESCAPED_UNICODE);
+            }
+            if ($ext !== null && $ext !== '') {
+                $body['ext'] = (string) $ext;
+            }
         }
-        // 三照（上游要公网 URL）
+        // 照片（上游要公网 URL）：face/id_back/zhenren 为三照，hand 为第四照（一证通查/公安码）
         if (!empty($photos['idcard_front'])) $body['face'] = (string) $photos['idcard_front'];
         if (!empty($photos['idcard_back']))  $body['id_back'] = (string) $photos['idcard_back'];
         if (!empty($photos['idcard_hand']))  $body['zhenren'] = (string) $photos['idcard_hand'];
+        if (!empty($photos['photo4']))       $body['hand'] = (string) $photos['photo4'];
 
         try {
             $res = $this->apiPost(self::API_SUBMIT, $body);
@@ -274,9 +667,15 @@ class HaoyiChannel extends AbstractChannel
                     'error' => (string) ($res['msg'] ?? '提交失败'), 'raw' => $res,
                 ];
             }
+            // 文档字段是 order_sn，示例里出现过 oder_sn，两种都兼容
+            $upstreamNo = (string) ($res['order_sn'] ?? $res['oder_sn'] ?? '');
+            if ($upstreamNo === '') {
+                $data = is_array($res['data'] ?? null) ? $res['data'] : [];
+                $upstreamNo = (string) ($data['order_sn'] ?? $data['oder_sn'] ?? '');
+            }
             return [
                 'ok' => true,
-                'upstream_order_no' => (string) ($res['order_sn'] ?? ''),
+                'upstream_order_no' => $upstreamNo,
                 'error' => null,
                 'raw' => $res,
             ];
@@ -313,11 +712,27 @@ class HaoyiChannel extends AbstractChannel
             return null;
         }
 
-        $up = isset($params['up_status']) ? (int) $params['up_status'] : null;
-        $mapped = self::STATUS_MAP[$up] ?? ['local' => 2, 'label' => '未知', 'ship' => null];
+        $up = isset($params['up_status']) && $params['up_status'] !== ''
+            ? (int) $params['up_status'] : null;
+        // 文档外的新状态不猜测，避免把订单改成错误状态
+        if ($up === null || !isset(self::STATUS_MAP[$up])) {
+            return null;
+        }
+        $mapped = self::STATUS_MAP[$up];
 
         // 结算状态：0未生成 1冻结中 2已返佣 4失败
-        $settle = isset($params['commission']) ? (int) $params['commission'] : null;
+        $settle = isset($params['commission']) && $params['commission'] !== ''
+            ? (int) $params['commission'] : null;
+
+        $firstRecharge = isset($params['first_recharge']) && $params['first_recharge'] !== ''
+            ? (float) $params['first_recharge'] : null;
+        $activated = $up === 8;
+
+        // 失败/取消才写异常原因；成功回调里的 mark 可能只是备注
+        $reason = '';
+        if (in_array($up, [6, 10], true)) {
+            $reason = trim((string) ($params['mark'] ?? $params['cancel_msg'] ?? ''));
+        }
 
         return [
             'api_order_id'          => $extNo,
@@ -325,9 +740,12 @@ class HaoyiChannel extends AbstractChannel
             'status'                => $mapped['local'],
             'upstream_order_status' => $up,
             'upstream_status_name'  => $mapped['label'],
-            'number_status'         => null,
+            'number_status'         => $activated
+                ? (($firstRecharge !== null && $firstRecharge > 0) ? 3 : 2) : null,
+            'active_status'         => $activated ? 2 : null,
+            'charge_status'         => ($firstRecharge !== null && $firstRecharge > 0) ? 2 : null,
             'financial_status'      => match ($settle) {
-                2 => 2, 1 => 1, 4 => 4, default => null,
+                0, 1 => 1, 2 => 2, 4 => 4, default => null,
             },
             'financial_reason'      => (string) ($params['commission_msg'] ?? '') ?: null,
             'express'               => (string) ($params['express_name'] ?? '') ?: null,
@@ -335,8 +753,8 @@ class HaoyiChannel extends AbstractChannel
             'select_number'         => (string) ($params['number'] ?? '') ?: null,
             'iccid'                 => null,
             'activation_time'       => $this->parseTime($params['activated_at'] ?? null),
-            'recharge_amount'       => isset($params['first_recharge']) ? (float) $params['first_recharge'] : null,
-            'reject_reason'         => (string) ($params['mark'] ?? $params['cancel_msg'] ?? '') ?: null,
+            'recharge_amount'       => $firstRecharge,
+            'reject_reason'         => $reason ?: null,
             'ship_status'           => $mapped['ship'],
         ];
     }
@@ -348,7 +766,10 @@ class HaoyiChannel extends AbstractChannel
         if ($sign === '') {
             return false;
         }
-        return hash_equals($this->sign($params), strtolower($sign));
+        // 签名不包含 sign 自身，否则永远对不上
+        $calc = $params;
+        unset($calc['sign']);
+        return hash_equals($this->sign($calc), strtolower($sign));
     }
 
     public function parseProductCallback(array $params): ?array
@@ -356,9 +777,35 @@ class HaoyiChannel extends AbstractChannel
         return null;
     }
 
+    /**
+     * 补传照片（仅 up_status=5/11 待证件上传可用）
+     *
+     * 文档：POST /api/distribution/order/re_upload
+     * order_sn 传上游订单号（orders.channel_order_no），不是我们的 ext_order_sn。
+     */
     public function resendPhotos(string $orderNumber, array $photos): bool
     {
-        return false; // 号易文档未提供重传接口
+        $orderNumber = trim($orderNumber);
+        if ($orderNumber === '') {
+            throw new ChannelHttpException('号易补传照片缺少上游订单号');
+        }
+        $body = ['order_sn' => $orderNumber];
+        if (!empty($photos['idcard_front'])) $body['face'] = (string) $photos['idcard_front'];
+        if (!empty($photos['idcard_back']))  $body['id_back'] = (string) $photos['idcard_back'];
+        if (!empty($photos['idcard_hand']))  $body['zhenren'] = (string) $photos['idcard_hand'];
+        if (!empty($photos['photo4']))       $body['hand'] = (string) $photos['photo4'];
+
+        foreach (['face', 'id_back', 'zhenren'] as $required) {
+            if (empty($body[$required])) {
+                throw new ChannelHttpException('号易补传照片要求三照齐全（人像面/国徽面/手持）');
+            }
+        }
+
+        $res = $this->apiPost(self::API_REUPLOAD, $body);
+        if ((int) ($res['code'] ?? 0) !== 1) {
+            throw new ChannelHttpException('照片补传失败: ' . (string) ($res['msg'] ?? '未知错误'));
+        }
+        return true;
     }
 
     public function verifyApiKey(string $apiKey): bool

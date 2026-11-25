@@ -5,14 +5,17 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\ImageStore;
+use app\service\OrderPhotoService;
 use app\service\OrderService;
 use app\service\Rbac;
 use app\service\DataScope;
 use app\service\SettingService;
+use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use app\service\Crypto;
 use RuntimeException;
+use think\facade\Cache;
 use think\facade\Db;
 use think\Request;
 
@@ -197,7 +200,7 @@ class Order extends BaseController
         $pageSize = min(50, max(1, (int) $request->get('pageSize', 15)));
 
         $total = (clone $query)->count();
-        $list  = $query->order('id', 'desc')->page($page, $pageSize)
+        $rows  = $query->order('id', 'desc')->page($page, $pageSize)
             ->field('id, order_no, product_id, channel_id, channel_order_no, product_snapshot,
                 receiver_name, receiver_phone,
                 receiver_idcard_cipher, receiver_idcard_hash,
@@ -212,8 +215,35 @@ class Order extends BaseController
                 admin_note, create_ip, create_ua,
                 pay_status, pay_amount, pay_method, pay_transaction_id, pay_time,
                 submitted_at, completed_at, created_at')
-            ->select()
-            ->each(function (&$row) {
+            ->select();
+
+        // 同手机号 / 同身份证的历史下单数：整页批量聚合（最多两条 GROUP BY），不逐行 COUNT。
+        // 计数同样套数据范围：没有 order.view.all 的账号只统计自己推广的订单，
+        // 否则「共 N 单」本身就会泄露别人的订单存在。
+        $phones = $hashes = [];
+        foreach ($rows as $r) {
+            $p = trim((string) ($r['receiver_phone'] ?? ''));
+            if ($p !== '') {
+                $phones[$p] = true;
+            }
+            $h = trim((string) ($r['receiver_idcard_hash'] ?? ''));
+            if ($h !== '') {
+                $hashes[$h] = true;
+            }
+        }
+        $phoneCounts = $hashCounts = [];
+        if ($phones !== []) {
+            $cq = Db::name('orders')->whereIn('receiver_phone', array_keys($phones));
+            DataScope::applyOrder($cq, $request);
+            $phoneCounts = $cq->group('receiver_phone')->column('COUNT(*) AS n', 'receiver_phone');
+        }
+        if ($hashes !== []) {
+            $cq = Db::name('orders')->whereIn('receiver_idcard_hash', array_keys($hashes));
+            DataScope::applyOrder($cq, $request);
+            $hashCounts = $cq->group('receiver_idcard_hash')->column('COUNT(*) AS n', 'receiver_idcard_hash');
+        }
+
+        $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title']   = (string) ($snapshot['title'] ?? '');
                 // 产品类型：快照优先（历史订单可能没有，回查产品表）
@@ -261,6 +291,9 @@ class Order extends BaseController
                 $row['promoUserCode'] = (string) ($row['promo_user_code'] ?? '');
                 // 渠道维度（?c=）另行展示，前端分别着色
                 $row['receiverIdcard']  = $this->maskIdcard($row);
+                // 同手机号 / 同身份证的下单数（点击可查看关联订单）
+                $row['phoneOrderCount']  = (int) ($phoneCounts[(string) $row['receiver_phone']] ?? 0);
+                $row['idcardOrderCount'] = (int) ($hashCounts[(string) ($row['receiver_idcard_hash'] ?? '')] ?? 0);
                 // 密文与哈希不出接口（前端用不到，避免无谓扩散）
                 unset($row['receiver_idcard_cipher'], $row['receiver_idcard_hash']);
                 // 支付信息（免费单：已支付 + 0 + 免费）
@@ -285,9 +318,88 @@ class Order extends BaseController
         ]);
     }
 
+    /**
+     * GET /admin/order/newAlerts 新订单提醒（右下角卡片轮询）
+     *
+     * afterId=0 只返回当前可见的最大订单 ID 作为基线，不返回历史订单；
+     * 之后只返回该用户有权限看到的新订单（数据范围与列表一致）。
+     */
+    public function newAlerts(Request $request)
+    {
+        if (!Rbac::can((int) $request->adminId, 'order.view')) {
+            return json_ok(['items' => [], 'lastId' => 0]);
+        }
+
+        $maxQuery = Db::name('orders');
+        DataScope::applyOrder($maxQuery, $request);
+        $maxVisible = (int) $maxQuery->max('id');
+
+        $afterId = (int) $request->get('afterId', 0);
+        if ($afterId === 0) {
+            return json_ok(['items' => [], 'lastId' => $maxVisible]);
+        }
+        // -1 用于「基线时没有任何订单」的场景：显式查询最近订单
+        if ($afterId < 0) {
+            $afterId = -1;
+        }
+
+        // 只提醒最近 10 分钟内的单，避免长时间未打开后台后补弹一堆历史单
+        $recent = date('Y-m-d H:i:s', time() - 600);
+        $query = Db::name('orders')->alias('o')
+            ->leftJoin('products p', 'p.id = o.product_id')
+            ->field('o.id,o.order_no,o.product_id,o.product_snapshot,o.receiver_name,o.receiver_phone,o.push_status,o.push_count,o.created_at,p.title AS product_title,p.cover_img AS cover_img')
+            ->where('o.id', '>', $afterId)
+            ->where('o.created_at', '>=', $recent)
+            ->order('o.id', 'asc')
+            ->limit(5);
+        if (!DataScope::orderAll($request)) {
+            $query->where('o.promo_user_id', (int) $request->adminId);
+        }
+        $rows = $query->select()->toArray();
+
+        $items = [];
+        foreach ($rows as $row) {
+            $snapshot = [];
+            if (!empty($row['product_snapshot'])) {
+                $snapshot = is_array($row['product_snapshot'])
+                    ? $row['product_snapshot']
+                    : (json_decode((string) $row['product_snapshot'], true) ?: []);
+            }
+            $pushStatus = (int) ($row['push_status'] ?? 0);
+            $pushCount = (int) ($row['push_count'] ?? 0);
+            $pushText = [0 => '未推送', 1 => '已推送', 2 => '推送失败'][$pushStatus] ?? '未推送';
+            if ($pushStatus === 1 && $pushCount > 1) {
+                $pushText .= ' ×' . $pushCount;
+            }
+            $items[] = [
+                'id'             => (int) $row['id'],
+                'order_no'       => (string) $row['order_no'],
+                'product_id'     => (int) $row['product_id'],
+                'product_title'  => (string) ($row['product_title'] ?: ($snapshot['title'] ?? '')),
+                'cover_img'      => ImageStore::url((string) ($row['cover_img'] ?? '')),
+                'receiver_name'  => (string) $row['receiver_name'],
+                'receiver_phone' => (string) $row['receiver_phone'],
+                'push_status'    => $pushStatus,
+                'push_count'     => $pushCount,
+                'pushText'       => $pushText,
+                'created_at'     => (string) $row['created_at'],
+            ];
+        }
+
+        $lastId = $maxVisible;
+        if (count($rows) >= 5) {
+            $lastId = (int) end($rows)['id'];
+        }
+
+        return json_ok(['items' => $items, 'lastId' => $lastId]);
+    }
+
     /** GET /admin/order/detail?id= 详情（含事件时间线/推送记录/照片） */
     public function detail(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'order.view')) {
+            return $deny;
+        }
         // 数据范围：无 order.view.all 时只能操作自己推广的订单
         $id = (int) ($request->get('id') ?: $request->post('id', 0));
         if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
@@ -337,6 +449,17 @@ class Order extends BaseController
         $row['channelProductCode'] = (string) ($prod['channel_product_code'] ?? '');
         $row['channelNote'] = (string) ($prod['channel_note'] ?? '');
         $row['rebateText'] = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
+        $row['channelCapabilities'] = (int) ($row['channel_id'] ?? 0) > 0
+            ? ChannelManager::capabilitiesOfChannel((int) $row['channel_id'])
+            : [];
+
+        // 材料照片要求 + 客户上传链接状态（不返回 token，避免详情接口扩散链接凭证）
+        $row['photoRequirements'] = OrderPhotoService::requirements($row);
+        $row['photoLinkExpiresAt'] = (string) ($row['photo_link_expires_at'] ?? '');
+        $row['photoLinkActive'] = trim((string) ($row['photo_link_token'] ?? '')) !== ''
+            && trim((string) ($row['photo_link_expires_at'] ?? '')) !== ''
+            && strtotime((string) $row['photo_link_expires_at']) > time();
+        unset($row['photo_link_token']);
 
         $events = Db::name('order_events')->where('order_id', $id)->order('id', 'desc')->select();
         $pushes = Db::name('order_pushes')->where('order_id', $id)->order('id', 'desc')->select();
@@ -344,7 +467,73 @@ class Order extends BaseController
         return json_ok(['order' => $row, 'events' => $events, 'pushes' => $pushes]);
     }
 
-    /** POST /admin/order/push 推送上游（首次或重推） */
+    /**
+     * GET /admin/order/related?id=&type=phone|idcard
+     *
+     * 列表里「手机号 / 身份证」后面的「N 单」点开看关联订单。
+     * 关联条件从**当前订单**取（不接收手机号/身份证原文），避免这个接口被当成
+     * 「按任意手机号查单」的入口；同时整套数据范围校验与列表一致。
+     */
+    public function related(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.view')) {
+            return $deny;
+        }
+        $id   = (int) $request->get('id', 0);
+        $type = (string) $request->get('type', 'phone');
+        if ($id <= 0 || !in_array($type, ['phone', 'idcard'], true)) {
+            return json_fail(422, '参数错误');
+        }
+        if (!DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权查看该订单（不在你的推广范围内）');
+        }
+        $order = Db::name('orders')->where('id', $id)
+            ->field('id, receiver_phone, receiver_idcard_hash')->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+
+        if ($type === 'idcard') {
+            $hash = (string) ($order['receiver_idcard_hash'] ?? '');
+            if ($hash === '') {
+                return json_ok(['list' => [], 'total' => 0, 'page' => 1, 'pageSize' => 20, 'type' => $type]);
+            }
+            $query = Db::name('orders')->where('receiver_idcard_hash', $hash);
+        } else {
+            $query = Db::name('orders')->where('receiver_phone', (string) $order['receiver_phone']);
+        }
+        DataScope::applyOrder($query, $request);
+
+        $page     = max(1, (int) $request->get('page', 1));
+        $pageSize = min(50, max(1, (int) $request->get('pageSize', 20)));
+        $total    = (clone $query)->count();
+        $list     = $query->order('id', 'desc')->page($page, $pageSize)
+            ->field('id, order_no, product_snapshot, receiver_name,
+                status, ship_status, active_status, commission,
+                promo_user_name, promo_channel_name, created_at')
+            ->select()
+            ->each(function (&$row) use ($id) {
+                $snap = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
+                $row['productTitle'] = (string) ($snap['title'] ?? '');
+                $row['statusText']   = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
+                $row['shipText']     = [1 => '未发货', 2 => '已发货', 3 => '已签收'][(int) ($row['ship_status'] ?? 0)] ?? '';
+                $row['activeText']   = [1 => '未激活', 2 => '已激活'][(int) ($row['active_status'] ?? 0)] ?? '';
+                // 前端高亮「当前这一单」，避免同一客户多单时看串
+                $row['isCurrent']    = (int) $row['id'] === $id;
+                unset($row['product_snapshot']);
+                return $row;
+            });
+
+        return json_ok([
+            'list'     => $list,
+            'total'    => $total,
+            'page'     => $page,
+            'pageSize' => $pageSize,
+            'type'     => $type,
+        ]);
+    }
+
+    /** POST /admin/order/push 推送上游（首次或重推，可同时修改收件信息） */
     public function push(Request $request)
     {
         // 数据范围：无 order.view.all 时只能操作自己推广的订单
@@ -352,12 +541,17 @@ class Order extends BaseController
         if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
             return json_fail(403, '无权操作该订单（不在你的推广范围内）');
         }
-        $newProductId = (int) $request->post('productId', 0);
+        $order = Db::name('orders')->where('id', $id)->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+        if (in_array((int) $order['status'], [4, 6], true)) {
+            return json_fail(422, '已激活 / 已取消的订单不可重提');
+        }
 
-        // 重提时若指定了新产品，切换订单关联产品（失败则回滚）
-        $rollback = null;
+        $newProductId = (int) $request->post('productId', 0);
+        $product = null;
         if ($newProductId > 0) {
-            $rollback = Db::name('orders')->where('id', $id)->find();
             $product = Db::name('products')->where('id', $newProductId)->where('status', 1)->find();
             if (!$product) {
                 return json_fail(422, '目标产品不存在或未上架');
@@ -365,14 +559,57 @@ class Order extends BaseController
             if (empty($product['channel_product_code'])) {
                 return json_fail(422, '该产品为纯本地产品，无法推送到上游');
             }
+        }
+
+        // 重提时允许修改收件信息：先校验并落本地，再提交上游。
+        // 推送失败也不回滚这些资料修改（客户资料修正应保留，方便下次重试）。
+        try {
+            $receiver = $this->buildRepushReceiverUpdate($request, $order);
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+        // 按本次目标产品校验/更新材料照片（无新 token 时只校验现有照片是否齐全）
+        $targetProduct = $product ?: (Db::name('products')->where('id', (int) $order['product_id'])->find() ?: []);
+        try {
+            $photoResult = OrderPhotoService::saveForProduct(
+                $order,
+                $targetProduct,
+                (array) $request->post('photos', []),
+                (string) $request->adminName
+            );
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+
+        if ($receiver['update'] !== []) {
+            $receiver['update']['updated_at'] = date('Y-m-d H:i:s');
+            Db::name('orders')->where('id', $id)->update($receiver['update']);
+            OrderService::addEvent($id, 'manual', '重提修改收件信息：' . implode('、', $receiver['changed']), null, (string) $request->adminName);
+        }
+
+        // 重提时若指定了新产品，切换订单关联产品（推送失败只回滚产品，不回滚收件信息/照片）
+        $rollback = null;
+        if ($product !== null) {
+            $rollback = $order;
             Db::name('orders')->where('id', $id)->update([
                 'product_id'      => $newProductId,
                 'channel_id'      => (int) $product['channel_id'],
                 'commission'      => $product['upstream_commission'],
                 'rebate_type'     => $product['rebate_type'],
                 'product_snapshot' => json_encode([
+                    'product_type' => (string) ($product['product_type'] ?? 'sim'),
                     'title' => $product['title'], 'subtitle' => $product['subtitle'],
+                    'cover_img' => $product['cover_img'], 'operator' => $product['operator'],
                     'monthly_fee' => $product['monthly_fee'], 'data_general' => $product['data_general'],
+                    'data_directional' => $product['data_directional'], 'voice_minutes' => $product['voice_minutes'],
+                    'contract_period' => $product['contract_period'], 'delivery_method' => $product['delivery_method'],
+                    'sale_price' => (float) ($product['sale_price'] ?? 0),
+                    'commission' => $product['upstream_commission'],
+                    'rebate_type' => $product['rebate_type'],
+                    'need_idcard_photos' => (int) ($product['need_idcard_photos'] ?? 0),
+                    'need_photo4' => (int) ($product['need_photo4'] ?? 0),
+                    'photo4_title' => (string) ($product['photo4_title'] ?? ''),
+                    'photo4_prompt' => (string) ($product['photo4_prompt'] ?? ''),
                 ], JSON_UNESCAPED_UNICODE),
                 'updated_at'      => date('Y-m-d H:i:s'),
             ]);
@@ -383,19 +620,24 @@ class Order extends BaseController
             $baseUrl = $this->photoBaseUrl($request);
             $result  = OrderService::pushToChannel($id, $baseUrl, (string) $request->adminName);
             \app\service\AuditLog::write($request, 'order.push', $result['ok'] ? '推送订单到上游成功' : '推送订单到上游失败', [
-                'order_no'    => (string) ($order['order_no'] ?? ''),
-                'product_id'  => $newProductId ?: null,
-                'ok'          => $result['ok'],
-                'msg'         => $result['msg'] ?? '',
+                'order_no'         => (string) $order['order_no'],
+                'product_id'       => $newProductId ?: null,
+                'receiver_changed' => $receiver['changed'],
+                'photos_changed'   => $photoResult['changed'],
+                'ok'               => $result['ok'],
+                'msg'              => $result['msg'] ?? '',
             ], [
                 'category'    => 'order',
                 'target_type' => 'order',
                 'target_id'   => $id,
-                'order_no'    => (string) ($order['order_no'] ?? ''),
+                'order_no'    => (string) $order['order_no'],
                 'level'       => $result['ok'] ? 1 : 2,
             ]);
         } catch (\Throwable $e) {
-            return json_fail(500, '推送异常: ' . $e->getMessage());
+            return json_fail(500, '推送异常: ' . $e->getMessage(), [
+                'receiver_changed' => $receiver['changed'],
+                'photos_changed'   => $photoResult['changed'],
+            ]);
         }
         if (!$result['ok'] && $rollback !== null) {
             // 重提失败：回滚产品切换，避免订单被改到失败的产品上
@@ -410,7 +652,348 @@ class Order extends BaseController
             OrderService::addEvent($id, 'manual', '重提失败，产品已回滚为 ' . ($rollback['product_id']), null, (string) $request->adminName);
         }
 
-        return $result['ok'] ? json_ok(null, $result['msg']) : json_fail(422, $result['msg']);
+        return $result['ok']
+            ? json_ok(null, $result['msg'])
+            : json_fail(422, $result['msg'], [
+                'receiver_changed' => $receiver['changed'],
+                'photos_changed'   => $photoResult['changed'],
+            ]);
+    }
+
+    /**
+     * 重提时修改收件信息：只处理请求里出现的字段，返回待更新字段与中文变更项。
+     *
+     * @return array{update:array<string,mixed>,changed:string[]}
+     */
+    private function buildRepushReceiverUpdate(Request $request, array $order): array
+    {
+        $post = $request->post();
+        $update = [];
+        $changed = [];
+
+        $textFields = [
+            'receiver_name'     => ['收件人姓名', 50, true],
+            'receiver_province' => ['省份', 20, true],
+            'receiver_city'     => ['城市', 50, true],
+            'receiver_district' => ['区县', 50, false],
+            'receiver_address'  => ['详细地址', 255, true],
+        ];
+        foreach ($textFields as $field => [$label, $maxLen, $required]) {
+            if (!array_key_exists($field, $post)) {
+                continue;
+            }
+            $val = trim((string) $post[$field]);
+            if ($required && $val === '') {
+                throw new RuntimeException($label . '不能为空');
+            }
+            $val = mb_substr($val, 0, $maxLen);
+            if ((string) ($order[$field] ?? '') !== $val) {
+                $update[$field] = $val;
+                $changed[] = $label;
+            }
+        }
+
+        if (array_key_exists('receiver_phone', $post)) {
+            $phone = preg_replace('/\D/', '', (string) $post['receiver_phone']);
+            if (!preg_match('/^1\d{10}$/', $phone)) {
+                throw new RuntimeException('手机号格式不正确');
+            }
+            if ((string) ($order['receiver_phone'] ?? '') !== $phone) {
+                $update['receiver_phone'] = $phone;
+                $changed[] = '手机号';
+            }
+        }
+
+        if (array_key_exists('receiver_idcard', $post)) {
+            $idcard = strtoupper(preg_replace('/\s/u', '', (string) $post['receiver_idcard']));
+            if ($idcard !== '') {
+                if (!OrderService::isValidIdcard($idcard)) {
+                    throw new RuntimeException('身份证号格式不正确');
+                }
+                if (Crypto::idcardHash($idcard) !== (string) ($order['receiver_idcard_hash'] ?? '')) {
+                    $update['receiver_idcard_cipher'] = Crypto::encryptIdcard($idcard);
+                    $update['receiver_idcard_hash'] = Crypto::idcardHash($idcard);
+                    $changed[] = '身份证';
+                }
+            }
+        }
+
+        // 省市区名称变化时，统一按名称反查国标编码，避免编码与名称不一致
+        $regionFields = ['receiver_province', 'receiver_city', 'receiver_district'];
+        if (array_intersect($regionFields, array_keys($post)) !== []) {
+            $province = trim((string) ($post['receiver_province'] ?? $order['receiver_province'] ?? ''));
+            $city = trim((string) ($post['receiver_city'] ?? $order['receiver_city'] ?? ''));
+            $district = trim((string) ($post['receiver_district'] ?? $order['receiver_district'] ?? ''));
+            $codes = \app\service\Region::codeByPath($province, $city, $district);
+            if ($province !== '' && $codes[0] === '') {
+                throw new RuntimeException('省份无法识别，请重新选择省 / 市 / 区');
+            }
+            if ($city !== '' && $codes[1] === '') {
+                throw new RuntimeException('城市无法识别，请重新选择省 / 市 / 区');
+            }
+            if ($district !== '' && $codes[2] === '') {
+                throw new RuntimeException('区县无法识别，请重新选择省 / 市 / 区');
+            }
+            foreach ([
+                'receiver_province_code' => [$codes[0], '省份编码'],
+                'receiver_city_code'     => [$codes[1], '城市编码'],
+                'receiver_district_code' => [$codes[2], '区县编码'],
+            ] as $field => [$val, $label]) {
+                if ((string) ($order[$field] ?? '') !== $val) {
+                    $update[$field] = $val;
+                    $changed[] = $label;
+                }
+            }
+        }
+
+        return ['update' => $update, 'changed' => array_values(array_unique($changed))];
+    }
+
+    /**
+     * POST /admin/order/queryUpstream 手动查单（只预览，不更新）
+     *
+     * 针对某一条推送记录查询上游当前状态，返回与本系统的字段对比；
+     * 用户确认后再调用 confirmUpstream 落库，避免查单直接改数据。
+     */
+    public function queryUpstream(Request $request)
+    {
+        $id = (int) ($request->get('id') ?: $request->post('id', 0));
+        if ($id <= 0 || !DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
+        $order = Db::name('orders')->where('id', $id)->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+        $channelId = (int) ($order['channel_id'] ?? 0);
+        if ($channelId <= 0) {
+            return json_fail(422, '该订单未关联上游渠道');
+        }
+        if (!ChannelManager::capable($channelId, ChannelInterface::CAP_QUERY)) {
+            return json_fail(422, '该渠道不支持查单');
+        }
+
+        $pushId = (int) $request->post('pushId', 0);
+        $pushQuery = Db::name('order_pushes')->where('order_id', $id);
+        if ($pushId > 0) {
+            $pushQuery->where('id', $pushId);
+        }
+        $push = $pushQuery->order('id', 'desc')->find();
+        if (!$push) {
+            return json_fail(422, '该订单没有推送记录');
+        }
+
+        try {
+            $channel = ChannelManager::makeById($channelId);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+
+        $queryKey   = $channel->queryKey();
+        $apiOrderId = (string) ($push['api_order_id'] ?: $order['order_no']);
+        $upstreamNo = (string) ($order['channel_order_no'] ?? '');
+
+        try {
+            if ($queryKey === 'channel_order_no') {
+                if ($upstreamNo === '') {
+                    return json_fail(422, '该订单缺少上游订单号，无法查单');
+                }
+                $results = $channel->queryOrders([$apiOrderId => $upstreamNo]);
+                $target  = $upstreamNo;
+            } else {
+                $results = $channel->queryOrders([$apiOrderId]);
+                $target  = $apiOrderId;
+            }
+        } catch (ChannelHttpException $e) {
+            return json_fail(422, '查单失败: ' . $e->getMessage());
+        }
+
+        $normalized = null;
+        foreach ($results as $row) {
+            if (is_array($row)) {
+                $normalized = $row;
+                break;
+            }
+        }
+        if ($normalized === null) {
+            return json_fail(422, '上游未查询到该订单');
+        }
+        if (empty($normalized['api_order_id'])) {
+            $normalized['api_order_id'] = (string) $order['order_no'];
+        }
+        if (!in_array((string) $normalized['api_order_id'], array_filter([
+            (string) $order['order_no'], $apiOrderId,
+        ]), true)) {
+            return json_fail(422, '上游返回的订单号与当前订单不一致');
+        }
+
+        $fields  = $this->buildQueryFields($order, $normalized);
+        $changes = array_values(array_filter($fields, fn ($f) => $f['changed']));
+        $token   = bin2hex(random_bytes(16));
+
+        Cache::store('file')->set($this->queryCacheKey($id, (int) $request->adminId, $token), [
+            'order_id'  => $id,
+            'channel_id' => $channelId,
+            'push_id'   => (int) $push['id'],
+            'normalized' => $normalized,
+            'changed'   => array_column($changes, 'label'),
+        ], 600);
+
+        return json_ok([
+            'token'           => $token,
+            'queried_at'      => date('Y-m-d H:i:s'),
+            'query_key'       => $queryKey,
+            'query_target'    => $target,
+            'push_no'         => (int) $push['push_no'],
+            'api_order_id'    => $apiOrderId,
+            'upstream_status_name' => (string) ($normalized['upstream_status_name'] ?? ''),
+            'fields'          => $fields,
+            'changed_count'   => count($changes),
+        ]);
+    }
+
+    /**
+     * POST /admin/order/confirmUpstream 确认把查单结果写入本系统
+     * body: {id, token}
+     */
+    public function confirmUpstream(Request $request)
+    {
+        $id = (int) ($request->get('id') ?: $request->post('id', 0));
+        if ($id <= 0 || !DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
+        $token = trim((string) $request->post('token', ''));
+        if ($token === '') {
+            return json_fail(422, '缺少查单凭证，请重新查单');
+        }
+
+        $key    = $this->queryCacheKey($id, (int) $request->adminId, $token);
+        $cached = Cache::store('file')->get($key);
+        if (!is_array($cached) || (int) ($cached['order_id'] ?? 0) !== $id) {
+            return json_fail(422, '查单结果已过期，请重新查单');
+        }
+
+        $order = Db::name('orders')->where('id', $id)->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+        if ((int) ($order['channel_id'] ?? 0) !== (int) ($cached['channel_id'] ?? 0)) {
+            return json_fail(422, '订单渠道已变更，请重新查单');
+        }
+
+        try {
+            $ok = OrderService::applyUpstreamState($cached['normalized'], 'manual');
+        } catch (\Throwable $e) {
+            return json_fail(500, '更新失败: ' . $e->getMessage());
+        }
+        if (!$ok) {
+            return json_fail(422, '上游数据未匹配到本订单，未更新');
+        }
+
+        Cache::store('file')->delete($key);
+
+        \app\service\AuditLog::write($request, 'order.query_update', '手动查单更新订单', [
+            'push_id' => (int) ($cached['push_id'] ?? 0),
+            'changed' => $cached['changed'] ?? [],
+        ], [
+            'category'    => 'order',
+            'target_type' => 'order',
+            'target_id'   => $id,
+            'order_no'    => (string) ($order['order_no'] ?? ''),
+            'level'       => 1,
+        ]);
+
+        return json_ok(['changed' => $cached['changed'] ?? []]);
+    }
+
+    private function queryCacheKey(int $orderId, int $adminId, string $token): string
+    {
+        return 'order_query:' . $orderId . ':' . $adminId . ':' . $token;
+    }
+
+    /**
+     * 查单结果 vs 本地字段对比
+     *
+     * 上游为 null/空的值不参与“变更”判断（applyUpstreamState 也会忽略这些值），
+     * 避免上游没返回物流就显示成“清空物流”。
+     *
+     * @return array<int, array{key:string,label:string,local:string,upstream:string,changed:bool}>
+     */
+    private function buildQueryFields(array $order, array $normalized): array
+    {
+        $shipLabels   = [1 => '未发货', 2 => '已发货', 3 => '已签收'];
+        $activeLabels = [1 => '未激活', 2 => '已激活'];
+        $chargeLabels = [1 => '未充值', 2 => '已充值'];
+
+        $localStatus = OrderService::STATUS_LABELS[(int) ($order['status'] ?? 0)] ?? '—';
+        $upStatus = isset($normalized['status'])
+            ? (OrderService::STATUS_LABELS[(int) $normalized['status']] ?? '')
+            : '';
+        $upStatusText = (string) ($normalized['upstream_status_name'] ?? '') ?: (string) ($normalized['upstream_order_status'] ?? '');
+
+        $fields = [];
+        $add = function (
+            string $key,
+            string $label,
+            mixed $local,
+            mixed $upstream,
+            bool $changed
+        ) use (&$fields): void {
+            $fields[] = [
+                'key'      => $key,
+                'label'    => $label,
+                'local'    => $local === null || $local === '' ? '—' : (string) $local,
+                'upstream' => $upstream === null || $upstream === '' ? '—' : (string) $upstream,
+                'changed'  => $changed,
+            ];
+        };
+
+        $add('status', '主状态', $localStatus, $upStatus,
+            isset($normalized['status']) && (int) $normalized['status'] !== (int) ($order['status'] ?? 0));
+        $add('upstream_status_text', '上游状态原文', (string) ($order['upstream_status_text'] ?? ''), $upStatusText,
+            $upStatusText !== '' && $upStatusText !== (string) ($order['upstream_status_text'] ?? ''));
+        $add('channel_order_no', '上游订单号', (string) ($order['channel_order_no'] ?? ''), (string) ($normalized['channel_order_no'] ?? ''),
+            !empty($normalized['channel_order_no']) && (string) $normalized['channel_order_no'] !== (string) ($order['channel_order_no'] ?? ''));
+
+        foreach ([
+            ['ship_status', '发货状态', $shipLabels, 'ship_status'],
+            ['active_status', '激活状态', $activeLabels, 'active_status'],
+            ['charge_status', '充值状态', $chargeLabels, 'charge_status'],
+            ['number_status', '号码状态', OrderService::NUMBER_STATUS_LABELS, 'number_status'],
+            ['financial_status', '财务状态', OrderService::FINANCIAL_STATUS_LABELS, 'financial_status'],
+        ] as [$key, $label, $map, $field]) {
+            $up = $normalized[$field] ?? null;
+            $add($key, $label,
+                $order[$field] !== null ? ($map[(int) $order[$field]] ?? (string) $order[$field]) : '',
+                $up !== null ? ($map[(int) $up] ?? (string) $up) : '',
+                $up !== null && (string) $up !== (string) ($order[$field] ?? ''));
+        }
+
+        $upExpress = (string) ($normalized['express'] ?? $normalized['express_company'] ?? '');
+        $add('express_company', '物流公司', (string) ($order['express_company'] ?? ''), $upExpress,
+            $upExpress !== '' && $upExpress !== (string) ($order['express_company'] ?? ''));
+        $add('express_no', '物流单号', (string) ($order['express_no'] ?? ''), (string) ($normalized['express_no'] ?? ''),
+            !empty($normalized['express_no']) && (string) $normalized['express_no'] !== (string) ($order['express_no'] ?? ''));
+        $add('select_number', '号码', (string) ($order['select_number'] ?? ''), (string) ($normalized['select_number'] ?? ''),
+            !empty($normalized['select_number']) && (string) $normalized['select_number'] !== (string) ($order['select_number'] ?? ''));
+        $add('iccid', 'ICCID', (string) ($order['iccid'] ?? ''), (string) ($normalized['iccid'] ?? ''),
+            !empty($normalized['iccid']) && (string) $normalized['iccid'] !== (string) ($order['iccid'] ?? ''));
+        $add('activation_time', '激活时间', (string) ($order['activation_time'] ?? ''), (string) ($normalized['activation_time'] ?? ''),
+            !empty($normalized['activation_time']) && (string) $normalized['activation_time'] !== (string) ($order['activation_time'] ?? ''));
+
+        $upRecharge = $normalized['recharge_amount'] ?? null;
+        $localRecharge = $order['recharge_amount'] ?? null;
+        $rechargeChanged = $upRecharge !== null
+            && abs((float) $upRecharge - (float) ($localRecharge ?? 0)) > 0.001;
+        $add('recharge_amount', '首充金额', $localRecharge, $upRecharge, $rechargeChanged);
+
+        $upReason = in_array((int) ($normalized['status'] ?? $order['status'] ?? 0), [4, 5], true)
+            ? (string) ($normalized['reject_reason'] ?? $normalized['remark'] ?? '')
+            : '';
+        $add('reject_reason', '异常原因', (string) ($order['reject_reason'] ?? ''), $upReason,
+            $upReason !== '' && $upReason !== (string) ($order['reject_reason'] ?? ''));
+
+        return $fields;
     }
 
     /**
@@ -442,10 +1025,6 @@ class Order extends BaseController
             'receiver_city' => ['城市', 50],
             'receiver_district' => ['区县', 50],
             'receiver_address' => ['详细地址', 255],
-            // 行政区划编码（6 位国标）；名称改动后由下方统一重算，允许传空
-            'receiver_province_code' => ['省份编码', 6],
-            'receiver_city_code' => ['城市编码', 6],
-            'receiver_district_code' => ['区县编码', 6],
             'select_number' => ['选号', 20],
             'admin_note' => ['内部备注', 2000],
             'source' => ['推广来源', 50],
@@ -458,10 +1037,44 @@ class Order extends BaseController
                 continue;
             }
             $val = trim((string) $request->post($field, ''));
-            $val = $val === '' ? null : mb_substr($val, 0, $maxLen);
+            $notNull = in_array($field, [
+                'receiver_name', 'receiver_province', 'receiver_city',
+                'receiver_district', 'receiver_address',
+            ], true);
+            if ($val === '' && in_array($field, ['receiver_name', 'receiver_province', 'receiver_city', 'receiver_address'], true)) {
+                return json_fail(422, $label . '不能为空');
+            }
+            $val = $val === '' ? ($notNull ? '' : null) : mb_substr($val, 0, $maxLen);
             if ((string) $order[$field] !== (string) $val) {
                 $update[$field] = $val;
                 $changed[] = $label;
+            }
+        }
+
+        // 省市区名称变化时，统一按名称反查国标编码；不信任前端传的编码
+        if (array_intersect(['receiver_province', 'receiver_city', 'receiver_district'], array_keys($request->post())) !== []) {
+            $province = trim((string) ($update['receiver_province'] ?? $order['receiver_province'] ?? ''));
+            $city = trim((string) ($update['receiver_city'] ?? $order['receiver_city'] ?? ''));
+            $district = trim((string) ($update['receiver_district'] ?? $order['receiver_district'] ?? ''));
+            $codes = \app\service\Region::codeByPath($province, $city, $district);
+            if ($province !== '' && $codes[0] === '') {
+                return json_fail(422, '省份无法识别，请重新选择省 / 市 / 区');
+            }
+            if ($city !== '' && $codes[1] === '') {
+                return json_fail(422, '城市无法识别，请重新选择省 / 市 / 区');
+            }
+            if ($district !== '' && $codes[2] === '') {
+                return json_fail(422, '区县无法识别，请重新选择省 / 市 / 区');
+            }
+            foreach ([
+                'receiver_province_code' => [$codes[0], '省份编码'],
+                'receiver_city_code'     => [$codes[1], '城市编码'],
+                'receiver_district_code' => [$codes[2], '区县编码'],
+            ] as $field => [$val, $label]) {
+                if ((string) ($order[$field] ?? '') !== $val) {
+                    $update[$field] = $val;
+                    $changed[] = $label;
+                }
             }
         }
 
@@ -613,6 +1226,9 @@ class Order extends BaseController
         if ($note === '') {
             return json_fail(422, '备注不能为空');
         }
+        if (!$id || !Db::name('orders')->where('id', $id)->count()) {
+            return json_fail(404, '订单不存在');
+        }
         Db::name('orders')->where('id', $id)->update(['admin_note' => mb_substr($note, 0, 2000)]);
         OrderService::addEvent($id, 'manual', '修改内部备注', ['note' => $note], (string) $request->adminName);
         return json_ok();
@@ -631,8 +1247,8 @@ class Order extends BaseController
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
-        if (in_array((int) $order['status'], [3, 4], true)) {
-            return json_fail(422, '已完成/订单失败的订单不可操作');
+        if (in_array((int) $order['status'], [3, 4, 6], true)) {
+            return json_fail(422, '已发货 / 已激活 / 已取消的订单不可操作');
         }
         Db::name('orders')->where('id', $id)->update([
             'status'      => 4,
@@ -654,7 +1270,7 @@ class Order extends BaseController
         $company = trim((string) $request->post('company', ''));
         $no      = trim((string) $request->post('no', ''));
         if ($company === '' || $no === '') {
-            return json_fail(422, '快递公司和中通单号都要填');
+            return json_fail(422, '快递公司和物流单号都要填');
         }
         $order = Db::name('orders')->where('id', $id)->find();
         if (!$order) {
@@ -694,6 +1310,9 @@ class Order extends BaseController
     public function checkOnline(Request $request)
     {
         $id = (int) $request->post('id', 0);
+        if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
         $order = Db::name('orders')->where('id', $id)->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
@@ -736,12 +1355,15 @@ class Order extends BaseController
         if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
             return json_fail(403, '无权操作该订单（不在你的推广范围内）');
         }
-        $order = Db::name('orders')->where('id', $id)->field('id, pay_status, pay_amount, pay_method')->find();
+        $order = Db::name('orders')->where('id', $id)->field('id, order_no, pay_status, pay_amount, pay_method')->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
         if ((int) $order['pay_status'] !== 1) {
             return json_fail(422, '只有「已支付」的订单可以退款');
+        }
+        if ((float) $order['pay_amount'] <= 0) {
+            return json_fail(422, '免费订单无需退款');
         }
 
         $paid = (float) $order['pay_amount'];
@@ -776,6 +1398,9 @@ class Order extends BaseController
     public function checkExpress(Request $request)
     {
         $id  = (int) $request->post('id', 0);
+        if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
         $order = Db::name('orders')->where('id', $id)->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
@@ -837,30 +1462,31 @@ class Order extends BaseController
         return json_ok();
     }
 
-    /** POST /admin/order/uploadPhoto 管理端上传重传照片（multipart file）→ 返回 token */
+    /** POST /admin/order/uploadPhoto 管理端上传临时照片（multipart file）→ 返回 token */
     public function uploadPhoto(Request $request)
     {
         $file = $request->file('file');
-        if (!$file || !$file->isValid()) {
+        if (!$file) {
             return json_fail(422, '请选择照片文件');
         }
-        $ext = strtolower($file->getOriginalExtension());
-        if (!in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
-            return json_fail(422, '仅支持 JPG/PNG/WebP');
-        }
         try {
-            $saved = ImageStore::saveFromBinary(
-                (string) file_get_contents($file->getPathname()),
-                'image/' . ($ext === 'jpeg' ? 'jpg' : $ext),
-                'photos_tmp',
-            );
+            return json_ok(OrderPhotoService::storeUploadedFile($file));
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
         } catch (\Throwable $e) {
-            return json_fail(500, '保存失败');
+            return json_fail(500, '照片保存失败，请重试');
         }
-        return json_ok(['token' => pathinfo(basename($saved['path']), PATHINFO_FILENAME)]);
     }
 
-    /** POST /admin/order/resendPhotos 重传三照/第四照 body: {id, photos:{idcard_front:token,...}} */
+    /**
+     * POST /admin/order/resendPhotos 修改材料照片
+     *
+     * body: {id, photos:{idcard_front:token,...}, sync_only?:0|1}
+     *
+     * 本地保存永远优先成功；上游同步是尽力而为：
+     *   - 无渠道 / 渠道不支持补传 → local_saved=true, upstream_synced=null
+     *   - 上游失败 → local_saved=true, upstream_synced=false（HTTP 仍 200）
+     */
     public function resendPhotos(Request $request)
     {
         // 数据范围：无 order.view.all 时只能操作自己推广的订单
@@ -868,110 +1494,82 @@ class Order extends BaseController
         if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
             return json_fail(403, '无权操作该订单（不在你的推广范围内）');
         }
-        $tokens = (array) $request->post('photos', []);
-        $order  = Db::name('orders')->where('id', $id)->find();
+        $order = Db::name('orders')->where('id', $id)->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
-        if (empty($order['channel_id'])) {
-            return json_fail(422, '纯本地订单无上游，直接更新照片即可');
-        }
 
-        // token 转正 + 替换 photos JSON
-        //
-        // 注意：不能用 rename()，因为照片要落到当前配置的存储驱动（可能在云端），
-        // 跨介质 rename 不成立。走「读 → 写 → 删」与 OrderService::materializePhotos 一致。
-        $current = is_string($order['photos']) ? (json_decode($order['photos'], true) ?: []) : [];
-        $tmpDir  = public_path() . 'storage/photos_tmp';
-        $photos  = [];
-        foreach ($tokens as $key => $token) {
-            $token = strtolower(trim((string) $token));
-            if (!preg_match('/^[0-9a-f]{32}$/', $token) || !isset(OrderService::PHOTO_LABELS[$key])) {
-                continue;
-            }
-            $matches = glob($tmpDir . '/' . $token . '.*');
-            if (!$matches) {
-                return json_fail(422, '照片已过期，请重新上传');
-            }
-            $tmpFile = $matches[0];
-            $ext  = strtolower(pathinfo($tmpFile, PATHINFO_EXTENSION));
-            $binary = (string) file_get_contents($tmpFile);
-            if ($binary === '') {
-                return json_fail(422, '照片读取失败，请重新上传');
-            }
-            $mime = match ($ext) {
-                'png'  => 'image/png',
-                'webp' => 'image/webp',
-                'gif'  => 'image/gif',
-                default => 'image/jpeg',
-            };
-
-            // 落到当前存储驱动（本地或云端），返回可访问 URL
-            $path = \app\service\storage\Manager::put("photos/{$token}.{$ext}", $binary, $mime);
-            @unlink($tmpFile);
-
-            $photos[$key] = ['file' => $path, 'token' => $token, 'size' => strlen($binary)];
-        }
-        if ($photos === []) {
-            return json_fail(422, '没有有效的照片 token');
-        }
-        // 记录被替换的旧照片，等 DB 更新后再清理（顺序很重要，见下）
-        $stalePhotos = [];
-        foreach (array_keys($photos) as $key) {
-            $oldFile = (string) ($current[$key]['file'] ?? '');
-            if ($oldFile !== '') $stalePhotos[] = $oldFile;
-        }
-
-        $newPhotos = array_merge($current, $photos);
-        Db::name('orders')->where('id', $id)->update([
-            'photos'     => json_encode($newPhotos, JSON_UNESCAPED_UNICODE),
-            'updated_at' => date('Y-m-d H:i:s'),
-        ]);
-
-        /**
-         * 清理被替换的旧照片
-         *
-         * 必须在 DB 更新之后：ImageGc::referenced() 会查 orders.photos，
-         * 旧值还在库里时会命中自己，导致文件永远删不掉。
-         *
-         * 走 ImageGc 而不是直接 unlink：它会检查全库引用，
-         * 避免同一张照片被多个订单共用时误删。
-         */
-        if ($stalePhotos !== []) {
-            \app\service\ImageGc::deleteMany($stalePhotos, "重传照片替换 #{$id}");
-        }
-
-        // 调上游重传：按渠道要求的形态准备照片
-        //
-        //   url       → 键名转 picFaceUrl/picBackUrl...（多数上游）
-        //   base64    → 含 data:image 前缀的字符串（172）
-        //   multipart → PhotoAsset 对象，适配器自己取 binary() 上传（极团）
-        $channel = ChannelManager::makeById((int) $order['channel_id']);
-        $mode = $channel->photoMode();
-
-        $resendPayload = [];
-        foreach ($photos as $key => $p) {
-            $asset = \app\service\storage\PhotoAsset::fromStored((string) $p['file']);
-            if ($asset === null) continue;
-            $resendPayload[$key] = match ($mode) {
-                'base64'    => $asset->base64(),
-                'multipart' => $asset,
-                default     => $asset->url(),
-            };
-        }
+        $tokens = (array) $request->post('photos', []);
+        $syncOnly = (int) $request->post('sync_only', 0) === 1;
 
         try {
-            $target = $order['channel_order_no'] ?: Db::name('order_pushes')->where('order_id', $id)->order('id', 'desc')->value('api_order_id');
-            $channel->resendPhotos((string) $target, $resendPayload);
-        } catch (ChannelHttpException $e) {
-            OrderService::addEvent($id, 'photo_resend', '重传照片失败：' . $e->getMessage(), null, (string) $request->adminName);
-            return json_fail(422, '照片已替换本地，上游重传失败: ' . $e->getMessage());
+            $result = OrderPhotoService::save($order, $tokens, (string) $request->adminName, $syncOnly);
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
         }
 
-        OrderService::addEvent($id, 'photo_resend', '重传照片：' . implode('、', array_map(
-            fn ($k) => OrderService::PHOTO_LABELS[$k], array_keys($photos)
-        )), null, (string) $request->adminName);
-        return json_ok();
+        \app\service\AuditLog::write(
+            $request,
+            'order.photo_update',
+            $syncOnly ? '重试同步订单照片到上游' : '修改订单材料照片',
+            [
+                'changed'         => $result['changed'],
+                'local_saved'     => $result['local_saved'],
+                'upstream_synced' => $result['upstream_synced'],
+                'upstream_msg'    => $result['upstream_msg'],
+            ],
+            [
+                'category'    => 'order',
+                'target_type' => 'order',
+                'target_id'   => $id,
+                'order_no'    => (string) ($order['order_no'] ?? ''),
+                'level'       => $result['upstream_synced'] === false ? 2 : 1,
+            ]
+        );
+
+        return json_ok($result);
+    }
+
+    /**
+     * POST /admin/order/photoLink 获取/重新生成客户照片上传链接
+     * body: {id, regenerate?:0|1}
+     */
+    public function photoLink(Request $request)
+    {
+        $id = (int) ($request->get('id') ?: $request->post('id', 0));
+        if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
+        $order = Db::name('orders')->where('id', $id)->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+
+        $regenerate = (int) $request->post('regenerate', 0) === 1;
+        try {
+            $link = OrderPhotoService::issueLink($order, $regenerate, (string) $request->domain());
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+
+        \app\service\AuditLog::write(
+            $request,
+            'order.photo_link',
+            $link['regenerated'] ? '重新生成客户照片上传链接' : '获取客户照片上传链接',
+            ['expires_at' => $link['expires_at'], 'regenerated' => $link['regenerated']],
+            [
+                'category'    => 'order',
+                'target_type' => 'order',
+                'target_id'   => $id,
+                'order_no'    => (string) ($order['order_no'] ?? ''),
+            ]
+        );
+
+        return json_ok([
+            'url'         => $link['url'],
+            'expires_at'  => $link['expires_at'],
+            'regenerated' => $link['regenerated'],
+        ]);
     }
 
     /**
@@ -981,6 +1579,88 @@ class Order extends BaseController
     public function export(Request $request)
     {
         $query = Db::name('orders');
+        DataScope::applyOrder($query, $request);
+
+        // 与列表页对齐的独立筛选项（导出必须尊重当前筛选，不能导出全量）
+        foreach ([
+            'orderNo'        => ['order_no', 'like'],
+            'channelOrderNo' => ['channel_order_no', 'like'],
+            'receiverPhone'  => ['receiver_phone', '='],
+            'selectNumber'   => ['select_number', '='],
+            'receiverName'   => ['receiver_name', 'like'],
+            'iccid'          => ['iccid', 'like'],
+            'expressNo'      => ['express_no', 'like'],
+            'source'         => ['source', 'like'],
+            'payTxnId'       => ['pay_transaction_id', 'like'],
+            'noteKeyword'    => ['admin_note', 'like'],
+        ] as $param => [$field, $op]) {
+            $val = trim((string) $request->get($param, ''));
+            if ($val === '') {
+                continue;
+            }
+            if ($op === 'like') {
+                $query->whereLike($field, "%{$val}%");
+            } else {
+                $query->where($field, $val);
+            }
+        }
+        foreach ([
+            'pushStatus' => 'push_status', 'payStatus' => 'pay_status',
+            'shipStatus' => 'ship_status', 'activeStatus' => 'active_status',
+            'chargeStatus' => 'charge_status', 'numberStatus' => 'number_status',
+            'financialStatus' => 'financial_status', 'channelId' => 'channel_id',
+            'promoChannelId' => 'promo_channel_id', 'promoUserId' => 'promo_user_id',
+        ] as $param => $field) {
+            $val = $request->get($param, '');
+            if ($val !== '' && $val !== null) {
+                $query->where($field, (int) $val);
+            }
+        }
+        $hasReject = (string) $request->get('hasReject', '');
+        if ($hasReject === '1') {
+            $query->where('reject_reason', 'not null')->where('reject_reason', '<>', '');
+        } elseif ($hasReject === '0') {
+            $query->where(function ($q) {
+                $q->whereNull('reject_reason')->whereOr('reject_reason', '');
+            });
+        }
+        $operator = trim((string) $request->get('operator', ''));
+        if ($operator !== '') {
+            $query->where('product_id', 'in', function ($q) use ($operator) {
+                $q->name('products')->where('operator', $operator)->field('id');
+            });
+        }
+        $productType = trim((string) $request->get('productType', ''));
+        if ($productType !== '') {
+            $query->where('product_id', 'in', function ($q) use ($productType) {
+                $q->name('products')->where('product_type', $productType)->field('id');
+            });
+        }
+        foreach (['channelProductCode' => 'channel_product_code', 'channelNote' => 'channel_note'] as $param => $field) {
+            $val = trim((string) $request->get($param, ''));
+            if ($val !== '') {
+                $query->where('product_id', 'in', function ($q) use ($field, $val) {
+                    $q->name('products')->whereLike($field, "%{$val}%")->field('id');
+                });
+            }
+        }
+        $addressKeyword = trim((string) $request->get('addressKeyword', ''));
+        if ($addressKeyword !== '') {
+            $like = "%{$addressKeyword}%";
+            $query->where(function ($q) use ($like) {
+                $q->whereOr([
+                    ['receiver_province', 'like', $like],
+                    ['receiver_city', 'like', $like],
+                    ['receiver_district', 'like', $like],
+                    ['receiver_address', 'like', $like],
+                ]);
+                $q->whereOrRaw(
+                    "CONCAT(IFNULL(receiver_province,''), IFNULL(receiver_city,''), "
+                    . "IFNULL(receiver_district,''), IFNULL(receiver_address,'')) LIKE ?",
+                    [$like]
+                );
+            });
+        }
 
         $keyword = trim((string) $request->get('keyword', ''));
         if ($keyword !== '') {
@@ -1055,8 +1735,12 @@ class Order extends BaseController
                 (string) $r['created_at'],
             ];
             // CSV 转义：含逗号/引号/换行时加引号并转义内部引号
+            // 同时防公式注入：以 = + - @ 开头的单元格前加单引号，避免 Excel 执行远程公式
             $csv .= implode(',', array_map(function ($v) {
                 $v = (string) $v;
+                if (preg_match('/^[=+\-@\t\r]/', $v)) {
+                    $v = "'" . $v;
+                }
                 return preg_match('/[",\n\r]/', $v) ? '"' . str_replace('"', '""', $v) . '"' : $v;
             }, $line)) . "\n";
         }

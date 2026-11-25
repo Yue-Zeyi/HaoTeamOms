@@ -1,4 +1,3 @@
-export type RoleType = '' | '*' | 'admin' | 'user' | 'super';
 export interface UserState {
   /** 超级管理员：绕过所有权限校验 */
   isSuper?: boolean;
@@ -19,5 +18,5 @@ export interface UserState {
   registrationDate?: string;
   accountId?: string;
   certification?: number;
-  role: RoleType;
+  infoLoaded: boolean;
 }

@@ -122,6 +122,20 @@ class Region
         return self::$citiesOf[$p] ?? [];
     }
 
+    /** 某市下的区县码列表（level=3） */
+    public static function districts(string $cityCode): array
+    {
+        self::boot();
+        $cityCode = self::normalize($cityCode);
+        $out = [];
+        foreach (self::$nodes as $code => [$name, $level, $parent]) {
+            if ($level === 3 && (string) $parent === $cityCode) {
+                $out[] = (string) $code;
+            }
+        }
+        return $out;
+    }
+
     /* ---------------- 名称 → 编码 ---------------- */
 
     /**

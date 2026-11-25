@@ -234,6 +234,9 @@
             <a-form-item label="资费摘要（卡片副标题）" field="subtitle">
               <a-input v-model="form.subtitle" :max-length="200" show-word-limit placeholder="如：39元包150G通用+300分钟" />
             </a-form-item>
+            <a-form-item label="归属地说明" field="location_desc" extra="展示在 C 端商品卡与详情，如「成都」；上游导入时会自动填充">
+              <a-input v-model="form.location_desc" :max-length="100" show-word-limit placeholder="如：成都" />
+            </a-form-item>
             <a-form-item label="卖点标签（回车添加，最多 6 个）" field="selling_points">
               <a-input-tag v-model="form.selling_points" placeholder="如：19元192G，回车添加" :max-tag-count="6" allow-clear />
             </a-form-item>
@@ -650,20 +653,90 @@
     </a-drawer>
 
     <!-- 上游导入弹窗 -->
-    <a-modal v-model:visible="importVisible" width="860px" title="从上游导入产品">
+    <a-modal v-model:visible="importVisible" width="1120px" title="从上游导入产品" unmount-on-close>
       <a-space class="mb8" wrap>
-        <a-select v-model="importChannelId" style="width: 200px" placeholder="选择渠道">
-          <a-option v-for="c in channels" :key="c.id" :value="c.id">{{ c.name }}（{{ c.code }}）</a-option>
+        <a-select v-model="importChannelId" style="width: 240px" placeholder="选择渠道">
+          <a-option v-for="c in importChannels" :key="c.id" :value="c.id">{{ c.name }}（{{ c.code }}）</a-option>
         </a-select>
         <a-button type="primary" :disabled="!importChannelId" @click="loadImport(1)">拉取在售产品</a-button>
+        <span v-if="importChannelId" class="hint">共 {{ importPagination.total }} 个在售产品</span>
       </a-space>
-      <a-table :data="importList" :loading="importLoading" row-key="channel_product_code" :pagination="importPagination" @page-change="loadImport">
+      <a-alert v-if="!importChannels.length" type="warning">
+        当前没有支持「产品拉取」的渠道账户，请先在「对接渠道」配置支持商品列表的适配器
+      </a-alert>
+
+      <a-row class="import-bar" align="center">
+        <a-col :span="15">
+          <a-space wrap :size="12">
+            <span class="hint">已选 <b>{{ importSelected.length }}</b> 个</span>
+            <span class="hint">导入后状态</span>
+            <a-radio-group v-model="importStatus" type="button" size="small">
+              <a-radio :value="0">草稿</a-radio>
+              <a-radio :value="1">直接上架</a-radio>
+              <a-radio :value="2">直接下架</a-radio>
+            </a-radio-group>
+          </a-space>
+        </a-col>
+        <a-col :span="9" class="toolbar-right">
+          <a-space>
+            <a-button v-if="importSelected.length" size="small" @click="clearImportSelection">清空选择</a-button>
+            <a-button type="primary" :disabled="!importSelected.length" :loading="batchImporting" @click="doBatchImport">
+              批量导入
+            </a-button>
+          </a-space>
+        </a-col>
+      </a-row>
+
+      <a-table
+        :data="importList"
+        :loading="importLoading"
+        row-key="channel_product_code"
+        :pagination="importPagination"
+        :bordered="false"
+        :scroll="{ x: 1020 }"
+        @page-change="loadImport"
+      >
         <template #columns>
-          <a-table-column title="编码" data-index="channel_product_code" :width="80" />
+          <a-table-column :width="46" align="center">
+            <template #title>
+              <a-checkbox
+                :model-value="importAllChecked"
+                :indeterminate="importSomeChecked && !importAllChecked"
+                :disabled="!importSelectable.length"
+                @change="toggleImportAll"
+              />
+            </template>
+            <template #cell="{ record }">
+              <a-checkbox
+                :model-value="isImportSelected(record.channel_product_code)"
+                :disabled="!!record.imported"
+                @change="(v) => toggleImportOne(record.channel_product_code, v)"
+              />
+            </template>
+          </a-table-column>
+          <a-table-column title="主图" :width="76" align="center">
+            <template #cell="{ record }">
+              <div class="imp-cover">
+                <img v-if="record.cover_img" :src="record.cover_img" alt="" />
+                <icon-image v-else />
+              </div>
+            </template>
+          </a-table-column>
           <a-table-column title="产品">
             <template #cell="{ record }">
-              <div class="prod-title">{{ record.title }}</div>
-              <div class="prod-sub">{{ record.subtitle }}</div>
+              <div class="imp-title">
+                {{ record.title }}
+                <a-tag v-if="record.imported" size="small" color="gray">已导入</a-tag>
+              </div>
+              <div class="imp-sub">{{ record.subtitle || '—' }}</div>
+              <div class="imp-tags">
+                <a-tag v-if="record.operator" size="small" :color="opColor(record.operator)">{{ opLabel(record.operator) }}</a-tag>
+                <span v-if="record.monthly_fee" class="imp-meta">月租 ¥{{ moneyText(record.monthly_fee) }}</span>
+                <span v-if="record.data_general" class="imp-meta">{{ record.data_general }}</span>
+                <span v-if="record.voice_minutes" class="imp-meta">{{ record.voice_minutes }}</span>
+                <span v-if="record.contract_period" class="imp-meta">{{ record.contract_period }}</span>
+                <span v-if="record.location_desc" class="imp-meta">{{ record.location_desc }}归属</span>
+              </div>
             </template>
           </a-table-column>
           <a-table-column title="佣金" :width="80">
@@ -672,24 +745,31 @@
           <a-table-column title="结算" :width="70">
             <template #cell="{ record }">{{ rebateLabel(record.rebate_type) }}</template>
           </a-table-column>
-          <a-table-column title="材料" :width="100">
+          <a-table-column title="材料" :width="110">
             <template #cell="{ record }">
               <a-space wrap size="mini">
                 <a-tag v-if="record.need_select_number === 1" size="small">选号</a-tag>
                 <a-tag v-if="record.need_idcard_photos === 1" size="small" color="orange">三照</a-tag>
-                <!-- 两者都开才是「四照」，只开自定义照片就标「自定义照」，避免误读 -->
                 <a-tag v-if="record.need_photo4 === 1" size="small" color="purple">
                   {{ record.need_idcard_photos === 1 ? '四照' : '自定义照' }}
                 </a-tag>
+                <span
+                  v-if="record.need_select_number !== 1 && record.need_idcard_photos !== 1 && record.need_photo4 !== 1"
+                  class="cell-sub"
+                >无需材料</span>
               </a-space>
             </template>
           </a-table-column>
-          <a-table-column title="操作" :width="120">
+          <a-table-column title="操作" :width="90" align="center">
             <template #cell="{ record }">
               <a-button v-if="record.imported" size="mini" disabled>已导入</a-button>
-              <a-button v-else size="mini" type="primary" :loading="importingCode === record.channel_product_code" @click="doImport(record)">
-                导入
-              </a-button>
+              <a-button
+                v-else
+                size="mini"
+                type="primary"
+                :loading="importingCode === record.channel_product_code"
+                @click="doImport(record)"
+              >导入</a-button>
             </template>
           </a-table-column>
         </template>
@@ -742,7 +822,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
   import { getShareConfig, getShareProduct, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
@@ -750,7 +830,7 @@
   import { Message, Modal } from '@arco-design/web-vue';
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus,
-    getImportList, importProduct, getChannels, ChannelRow, ProductRow, ImportDraft,
+    getImportList, importProducts, getChannels, ChannelRow, ProductRow, ImportDraft,
   } from '@/api/channel';
   import RegionTreeSelect from './RegionTreeSelect.vue';
   import ProductDetail from '@/components/product-detail/index.vue';
@@ -934,7 +1014,41 @@
   const importList = ref<ImportDraft[]>([]);
   const importLoading = ref(false);
   const importingCode = ref('');
+  const batchImporting = ref(false);
+  const importStatus = ref(0);
+  const importSelected = ref<string[]>([]);
   const importPagination = reactive({ total: 0, current: 1, pageSize: 10, showTotal: true });
+
+  /** 当前页可勾选（已导入的禁用） */
+  const importSelectable = computed(() => importList.value.filter((r) => !r.imported));
+  const importAllChecked = computed(() =>
+    importSelectable.value.length > 0
+    && importSelectable.value.every((r) => importSelected.value.includes(r.channel_product_code))
+  );
+  const importSomeChecked = computed(() =>
+    importSelectable.value.some((r) => importSelected.value.includes(r.channel_product_code))
+  );
+  const isImportSelected = (code: string) => importSelected.value.includes(code);
+  const toggleImportOne = (code: string, checked: any) => {
+    const on = checked === true;
+    const set = new Set(importSelected.value);
+    if (on) set.add(code);
+    else set.delete(code);
+    importSelected.value = [...set];
+  };
+  const toggleImportAll = (checked: any) => {
+    const on = checked === true;
+    const set = new Set(importSelected.value);
+    importSelectable.value.forEach((r) => {
+      if (on) set.add(r.channel_product_code);
+      else set.delete(r.channel_product_code);
+    });
+    importSelected.value = [...set];
+  };
+  const clearImportSelection = () => { importSelected.value = []; };
+  const importStatusLabel = (v: number) => ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[v] ?? '草稿';
+
+  watch(importChannelId, () => { clearImportSelection(); });
 
   /**
    * 可发地区可读文本
@@ -1050,12 +1164,12 @@
   };
 
   const blankForm = () => ({
-    product_type: 'sim', title: '', subtitle: '', operator: null, cover_img: '',
+    product_type: 'sim', title: '', subtitle: '', operator: null, cover_img: '', location_desc: '',
     selling_points: [] as string[], sort: 0,
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
     contract_period: '', age_min: null, age_max: null,
     rebate_type: null, settlement_note: '', channel_note: '',
-    need_select_number: 0, select_number_code: '', need_sms_code: 0, need_idcard_photos: 0, need_photo4: 0,
+    need_select_number: 0, select_number_code: '', need_idcard_photos: 0, need_photo4: 0,
     channel_id: null, channel_product_code: '',
     photo4_title: '', photo4_prompt: '', photo4_demo: '',
     service_regions: null as Record<string, string[]> | null,
@@ -1276,11 +1390,18 @@
     }
   };
 
+  /** 导入弹窗只列「支持产品拉取」的启用账户 */
+  const importChannels = computed(() =>
+    channels.value.filter((c) => c.status === 1 && !!c.capabilities?.catalog)
+  );
+
   const openImport = async () => {
     importVisible.value = true;
+    importSelected.value = [];
+    importStatus.value = 0;
     await loadChannels();
-    if (channels.value.length === 1) {
-      importChannelId.value = channels.value[0].id;
+    if (importChannels.value.length === 1) {
+      importChannelId.value = importChannels.value[0].id;
     }
   };
 
@@ -1300,16 +1421,51 @@
   };
 
   const doImport = async (row: ImportDraft) => {
+    if (!importChannelId.value) return;
     importingCode.value = row.channel_product_code;
     try {
-      await importProduct(importChannelId.value!, row.channel_product_code);
-      Message.success(`已导入：${row.title}（草稿状态，请编辑后上架）`);
-      row.imported = true;
-      await load();
+      const res = await importProducts(importChannelId.value, [row.channel_product_code], importStatus.value);
+      const r = res.data;
+      if (r.count > 0) {
+        Message.success(`已导入：${row.title}（${importStatusLabel(importStatus.value)}）`);
+        row.imported = true;
+        importSelected.value = importSelected.value.filter((c) => c !== row.channel_product_code);
+        await load();
+      } else {
+        Message.warning(r.skipped[0]?.reason || '导入失败');
+      }
     } catch {
       /* 提示 */
     } finally {
       importingCode.value = '';
+    }
+  };
+
+  /** 批量导入（勾选可能跨页，后端会跳过已导入/不存在的） */
+  const doBatchImport = async () => {
+    if (!importChannelId.value || !importSelected.value.length) return;
+    batchImporting.value = true;
+    try {
+      const res = await importProducts(importChannelId.value, importSelected.value, importStatus.value);
+      const r = res.data;
+      if (r.count > 0) {
+        let msg = `已导入 ${r.count} 个产品（${importStatusLabel(importStatus.value)}）`;
+        if (r.skipped.length) msg += `，跳过 ${r.skipped.length} 个`;
+        Message.success(msg);
+        if (r.skipped.length) {
+          const reasons = r.skipped.slice(0, 3).map((x) => `${x.code}：${x.reason}`).join('；');
+          Message.info({ content: reasons, duration: 6000 });
+        }
+        importSelected.value = [];
+        await loadImport(importPagination.current);
+        await load();
+      } else {
+        Message.warning(r.skipped[0]?.reason || '没有可导入的产品');
+      }
+    } catch {
+      /* 提示 */
+    } finally {
+      batchImporting.value = false;
     }
   };
 
@@ -1550,6 +1706,75 @@
   .price { color: rgb(var(--red-6)); font-weight: 500; }
   .prod-title { font-weight: 500; color: var(--color-text-1); }
   .prod-sub { font-size: 12px; color: var(--color-text-3); }
+
+  /* ===== 上游导入弹窗 ===== */
+  .import-bar {
+    margin: 12px 0;
+    padding: 10px 12px;
+    background: var(--color-fill-1);
+    border-radius: 8px;
+  }
+
+  .toolbar-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .hint {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .imp-cover {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    overflow: hidden;
+    color: var(--color-text-4);
+    background: var(--color-fill-1);
+    border-radius: 6px;
+
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+  }
+
+  .imp-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text-1);
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .imp-sub {
+    overflow: hidden;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .imp-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 4px;
+  }
+
+  .imp-meta {
+    color: var(--color-text-3);
+    font-size: 12px;
+    white-space: nowrap;
+  }
 
   // ===== 产品表单 =====
   .form-block {

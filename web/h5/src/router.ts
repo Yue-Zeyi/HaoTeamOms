@@ -8,4 +8,5 @@ export const routes: RouteRecordRaw[] = [
   { path: '/query', name: 'query', component: () => import('./views/OrderQuery.vue') },
   { path: '/pay/:orderNo', name: 'pay', component: () => import('./views/OrderPay.vue') },
   { path: '/result/:orderNo', name: 'result', component: () => import('./views/OrderResult.vue') },
+  { path: '/photo/:token', name: 'orderPhoto', component: () => import('./views/OrderPhoto.vue') },
 ];

@@ -201,11 +201,6 @@ class Cleanup
                     'id NOT IN (SELECT MAX(id) FROM (SELECT MAX(id) AS id FROM `order_pushes` GROUP BY order_id) t)'
                 );
                 break;
-
-            case 'verify_records':
-                // 只删已核销的；未核销的保底留着（防重放）
-                $q->whereNotNull('used_at');
-                break;
         }
 
         $ids = $q->order('id', 'asc')->limit($limit)->column('id');

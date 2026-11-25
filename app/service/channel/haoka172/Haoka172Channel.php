@@ -25,13 +25,31 @@ use GuzzleHttp\Exception\GuzzleException;
  */
 class Haoka172Channel extends AbstractChannel
 {
+    public static function capabilities(): array
+    {
+        $caps = parent::capabilities();
+        return array_replace($caps, [
+            self::CAP_CATALOG             => true,
+            self::CAP_PRODUCT_SYNC        => true,
+            self::CAP_NUMBERS             => true,
+            self::CAP_NUMBERS_META        => true,
+            self::CAP_SUBMIT              => true,
+            self::CAP_SUBMIT_NUMBER_META  => true,
+            self::CAP_CALLBACK_ORDER      => true,
+            self::CAP_QUERY               => true,
+            self::CAP_PHOTOS_RESEND       => true,
+            self::CAP_PHOTOS_INLINE       => true,
+            'query_batch'  => 1,
+            'callback_ack' => 'JSON',
+            'photos_mode'  => 'base64',
+        ]);
+    }
+
     private const API_ORDER      = '/api/order/ApiToOrder';
     private const API_QUERY      = '/api/order/GetOrderInfo';
     private const API_PRODUCTS   = '/api/order/GetProductsV2';
     private const API_PICK_NUM   = '/api/order/PickNumber';
     private const API_UP_PIC     = '/api/order/UpPicFile';
-    private const API_BLACK_AGENT = '/api/black/BlackCheckAgent';
-    private const API_BLACK_CUS   = '/api/black/BlackCheckCus';
 
     /** 回调 sign 的 AES 向量 */
     private const AES_IV = 'MengLong172HaoKa';
@@ -182,35 +200,73 @@ class Haoka172Channel extends AbstractChannel
         if (!is_array($list)) {
             $list = [];
         }
-        return ['list' => $list, 'total' => count($list)];
+        // 上游列表可能带下架商品；flag=1 视为在售
+        if (!empty($filters['isOnSale'])) {
+            $list = array_values(array_filter($list, function ($row) {
+                if (!is_array($row) || !array_key_exists('flag', $row)) {
+                    return true;
+                }
+                return (int) $row['flag'] === 1;
+            }));
+        }
+        // 上游返回全量，本地切片保持统一分页契约
+        $total = count($list);
+        $offset = max(0, ($page - 1) * $pageSize);
+        return ['list' => array_slice($list, $offset, $pageSize), 'total' => $total];
     }
 
     public function normalizeProduct(array $raw): array
     {
-        $operator = (string) ($raw['operator'] ?? '');
-        $sel      = (int) ($raw['numberSel'] ?? 0);
-        $back     = (string) ($raw['BackMoneyType'] ?? '');
-        $price    = $raw['Price'] ?? null;
+        // 172 商品字段是 lowerCamel：productID/productName/taocan/price/backMoneyType/age1/age2/priceTime/rule/numberSel
+        $name    = (string) ($raw['productName'] ?? $raw['ProductName'] ?? '');
+        $taocan  = (string) ($raw['taocan'] ?? $raw['Taocan'] ?? '');
+        $desc    = trim($name . ' ' . $taocan);
+        $back    = (string) ($raw['backMoneyType'] ?? $raw['BackMoneyType'] ?? '');
+        $price   = $raw['price'] ?? $raw['Price'] ?? null;
+        $priceT  = (string) ($raw['priceTime'] ?? $raw['PriceTime'] ?? '');
+        $sel     = (int) ($raw['numberSel'] ?? $raw['NumberSel'] ?? 0);
+
+        $isBroadband = preg_match('/宽带|单宽|光纤/u', $desc) === 1;
+
+        // 月租：年付宽带不把「600元/年」当成年月租
+        $monthly = null;
+        if (!$isBroadband && preg_match('/(\d+(?:\.\d+)?)\s*元/u', $desc, $m)) {
+            $monthly = $m[1];
+        }
+
+        // 通用流量：宽带取速率（200M），号卡取 N G
+        $general = null;
+        if ($isBroadband) {
+            if (preg_match('/(\d+)\s*M(?![a-zA-Z]*B)/iu', $desc, $m)) {
+                $general = $m[1] . 'M';
+            }
+        } elseif (preg_match('/(\d+)\s*G/u', $desc, $m)) {
+            $general = $m[1] . 'G';
+        }
+
+        $voice = preg_match('/(\d+)\s*分钟/u', $desc, $m) ? $m[1] . '分钟' : null;
 
         return [
-            'channel_product_code' => (string) ($raw['productID'] ?? ''),
-            'product_type'         => 'sim',
-            'title'                => (string) ($raw['productName'] ?? ''),
-            'subtitle'             => mb_substr((string) ($raw['Taocan'] ?? ''), 0, 200),
-            // 归属地（不是运营商）放 location_desc
-            'location_desc'        => (string) ($raw['area'] ?? ''),
-            'operator'             => self::OPERATOR_MAP[$operator] ?? null,
-            'cover_img'            => (string) ($raw['mainPic'] ?? ''),
-            'monthly_fee'          => null,
-            'data_general'         => null,
+            'channel_product_code' => (string) ($raw['productID'] ?? $raw['ProductID'] ?? ''),
+            'is_sku'               => !empty($raw['skus']) || !empty($raw['Skus']),
+            'product_type'         => $isBroadband ? 'broadband' : 'sim',
+            'title'                => $name,
+            'subtitle'             => mb_substr($taocan, 0, 200),
+            'location_desc'        => (string) ($raw['area'] ?? '') ?: null,
+            'operator'             => self::OPERATOR_MAP[(string) ($raw['operator'] ?? '')] ?? null,
+            'cover_img'            => (string) ($raw['mainPic'] ?? $raw['MainPic'] ?? ''),
+            'detail_img'           => (string) ($raw['littlepicture'] ?? '') ?: null,
+            'monthly_fee'          => $monthly,
+            'data_general'         => $general,
             'data_directional'     => null,
-            'voice_minutes'        => null,
-            'contract_period'      => (string) ($raw['PriceTime'] ?? ''),
-            'rebate_type'          => str_contains($back, '秒') ? 2 : (str_contains($back, '次月') ? 1 : null),
-            'upstream_commission'  => $price !== null ? (float) $price : null,
-            'settlement_note'      => mb_substr((string) ($raw['Rule'] ?? ''), 0, 255),
-            'age_min'              => isset($raw['Age1']) ? (int) $raw['Age1'] : null,
-            'age_max'              => isset($raw['Age2']) ? (int) $raw['Age2'] : null,
+            'voice_minutes'        => $voice,
+            'contract_period'      => $priceT ?: null,
+            'rebate_type'          => str_contains($back, '秒') ? 2 : (str_contains($back, '次月') || str_contains($back, '月月') ? 1 : null),
+            'upstream_commission'  => $price !== null && $price !== '' ? (float) $price : null,
+            'settlement_note'      => mb_substr((string) ($raw['rule'] ?? $raw['Rule'] ?? ''), 0, 255) ?: null,
+            'age_min'              => isset($raw['age1']) ? (int) $raw['age1'] : (isset($raw['Age1']) ? (int) $raw['Age1'] : null),
+            'age_max'              => isset($raw['age2']) ? (int) $raw['age2'] : (isset($raw['Age2']) ? (int) $raw['Age2'] : null),
+            'service_regions'      => $this->mapServiceRegions($raw),
             'need_select_number'   => $sel > 0 ? 1 : 0,
             'need_sms_code'        => 0,
             'need_idcard_photos'   => 0,
@@ -231,7 +287,7 @@ class Haoka172Channel extends AbstractChannel
         if ($item === null) {
             return [];
         }
-        $skus = $item['Skus'] ?? [];
+        $skus = $item['skus'] ?? $item['Skus'] ?? [];
         if (!is_array($skus)) {
             return [];
         }
@@ -363,11 +419,26 @@ class Haoka172Channel extends AbstractChannel
                 'error' => (string) ($res['message'] ?? '下单失败'), 'raw' => $res,
             ];
         }
+        $upstreamNo = (string) ($res['message'] ?? '');
+
+        // 172 的「下单」与「传照片」是两个接口，但对本系统是一个动作：
+        // 下单成功后立即把照片补传上去，用户不需要再单独操作。
+        // 照片失败不回滚订单（订单已在上游创建），只把错误带回给业务层记事件。
+        $photos = is_array($order['photos'] ?? null) ? $order['photos'] : [];
+        $photoError = null;
+        if ($photos !== []) {
+            $upload = $this->uploadPhotosInternal($upstreamNo, $photos);
+            if (!$upload['ok']) {
+                $photoError = $upload['error'];
+            }
+        }
+
         return [
             'ok' => true,
-            'upstream_order_no' => (string) ($res['message'] ?? ''),
+            'upstream_order_no' => $upstreamNo,
             'error' => null,
             'raw' => $res,
+            'photo_error' => $photoError,
         ];
     }
 
@@ -479,14 +550,15 @@ class Haoka172Channel extends AbstractChannel
             return null;
         }
 
-        // 验签：AES 解密 Header.sign 应等于本单的 172 订单号
+        // 验签：AES 解密 Header.sign 必须等于本单的 172 订单号
         $sign = (string) ($params['_header_sign'] ?? $params['sign'] ?? '');
         $platformNo = (string) ($data['OrderNo172'] ?? '');
-        if ($sign !== '' && $platformNo !== '') {
-            $decrypted = $this->aesDecrypt($sign);
-            if ($decrypted !== null && trim($decrypted) !== $platformNo) {
-                return null; // 解出来不等，视为伪造
-            }
+        if ($sign === '' || $platformNo === '') {
+            return null; // 缺签名或上游单号，直接拒绝
+        }
+        $decrypted = $this->aesDecrypt($sign);
+        if ($decrypted === null || trim($decrypted) !== $platformNo) {
+            return null; // 解密失败或与订单不匹配，视为伪造
         }
 
         return $this->normalizeOrder($data, $downId);
@@ -495,6 +567,127 @@ class Haoka172Channel extends AbstractChannel
     public function parseProductCallback(array $params): ?array
     {
         return null; // 172 无商品上下架回调
+    }
+
+    /**
+     * disableArea（禁发区域）→ 本地 service_regions（可发区域）
+     *
+     * 上游给的是「禁发」名单：省名=全省禁发；省+市=该市禁发。
+     * 转成可发区域时：
+     *   - 未出现的省 → 全省可发（[]）
+     *   - 只禁了部分市 → 存允许的市码
+     *   - 省名/区县无法精确识别 → 保守处理为整省禁发
+     */
+    private function mapServiceRegions(array $raw): ?array
+    {
+        $text = trim((string) ($raw['disableArea'] ?? ''));
+        if ($text === '') {
+            return null; // 未配置 = 全国
+        }
+        $tokens = array_values(array_filter(array_map('trim', explode(',', $text)), fn($v) => $v !== ''));
+        if ($tokens === []) {
+            return null;
+        }
+
+        $provinceNames = []; // 简称 => [code, fullName, cities(name=>code)]
+        foreach (\app\service\Region::provinces() as $pcode => $pname) {
+            $pcode = (string) $pcode;
+            $cities = [];
+            foreach (\app\service\Region::cities($pcode) as $ccode) {
+                $ccode = (string) $ccode;
+                $cities[\app\service\Region::name($ccode)] = $ccode;
+            }
+            $provinceNames[\app\service\Region::shortName($pname)] = [
+                'code' => $pcode,
+                'name' => $pname,
+                'cities' => $cities,
+            ];
+        }
+        // 长简称优先匹配，避免「内蒙古」被「内蒙」之类误伤（当前没有，但保留）
+        uksort($provinceNames, fn($a, $b) => mb_strlen($b) <=> mb_strlen($a));
+
+        $disabledProvinces = [];
+        $disabledCities = [];
+
+        foreach ($tokens as $token) {
+            $matched = false;
+            foreach ($provinceNames as $short => $info) {
+                if ($token !== $short && $token !== $info['name'] && !str_starts_with($token, $short)) {
+                    continue;
+                }
+                $pcode = $info['code'];
+                // 优先按全称截断（江西省萍乡市 → 萍乡市），否则按简称截断
+                $rest = str_starts_with($token, $info['name'])
+                    ? trim(mb_substr($token, mb_strlen($info['name'])))
+                    : trim(mb_substr($token, mb_strlen($short)));
+                if ($rest === '' || $token === $info['name']) {
+                    $disabledProvinces[$pcode] = true; // 整省禁发
+                } else {
+                    // 市（全名或简称）
+                    $ccode = $info['cities'][$rest] ?? '';
+                    if ($ccode === '') {
+                        $ccode = \app\service\Region::codeByShortName($rest, 2);
+                        if ($ccode !== '' && \app\service\Region::parent($ccode) !== $pcode) {
+                            $ccode = '';
+                        }
+                    }
+                    if ($ccode !== '') {
+                        $disabledCities[$ccode] = true;
+                    } else {
+                        // 区县无法精确落到市（如海南直辖县）→ 保守整省禁发
+                        $disabledProvinces[$pcode] = true;
+                    }
+                }
+                $matched = true;
+                break;
+            }
+            // 无法识别的 token 不扩大禁发范围
+            if (!$matched) {
+                continue;
+            }
+        }
+
+        $out = [];
+        foreach ($provinceNames as $info) {
+            $pcode = $info['code'];
+            if (isset($disabledProvinces[$pcode])) {
+                continue;
+            }
+            $cities = array_values($info['cities']);
+            $disabled = array_values(array_filter($cities, fn($c) => isset($disabledCities[$c])));
+            if ($disabled === []) {
+                $out[(string) $pcode] = []; // 全省可发
+            } else {
+                $allowed = array_values(array_diff($cities, $disabled));
+                if ($allowed !== []) {
+                    $out[(string) $pcode] = $allowed;
+                }
+            }
+        }
+        return $out !== [] ? $out : null;
+    }
+
+    /**
+     * 主动查询上游在售商品编码（172 无商品下架回调，靠定时任务同步）
+     *
+     * GetProductsV2 传空 ProductID 返回全量商品；返回的编码视为「在售」，
+     * 本地有、这里没有的商品由 product:sync 置为下架。
+     */
+    public function productCodesOnSale(): array
+    {
+        $res = $this->queryProducts(1, 1000);
+        $codes = [];
+        foreach ($res['list'] as $row) {
+            // flag=0 视为下架；没有 flag 字段时按在售处理
+            if (array_key_exists('flag', $row) && (int) $row['flag'] !== 1) {
+                continue;
+            }
+            $code = (string) ($row['productID'] ?? '');
+            if ($code !== '') {
+                $codes[] = $code;
+            }
+        }
+        return array_values(array_unique($codes));
     }
 
     /**
@@ -509,12 +702,30 @@ class Haoka172Channel extends AbstractChannel
     /** 重传证件照（base64 jpg） */
     public function resendPhotos(string $orderNumber, array $photos): bool
     {
-        // 框架已按 photoMode()='base64' 把照片转成 data:image 前缀的字符串，直接用
+        return $this->uploadPhotosInternal($orderNumber, $photos)['ok'];
+    }
+
+    /**
+     * 调用 UpPicFile 上传照片（下单后自动传 / 后台重传共用）
+     *
+     * 框架已按 photoMode()='base64' 把照片转成 data:image 前缀的字符串。
+     *
+     * @return array{ok:bool,error:?string,skipped?:bool}
+     */
+    private function uploadPhotosInternal(string $orderNumber, array $photos): array
+    {
         $head  = (string) ($photos['idcard_front'] ?? '');
         $back  = (string) ($photos['idcard_back'] ?? '');
         $front = (string) ($photos['idcard_hand'] ?? '');
+
+        if ($head === '' && $back === '' && $front === '' && empty($photos['photo4'])) {
+            return ['ok' => true, 'error' => null, 'skipped' => true];
+        }
+        if ($orderNumber === '') {
+            return ['ok' => false, 'error' => '上游未返回订单号，照片未上传'];
+        }
         if ($head === '' || $back === '' || $front === '') {
-            return false;
+            return ['ok' => false, 'error' => '三照不完整（人像/国徽/手持），照片未上传'];
         }
 
         $params = [
@@ -539,55 +750,18 @@ class Haoka172Channel extends AbstractChannel
 
         try {
             $res = $this->apiPost(self::API_UP_PIC, $params);
-            return (int) ($res['code'] ?? -1) === 0;
-        } catch (ChannelHttpException) {
-            return false;
+            if ((int) ($res['code'] ?? -1) !== 0) {
+                return ['ok' => false, 'error' => (string) ($res['message'] ?? '照片上传失败')];
+            }
+            return ['ok' => true, 'error' => null];
+        } catch (ChannelHttpException $e) {
+            return ['ok' => false, 'error' => $e->getMessage()];
         }
     }
 
     public function verifyApiKey(string $apiKey): bool
     {
         return false;
-    }
-
-    // ------------------------------------------------------------------
-    // 黑名单（额外能力，可被风险模块调用）
-    // ------------------------------------------------------------------
-
-    /**
-     * 查询黑名单
-     * @param string $number 手机号或身份证号
-     * @param int    $type   1 手机号 / 2 身份证号
-     * @param bool   $isAgent true=查代理黑名单，false=查用户黑名单
-     * @return bool|null true 命中黑名单 / false 未命中 / null 查询失败
-     */
-    public function checkBlacklist(string $number, int $type, bool $isAgent = false): ?bool
-    {
-        $path = $isAgent ? self::API_BLACK_AGENT : self::API_BLACK_CUS;
-        $payload = [
-            'username' => (string) $this->cred('user_id'),
-            'number'   => $number,
-            'type'     => (string) $type,
-        ];
-        $payload['sign'] = $this->sign([
-            'number'   => $number,
-            'type'     => (string) $type,
-            'username' => $payload['username'],
-        ], true);
-
-        try {
-            $res = $this->apiPost($path, $payload);
-        } catch (ChannelHttpException) {
-            return null;
-        }
-        $code = (int) ($res['code'] ?? -1);
-        if ($code === 0) {
-            return true;
-        }
-        if ($code === 1) {
-            return false;
-        }
-        return null;
     }
 
     // ------------------------------------------------------------------

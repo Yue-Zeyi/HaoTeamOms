@@ -11,7 +11,7 @@ export default function setupUserLoginInfoGuard(router: Router) {
     if (isLogin()) {
       // 权限点未加载时先拉取（登录后首次进入 / 刷新页面都走这里）
       // 注意：permissions 初始为 []（truthy），必须判断长度
-      const loaded = Boolean(userStore.role) && (userStore.permissions?.length ?? 0) > 0;
+      const loaded = userStore.infoLoaded;
       if (loaded) {
         next();
       } else {

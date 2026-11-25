@@ -6,30 +6,57 @@ namespace app\service\channel\guangmeng;
 use app\service\channel\AbstractChannel;
 use app\service\http\ChannelHttpException;
 use app\service\http\HttpFactory;
+use app\service\Region;
+use app\service\storage\PhotoAsset;
 use GuzzleHttp\Exception\GuzzleException;
+use think\facade\Cache;
 
 /**
  * 广梦云 V2.0（代理商开放能力）适配器 —— 号卡/宽带业务
  *
- * 对接凭证：app_id（应用ID）+ api_key（API密钥）+ base_url（代理后台域名，去掉 /admin）
+ * 对接凭证：app_id（应用ID）+ api_key（API密钥）+ base_url（代理后台域名，去掉 /admin）+ promo_code
  * 鉴权：Header 传 appID / apiVersion / traceID / timestamp / sign
  *   sign = md5(appID + apiVersion + traceID + timestamp + API密钥)
  * 应答：HTTP 200 且 code=0 为成功
  * 回调：提交订单时传 callbackUrl，状态变化主动推送；应答 HTTP 200，失败重试 2 次（2h/4h）
  *
+ * 注意：商品 code 实际为空，唯一标识用 id；照片必须先上传到 /openapi/hk/uploadCert
+ * 拿到 fileUrl 再填 frontImage/backImage/headImage/customImage1。
+ *
  * 文档：https://s.apifox.cn/1cad9662-1cd9-48af-9649-cd23d7c9be7a
  */
 class GuangmengChannel extends AbstractChannel
 {
+    public static function capabilities(): array
+    {
+        $caps = parent::capabilities();
+        return array_replace($caps, [
+            self::CAP_CATALOG             => true,
+            self::CAP_PRODUCT_SYNC        => true,
+            self::CAP_NUMBERS             => true,
+            self::CAP_SUBMIT              => true,
+            self::CAP_SUBMIT_CALLBACK_URL => true,
+            self::CAP_CALLBACK_ORDER      => true,
+            self::CAP_QUERY               => true,
+            self::CAP_PHOTOS_RESEND       => true,
+            self::CAP_PHOTOS_UPLOAD       => true,
+            self::CAP_PHOTOS_INLINE       => true,
+            'query_batch'  => 10,
+            'callback_ack' => 'HTTP200',
+            'photos_mode'  => 'multipart',
+        ]);
+    }
+
     private const API_VERSION = '2.0.0';
 
     private const API_GOODS_LIST     = '/openapi/goods/list';
-    private const API_GOODS_DETAIL   = '/openapi/goods/detail';
-    private const API_NUMBERS        = '/openapi/order/numbers';
+    private const API_GOODS_DETAIL   = '/openapi/goods/details';
+    private const API_NUMBERS        = '/openapi/base/selectNumber';
     private const API_ORDER_APPLY    = '/openapi/order/apply';
-    private const API_ORDER_QUERY    = '/openapi/order/query';
-    private const API_RESEND_PHOTOS  = '/openapi/order/resendPhoto';
-    private const API_SEND_SMS       = '/openapi/order/sms';
+    private const API_ORDER_QUERY    = '/openapi/order/search';
+    private const API_RESEND_PHOTOS  = '/openapi/base/uploadCert';
+    private const API_UPLOAD_STATIC  = '/openapi/hk/uploadCert';
+    private const API_SEND_SMS       = '/openapi/base/sendCode';
 
     /**
      * 上游订单状态码 → 本地主状态 + 并行状态
@@ -42,7 +69,7 @@ class GuangmengChannel extends AbstractChannel
         2    => ['local' => 2, 'label' => '审核中',     'ship' => null],
         3    => ['local' => 4, 'label' => '审核失败',   'ship' => null],
         4    => ['local' => 2, 'label' => '已发货',     'ship' => 2],
-        5    => ['local' => 2, 'label' => '已激活',     'ship' => null],
+        5    => ['local' => 2, 'label' => '已激活',     'ship' => 2],
         6    => ['local' => 2, 'label' => '已签收',     'ship' => 3],
         7    => ['local' => 2, 'label' => '待上传证件', 'ship' => null],
         8    => ['local' => 2, 'label' => '证件审核中', 'ship' => null],
@@ -66,8 +93,8 @@ class GuangmengChannel extends AbstractChannel
         '4' => 2, // 下单即返
     ];
 
-    /** 上游选号模式 */
-    private const SELECT_NUMBER_MODES = [1, 2, 3, 4, 5];
+    /** 需要用户选号的模式：1全国归属地 2固定归属地 3收货归属地 5省内自选（4 省内随机不算） */
+    private const SELECT_NUMBER_MODES = [1, 2, 3, 5];
 
     /** operatorType → 本地运营商 */
     private const OPERATOR_MAP = [
@@ -98,9 +125,8 @@ class GuangmengChannel extends AbstractChannel
             ],
             [
                 'key' => 'promo_code', 'label' => '渠道推广码 promoCode', 'type' => 'text',
-                'required' => false, 'secret' => false,
-                'hint' => '后台销售渠道编码，提交订单时必带，一般填 1',
-                'default' => '1',
+                'required' => true, 'secret' => false,
+                'hint' => '后台销售渠道编码，每个账户不同；提单/选号必带，不能沿用默认 1',
             ],
         ];
     }
@@ -112,18 +138,31 @@ class GuangmengChannel extends AbstractChannel
 
     public static function adapterDescription(): string
     {
-        return '凭证为 appID + API密钥 + 对接地址（MD5 签名，Header 鉴权）';
+        return '凭证为 appID + API密钥 + 对接地址 + 渠道推广码（MD5 签名，Header 鉴权）';
     }
 
     // ------------------------------------------------------------------
     // 鉴权
     // ------------------------------------------------------------------
 
+    /** 渠道推广码（每个账户不同，不能默认 1） */
+    private function promoCode(): string
+    {
+        $code = trim((string) $this->cred('promo_code'));
+        if ($code === '') {
+            throw new ChannelHttpException('广梦云未配置渠道推广码 promoCode');
+        }
+        return $code;
+    }
+
     /** 生成签名 Header */
     private function authHeaders(): array
     {
         $appId     = (string) $this->cred('app_id');
         $apiKey    = (string) $this->cred('api_key');
+        if ($appId === '' || $apiKey === '') {
+            throw new ChannelHttpException('广梦云未配置 appID / API密钥');
+        }
         $traceId   = bin2hex(random_bytes(16)); // 32 位小写十六进制
         $timestamp = (string) time();
 
@@ -141,7 +180,7 @@ class GuangmengChannel extends AbstractChannel
     /**
      * 表单 POST（广梦云全部接口用 application/x-www-form-urlencoded）
      */
-    private function formPost(string $path, array $body = []): array
+    private function formPost(string $path, array $body = [], bool $allowEmpty = false): array
     {
         $url = $this->baseUrl() . $path;
         $headers = $this->authHeaders();
@@ -168,6 +207,10 @@ class GuangmengChannel extends AbstractChannel
 
         $decoded = json_decode($bodyRaw, true);
         if (!is_array($decoded)) {
+            // 重传证件照成功时上游可能返回空 body
+            if ($allowEmpty && trim($bodyRaw) === '') {
+                return ['code' => 0, 'message' => 'ok', 'data' => null];
+            }
             throw new ChannelHttpException('响应非 JSON: ' . mb_substr($bodyRaw, 0, 200));
         }
         return $decoded;
@@ -186,19 +229,111 @@ class GuangmengChannel extends AbstractChannel
     private function logCall(string $path, array $request, array $result): void
     {
         try {
+            $request = self::maskSensitive($request);
+
+            // 响应里有证件姓名/号码（查询/回调会返回 base64），日志同样脱敏
+            $response = (string) ($result['body'] ?? '');
+            $decoded  = json_decode($response, true);
+            if (is_array($decoded)) {
+                $response = json_encode(self::maskSensitive($decoded), JSON_UNESCAPED_UNICODE);
+            }
+
             \think\facade\Db::name('channel_logs')->insert([
                 'channel_id' => $this->channelId() ?: null,
                 'direction'  => 1,
                 'api_path'   => $path,
                 'request'    => json_encode($request, JSON_UNESCAPED_UNICODE),
-                'response'   => mb_substr((string) ($result['body'] ?? ''), 0, 4000),
-                'http_code'  => $result['http_code'] ?? 0,
+                'response'   => json_encode([
+                    'http_code' => $result['http_code'] ?? 0,
+                    'body'      => mb_substr($response, 0, 4000),
+                ], JSON_UNESCAPED_UNICODE),
                 'cost_ms'    => $result['cost_ms'] ?? 0,
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
-        } catch (\Throwable) {
-            // 日志失败不影响主流程
+        } catch (\Throwable $e) {
+            // 日志失败不影响主流程，但要能排查（字段/编码问题容易被静默吞掉）
+            \think\facade\Log::error('[guangmeng log] ' . $e->getMessage());
         }
+    }
+
+    /** 广梦云照片必须走它自己的静态资源上传，上传后把 fileUrl 填进提单 */
+    public function photoMode(): string
+    {
+        return 'multipart';
+    }
+
+    /**
+     * 上传图片到广梦云静态资源
+     *
+     * POST /openapi/hk/uploadCert（multipart，file 字段）→ data.fileUrl
+     */
+    private function uploadStatic(PhotoAsset $photo, string $goodsId = ''): string
+    {
+        $url = $this->baseUrl() . self::API_UPLOAD_STATIC;
+        $multipart = [
+            [
+                'name'     => 'file',
+                'contents' => $photo->binary(),
+                'filename' => $photo->filename(),
+                'headers'  => ['Content-Type' => $photo->mime()],
+            ],
+        ];
+        if ($goodsId !== '') {
+            $multipart[] = ['name' => 'goodsId', 'contents' => $goodsId];
+        }
+
+        $t0 = microtime(true);
+        try {
+            $resp = HttpFactory::client()->post($url, [
+                'timeout'   => 30,
+                'multipart' => $multipart,
+                'headers'   => $this->authHeaders(),
+            ]);
+        } catch (GuzzleException $e) {
+            $costMs = (int) round((microtime(true) - $t0) * 1000);
+            $this->logCall(self::API_UPLOAD_STATIC, ['file' => $photo->filename(), 'goodsId' => $goodsId], [
+                'http_code' => -1, 'body' => $e->getMessage(), 'cost_ms' => $costMs,
+            ]);
+            throw new ChannelHttpException('照片上传失败: ' . $e->getMessage());
+        }
+
+        $costMs   = (int) round((microtime(true) - $t0) * 1000);
+        $httpCode = $resp->getStatusCode();
+        $raw      = (string) $resp->getBody();
+        $this->logCall(self::API_UPLOAD_STATIC, ['file' => $photo->filename(), 'goodsId' => $goodsId], [
+            'http_code' => $httpCode, 'body' => $raw, 'cost_ms' => $costMs,
+        ]);
+
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded) || (int) ($decoded['code'] ?? -1) !== 0) {
+            throw new ChannelHttpException('照片上传失败: ' . (string) ($decoded['message'] ?? '响应异常'));
+        }
+        $fileUrl = (string) ($decoded['data']['fileUrl'] ?? '');
+        if ($fileUrl === '') {
+            throw new ChannelHttpException('照片上传失败: 上游未返回 fileUrl');
+        }
+        return $fileUrl;
+    }
+
+    /** 统一把 PhotoAsset / 已有 URL 转成可提交的图片地址 */
+    private function photoUrl(mixed $photo, string $goodsId = ''): string
+    {
+        if ($photo instanceof PhotoAsset) {
+            try {
+                return $this->uploadStatic($photo, $goodsId);
+            } catch (ChannelHttpException $e) {
+                throw $e;
+            } catch (\Throwable $e) {
+                throw new ChannelHttpException('照片处理失败: ' . $e->getMessage());
+            }
+        }
+        return trim((string) $photo);
+    }
+
+    /** 单独上传照片（接口要求，业务层一般不用） */
+    public function uploadPhoto(PhotoAsset $photo, string $orderNumber = ''): string
+    {
+        return $this->uploadStatic($photo);
     }
 
     // ------------------------------------------------------------------
@@ -207,60 +342,169 @@ class GuangmengChannel extends AbstractChannel
 
     public function queryProducts(int $page, int $pageSize = 20, array $filters = []): array
     {
-        $body = [];
-        if (isset($filters['productNumber'])) {
-            // 按编码精确查单个：上游列表接口无单查，拉全量后本地过滤
-            $body = [];
+        $all = $this->allProducts();
+
+        // 上游商品 code 实际为空，唯一标识是 id；列表接口不支持单查，本地精确过滤
+        $code = trim((string) ($filters['productNumber'] ?? ''));
+        if ($code !== '') {
+            $all = array_values(array_filter($all, fn ($g) => $this->goodsMatches($g, $code)));
         }
-        $res = $this->formPost(self::API_GOODS_LIST, $body);
+
+        $total    = count($all);
+        $page     = max(1, $page);
+        $pageSize = max(1, min(100, $pageSize));
+        $slice    = array_slice($all, ($page - 1) * $pageSize, $pageSize);
+
+        // 列表接口没有佣金/年龄/发货区域/照片要求，当前页逐个补商品详情（缓存 10 分钟）
+        foreach ($slice as &$item) {
+            $item['_detail'] = $this->productDetail((int) ($item['id'] ?? 0));
+        }
+        unset($item);
+
+        return ['list' => $slice, 'total' => $total];
+    }
+
+    /** 上游在售商品（列表接口无分页，一次全量；缓存 5 分钟） */
+    private function allProducts(): array
+    {
+        $key = 'guangmeng:catalog:' . $this->cacheScope();
+        $cached = Cache::store('file')->get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $res = $this->formPost(self::API_GOODS_LIST, []);
         $this->assertOk($res, '查询商品');
-
-        $list = $res['data'] ?? [];
-        if (!is_array($list)) {
-            $list = [];
-        }
-        // 本地按编码过滤（上游不支持单查）
-        if (!empty($filters['productNumber'])) {
-            $code = (string) $filters['productNumber'];
-            $list = array_values(array_filter($list, fn($g) => (string) ($g['code'] ?? '') === $code));
+        $rows = $res['data'] ?? [];
+        if (!is_array($rows)) {
+            $rows = [];
         }
 
-        $total = count($list);
-        $offset = ($page - 1) * $pageSize;
-        $paged = array_slice($list, $offset, $pageSize);
+        $out = [];
+        foreach ($rows as $row) {
+            if (is_array($row) && isset($row['id'])) {
+                $out[(string) $row['id']] = $row;
+            }
+        }
+        $out = array_values($out);
+        Cache::store('file')->set($key, $out, 300);
+        return $out;
+    }
 
-        return ['list' => $paged, 'total' => $total];
+    /** 商品详情（佣金/年龄/发货区域/照片要求），缓存 10 分钟 */
+    private function productDetail(int $id): array
+    {
+        if ($id <= 0) {
+            return [];
+        }
+        $key = 'guangmeng:detail:' . $this->cacheScope() . ':' . $id;
+        $cached = Cache::store('file')->get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+        try {
+            $res = $this->formPost(self::API_GOODS_DETAIL, ['id' => (string) $id]);
+            $this->assertOk($res, '查询商品详情');
+        } catch (\Throwable) {
+            return [];
+        }
+        $data = is_array($res['data'] ?? null) ? $res['data'] : [];
+        Cache::store('file')->set($key, $data, 600);
+        return $data;
+    }
+
+    /** 主动查询在售商品编码（无商品下架回调，靠 product:sync） */
+    public function productCodesOnSale(): array
+    {
+        $codes = [];
+        foreach ($this->allProducts() as $g) {
+            $id = (string) ($g['id'] ?? '');
+            if ($id !== '') {
+                $codes[$id] = true;
+            }
+        }
+        return array_keys($codes);
     }
 
     public function normalizeProduct(array $raw): array
     {
-        $operatorType = (int) ($raw['operatorType'] ?? 0);
-        $selectNumber = (int) ($raw['selectNumber'] ?? 0);
-        $smsCode      = (int) ($raw['smsCode'] ?? 0);
-        $uploadPhoto  = (int) ($raw['uploadPhoto'] ?? 0);
-        $settleMode   = (string) ($raw['settleMode'] ?? '');
+        $detail = is_array($raw['_detail'] ?? null) ? $raw['_detail'] : [];
+        $d = array_replace($raw, $detail);
+
+        $operatorType = (int) ($d['operatorType'] ?? 0);
+        $selectNumber = (int) ($d['selectNumber'] ?? 0);
+        $smsCode      = (int) ($d['smsCode'] ?? 0);
+        $uploadPhoto  = (int) ($d['uploadPhoto'] ?? 0);
+        $settleMode   = (string) ($d['settleMode'] ?? '');
+
+        $lr = $this->decodeJson($d['limitRule'] ?? []);
+        $cu = is_array($lr['customUpload'] ?? null) ? $lr['customUpload'] : [];
+
+        // 详情图 JSON 数组 → 富文本；导入时由 Product::insertImportedDraft 逐图转存
+        $detailHtml = '';
+        foreach ($this->decodeJson($d['details'] ?? []) as $url) {
+            if (is_string($url) && trim($url) !== '') {
+                $detailHtml .= '<p><img src="' . htmlspecialchars(trim($url), ENT_QUOTES, 'UTF-8')
+                    . '" style="max-width:100%"></p>';
+            }
+        }
+
+        $monthly = (float) ($d['favourMonthFee'] ?? 0);
+        if ($monthly <= 0) {
+            $monthly = (float) ($d['monthFee'] ?? 0);
+        }
+
+        $commission = 0.0;
+        if ($settleMode === '3' && (float) ($d['monthCommission'] ?? 0) > 0) {
+            $commission = (float) $d['monthCommission'];
+        } elseif ((float) ($d['commission'] ?? 0) > 0) {
+            $commission = (float) $d['commission'];
+        }
+
+        $age = array_values(array_filter((array) ($lr['age'] ?? []), fn ($v) => is_numeric($v)));
+
+        $needPhoto4 = trim((string) ($cu['title'] ?? '')) !== '';
+        $term = trim((string) ($d['favourTerm'] ?? ''));
+        if ($term === '') {
+            $term = trim((string) ($d['contractTerm'] ?? ''));
+        } elseif (is_numeric($term)) {
+            $term .= '个月';
+        }
+
+        $rawForStore = $raw;
+        unset($rawForStore['_detail']);
+        $rawForStore['_detail'] = $detail;
 
         return [
-            'channel_product_code' => (string) ($raw['code'] ?? ''),
+            'channel_product_code' => (string) ($d['id'] ?? ($d['code'] ?? '')),
+            'is_sku'               => (int) ($d['specMode'] ?? 1) !== 1,
             'product_type'         => 'sim',
-            'title'                => (string) ($raw['name'] ?? ''),
-            'subtitle'             => mb_substr((string) ($raw['des'] ?? ''), 0, 200),
+            'title'                => (string) ($d['name'] ?? ''),
+            'subtitle'             => mb_substr((string) ($d['des'] ?? ''), 0, 200),
             'operator'             => self::OPERATOR_MAP[$operatorType] ?? null,
-            'cover_img'            => (string) ($raw['tips'] ?? ''),
-            'monthly_fee'          => isset($raw['favourMonthFee']) && $raw['favourMonthFee'] ? (string) $raw['favourMonthFee']
-                : (isset($raw['monthFee']) ? (string) $raw['monthFee'] : null),
-            'data_general'         => isset($raw['commonFlow']) ? $raw['commonFlow'] . 'G' : null,
-            'data_directional'     => isset($raw['fixedFlow']) && $raw['fixedFlow'] ? $raw['fixedFlow'] . 'G' : '无',
-            'voice_minutes'        => isset($raw['callDuration']) ? $raw['callDuration'] . '分钟' : null,
-            'contract_period'      => isset($raw['favourTerm']) && $raw['favourTerm'] ? $raw['favourTerm'] . '个月' : null,
+            'cover_img'            => (string) ($d['tips'] ?? ''),
+            'monthly_fee'          => $monthly > 0 ? (string) $monthly : null,
+            'data_general'         => $this->flowText($d['commonFlow'] ?? null, 'G'),
+            'data_directional'     => $this->flowText($d['fixedFlow'] ?? null, 'G'),
+            'voice_minutes'        => $this->flowText($d['callDuration'] ?? null, ''),
+            'contract_period'      => $term !== '' ? $term : null,
+            'age_min'              => isset($age[0]) ? (int) $age[0] : null,
+            'age_max'              => isset($age[1]) ? (int) $age[1] : null,
             'rebate_type'          => self::SETTLE_MAP[$settleMode] ?? null,
-            'upstream_commission'  => null, // 广梦云列表接口不返回佣金，需商品详情
+            'upstream_commission'  => $commission > 0 ? $commission : null,
+            'sold_count'           => (int) ($d['sales'] ?? 0),
+            'location_desc'        => $this->locationDesc($d, $selectNumber),
+            'service_regions'      => $this->buildServiceRegions($lr),
             'need_select_number'   => in_array($selectNumber, self::SELECT_NUMBER_MODES, true) ? 1 : 0,
             'need_sms_code'        => $smsCode === 1 ? 1 : 0,
             'need_idcard_photos'   => $uploadPhoto === 1 ? 1 : 0,
-            'need_photo4'          => 0,
-            'sold_count'           => (int) ($raw['sales'] ?? 0),
-            'upstream_raw'         => $raw,
+            'need_photo4'          => $needPhoto4 ? 1 : 0,
+            'photo4_title'         => $needPhoto4 ? mb_substr((string) $cu['title'], 0, 100) : null,
+            'photo4_prompt'        => $needPhoto4 ? mb_substr((string) ($cu['description'] ?? ''), 0, 255) : null,
+            'photo4_demo'          => $needPhoto4 ? (string) ($cu['exampleImg'] ?? '') : null,
+            'first_charge_desc'    => ($v = trim((string) ($lr['firstCharge'] ?? ''))) !== '' ? $v : null,
+            'detail_content'       => $detailHtml !== '' ? $detailHtml : null,
+            'upstream_raw'         => $rawForStore,
         ];
     }
 
@@ -268,6 +512,185 @@ class GuangmengChannel extends AbstractChannel
     {
         // 广梦云号卡无多规格概念（规格为物联卡业务），返回空
         return [];
+    }
+
+    // ------------------------------------------------------------------
+    // 商品字段转换
+    // ------------------------------------------------------------------
+
+    private function goodsMatches(array $g, string $code): bool
+    {
+        return (string) ($g['id'] ?? '') === $code || (string) ($g['code'] ?? '') === $code;
+    }
+
+    private function cacheScope(): string
+    {
+        return $this->channelId > 0
+            ? (string) $this->channelId
+            : md5((string) $this->cred('app_id'));
+    }
+
+    private function decodeJson(mixed $v): array
+    {
+        if (is_array($v)) {
+            return $v;
+        }
+        if (is_string($v) && trim($v) !== '') {
+            $d = json_decode($v, true);
+            return is_array($d) ? $d : [];
+        }
+        return [];
+    }
+
+    /** 流量/通话：纯数字补单位，0 视为未配置 */
+    private function flowText(mixed $v, string $unit): ?string
+    {
+        $s = trim((string) $v);
+        if ($s === '') {
+            return null;
+        }
+        if (is_numeric($s)) {
+            return (float) $s == 0.0 ? null : $s . $unit;
+        }
+        return $s;
+    }
+
+    /** 归属地说明：固定归属地取城市名，收货归属地显示「收货地」 */
+    private function locationDesc(array $d, int $selectNumber): ?string
+    {
+        $name = trim((string) ($d['numberRegionName'] ?? ''));
+        if ($name !== '') {
+            return $name;
+        }
+        $code = trim((string) ($d['numberRegion'] ?? ''));
+        if ($code !== '') {
+            $n = Region::name($code);
+            if ($n !== '') {
+                return $n;
+            }
+        }
+        return $selectNumber === 3 ? '收货地' : null;
+    }
+
+    /**
+     * limitRule 可发地区 → service_regions
+     *
+     * onlyShippingRegion 是允许省份；noShippingRegion 可能是省/市/区。
+     * 本地最小粒度是市：区县禁发时保守排除其所属市。
+     */
+    private function buildServiceRegions(array $lr): ?array
+    {
+        $onlyProv = $onlyCity = $noProv = $noCity = [];
+        $this->collectRegions((array) ($lr['onlyShippingRegion'] ?? []), $onlyProv, $onlyCity);
+        $this->collectRegions((array) ($lr['noShippingRegion'] ?? []), $noProv, $noCity);
+
+        if ($onlyProv === [] && $onlyCity === [] && $noProv === [] && $noCity === []) {
+            return null; // 未配置 = 全国
+        }
+
+        $out = [];
+        if ($onlyProv !== [] || $onlyCity !== []) {
+            foreach (array_keys($onlyProv) as $p) {
+                $out[(string) $p] = [];
+            }
+            foreach (array_keys($onlyCity) as $c) {
+                $p = (string) Region::parent((string) $c);
+                if ($p === '') {
+                    $p = substr((string) $c, 0, 2) . '0000';
+                }
+                if (isset($out[$p]) && $out[$p] === []) {
+                    continue; // 整省已可发
+                }
+                $out[$p][] = (string) $c;
+            }
+        } else {
+            foreach (Region::provinces() as $pcode => $pname) {
+                $pcode = (string) $pcode;
+                if (isset($noProv[$pcode])) {
+                    continue;
+                }
+                $out[$pcode] = [];
+            }
+        }
+
+        // 去掉禁发省份 / 禁发城市；省级整省可发遇到禁发城市时降级为城市白名单
+        foreach ($out as $p => $cities) {
+            $p = (string) $p;
+            if (isset($noProv[$p])) {
+                unset($out[$p]);
+                continue;
+            }
+            $all = array_map('strval', Region::cities($p));
+            $allowed = $cities === []
+                ? array_values(array_filter($all, fn ($c) => !isset($noCity[$c])))
+                : array_values(array_filter(array_map('strval', $cities), fn ($c) => !isset($noCity[$c])));
+
+            if ($allowed === []) {
+                unset($out[$p]);
+                continue;
+            }
+            $out[$p] = count($allowed) === count($all) ? [] : $allowed;
+        }
+
+        return $out !== [] ? $out : null;
+    }
+
+    /** 把省/市/区代码归入省或市集合（区县归到所属市） */
+    private function collectRegions(array $codes, array &$prov, array &$city): void
+    {
+        foreach ($codes as $raw) {
+            $code = preg_replace('/\D/', '', (string) $raw);
+            if ($code === '' || strlen($code) !== 6) {
+                continue;
+            }
+            $level = Region::level($code);
+            if ($level === 1) {
+                $prov[$code] = true;
+                continue;
+            }
+            if ($level === 2) {
+                $city[$code] = true;
+                continue;
+            }
+            if ($level === 3) {
+                $parent = Region::parent($code);
+                if (Region::level($parent) === 2) {
+                    $city[$parent] = true;
+                } elseif (Region::level($parent) === 1) {
+                    $prov[$parent] = true;
+                } else {
+                    // 省直辖县级市（parent 指向自身）→ 按市排除
+                    $city[$code] = true;
+                }
+                continue;
+            }
+            // 数据缺失的代码：按前 4 位推导市码（如 513321 → 513300）
+            $guess = substr($code, 0, 4) . '00';
+            $gLevel = Region::level($guess);
+            if ($gLevel === 2) {
+                $city[$guess] = true;
+            } elseif ($gLevel === 3) {
+                // 省直辖县级市（儋州等）：能落在市列表就排除该市，否则保守禁发整省
+                $parent = Region::parent($guess);
+                if ($parent === $guess) {
+                    $p = substr($code, 0, 2) . '0000';
+                    if (in_array($guess, array_map('strval', Region::cities($p)), true)) {
+                        $city[$guess] = true;
+                    } else {
+                        $prov[$p] = true;
+                    }
+                } elseif (Region::level($parent) === 2) {
+                    $city[$guess] = true;
+                } elseif (Region::level($parent) === 1) {
+                    $prov[$parent] = true;
+                }
+            } else {
+                $p = substr($code, 0, 2) . '0000';
+                if (Region::level($p) === 1) {
+                    $prov[$p] = true;
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------
@@ -283,12 +706,22 @@ class GuangmengChannel extends AbstractChannel
         }
         $goodsId = (string) ($goods['id'] ?? '');
 
+        $provCode = $this->regionCodeToUpstream($province);
+        $cityCode = $this->regionCodeToUpstream($city);
+        if ($provCode === '' || $cityCode === '') {
+            throw new ChannelHttpException('无法识别选号归属地：' . $province . ' ' . $city);
+        }
+        // 文档要求 countyCode，收货归属地模式可传该市下第一个区县
+        $districts = Region::districts($cityCode);
+        $countyCode = (string) ($districts[0] ?? '');
+
         $body = [
-            'promoCode'  => (string) $this->cred('promo_code', '1'),
+            'promoCode'  => $this->promoCode(),
             'goodsId'    => $goodsId,
-            'provinceCode' => $this->regionCodeToUpstream($province),
-            'cityCode'     => $this->regionCodeToUpstream($city),
-            'page'       => (string) $page,
+            'provinceCode' => $provCode,
+            'cityCode'     => $cityCode,
+            'countyCode'   => $countyCode,
+            'page'       => (string) max(1, $page),
             'pageSize'   => '20',
         ];
         if ($searchName !== '') {
@@ -308,19 +741,24 @@ class GuangmengChannel extends AbstractChannel
 
     public function resendPhotos(string $orderNumber, array $photos): bool
     {
-        $body = ['keyNo' => $orderNumber];
-        if (!empty($photos['idcard_front'])) $body['frontImage'] = (string) $photos['idcard_front'];
-        if (!empty($photos['idcard_back']))  $body['backImage']  = (string) $photos['idcard_back'];
-        if (!empty($photos['idcard_hand']))  $body['headImage']  = (string) $photos['idcard_hand'];
-        if (!empty($photos['photo4']))       $body['customImage1'] = (string) $photos['photo4'];
-
-        try {
-            $res = $this->formPost(self::API_RESEND_PHOTOS, $body);
-            $this->assertOk($res, '重传证件照');
-            return true;
-        } catch (ChannelHttpException $e) {
-            return false;
+        $orderNumber = trim($orderNumber);
+        if ($orderNumber === '') {
+            throw new ChannelHttpException('广梦云补传照片缺少订单号');
         }
+
+        // 10 位纯数字是我方订单号，用 customNo；否则视为上游 keyNo
+        $body = preg_match('/^\d{9,10}$/', $orderNumber)
+            ? ['customNo' => $orderNumber]
+            : ['keyNo' => $orderNumber];
+
+        if (!empty($photos['idcard_front'])) $body['frontImage'] = $this->photoUrl($photos['idcard_front']);
+        if (!empty($photos['idcard_back']))  $body['backImage']  = $this->photoUrl($photos['idcard_back']);
+        if (!empty($photos['idcard_hand']))  $body['headImage']  = $this->photoUrl($photos['idcard_hand']);
+        if (!empty($photos['photo4']))       $body['customImage1'] = $this->photoUrl($photos['photo4']);
+
+        $res = $this->formPost(self::API_RESEND_PHOTOS, $body, true);
+        $this->assertOk($res, '重传证件照');
+        return true;
     }
 
     // ------------------------------------------------------------------
@@ -336,40 +774,60 @@ class GuangmengChannel extends AbstractChannel
 
         $photos = is_array($order['photos'] ?? null) ? $order['photos'] : [];
 
+        $provCode = (string) ($order['receiver_province_code'] ?? '');
+        $cityCode = (string) ($order['receiver_city_code'] ?? '');
+        $countyCode = (string) ($order['receiver_district_code'] ?? '');
+        if ($provCode === '') $provCode = $this->regionCodeToUpstream((string) $order['receiver_province']);
+        if ($cityCode === '') $cityCode = $this->regionCodeToUpstream((string) $order['receiver_city']);
+        if ($countyCode === '') $countyCode = $this->regionCodeToUpstream((string) $order['receiver_district']);
+        if ($provCode === '' || $cityCode === '' || $countyCode === '') {
+            return ['ok' => false, 'upstream_order_no' => null, 'error' => '无法识别收货地区编码', 'raw' => null];
+        }
+
         $body = [
             'goodsId'       => (string) ($goods['id'] ?? ''),
             'certName'      => (string) $order['receiver_name'],
             'certId'        => (string) $order['receiver_idcard'],
             'contractPhone' => (string) $order['receiver_phone'],
+            'province'      => $provCode,
+            'city'          => $cityCode,
+            'county'        => $countyCode,
             'provinceName'  => (string) $order['receiver_province'],
             'cityName'      => (string) $order['receiver_city'],
             'countyName'    => (string) $order['receiver_district'],
             'address'       => (string) $order['receiver_address'],
             'customNo'      => (string) $order['api_order_id'], // 我方订单标识，唯一
-            'promoCode'     => (string) $this->cred('promo_code', '1'),
+            'promoCode'     => $this->promoCode(),
+            'payNum'        => '1',
         ];
-        // 省市区编码（上游要求编码，本地有则带上；街道可选暂不传）
-        $body['province'] = $this->regionCodeToUpstream((string) $order['receiver_province']);
-        $body['city']     = $this->regionCodeToUpstream((string) $order['receiver_city']);
-        $body['county']   = $this->regionCodeToUpstream((string) $order['receiver_district']);
 
         if (!empty($order['select_number'])) {
             $body['selectPhone'] = (string) $order['select_number'];
-        }
-        // 回调地址
-        $callback = (string) \app\service\SettingService::get('site_url', '');
-        $token = (string) \think\facade\Db::name('channels')->where('id', $this->channelId())->value('callback_token');
-        if ($callback !== '' && $token !== '') {
-            $body['callbackUrl'] = rtrim($callback, '/') . '/callback/channel/' . $token . '/order';
+            // 全国归属地/省内自选需要 ess 省市区；当前 H5 按收货地选号，直接用收货编码
+            $body['essProvinceCode'] = $provCode;
+            $body['essCityCode']     = $cityCode;
         }
 
-        // 证件照（上游要求外链，我方已提供公网 URL）
-        if (!empty($photos['idcard_front'])) $body['frontImage'] = (string) $photos['idcard_front'];
-        if (!empty($photos['idcard_back']))  $body['backImage']  = (string) $photos['idcard_back'];
-        if (!empty($photos['idcard_hand']))  $body['headImage']  = (string) $photos['idcard_hand'];
-        if (!empty($photos['photo4']))       $body['customImage1'] = (string) $photos['photo4'];
+        // 回调地址：优先用 OrderService 实时拼好的地址（来自实际请求域名）
+        $callback = trim((string) ($order['callback_url'] ?? ''));
+        if ($callback === '') {
+            $site = (string) \app\service\SettingService::get('site_url', '');
+            $token = (string) \think\facade\Db::name('channels')->where('id', $this->channelId())->value('callback_token');
+            if ($site !== '' && $token !== '') {
+                $callback = rtrim($site, '/') . '/callback/channel/' . $token . '/order';
+            }
+        }
+        if ($callback !== '') {
+            $body['callbackUrl'] = $callback;
+        }
 
         try {
+            // 广梦云要求图片先上传到它的静态资源，再把 fileUrl 填入提单
+            if (!empty($photos['idcard_front'])) $body['frontImage'] = $this->photoUrl($photos['idcard_front'], (string) $goods['id']);
+            if (!empty($photos['idcard_back']))  $body['backImage']  = $this->photoUrl($photos['idcard_back'], (string) $goods['id']);
+            if (!empty($photos['idcard_hand']))  $body['headImage']  = $this->photoUrl($photos['idcard_hand'], (string) $goods['id']);
+            if (!empty($photos['photo4']))       $body['customImage1'] = $this->photoUrl($photos['photo4'], (string) $goods['id']);
+
             $res = $this->formPost(self::API_ORDER_APPLY, $body);
             $this->assertOk($res, '提交订单');
             $keyNo = (string) ($res['data']['keyNo'] ?? '');
@@ -421,21 +879,29 @@ class GuangmengChannel extends AbstractChannel
         $mapped = self::STATUS_MAP[$status] ?? ['local' => 2, 'label' => '未知', 'ship' => null];
 
         // 首充状态 0未获取 1未首充 2已首充
-        $firstRecharge = (int) ($row['firstRechargeStatus'] ?? 0);
+        $firstRecharge = isset($row['firstRechargeStatus']) && $row['firstRechargeStatus'] !== ''
+            ? (int) $row['firstRechargeStatus'] : null;
         // 结算状态 1未结算 2已结算 3待结算 4结算失败 5已撤回
-        $settleStatus  = (int) ($row['settleStatus'] ?? 0);
+        $settleStatus  = isset($row['settleStatus']) && $row['settleStatus'] !== ''
+            ? (int) $row['settleStatus'] : null;
+
+        $active = in_array($status, [5, 18], true) || $firstRecharge === 2;
+        $recharge = isset($row['firstRechargeMoney']) && (float) $row['firstRechargeMoney'] > 0
+            ? (float) $row['firstRechargeMoney'] : null;
+        $statusName = trim((string) ($row['statusName'] ?? ''));
+        if ($statusName === '') {
+            $statusName = $mapped['label'];
+        }
 
         return [
             'api_order_id'          => (string) ($row['customNo'] ?? ''),
             'channel_order_no'      => (string) ($row['keyNo'] ?? '') ?: null,
             'status'                => $mapped['local'],
             'upstream_order_status' => $status,
-            'upstream_status_name'  => (string) ($row['statusName'] ?? $mapped['label']),
-            'number_status'         => match ($firstRecharge) {
-                2 => 3,  // 已首充 → 激活且充值
-                1 => 2,  // 未首充但已激活
-                default => null,
-            },
+            'upstream_status_name'  => $statusName,
+            'number_status'         => $firstRecharge === 2 ? 3 : ($active ? 2 : null),
+            'active_status'         => $active ? 2 : null,
+            'charge_status'         => $firstRecharge === 2 ? 2 : null,
             'financial_status'      => match ($settleStatus) {
                 2 => 2, 3 => 1, 4 => 4, 1 => 1, default => null,
             },
@@ -445,8 +911,10 @@ class GuangmengChannel extends AbstractChannel
             'select_number'         => (string) ($row['selectPhone'] ?? '') ?: null,
             'iccid'                 => null, // 广梦云查单不返回 ICCID
             'activation_time'       => $this->parseDatetime($row['activateAt'] ?? null),
-            'recharge_amount'       => isset($row['firstRechargeMoney']) ? (float) $row['firstRechargeMoney'] : null,
-            'reject_reason'         => (string) ($row['applyFailReason'] ?? '') ?: null,
+            'recharge_amount'       => $recharge,
+            'reject_reason'         => in_array($status, [3, 15, 16, 17, 9998], true)
+                ? ((string) ($row['applyFailReason'] ?? '') ?: null)
+                : null,
             'ship_status'           => $mapped['ship'],
             'commission'            => isset($row['settleReward']) ? (float) $row['settleReward'] : null,
         ];
@@ -489,7 +957,7 @@ class GuangmengChannel extends AbstractChannel
         $timestamp = (string) ($params['timestamp'] ?? '');
         $sign      = (string) ($params['sign'] ?? '');
 
-        if ($appId === '' || $traceId === '' || $timestamp === '' || $sign === '') {
+        if ($appId === '' || $apiVersion === '' || $traceId === '' || $timestamp === '' || $sign === '') {
             return false;
         }
         // appID 必须匹配本账户
@@ -500,7 +968,7 @@ class GuangmengChannel extends AbstractChannel
         if (abs(time() - (int) $timestamp) > 600) {
             return false;
         }
-        $expect = md5($appId . self::API_VERSION . $traceId . $timestamp . (string) $this->cred('api_key'));
+        $expect = md5($appId . $apiVersion . $traceId . $timestamp . (string) $this->cred('api_key'));
         return hash_equals($expect, strtolower($sign));
     }
 
@@ -518,19 +986,13 @@ class GuangmengChannel extends AbstractChannel
     private function fetchGoodsByCode(string $code): ?array
     {
         try {
-            $res = $this->formPost(self::API_GOODS_LIST, []);
-            $this->assertOk($res, '查询商品');
-        } catch (ChannelHttpException) {
-            return null;
-        }
-        $list = $res['data'] ?? [];
-        if (!is_array($list)) {
-            return null;
-        }
-        foreach ($list as $g) {
-            if ((string) ($g['code'] ?? '') === $code) {
-                return $g;
+            foreach ($this->allProducts() as $g) {
+                if ($this->goodsMatches($g, $code)) {
+                    return $g;
+                }
             }
+        } catch (\Throwable) {
+            return null;
         }
         return null;
     }

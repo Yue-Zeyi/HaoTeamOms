@@ -262,6 +262,80 @@
             </template>
           </a-table>
         </a-tab-pane>
+
+        <!-- ============ 验证记录（短信 / 三要素）============ -->
+        <a-tab-pane key="verify" title="验证记录">
+          <QueryFilter
+            :model="vfQuery"
+            :items="vfQueryItems"
+            @search="reloadVerify"
+            @reset="resetVerifyQuery"
+          />
+          <a-divider style="margin: 4px 0 12px 0" />
+
+          <a-row style="margin-bottom: 16px">
+            <a-col :span="16">
+              <span class="hint">短信验证码 / 三要素核验的调用记录与结果（请求 / 响应 / 积分在「ApiZes 日志」中查看）</span>
+            </a-col>
+            <a-col :span="8" style="text-align: right">
+              <a-button @click="loadVerify">
+                <template #icon><icon-refresh /></template>
+                刷新
+              </a-button>
+            </a-col>
+          </a-row>
+
+          <a-table
+            :data="vfRows"
+            :loading="vfLoading"
+            :bordered="false"
+            :pagination="{ current: vfPage, pageSize: 20, total: vfTotal, showTotal: true }"
+            row-key="id"
+            size="small"
+            :scroll="{ x: 1140 }"
+            @page-change="onVerifyPage"
+          >
+            <template #columns>
+              <a-table-column title="ID" data-index="id" :width="60" />
+              <a-table-column title="类型" :width="100">
+                <template #cell="{ record }">
+                  <a-tag :color="record.type === 1 ? 'arcoblue' : 'purple'" size="small">{{ record.typeText }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="手机号" :width="120">
+                <template #cell="{ record }"><span class="mono">{{ record.mobile }}</span></template>
+              </a-table-column>
+              <a-table-column title="验证对象" :width="150" ellipsis tooltip>
+                <template #cell="{ record }">{{ record.target || '-' }}</template>
+              </a-table-column>
+              <a-table-column title="结果" :width="80">
+                <template #cell="{ record }">
+                  <a-tag
+                    size="small"
+                    :color="record.result === null ? 'gray' : (record.result === 1 ? 'green' : 'red')"
+                  >{{ record.resultText }}</a-tag>
+                </template>
+              </a-table-column>
+              <a-table-column title="IP" :width="110">
+                <template #cell="{ record }"><span class="mono">{{ record.ip || '-' }}</span></template>
+              </a-table-column>
+              <a-table-column title="过期时间" :width="150">
+                <template #cell="{ record }"><span class="nowrap">{{ record.expire_at || '-' }}</span></template>
+              </a-table-column>
+              <a-table-column title="核销时间" :width="150">
+                <template #cell="{ record }"><span class="nowrap">{{ record.used_at || '-' }}</span></template>
+              </a-table-column>
+              <a-table-column title="创建时间" :width="150">
+                <template #cell="{ record }"><span class="nowrap">{{ record.created_at }}</span></template>
+              </a-table-column>
+              <a-table-column title="操作" :width="70" fixed="right" align="center">
+                <template #cell="{ record }">
+                  <a-button size="mini" class="op-btn op-gray" @click="openVerifyDetail(record)">详情</a-button>
+                </template>
+              </a-table-column>
+            </template>
+          </a-table>
+        </a-tab-pane>
       </a-tabs>
     </a-card>
 
@@ -315,6 +389,32 @@
           <a-divider orientation="left">错误信息</a-divider>
           <pre class="json-block fail">{{ ntDetail.deliveries.filter((d: any) => d.error_msg).map((d: any) => `${ntChannelLabel(d.channel)}: ${d.error_msg}`).join('\n') }}</pre>
         </template>
+      </template>
+    </a-drawer>
+
+
+    <!-- 验证记录详情 -->
+    <a-drawer v-model:visible="vfDetailVisible" width="720px" title="验证记录详情" :footer="false">
+      <template v-if="vfDetail">
+        <a-descriptions :column="2" size="medium" bordered>
+          <a-descriptions-item label="类型">{{ vfDetail.typeText }}</a-descriptions-item>
+          <a-descriptions-item label="结果">
+            <a-tag :color="vfDetail.result === null ? 'gray' : (vfDetail.result === 1 ? 'green' : 'red')">
+              {{ vfDetail.resultText }}
+            </a-tag>
+          </a-descriptions-item>
+          <a-descriptions-item label="手机号"><span class="mono">{{ vfDetail.mobile }}</span></a-descriptions-item>
+          <a-descriptions-item label="IP"><span class="mono">{{ vfDetail.ip || '-' }}</span></a-descriptions-item>
+          <a-descriptions-item label="业务 ID" :span="2"><span class="mono">{{ vfDetail.biz_id || '-' }}</span></a-descriptions-item>
+          <a-descriptions-item label="验证对象" :span="2">{{ vfDetail.target || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="创建时间">{{ vfDetail.created_at }}</a-descriptions-item>
+          <a-descriptions-item label="过期时间">{{ vfDetail.expire_at || '-' }}</a-descriptions-item>
+          <a-descriptions-item label="核销时间" :span="2">{{ vfDetail.used_at || '-' }}</a-descriptions-item>
+        </a-descriptions>
+        <div class="verify-actions">
+          <a-button type="primary" size="small" @click="openVerifyApiLog(vfDetail)">查看调用日志</a-button>
+          <span class="hint">请求参数 / 上游响应 / HTTP 状态 / 积分消耗在「ApiZes 日志」中，按场景 verify + 当天时间筛选</span>
+        </div>
       </template>
     </a-drawer>
 
@@ -396,7 +496,7 @@
   // 支持 ?tab=notify 直达（navbar 铃铛「查看全部」用）
   const tabFromQuery = String(route.query.tab || '');
   const tab = ref(
-    tabFromQuery && ['audit', 'apizes', 'channel', 'notify'].includes(tabFromQuery)
+    tabFromQuery && ['audit', 'apizes', 'channel', 'notify', 'verify'].includes(tabFromQuery)
       ? tabFromQuery
       : (route.name === 'ChannelLog' ? 'channel' : 'audit')
   );
@@ -512,6 +612,76 @@
     }
   };
 
+  // ===== 验证记录 =====
+  const vfRows = ref<Array<Record<string, any>>>([]);
+  const vfTotal = ref(0);
+  const vfPage = ref(1);
+  const vfLoading = ref(false);
+  const vfDetailVisible = ref(false);
+  const vfDetail = ref<Record<string, any> | null>(null);
+  const vfQuery = reactive<Record<string, any>>({ type: undefined, mobile: '', result: undefined, dateRange: [] });
+
+  const vfQueryItems = computed(() => [
+    {
+      field: 'type', label: '类型', type: 'select',
+      options: [
+        { value: 1, label: '短信验证码' },
+        { value: 2, label: '三要素核验' },
+      ],
+    },
+    { field: 'mobile', label: '手机号', type: 'input', placeholder: '手机号' },
+    {
+      field: 'result', label: '结果', type: 'select',
+      options: [
+        { value: 1, label: '通过' },
+        { value: 0, label: '未通过' },
+      ],
+    },
+    { field: 'dateRange', label: '时间', type: 'range' },
+  ]);
+
+  const loadVerify = async () => {
+    vfLoading.value = true;
+    try {
+      const params: Record<string, any> = { page: vfPage.value, pageSize: 20 };
+      if (vfQuery.type !== undefined && vfQuery.type !== '') params.type = vfQuery.type;
+      if (vfQuery.mobile) params.mobile = vfQuery.mobile;
+      if (vfQuery.result !== undefined && vfQuery.result !== '') params.result = vfQuery.result;
+      if (Array.isArray(vfQuery.dateRange) && vfQuery.dateRange.length === 2) {
+        params.dateStart = vfQuery.dateRange[0];
+        params.dateEnd = vfQuery.dateRange[1];
+      }
+      const r = await axios.get<never, { code: number; data: any }>('/admin/log/verify', { params });
+      vfRows.value = r.data?.list ?? [];
+      vfTotal.value = r.data?.total ?? 0;
+    } finally {
+      vfLoading.value = false;
+    }
+  };
+
+  const reloadVerify = () => {
+    vfPage.value = 1;
+    loadVerify();
+  };
+
+  const resetVerifyQuery = () => {
+    Object.assign(vfQuery, { type: undefined, mobile: '', result: undefined, dateRange: [] });
+    reloadVerify();
+  };
+
+  const onVerifyPage = (p: number) => {
+    vfPage.value = p;
+    loadVerify();
+  };
+
+  const openVerifyDetail = async (row: Record<string, any>) => {
+    const r = await axios.get<never, { code: number; data: any }>('/admin/log/verifyDetail', {
+      params: { id: row.id },
+    });
+    vfDetail.value = r.data;
+    vfDetailVisible.value = true;
+  };
+
   // ===== ApiZes 日志 =====
   const azList = ref<Array<Record<string, any>>>([]);
   const azLoading = ref(false);
@@ -581,6 +751,22 @@
   const openAzDetail = (row: Record<string, any>) => {
     azDetail.value = row;
     azDetailVisible.value = true;
+  };
+
+  /** 验证记录 → ApiZes 日志：两表无外键，按 scene=verify + 当天时间定位 */
+  const openVerifyApiLog = (row: Record<string, any>) => {
+    vfDetailVisible.value = false;
+    tab.value = 'apizes';
+    const day = String(row.created_at || '').slice(0, 10);
+    Object.assign(azQuery, {
+      api: undefined,
+      scene: 'verify',
+      ok: undefined,
+      keyword: '',
+      dateRange: day ? [day, day] : [],
+    });
+    azPagination.current = 1;
+    azLoad();
   };
   const formatJson = (v: any) => {
     if (!v) return '（无）';
@@ -713,12 +899,14 @@
   watch(tab, (v) => {
     if (v === 'apizes' && !azList.value.length) azLoad();
     if (v === 'notify' && !ntRows.value.length) loadNotify();
+    if (v === 'verify' && !vfRows.value.length) loadVerify();
   });
 
   onMounted(() => {
     load();
     // 初始就在通知 Tab（?tab=notify）时，watch 不会触发，需手动加载
     if (tab.value === 'notify') loadNotify();
+    if (tab.value === 'verify') loadVerify();
   });
 </script>
 
@@ -772,6 +960,8 @@
     line-height: 17px;
   }
 
+  .nowrap { white-space: nowrap; }
+
   .mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 12px;
@@ -799,6 +989,14 @@
   .mono-sm {
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     font-size: 11px;
+  }
+
+  .verify-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 16px;
   }
 
   .json-block {

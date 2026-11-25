@@ -19,7 +19,7 @@
         <img :src="previewUrl" alt="" class="uploaded-thumb" />
         <div class="uploaded-ops">
           <van-button size="mini" plain round type="primary" @click="pick">重新上传</van-button>
-          <van-button size="mini" plain round @click="clear">删除</van-button>
+          <van-button v-if="clearable !== false" size="mini" plain round @click="clear">删除</van-button>
         </div>
       </div>
 
@@ -71,6 +71,10 @@
     hint?: string;
     /** 按钮文案，默认「上传{label}」 */
     btnText?: string;
+    /** 自定义上传函数（客户订单链接用它带 token 校验）；默认下单页的 /h5/upload/image */
+    upload?: (file: File) => Promise<{ data: { token: string; preview: string } }>;
+    /** 是否允许清空已选（订单链接页对已有照片不显示删除，避免误解为删除服务器照片） */
+    clearable?: boolean;
   }>();
   const emit = defineEmits<{ (e: 'update:modelValue', v: string): void }>();
 
@@ -87,7 +91,7 @@
   const afterRead = async (item: any) => {
     uploading.value = true;
     try {
-      const res = await uploadImage(item.file);
+      const res = await (props.upload ? props.upload(item.file) : uploadImage(item.file));
       previewUrl.value = res.data.preview;
       emit('update:modelValue', res.data.token);
     } catch (e: any) {

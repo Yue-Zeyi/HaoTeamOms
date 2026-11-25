@@ -42,7 +42,7 @@ class CleanupConfig
         ],
         'verify_records'=> [
             'label' => '验证记录',
-            'desc'  => '短信验证码与三要素核验记录（含手机号明文，建议短周期）',
+            'desc'  => '短信验证码与三要素核验记录（含手机号明文，按创建时间清理）',
             'table' => 'verify_records',
         ],
         'cleanup_logs'  => [
@@ -207,11 +207,6 @@ class CleanupConfig
             'order_pushes' => (int) Db::name('order_pushes')
                 ->where('created_at', '<', $cutoff)
                 ->whereRaw('id NOT IN (SELECT MAX(id) FROM (SELECT MAX(id) AS id FROM `order_pushes` GROUP BY order_id) t)')
-                ->count(),
-            // 未核销且未过期的验证记录必须保留
-            'verify_records' => (int) Db::name('verify_records')
-                ->where('created_at', '<', $cutoff)
-                ->whereNotNull('used_at')
                 ->count(),
             default => (int) Db::name(self::TYPES[$code]['table'])
                 ->where('created_at', '<', $cutoff)

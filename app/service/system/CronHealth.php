@@ -24,14 +24,6 @@ final class CronHealth
      * tolerance  容差倍数：超过 interval * tolerance 才告警
      */
     public const TASKS = [
-        'order:reconcile' => [
-            'label'     => '订单对账',
-            'command'   => 'php think order:reconcile',
-            'cron'      => '*/10 * * * *',
-            'desc'      => '兜底上游回调丢失，批量查单修正订单状态',
-            'interval'  => 600,
-            'tolerance' => 3,
-        ],
         'data:clean' => [
             'label'     => '数据清理',
             'command'   => 'php think data:clean',
@@ -122,7 +114,6 @@ final class CronHealth
      * 反推某任务最后执行时间
      *
      * 各命令的副作用落点：
-     *   order:reconcile  → order_events（type=reconcile）
      *   data:clean       → cleanup_logs
      *   notify:dispatch  → notification_deliveries（有 sent_at 的）
      *   notify:report    → notifications（event=report.daily）
@@ -135,10 +126,6 @@ final class CronHealth
     {
         try {
             return match ($task) {
-                'order:reconcile' => self::val(
-                    Db::name('order_events')->where('type', 'reconcile')
-                        ->order('created_at', 'desc')->value('created_at')
-                ),
                 'data:clean' => self::val(
                     Db::name('cleanup_logs')->order('created_at', 'desc')->value('created_at')
                 ),

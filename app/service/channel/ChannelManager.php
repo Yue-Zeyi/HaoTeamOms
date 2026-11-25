@@ -4,11 +4,14 @@ declare(strict_types=1);
 namespace app\service\channel;
 
 use app\service\channel\gantanhao\GantanhaoChannel;
+use app\service\channel\haokeyun\HaokeyunChannel;
 use app\service\channel\haoka172\Haoka172Channel;
 use app\service\channel\guangmeng\GuangmengChannel;
 use app\service\channel\haoyi\HaoyiChannel;
 use app\service\channel\jituan\JituanChannel;
 use app\service\channel\kaye\KayeChannel;
+use app\service\channel\tianhaocheng\TianhaochengChannel;
+use app\service\channel\yunhaoka\YunhaokaChannel;
 use InvalidArgumentException;
 use think\facade\Db;
 
@@ -26,6 +29,9 @@ class ChannelManager
         'gantanhao' => GantanhaoChannel::class,
         'haoka172'  => Haoka172Channel::class,
         'jituan'    => JituanChannel::class,
+        'yunhaoka'  => YunhaokaChannel::class,
+        'tianhaocheng' => TianhaochengChannel::class,
+        'haokeyun'  => HaokeyunChannel::class,
     ];
 
     public static function isSupported(string $code): bool
@@ -52,31 +58,40 @@ class ChannelManager
         );
     }
 
-    /** 渠道凭证（channels.credentials JSON，兼容旧 api_key/extra 字段） */
+    /** 渠道凭证（channels.credentials JSON，按适配器 schema 存） */
     public static function decodeCredentials(array $channel): array
     {
         $creds = $channel['credentials'] ?? null;
         if (is_string($creds)) {
             $creds = json_decode($creds, true) ?: [];
-        } elseif (!is_array($creds)) {
-            $creds = [];
         }
-
-        // 兼容旧数据：api_key 列 + extra.base_url
-        if (empty($creds['api_key']) && !empty($channel['api_key'])) {
-            $creds['api_key'] = (string) $channel['api_key'];
-        }
-        $extra = $channel['extra'] ?? null;
-        if (is_string($extra)) {
-            $extra = json_decode($extra, true) ?: [];
-        }
-        if (empty($creds['base_url']) && is_array($extra) && !empty($extra['base_url'])) {
-            $creds['base_url'] = (string) $extra['base_url'];
-        }
-        return $creds;
+        return is_array($creds) ? $creds : [];
     }
 
-    /** 适配器凭证 schema（后台表单渲染用） */
+    /** 适配器能力清单（未注册返回空数组） */
+    public static function capabilitiesOf(string $code): array
+    {
+        $cls = self::ADAPTERS[$code] ?? null;
+        return $cls ? $cls::capabilities() : [];
+    }
+
+    /** 按渠道账户 ID 取能力清单 */
+    public static function capabilitiesOfChannel(int $channelId): array
+    {
+        $code = (string) Db::name('channels')->where('id', $channelId)->value('code');
+        return $code !== '' ? self::capabilitiesOf($code) : [];
+    }
+
+    /** 渠道账户是否具备某项能力（未知能力返回 false） */
+    public static function capable(int $channelId, string $capability): bool
+    {
+        if ($channelId <= 0 || $capability === '') {
+            return false;
+        }
+        $caps = self::capabilitiesOfChannel($channelId);
+        return !empty($caps[$capability]);
+    }
+
     public static function schemaOf(string $code): array
     {
         $cls = self::ADAPTERS[$code] ?? null;
@@ -93,6 +108,7 @@ class ChannelManager
                 'name'        => $cls::adapterName(),
                 'description' => $cls::adapterDescription(),
                 'credentials' => $cls::credentialsSchema(),
+                'capabilities' => $cls::capabilities(),
             ];
         }
         return $out;

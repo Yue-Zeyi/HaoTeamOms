@@ -18,6 +18,35 @@ use think\facade\Db;
  */
 abstract class AbstractChannel implements ChannelInterface
 {
+    /** 默认：全部能力关闭；子类按实际支持情况覆盖 */
+    public static function capabilities(): array
+    {
+        return [
+            ChannelInterface::CAP_CATALOG             => false,
+            ChannelInterface::CAP_CATALOG_SKU         => false,
+            ChannelInterface::CAP_PRODUCT_SYNC        => false,
+            ChannelInterface::CAP_NUMBERS             => false,
+            ChannelInterface::CAP_NUMBERS_META        => false,
+            ChannelInterface::CAP_SUBMIT              => false,
+            ChannelInterface::CAP_SUBMIT_SKU          => false,
+            ChannelInterface::CAP_SUBMIT_NUMBER_META  => false,
+            ChannelInterface::CAP_SUBMIT_CALLBACK_URL => false,
+            ChannelInterface::CAP_CALLBACK_ORDER      => false,
+            ChannelInterface::CAP_CALLBACK_PRODUCT    => false,
+            ChannelInterface::CAP_QUERY               => false,
+            ChannelInterface::CAP_PHOTOS_RESEND       => false,
+            ChannelInterface::CAP_PHOTOS_UPLOAD       => false,
+            ChannelInterface::CAP_PHOTOS_INLINE       => false,
+            'callback_ack'      => 'OK',
+            'callback_ping_ack' => '',
+            'photos_mode'       => 'url',
+            'query_batch'       => 0,
+            'extensions'        => [
+                'balance' => false, 'blacklist' => false, 'cancel' => false,
+                'copywriting' => false, 'sms' => false,
+            ],
+        ];
+    }
     /**
      * @param array $credentials 该账户的完整凭证（来自 channels.credentials）
      */
@@ -43,6 +72,18 @@ abstract class AbstractChannel implements ChannelInterface
     public function photoMode(): string
     {
         return 'url';
+    }
+
+    /** 查单使用的单号类型：默认我方 api_order_id */
+    public function queryKey(): string
+    {
+        return 'api_order_id';
+    }
+
+    /** 主动查询在售商品编码，默认不支持（有商品下架回调的渠道不需要） */
+    public function productCodesOnSale(): array
+    {
+        throw new ChannelHttpException('该渠道不支持商品状态同步');
     }
 
     /**
@@ -102,6 +143,37 @@ abstract class AbstractChannel implements ChannelInterface
         return $decoded;
     }
 
+    /**
+     * 敏感字段脱敏（日志用）
+     *
+     * 渠道日志会被后台「系统日志 → 上游日志」展示，不能存明文身份证/手机号/凭证。
+     */
+    public static function maskSensitive(array $data): array
+    {
+        foreach ($data as $k => $v) {
+            if (is_array($v)) {
+                $data[$k] = self::maskSensitive($v);
+                continue;
+            }
+            if (!is_string($v) || $v === '') {
+                continue;
+            }
+            $key = strtolower((string) $k);
+            if (preg_match('/api_?key|apipwd|secret|token|sign|password|app_?id/', $key)) {
+                $data[$k] = '***';
+            } elseif (preg_match('/id_?card|id_?num|certid|certno|^card$/', $key)) {
+                $data[$k] = strlen($v) >= 8 ? substr($v, 0, 4) . str_repeat('*', 10) . substr($v, -4) : '***';
+            } elseif (preg_match('/phone|mobile|moblie|^number$/', $key)) {
+                $data[$k] = strlen($v) >= 7 ? substr($v, 0, 3) . '****' . substr($v, -4) : '***';
+            } elseif (in_array($key, ['name', 'username', 'receivername', 'receiver_name', 'certname', 'realname', 'fullname', 'id_name', 'order_name'], true)) {
+                $data[$k] = mb_substr($v, 0, 1) . str_repeat('*', max(1, mb_strlen($v) - 1));
+            } elseif (str_contains($key, 'address')) {
+                $data[$k] = mb_substr($v, 0, 6) . '***';
+            }
+        }
+        return $data;
+    }
+
     /** 出站日志（失败静默，不影响主流程） */
     protected function logOutbound(string $apiPath, array $payload, array $result): void
     {
@@ -110,7 +182,7 @@ abstract class AbstractChannel implements ChannelInterface
                 'channel_id' => $this->channelId ?: null,
                 'direction'  => 1,
                 'api_path'   => $apiPath,
-                'request'    => json_encode($payload, JSON_UNESCAPED_UNICODE),
+                'request'    => json_encode(self::maskSensitive($payload), JSON_UNESCAPED_UNICODE),
                 'response'   => json_encode(['http_code' => $result['http_code'], 'body' => $result['body']], JSON_UNESCAPED_UNICODE),
                 'cost_ms'    => $result['cost_ms'] ?: null,
             ]);

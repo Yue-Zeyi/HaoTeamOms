@@ -19,6 +19,8 @@ export interface ChannelAdapter {
   name: string;
   description: string;
   credentials: CredentialField[];
+  /** 适配器能力清单 */
+  capabilities?: Record<string, any>;
 }
 
 export interface ChannelRow {
@@ -29,18 +31,20 @@ export interface ChannelRow {
   callback_token?: string | null;
   /** 后端生成的回调路径（不含域名），如 /callback/channel/xxx/order */
   callback_url?: string | null;
+  /** 商品上下架回调地址（仅支持商品回调的适配器） */
+  product_callback_url?: string | null;
   /** 该账户所属适配器的凭证 schema */
   schema?: CredentialField[];
   /** 脱敏后的凭证值（secret 字段为掩码，另有 {key}_set 标记是否已配置） */
   credentials_masked?: Record<string, any>;
-  back_url: string | null;
-  extra: Record<string, any>;
   status: number;
   product_count: number;
   /** 关联订单数 */
   order_count?: number;
   /** 适配器展示名 */
   adapter_name?: string;
+  /** 适配器能力清单（catalog/numbers/submit/...） */
+  capabilities?: Record<string, any>;
   /** 必填凭证是否齐全 */
   credentials_ready?: boolean;
   /** 最近一次调用时间 */
@@ -68,7 +72,7 @@ export function getChannels() {
 }
 
 export function saveChannel(data: Record<string, any>) {
-  return axios.post<{ id: number; callback_token: string; callback_url: string }>(
+  return axios.post<{ id: number; callback_token: string; callback_url: string | null; product_callback_url?: string }>(
     '/admin/channel/save',
     data
   );
@@ -158,10 +162,26 @@ export function getImportList(params: { channelId: number; page: number; pageSiz
   );
 }
 
-export function importProduct(channelId: number, productCode: string) {
-  return axios.post<{ id: number; title: string }>('/admin/product/import', {
+export interface ImportResult {
+  imported: Array<{ id: number; code: string; title: string }>;
+  skipped: Array<{ code: string; reason: string }>;
+  count: number;
+  status: number;
+  /** 兼容单条导入 */
+  id?: number | null;
+  title?: string | null;
+}
+
+/**
+ * 批量导入上游产品
+ *
+ * status：0 草稿 / 1 直接上架 / 2 直接下架
+ */
+export function importProducts(channelId: number, productCodes: string[], status = 0) {
+  return axios.post<ImportResult>('/admin/product/import', {
     channel_id: channelId,
-    product_code: productCode,
+    product_codes: productCodes,
+    status,
   });
 }
 

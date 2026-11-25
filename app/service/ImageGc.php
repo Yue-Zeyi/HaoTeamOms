@@ -116,8 +116,20 @@ class ImageGc
      */
     public static function referenced(string $url): bool
     {
-        // 1) 产品封面 / 详情图
-        if (Db::name('products')->where('cover_img', $url)->count() > 0) {
+        // 1) 产品封面 / 自定义照片示例图
+        if (Db::name('products')
+            ->where('cover_img', $url)
+            ->whereOr('photo4_demo', $url)
+            ->count() > 0) {
+            return true;
+        }
+
+        // 1.1) 产品富文本里的图片（详情图文 / 激活说明 / 发货说明）
+        if (Db::name('products')
+            ->whereLike('detail_content', '%' . self::likeEscape($url) . '%')
+            ->whereOr('activation_desc', 'like', '%' . self::likeEscape($url) . '%')
+            ->whereOr('delivery_desc', 'like', '%' . self::likeEscape($url) . '%')
+            ->count() > 0) {
             return true;
         }
 
@@ -170,11 +182,24 @@ class ImageGc
 
         $stale = [];
 
-        // 封面
-        $oldCover = (string) ($old['cover_img'] ?? '');
-        $newCover = (string) ($new['cover_img'] ?? '');
-        if ($oldCover !== '' && $oldCover !== $newCover) {
-            $stale[] = $oldCover;
+        // 封面 / 自定义照片示例图
+        foreach (['cover_img', 'photo4_demo'] as $field) {
+            $oldVal = (string) ($old[$field] ?? '');
+            $newVal = (string) ($new[$field] ?? '');
+            if ($oldVal !== '' && $oldVal !== $newVal) {
+                $stale[] = $oldVal;
+            }
+        }
+
+        // 富文本里的图片：旧文里有、新文里没有的才算废弃
+        foreach (['detail_content', 'activation_desc', 'delivery_desc'] as $field) {
+            $oldUrls = self::extractUrls((string) ($old[$field] ?? ''));
+            $newUrls = array_flip(self::extractUrls((string) ($new[$field] ?? '')));
+            foreach ($oldUrls as $url) {
+                if (!isset($newUrls[$url])) {
+                    $stale[] = $url;
+                }
+            }
         }
 
         return self::deleteMany($stale, '产品图片变更');
@@ -189,9 +214,14 @@ class ImageGc
     public static function gcDeletedProduct(array $product): int
     {
         $urls = [];
-        $cover = (string) ($product['cover_img'] ?? '');
-        if ($cover !== '') $urls[] = $cover;
-        return self::deleteMany($urls, '删除产品 #' . ($product['id'] ?? ''));
+        foreach (['cover_img', 'photo4_demo'] as $field) {
+            $v = (string) ($product[$field] ?? '');
+            if ($v !== '') $urls[] = $v;
+        }
+        foreach (['detail_content', 'activation_desc', 'delivery_desc'] as $field) {
+            $urls = array_merge($urls, self::extractUrls((string) ($product[$field] ?? '')));
+        }
+        return self::deleteMany(array_values(array_unique($urls)), '删除产品 #' . ($product['id'] ?? ''));
     }
 
     /**

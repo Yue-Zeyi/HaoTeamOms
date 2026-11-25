@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\h5\controller;
 
 use app\BaseController;
+use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use think\facade\Cache;
@@ -37,6 +38,9 @@ class Number extends BaseController
             return json_fail(404, '该产品不支持选号');
         }
 
+        if (!ChannelManager::capable((int) $product['channel_id'], ChannelInterface::CAP_NUMBERS)) {
+            return json_fail(422, '该产品所属渠道不支持选号');
+        }
         try {
             $channel = ChannelManager::makeById((int) $product['channel_id']);
         } catch (\InvalidArgumentException $e) {

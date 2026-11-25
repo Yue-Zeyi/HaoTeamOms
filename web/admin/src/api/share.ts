@@ -62,8 +62,6 @@ export interface PosterTemplate {
   name: string;
   type: number;
   bg_image: string;
-  bg_width: number | null;
-  bg_height: number | null;
   qr_box: PosterBox;
   img_box: PosterBox | null;
   fill_mode: 'contain' | 'cover';

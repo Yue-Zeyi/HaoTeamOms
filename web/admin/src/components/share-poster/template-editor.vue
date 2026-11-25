@@ -16,7 +16,7 @@
 
       <template v-else>
         <div ref="stageRef" class="stage">
-          <img :src="bgImage" class="bg-img" alt="底图" @load="onBgLoad" />
+          <img :src="bgImage" class="bg-img" alt="底图" />
           <!-- 产品主图区 -->
           <div
             v-if="type === 2"
@@ -41,7 +41,6 @@
         </div>
         <div class="canvas-actions">
           <a-link @click="replaceBg">更换底图</a-link>
-          <span class="size-text">{{ bgWidth }} × {{ bgHeight }}</span>
         </div>
       </template>
     </div>
@@ -101,8 +100,6 @@
       id: number;
       name: string;
       bg_image: string;
-      bg_width: number | null;
-      bg_height: number | null;
       qr_box: Box;
       img_box: Box | null;
       fill_mode: 'contain' | 'cover';
@@ -121,8 +118,6 @@
   const stageRef = ref<HTMLElement | null>(null);
   const name = ref(props.template?.name ?? '');
   const bgImage = ref(props.template?.bg_image ?? props.initialBg ?? '');
-  const bgWidth = ref(props.template?.bg_width ?? 0);
-  const bgHeight = ref(props.template?.bg_height ?? 0);
   const fillMode = ref<'contain' | 'cover'>(props.template?.fill_mode ?? 'contain');
   const saving = ref(false);
   const formModel = reactive({});
@@ -196,12 +191,6 @@
     inp.click();
   };
 
-  const onBgLoad = (e: Event) => {
-    const img = e.target as HTMLImageElement;
-    bgWidth.value = img.naturalWidth;
-    bgHeight.value = img.naturalHeight;
-  };
-
   /* ---------------- 拖拽框选 ---------------- */
   let drag: { region: 'qr' | 'img'; mode: 'move' | 'resize'; sx: number; sy: number; box: Box } | null = null;
 
@@ -267,8 +256,6 @@
         type: props.type,
         name: name.value.trim(),
         bg_image: bgImage.value,
-        bg_width: bgWidth.value || undefined,
-        bg_height: bgHeight.value || undefined,
         qr_box: { ...qrBox },
         fill_mode: fillMode.value,
       };
@@ -414,10 +401,6 @@
     font-size: 12px;
   }
 
-  .size-text {
-    color: var(--color-text-3);
-    font-family: Menlo, Consolas, monospace;
-  }
 
   // ===== 表单区 =====
   .form-area {

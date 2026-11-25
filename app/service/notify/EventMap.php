@@ -18,8 +18,8 @@ final class EventMap
 {
     /** addEvent 的 type → 通知事件（null = 不通知） */
     public const ORDER_TYPE_MAP = [
-        'h5_create'       => 'order.created',
-        'pay_success'     => null,          // 付费单：h5_create 已通知过，避免一单两条
+        'h5_create'       => null,          // 新订单走右下角独立卡片，不进通知中心
+        'pay_success'     => null,          // 支付成功不单独通知
         'push'            => null,          // 成功不通知；失败由 push_fail 单独处理
         'push_fail'       => 'order.problem',
         'refund'          => null,          // 后台人工操作

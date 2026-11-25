@@ -35,14 +35,14 @@
 第一个上游为**卡业联盟**（gantanhao.com），接口整理见 `docs/upstream/README.md`。因需支持多上游：
 
 1. **渠道适配器模式**：统一渠道接口（查产品/规格/选号/提单/查单/重传照片/回调处理），新上游只写新适配器，不改动业务层。
-2. **回调端点幂等**：先落库再处理，处理完按渠道约定应答；回调丢失靠定时查单对账兜底（卡业联盟 selectOrder 批量 ≤50/次）。
-3. **上游订单号由我方生成且不可复用**：重推上游必须生成新单号，本地保存推送版本记录。
+2. **回调端点幂等**：先落库再处理，处理完按渠道约定应答；回调丢失时在「订单详情 → 推送记录 → 查单」手动拉取上游状态，比对确认后再更新本系统。
+3. **提交上游的 apiOrderId 固定为系统订单号**（`orders.order_no`）：重推不换号，所有渠道一致；推送版本只记在 `order_pushes.push_no`，唯一键 `(order_id, push_no)`。
 4. **照片外链**：用户上传照片转存到我方服务器，以不可猜测的随机 URL 提供给上游；不得透传用户原始链接。
-5. **渠道凭证隔离**：api_key/backURL 等按渠道配置存储，适配器不得硬编码。
+5. **渠道凭证隔离**：api_key 等凭证按渠道配置存储，适配器不得硬编码；回调地址由 `callback_token` 生成，不在库内另存。
    - **一个适配器可配多个账户**：`channels` 表一行 = 一个上游账户，`code` 仅为适配器标识（非唯一），回调用 `callback_token`（每账户唯一，24 位十六进制）区分
    - **凭证按适配器 schema 存 `channels.credentials` JSON**：适配器实现 `credentialsSchema()` 声明自己需要哪些字段（key/label/type/required/secret/default/hint），后台表单按 schema **动态渲染**，需要几个参数就填几个。新增上游只声明 schema，不改前端
    - 必填校验用 `ChannelManager::validateCredentials()`，键过滤用 `normalizeCredentials()`；`secret:true` 的字段脱敏展示、编辑留空表示不修改
-   - `backURL` 是**接入时提交给上游、由上游据此开通提单权限并签发 api_key** 的地址，不是推送参数；每个账户一个独立地址，格式 `/callback/channel/{callback_token}/order`
+   - `backURL` 是**接入时提交给上游、由上游据此开通提单权限并签发 api_key** 的地址，不是推送参数；地址由 `callback_token` 实时拼出，格式 `/callback/channel/{callback_token}/order`（每账户唯一，不单独存 `back_url` 列）
    - 回调处理：`makeByToken()` 定位账户 → 适配器用自己的 api_key 校验 → `applyUpstreamState` 再做**账户隔离校验**（回调账户必须等于订单所属账户，否则记 `callback_reject` 事件并忽略）
    - 产品导入去重按「渠道账户 + 产品编码」隔离；商品上下架回调也只更新本账户下的产品
 6. **限频遵守上游限制**（卡业联盟：规格与重传照片接口 10 次/分钟）。
@@ -54,8 +54,11 @@
 - `docs/design/部署说明.md` — URL 规划、构建部署、crontab、上游接入清单
 - `docs/upstream/README.md` — 卡业联盟接口整理（渠道适配器 `kaye`）
 - `docs/upstream/广梦云V2.md` — 广梦云 V2.0 号卡接口整理（渠道适配器 `guangmeng`）
+- `docs/upstream/云号卡.md` — 云号卡接口整理（渠道适配器 `yunhaoka`）
+- `docs/upstream/天号城.md` — 天号城接口整理（渠道适配器 `tianhaocheng`）
+- `docs/upstream/号氪云.md` — 号氪云接口整理（渠道适配器 `haokeyun`）
 - `docs/pay/README.md` — 支付通道接入说明（两入口×多通道路由、三通道签名、退款、回调约定）
-- `docs/upstream/新渠道待接入.md` — 号易/敢探号/172 平台的接入状态与差异笔记
+- `docs/upstream/新渠道待接入.md` — 号易/敢探号/172/云号卡/天号城/号氪云等平台的接入状态与差异笔记
 - 建表脚本：`install/ownka.sql`（含初始管理员 admin/admin123）
 - 安装向导：`public/install/index.php`（访问 `/install/` 走完四步）
 
@@ -169,7 +172,7 @@
 
 - 是否使用 Redis / 队列（当前默认：MySQL + ThinkPHP 命令行定时任务）
 - 管理端 RBAC、C 端账号体系（表结构已留扩展点）
-- 短信验证码通道（need_sms_code 字段与产品开关已就绪，V1 未接通道，C 端暂不渲染验证码输入）
+- 短信验证码通道（产品 `verify_mode` 开关已就绪，V1 未接通道，C 端暂不渲染验证码输入）
 - 站点实际运行 PHP 版本（本机 CLI 为 8.2.28，EServer 有 php-8.5 可切；代码按 PHP 8.x 兼容写法）
 
 ## 九、管理端视觉规范补充（设计令牌层）
@@ -428,18 +431,22 @@ const queryItems = [
 收件信息（姓名/手机/身份证/省市区/详址/选号）+ 订单字段（主状态/号码状态/财务状态/物流公司/物流单号/ICCID/佣金/首充金额/推广来源/异常原因/内部备注）
 - 身份证留空表示不修改，变更时重新 AES 加密 + 重算 HMAC
 - **任意状态均可编辑**（已激活/已取消也可改本地记录）
+- 省市区统一用 `a-cascader` 三级联动（数据源 `/storage/regions.json`），选择后自动写入名称 + 国标 6 位编码，不再手填编码
 
 **重提逻辑：**
 - 可切换产品（下拉只列 `source_type=2` 的上游产品）
 - 切换时同步更新 `product_id` / `channel_id` / 佣金 / 结算模式 / 产品快照
-- **失败自动回滚产品切换**（避免订单被改到失败的产品上）
+- 弹窗会**带出当前收件信息**（姓名/手机/省市区/详址），可修改后一起重提；身份证留空表示不修改
+- **按选中产品带出材料照片要求**：已有照片直接预览/可替换，缺失项必须在弹窗内上传；切换产品会重新计算要求并清空未提交的临时 token
+- 收件信息/照片先落本地再推上游；**推送失败只回滚产品切换，不回滚收件信息或照片修改**（方便修正后重试）
+- 后端按省市区名称反查国标编码，不信任前端编码；照片按目标产品要求校验（`OrderPhotoService::saveForProduct()`）
 - 已激活 / 已取消的订单禁止重提
 
 ### completed_at 字段语义（v38 修正）
 `orders.completed_at` **不是「完结时间」，是「发货时间」**——记录订单**第一次**变为已发货的时刻，只写一次不覆盖。
 
 **写入时机（三处，均带 `empty($order['completed_at'])` 判断）：**
-1. 上游回调/对账：`ship_status >= 2` 或 `status >= 3` 时
+1. 上游回调/手动查单更新：`ship_status >= 2` 或 `status >= 3` 时
 2. 后台人工填物流（`setExpress`）：同时置 `ship_status = 2`
 3. 后台编辑订单把发货状态改为已发货时
 
@@ -513,7 +520,7 @@ Arco 的 `.arco-table-cell` 默认带 `display: flex` + 自身对齐类，导致
 | `admins.token_version` | 改密/禁用/改权限时 +1，旧 Token 立即失效 |
 | `admin_permissions` | `(admin_id, permission)` 唯一，权限点如 `order.refund` |
 
-权限点字典唯一事实来源：**`app/service/Rbac.php::PERMISSIONS`**（31 项 / 9 个分组），前端勾选框由 `Rbac::groups()` 动态渲染，**加权限只改后端常量，前端零改动**。
+权限点字典唯一事实来源：**`app/service/Rbac.php::PERMISSIONS`**（39 项 / 9 个分组），前端勾选框由 `Rbac::groups()` 动态渲染，**加权限只改后端常量，前端零改动**。
 
 ### ⚠️ 权限点同步准则（新增功能模块必读）
 
@@ -547,14 +554,15 @@ Arco 的 `.arco-table-cell` 默认带 `display: flex` + 自身对齐类，导致
 | 产品换封面图 | 旧图永远留在磁盘 | 换图后清旧图（确认无引用） |
 | 订单快照存了产品图 | 删产品时删了图 → 订单详情破图 | 查 `orders.photos` |
 
-`ImageGc::referenced($url)` 覆盖 5 处引用：
+`ImageGc::referenced($url)` 覆盖以下引用：
 
 ```
-products.cover_img / products.detail_images[]   （LIKE 匹配 JSON 数组）
+products.cover_img / products.photo4_demo
+products.detail_content / activation_desc / delivery_desc  （LIKE 匹配富文本 HTML）
 orders.photos                                   （LIKE 匹配 JSON）
 admins.shop_config                              （店铺装修 logo/二维码）
 poster_templates.bg_image
-settings{site_logo, site_service_qr, poster_config}
+settings{site_logo, site_service_qr, poster_config, photo_demo}
 ```
 
 **用 LIKE 而不是等值**：同一 URL 可能藏在 JSON 数组里，等值查会漏。删前宁可慢一点。
@@ -595,25 +603,22 @@ ImageGc::gcDeletedProduct($product);
 | `audit_logs` 操作审计 | 180 天 | **`level=3`（错误级）永不删** |
 | `apizes_logs` ApiZes | 90 天 | — |
 | `order_events` 订单事件 | 365 天 | — |
-| `order_pushes` 推送记录 | 365 天 | **每单最新一次永不删**（重推要拿 api_order_id） |
-| `verify_records` 验证记录 | 7 天 | **只删已核销的**（未核销防重放） |
+| `order_pushes` 推送记录 | 365 天 | **每单最新一次永不删**（排查/手动查单要取最新推送版本与快照） |
+| `verify_records` 验证记录 | 7 天 | 按创建时间清理（过期未核销的也删；验证码有效期只有 5 分钟，不存在重放风险） |
 | `cleanup_logs` 清理日志 | 180 天 | — |
 | `photo` 材料照片 | 90 天 | 只清终态订单，可保护推送失败单 |
 | `orphan` 孤儿文件 | 7 天保护期 | 只清本地无引用，系统资源永不删 |
 
 `auto_enabled`：**默认关闭**。关闭时 `data:clean` 只做预览不会真删——防止误配后半夜把数据清了。
 
-### 三处特殊清理规则（不能简单按时间删）
+### 两处特殊清理规则（不能简单按时间删）
 
 ```php
 // 审计：错误级是追责凭证，永不删
 $q->where('level', '<>', 3);
 
-// 推送：每单最新一次必须留，重推要靠它拿 api_order_id
+// 推送：每单最新一次必须留（排查/手动查单要取最新推送版本与快照）
 $q->whereRaw('id NOT IN (SELECT MAX(id) FROM (SELECT MAX(id) AS id FROM order_pushes GROUP BY order_id) t)');
-
-// 验证：只删已核销的，未核销的留着防重放
-$q->whereNotNull('used_at');
 ```
 
 ### 入口
@@ -719,7 +724,7 @@ promo_user_code     店铺标识码快照
 | `sales.view` | 销售渠道**只看自己的**（`owner_id = 当前用户`） |
 | `sales.view.all` | 看所有人的渠道（**高危**） |
 
-超管绕过。9 个订单单条动作（详情/推送/编辑/备注/取消/物流/退款/标记激活/重传照片）均经 `DataScope::canAccessOrder()` 校验，越权 403。
+超管绕过。订单单条动作（详情/推送/编辑/备注/取消/物流/退款/标记激活/修改照片/客户上传链接）均经 `DataScope::canAccessOrder()` 校验，越权 403。
 **无 `sales.view.all` 时新建渠道的 `owner_id` 强制为当前用户**。
 
 **前端展示规范**
@@ -771,9 +776,12 @@ ImageStore::url($stored)      // = StorageManager::resolveUrl()
 
 | photoMode | 传什么 | 哪些上游 |
 |---|---|---|
-| `url` | 完整外链字符串 | kaye / gantanhao / guangmeng / haoyi |
-| `base64` | `data:image/xxx;base64,...` | **haoka172** |
-| `multipart` | `PhotoAsset` 对象（适配器自取 `binary()`/`filename()`） | **jituan** |
+| `url` | 完整外链字符串 | kaye / gantanhao / haoyi |
+| `base64` | `data:image/xxx;base64,...` | **haoka172 / tianhaocheng / haokeyun** |
+| `multipart` | `PhotoAsset` 对象（适配器自取 `binary()`/`filename()`） | **jituan / guangmeng** |
+
+> 广梦云虽然是 multipart，但不是随提单传文件：它要求先调 `/openapi/hk/uploadCert`
+> 上传到自己的静态资源，拿到 `fileUrl` 再填 `frontImage/backImage/headImage`。适配器内部完成。
 
 `PhotoAsset::binary()` 取二进制：**本地文件优先 → HTTP 下载兜底**。后者同时覆盖「云端文件」和「切换驱动前的老文件」，所以仍不需要探测驱动。
 
@@ -781,10 +789,45 @@ ImageStore::url($stored)      // = StorageManager::resolveUrl()
 
 ### 材料照片转正不能用 rename()
 
-`OrderService::materializePhotos()` 现在是「读 → 写 → 删」：
-- 临时照片**永远在本地** `photos_tmp/`（生命周期只有几分钟）
+现在统一由 `app/service/OrderPhotoService.php` 处理（下单、管理端修改、客户链接共用）：
+
+- 临时照片落在 `photos_tmp/`，**可能在本地也可能在云端**（取决于上传时的存储驱动）
+- 读取顺序：本地 `glob` 优先 → 找不到再按当前驱动 `StorageManager::get("photos_tmp/{token}.{ext}")` 逐个扩展名尝试
 - 正式照片落到当前配置的驱动（可能是云端）
-- 跨介质 rename 不成立，且 rename 只在同分区有效
+- 跨介质 rename 不成立，且 rename 只在同分区有效，所以必须「读 → 写 → 删」
+
+管理端旧实现只 `glob` 本地临时目录，切云端存储后补传 100% 报「照片已过期」；已统一到 `OrderPhotoService`，不要再写第二套。
+
+### 订单照片修改与客户上传链接（v79）
+
+#### 管理端：所有照片订单都能改
+
+- 入口在订单详情 → **客户信息 Tab → 材料照片**，按钮「修改照片」「复制上传链接」；不再只藏在抽屉底部
+- 显示条件：`photoRequirements` 非空（订单有照片，或产品/快照要求材料）；纯本地订单、敢探号/天号城等不支持补传的渠道**也能改**
+- 保存语义：**本地保存优先成功**，返回 `{local_saved, upstream_synced, upstream_msg}`
+  - `upstream_synced=true`：已同步上游
+  - `false`：本地已保存，上游失败，可点「仅同步上游」重试
+  - `null`：纯本地/渠道不支持补传/订单尚未推送，照片只落本系统
+- 接口：`POST /admin/order/resendPhotos {id, photos, sync_only?}`；`sync_only=1` 不换图，只把当前照片重试同步上游
+- 权限复用 `order.resend_photo`；`uploadPhoto` / `resendPhotos` / `photoLink` 都在 `AdminRbac::MAP` 登记
+
+#### 客户专属上传链接
+
+- 接口：`POST /admin/order/photoLink {id, regenerate?}` → `{url, expires_at, regenerated}`
+- 地址：`{site_url}/site/photo/{32位token}`；token 为 `random_bytes(16)`，存在 `orders.photo_link_token`（唯一）
+- 默认 7 天有效；`regenerate=1` 生成新 token，旧链接立即失效
+- 字段：`photo_link_token` / `photo_link_expires_at` / `photo_link_last_at` / `photo_link_count`
+- C 端接口（免登录）：
+  - `GET /h5/photo/info?token=` 只返回脱敏姓名/手机号、产品、状态、材料清单、示例图；**不返回旧照片 URL、完整地址、身份证号**
+  - `POST /h5/photo/upload` 带 token 校验的临时上传（30 次/小时/token、60 次/小时/IP）
+  - `POST /h5/photo/submit` 提交后本地保存并尽力同步上游（10 次/小时/token、20 次/小时/IP）
+- C 端页面：`web/h5/src/views/OrderPhoto.vue`，路由 `/photo/:token`；只允许上传/替换，已取消订单禁止提交
+- 安全：H5 `index.html` 全站 `Referrer-Policy: no-referrer`（防止 token 通过 Referer 泄露给图片 CDN）；照片页动态加 `noindex,nofollow`
+- **不要给客户展示旧身份证照片**：链接可能被转发，页面只显示「已上传，可替换」
+
+#### 照片要求快照
+
+`product_snapshot` 新增 `need_idcard_photos` / `need_photo4` / `photo4_title` / `photo4_prompt`，订单照片要求以快照为准；老订单没有这些键时回退查当前产品，产品已删则按已有照片键推导。
 
 ### 172 的 base64 技术债已清
 
@@ -796,12 +839,216 @@ return '';
 ```
 现在框架按 `photoMode()='base64'` 预先转换，适配器直接取值即可。**新增上游不要在适配器里自己转换照片格式。**
 
+### 上游产品导入（v78）
+
+后台「产品管理 → 从上游导入」支持：
+
+- 列表展示主图、标题/资费摘要、运营商/月租/流量/通话/合约/归属地、佣金、结算、材料要求
+- 全选（当前页）与逐行勾选，**已导入的行禁用勾选**
+- 导入后状态可选：草稿 / 直接上架 / 直接下架
+- 批量导入接口 `POST /admin/product/import {channel_id, product_codes:[], status}`（单条 `product_code` 兼容）
+- 单次最多 100 个；已导入、上游不存在、拉取失败的会跳过并在返回 `skipped[]` 里给原因
+- 导入时统一走 `normalizeDraft()` 补默认值 + 图片转存 + 富文本拼装
+
+### 渠道能力声明（v77）
+
+`ChannelInterface::capabilities()` 是渠道能力的**唯一事实来源**（不是猜「方法返回空就算不支持」）：
+
+- 核心：`catalog` / `numbers` / `submit` / `callback_order` / `query` / `photos_resend`
+- 子能力：`catalog_sku` / `numbers_meta` / `submit_sku` / `submit_number_meta` / `submit_callback_url` / `photos_upload` / `photos_inline_submit` / `product_sync`
+- **多规格暂不接入**：`catalog_sku` / `submit_sku` 全部 false；导入遇到 `is_sku=true` 的产品直接跳过（上游有多规格也不接）
+- 元信息：`callback_ack`（OK / HTTP200 / `success` 号易小写 / `SUCCESS` 敢探号大写 / JSON / `JSON_SUCCESS` 天号城）、`callback_ping_ack`（号易 success、号氪云 SUCCESS）、`photos_mode`、`query_batch`
+- 商品回调：`callback_product` 决定是否生成 `/callback/channel/{token}/product` 地址（当前卡业、敢探号）
+
+业务入口必须先用 `ChannelManager::capable($channelId, 能力常量)` 判断：
+产品导入 → `catalog`；C 端选号 → `numbers`；推送 → `submit`；补照片 → `photos_resend`；手动查单 → `query`。
+不支持的能力**直接拒绝/隐藏**，禁止再返回空数组或 false 假装成功。
+
+`channels` 列表接口会把能力清单返回给前端（账户名称下显示「N 项能力」，hover 看明细）。
+
+### 卡业联盟产品导入字段
+
+卡业列表接口没有结构化月租/流量/通话，只有 `subName` 资费摘要：
+
+- `subName` 正则解析 → `monthly_fee / data_general / data_directional / voice_minutes`
+- `tags`（逗号分隔）→ `selling_points`
+- `descImg` → 转存后写 `detail_content`；`activationImg` → 转存后追加到 `activation_desc`
+- `openCardMethod / againType` → `activation_desc`；`firstChargeChannel` → `first_charge_desc`
+- `fourthPhotoTitle/Prompt/Url` → 自定义照片标题/提示/示例图；`isPublicSecurityCode` → `need_photo4`
+- `needUploadThreeCertificates` → `need_idcard_photos`；`needVerificationCode` → 导入时推导 `verify_mode=1`
+- `takeDownTime` → `take_down_time`
+
+其他上游的 `normalizeProduct()` 也按这套键返回；`Product::normalizeDraft()` 会补默认值，缺键不会 500。
+
+### 172 商品字段（真实接口）
+
+- 商品列表是 lowerCamel：`productID / productName / taocan / price / backMoneyType / priceTime / age1 / age2 / rule / numberSel / mainPic / littlepicture / flag`
+- `flag=1` 在售；`queryProducts()` 本地过滤 + 分页（上游一次返回全量）
+- 名称/套餐含「宽带 / 单宽 / 光纤」→ `product_type=broadband`，`data_general` 取 `200M` 这类速率
+- `price` = 佣金；`backMoneyType` 含「秒」→ 秒返，含「次月 / 月月」→ 月返
+- `littlepicture` = 详情图（导入后转存写 `detail_content`）
+- `disableArea`（禁发区域）→ 反向计算 `service_regions`：省名=整省禁发；省+市=该市禁发；区县无法精确识别时保守整省禁发
+
+### 172 照片：下单后自动补传
+
+172 的上游是「下单」「传照片」两个接口，但本系统视为一个动作：
+`submitOrder()` 成功后立即用上游返回的订单号调 `UpPicFile` 上传照片（`photoMode()='base64'`）。
+
+- 照片未传完/上传失败**不回滚订单、不置异常**（订单已在上游创建，置失败会导致重推出重复单）
+- 失败写 `order_events(type=photo_resend)`「下单成功，但照片自动上传失败：…」，后台可手动重传
+- 三照必须齐全（人像/国徽/手持）；只有自定义照不够
+
+### 广梦云（`guangmeng`）适配器要点
+
+真实账户：`#1000 轻仙`。凭证 `app_id + api_key + base_url + promo_code`（**promoCode 每账户不同，不能默认 1**）。
+
+- 接口真实路径：
+  - 商品列表 `POST /openapi/goods/list`（无分页，一次全量）
+  - 商品详情 `POST /openapi/goods/details`（参数 **`id`**）
+  - 选号 `POST /openapi/base/selectNumber`（`goodsId/promoCode/provinceCode/cityCode/countyCode`）
+  - 提单 `POST /openapi/order/apply`
+  - 查单 `POST /openapi/order/search`（`customNos`/`keyNos` JSON 数组，单次 ≤10）
+  - 重传证件照 `POST /openapi/base/uploadCert`
+  - 上传静态资源 `POST /openapi/hk/uploadCert`（multipart `file` → `data.fileUrl`）
+- **商品 `code` 实际为空，唯一标识是 `id`** → 本地 `channel_product_code` 存 id；按编码导入时 id/code 都匹配
+- 商品详情才有：佣金 `commission`（`settleMode=3` 用 `monthCommission`）、`limitRule`、`details`、`specMode`
+  - `details` 是 JSON 图片数组 → 详情图文，导入时逐图转存
+  - `limitRule.age` → 年龄；`onlyShippingRegion` 白名单；`noShippingRegion` 省/市/区（区县保守排除所属市）
+  - `uploadPhoto=1` → 三照；`customUpload.title` 非空才启用第四照
+  - `specMode != 1` 多规格 → 导入跳过
+  - `selectNumber`：0 不支持 / 1 全国归属地 / 2 固定 / 3 收货归属地 / 4 省内随机 / 5 省内自选；当前账户实际返回 6 且选号接口提示未开启 → 按不选号
+- 提单：
+  - 省市区传国标码；优先用订单的 `receiver_*_code`
+  - `customNo` = 系统订单号；`payNum=1`；选号传 `selectPhone` + `essProvinceCode/essCityCode`
+  - **照片必须先上传到广梦云静态资源**，拿 `fileUrl` 再填 `frontImage/backImage/headImage/customImage1`
+  - `callbackUrl` 用 OrderService 实时拼好的（不要自己从 settings.site_url 拼）
+- 回调 Header 签名用实际 `apiVersion`；成功应答 **HTTP 200**
+- 商品无下架回调 → `CAP_PRODUCT_SYNC`，`product:sync` 按 id 同步
+- `matter/compliance/popup` 是上游内部合规提醒，只进 `upstream_raw`，不写渠道备注
+
+### 天号城（`tianhaocheng`）适配器要点
+
+凭证：`downstream_id`（skyDownstreamId）+ `downstream_key`（skyDownstreamKey），全部 POST JSON。
+
+- **没有商品列表/订单查询**：产品后台手工建，`channel_product_code` 填 THC 开头 11 位产品编码；状态依赖回调
+- 选号 `POST /api/order/downstream/pick_number`：签名 `md5(productPublicCode&key)` 小写
+  - 返回 `dataList[]`，含 `phoneNumber` / `phoneNumberId`；号码 id 缓存 24h，提单自动带
+- 提单 `POST /api/order/downstream/create`：签名 `md5(idCard&productPublicCode&key)` 小写
+  - `downstreamOrderSn` = 系统订单号；省/市/区传名称；`productionPhone*` 选号参数
+  - 照片放 `orderAffix`（base64）：`idCardPortrait/idCardSeal/bareheaded/other`
+  - 成功返回 `orderSn`（天号城订单号）
+- 回调：JSON POST，无签名，成功必须 **HTTP200 + `{"success":true}`**（`callback_ack=JSON_SUCCESS`）
+  - orderStatus：0待开卡/1前置拦截/2开卡中/3开卡失败/4已发货/6终止/18证件不合格待重传/19待审核照片
+- 重提证件文档不可用，暂不支持补传；照片只能在提单时随 `orderAffix` 上传
+
+### 号氪云（`haokeyun`）适配器要点
+
+凭证：`user_id` + `token`（secret），需先报备服务器 IP 白名单。签名：参数升序 → `k=v;` → 接 token → md5 **大写**（`upload_base` 不参与签名）。
+
+- 商品列表 `POST /api/outside/goods/get_goods_lists`（参数 `p`；返回 `data`/`list` 两种都兼容）
+  - 字段少：`goods_name/goods_code/goods_image/detail/rule_text/add_time`，月租/流量/佣金需人工补
+- 选号 `POST /api/outside/order/get_card_list`：返回号码数组 + `ext`，ext 缓存 24h 供 `is_card_ext`
+- 提单 `POST /api/outside/order/submit_order`
+  - `orderSn` = 系统订单号；`address_code` = 区县国标码
+  - 照片走 `upload_base`（JSON 字符串，不签名）：`face/id_back/zhenren/hand`
+  - `code=200` 成功，`data` 是平台订单号；`201` 风控订单按失败处理
+- 回调：GET `msg=check` 回**大写 SUCCESS**；正式回调回**小写 success**
+  - status：10待开卡/20开卡中/21开卡失败/23待上传证件/26已发货/30订单取消
+- 补传三证 `POST /api/outside/order/upload_imgs`（`order_sn` + `upload_base`）
+- 无订单查询接口，回调丢失只能人工处理
+
+### 云号卡（`yunhaoka`）适配器要点
+
+凭证只有 `app_id`（个人中心授权应用获取，兼作身份凭证），JSON POST、无签名、成功码 **20000**（不是 0）。
+
+- **没有商品列表/选号接口**：产品后台手工建，`channel_product_code` 填上游商品 ID（Long）
+- 提单 `POST /api/v1/order/create`
+  - `outOrderNo` = 系统订单号；省/市/区传**名称**（不是编码）
+  - 照片 `frontImage/backImage/headImage/workImg` 接受 base64 或公网 URL，≤5M
+  - `notifyUrl` 传本账户回调地址；`fromTerminal` 用站点名
+- 查单 `POST /api/v1/orderQuery`：只能用平台 `oid` 查 → `queryKey()='channel_order_no'`，一次一单
+- 补传三证 `POST /api/v1/order/uploadImg`：按 `oid`，三照必传，`workImg` 可选
+- 回调：JSON POST，无签名，**body.appId 必须与本账户一致**；成功应答 HTTP 200
+  - state：1 待上传照片 / 30 待人工审核 / 40 待开卡 / 60 待发货 / 65 已发货 / 70 已激活 / 99 开卡失败
+  - 70 → `active_status=2`、`ship_status=2`；充值金额>0 → `number_status=3`、`charge_status=2`
+  - `activeTime/rechargeTime` 是毫秒时间戳，适配器已 /1000
+- 无商品上下架回调，也没有 product:sync 依据
+
+### 号易（`haoyi`）适配器要点
+
+凭证：`agent_id` + `secret`（MD5 签名，需先向上游报备服务器 IP）。接口全部 JSON POST，`code=1` 成功。
+
+- 商品列表 `/api/distribution/goods/product_list`：每页固定 15 条，返回 `total/per_page/current_page/last_page/data`
+  - **`good_id` 过滤实际无效**（传了仍返回整页）→ 适配器一次拉全量缓存 5 分钟，本地分页 + 按 id 精确过滤
+  - 商品名是 `goods_name`（文档没写），`rule` = 佣金，`cost_rule` = 成本
+  - `micro_store_configuration` 可能是 JSON 字符串或数组：`current/directional/telephone/current_monthly/original_monthly/goods_subtitle`
+- 商品配置 `/api/distribution/goods/product_details_config`：导入时逐商品取（缓存 10 分钟）
+  - `is_upload_file=1` → `need_idcard_photos=1`；`photo_num=4` → `need_photo4=1`（第四照=一证通查截图）
+  - `select_type`：0 随机 / 1 可选号 / 2 不提供；只有 1 才置 `need_select_number=1`
+  - `region=ShippingRegionOnly` 白名单 / `NonShippingRegion` 禁发名单；`region_zone_id` 用号易地址库 id
+  - 地址库 `city.xlsx` 的 id↔国标映射已生成到 `app/service/channel/haoyi/region-map.php`
+  - **可发地区只写 `service_regions`**；`location_desc` 取 `goods_document.top_level`（归属地说明），禁止写「禁发：…」
+  - 上游 `point`（重要提醒/违规宣传警告）只保留在 `upstream_raw`，不写渠道备注、不写卖点
+- 提单 `/api/distribution/order/submit_order`
+  - `provinceid` 必须是**号易地址库 id**（如 `2,3,4`），不是国标码；适配器从订单的省市区国标码反查
+  - 三照：`face` / `id_back` / `zhenren`；第四照 `hand`
+  - 选号时传 `user_card`；`select_type=1` 且需要归属地时 `ownership` 传收货省
+  - 返回字段可能是 `order_sn` 或 `oder_sn`（文档/示例不一致），两种都兼容
+- 补传照片 `/api/distribution/order/re_upload`（`order_sn` = 上游单号；三照必传）→ `CAP_PHOTOS_RESEND`
+- 回调：`form-urlencoded`，`up_status` 8=已激活 → `active_status=2`；首充>0 → `charge_status=2`、`number_status=3`，发货+激活后自动完成
+  - 5/11=待证件上传：`upstream_status_text` 命中后台「待传照片」提示
+  - 验签与请求一致（剔除空值 → ksort → `k=v` 拼接 + secret → md5 小写）；成功回小写 `success`
+- 无查单接口，回调丢失需人工核对；无商品下架回调 → `CAP_PRODUCT_SYNC`，靠 `product:sync` 同步下架
+
+### 商品状态同步（无下架回调的渠道）
+
+商品上下架回调目前只有卡业联盟、敢探号提供。其余渠道（172 / 极团 / 号易 / 广梦云等）用定时任务主动查在售商品：
+
+```bash
+php think product:sync [--channel=1] [--dry-run] [--allow-empty] [--limit=500]
+```
+
+- 只处理「本地已上架 + 属于该渠道账户」的产品；本地有、上游在售列表没有 → 下架
+- **上游返回空列表默认跳过**（防止接口异常把整店商品误下架），需显式 `--allow-empty`
+- 只下架、不自动上架；下架时发 `product.offline` 通知并写审计 `product.sync`
+- 适配器需实现 `productCodesOnSale()` 并声明 `CAP_PRODUCT_SYNC`
+
+crontab 建议：`0 4 * * * cd /path && php think product:sync >> runtime/product_sync.log 2>&1`
+
+### 敢探号（`gantanhao`）适配器现状
+
+公开文档只有提单 `POST /api/plan-market/order/purchase/v2`：
+
+- `sku` = 上游商品名称；`source_sku` = 商品编码（2026.1.12 新增）
+- `source_id` = 我方唯一单号；`share_id` + `api_token` 签名
+- 姓名/手机号/地址/身份证字段 AES-256-ECB 加密
+  - **AES 密钥不需要单独配置**：文档规定 `aes_key = strtoupper(md5(api_token . share_id))`（32 位十六进制）
+  - 加密字段固定 5 个：`name` / `mobile` / `address` / `id_name` / `id_num`，输出 base64；省市区、编码、照片 URL 按文档明文
+- 照片传 URL（`face_url/back_url/hand_url/custom_photos_url`），也支持 `pic[face]` 文件
+- 响应：`{"msg":{"code":0,"info":""},"data":{"status":120,"id":...}}`，`status=120` 才算受理
+- **没有商品列表/选号/查单**；有**订单状态回调 + 商品上下架回调**
+- 订单回调：`outer_id/plan_mobile_produced/status/iccid/tracking_number/tracking_company/reason/is_activated/activated_at/is_recharged/recharged_at/recharge_amount`
+  - 验签：`md5('outer_id=..&plan_mobile_produced=..&status=..' + api_token)`（三字段升序，其它字段不参与）
+  - 状态：待发货/已发货 → 本地 2（已发货另置 ship_status=2）；开卡失败/身份证审核失败/订单终止 → 本地 4
+- 商品回调：`event_type=product_status`、`product_status=1/2`、`product_code`
+- 成功应答：大写 `SUCCESS`；配置回调时的测试消息也回 `SUCCESS`
+- 能力声明：`submit` + `callback_order` + `callback_product` + `photos_inline_submit`
+- 使用方式：后台手工建产品，**产品标题必须与上游商品名称一致**，上游编码填 `source_sku`
+
+### 回调地址（订单 + 产品）
+
+- 每个渠道账户生成两个地址：
+  - 订单回调：`/callback/channel/{callback_token}/order`
+  - 商品上下架回调：`/callback/channel/{callback_token}/product`（仅 `callback_product=true` 的适配器，当前卡业、敢探号）
+- 渠道管理列表与编辑弹窗都展示并可复制；产品回调地址由 `capabilities()['callback_product']` 决定
+
 ### 极团（`jituan`）适配器要点
 
 文档：https://docs.apipost.net/docs/detail/4c98ce2ce09e000
 
 | 项 | 说明 |
 |---|---|
+| 显示名 | **号卡极团**（`adapterName()`，不要写成「极团」） |
 | 请求方式 | 普通接口 form-urlencoded；**提单/补照片 multipart** |
 | 密钥 | `apipwd` 必须传 **md5(真实密钥)**，不是明文 |
 | 提单 | `api_xid` = 我方订单号，**全局唯一**（重复只收一条） |
@@ -809,6 +1056,11 @@ return '';
 | 补传 | 独立接口 `POST /order/api/haoteam/getimg`，必须带 `order_id` |
 | 回调 | JSON POST，`ApiKey` = **我方密钥 md5 后大写**，需 `hash_equals` 比对 |
 | 状态 | 中文串：待处理/已提交/待发货/已发货/已激活/待传照片/审核失败/订单终止 |
+| 商品字段 | `shop_name/shop_des/shop_tag/shop_yys/shop_img/shop_link/shop_rule/shop_provinces/shop_citys/shop_photos/monthly_rent/general_flow/directed_flow/call_minutes/shop_bkge/min_age/max_age` |
+| 照片要求 | `shop_photos`：0 无需 / 1 三照 / 2 四照（`otherphoto` 是自定义照片标题） |
+| 可发地区 | `shop_provinces` 允许省份 + `shop_citys` 允许城市 → `service_regions`；空=全国 |
+| 商品状态 | 列表只返回在售商品，无上下架状态字段、无回调 → `product:sync` 用「本地有、上游列表没有」下架 |
+| 查单键 | `queryKey()='channel_order_no'`（`api_sn` 用上游单号，不是 api_xid） |
 
 `uploadPhoto()` 已实现（单张上传），`resendPhotos()` 走 getimg 一次传三张。
 
@@ -816,6 +1068,7 @@ return '';
 文档里的 `gthorder`（敢探号提单）是给**其他系统来调我方**用的，我们对接上游用不到，**不要实现**。
 
 「待传照片」状态**只做映射，不自动补传**——需要用户重新上传，由后台手动触发。
+选号接口已无 `checkCode`，`selectNumbers()` 统一返回号码字符串数组（不要再包 `{list,total}`）。
 
 ### HTTP 层已换 Guzzle
 
@@ -904,9 +1157,9 @@ HttpFactory::client()->request($method, $uri, [    // 项目 Guzzle 发请求（
 
 `orders.upstream_status_text` 存上游原始状态文字（本地主状态只有 1-5，表达不了「待传照片」）。
 
-- 订单列表：产品信息列出现橙色 `待传照片 · 去补传` 标签，点击直接开重传弹窗（不打开详情抽屉）
+- 订单列表：产品信息列出现橙色 `待传照片 · 去补传` 标签，点击直接开「修改材料照片」弹窗（不打开详情抽屉）
 - 订单详情：Tab 上方显示 `a-alert` 警告条
-- **不自动补传**：需要用户重新上传照片，由运营点按钮触发
+- **不自动补传**：需要用户重新上传照片，由运营在「客户信息 → 材料照片 → 修改照片」触发，或把客户上传链接发给用户自助补传
 
 判定函数 `needPhoto(record)`：`upstream_status_text` 含「待传照片」且 `status ∉ [3,4,6]`。
 
@@ -1005,8 +1258,15 @@ RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`
 - 字段：`api`(real_online/real_three/send_sms/express/balance) / `scene`(verify/order_query/setting_test) / `request`(脱敏) / `response`(原文) / `ok` / `http_code` / `cost_ms` / `points` / `error_msg` / `order_id` / `operator`
 - **请求参数必须脱敏**：手机号 `138****8888`、身份证 `1101**********0011`、姓名 `张*`、短信码 `***`
 - `SettingService::apiZes($scene, $orderId, $operator)` 传场景，便于按来源统计
-- 积分按接口定价估算：real_online=5 / real_three=14 / send_sms=4 / express=0.4
+- 积分按接口定价估算：real_online=5 / real_three=14 / send_sms=4 / express=0.4；**唯一事实来源是 `ApiZesClient::POINTS` / `pointsOf()`**，业务层不要再写死数字
 - 查询接口 `GET /admin/log/apizes`，前端在「系统日志 → ApiZes 日志」Tab
+
+### 验证记录（`verify_records`）
+- **业务表**：发码/核验事实。存 `code`（明文）、`expire_at`、`used_at`、`result`、`target`、`ip`，用于下单校验、限流、防重放
+- 与 `apizes_logs` 分工：验证记录 = 业务结果；ApiZes 日志 = 接口调用审计（HTTP 状态/耗时/请求响应/积分）
+- 后台「系统日志 → 验证记录」只展示业务字段；请求/响应/积分通过「查看调用日志」跳到 ApiZes（scene=verify + 当天时间）
+- 查询接口 `GET /admin/log/verify`、`GET /admin/log/verifyDetail`
+- 清理按 `created_at`（7 天），**过期未核销的也删**（验证码 TTL 仅 5 分钟，不存在重放风险）
 
 ### 数据概览（`GET /admin/stats/overview`，v57 重做）
 **核心是「时间维度分层统计」**：`periods = { total, year, month, lastMonth }`，四个维度**各自独立统计**（不是累加），
@@ -1025,6 +1285,72 @@ RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`
 2. **`active` 统计必须加 `ship_status >= 2`**：即「已发货且已激活」才有意义（存在未发货先激活的脏数据）
 
 **不再展示**：支付方式分布、ApiZes 消耗（运营不关心，且与核心经营指标无关）。
+
+### 网站访问统计（v81，2026-11-25）
+
+**定位**：纯页面访问分析，不测流量字节、不依赖 Nginx / Redis、不记录访问明细、不改 `orders` 表。
+入口在**数据概览 → 经营数据卡片右上角「访问统计」按钮**，打开 1200px 大抽屉；**不新增菜单、不新增页面路由**。
+
+#### 唯一数据表：`visit_daily_stats`
+
+一天 × 一个维度 = 一行，页面访问和页面跳转都在当天行上累加：
+
+| 字段 | 说明 |
+|---|---|
+| `stat_date` | 统计日期（Asia/Shanghai） |
+| `dimension_type` | `total` / `product` / `shop_user` / `channel` |
+| `dimension_id` | total=0；product=产品 ID；shop_user=推广用户 admin_id；channel=销售渠道 ID |
+| `home_pv` / `product_pv` / `order_pv` / `pay_pv` / `result_pv` | 5 类页面访问次数 |
+| `home_to_product` / `product_to_order` / `order_to_pay` / `order_to_result` / `pay_to_result` | 页面跳转次数 |
+| 唯一键 | `(stat_date, dimension_type, dimension_id)` |
+
+- 全站、产品、店铺用户、销售渠道**各自一行**；一次页面访问会同时累加到有上下文的维度（最多 4 行）
+- 数据量只和「当天被访问过的产品/店铺/渠道数」有关，不随 PV 线性增长
+- 产品维度不含首页访问（`home_pv=0`），产品访问量就是 `product_pv`
+
+#### 前端埋点（`web/h5/src/utils/visit.ts`）
+
+- 只统计 5 类路由：`home` / `detail`(product) / `order` / `pay` / `result`
+- 每次路由切换生成一个事件 `{p,f,pid,u,c,t}`；满 30 条或 5 秒批量上报
+- `pagehide` / 切后台用 `sendBeacon` 补发，避免关页丢数据
+- **方式 1 归因**：支付页/结果页 URL 没有 `?u=` / `?c=` / 产品 ID，前端把最近一次上下文存 `sessionStorage`：
+  - `hz_visit_ctx` = `{pid,u,c}`
+  - `hz_visit_last` = 上一个页面类型
+- 上下文在每次路由变化时更新（包括不统计的 `/guide` `/query` `/photo`），所以支付/结果仍能归到正确产品/店铺/渠道
+- 上报接口 `POST /h5/visit/report`（免登录）：单包 ≤30 事件 / 64KB，单 IP 10 分钟最多 1200 次，异常静默
+
+#### 管理端接口
+
+| 接口 | 说明 |
+|---|---|
+| `GET /admin/visit/overview?start=&end=` | 返回 `scope` + `summary` + 按日 `trend`（缺日补零） |
+| `GET /admin/visit/dimensions?type=product\|shop_user\|channel&...` | 维度明细，支持 `keyword` / `page` / `pageSize` / `sort` / `order` |
+
+- 日期范围最多 366 天，未来日期自动截到今天
+- `visit.view`：只能看自己店铺（`scope=own`，维度固定 `shop_user` 且只返回自己）
+- `visit.view.all`：看全站（高危）；只有它有权限切产品/店铺/渠道三个 Tab
+- 没有 `visit.view` 且没有 `visit.view.all` 的用户，按钮不显示、接口 403
+- 前端 `usePermission().hasAny(['visit.view','visit.view.all'])` 控制按钮
+
+#### 率的口径（前端计算，后端只返回原始次数）
+
+- 首页→产品率 = `home_to_product / home_pv`
+- 产品→下单率 = `product_to_order / product_pv`
+- 下单→支付率 = `order_to_pay / order_pv`
+- 支付→结果率 = `pay_to_result / pay_pv`
+- 下单→结果直达率 = `order_to_result / order_pv`
+- 结果页总到达率 = `(order_to_result + pay_to_result) / order_pv`
+- 分母为 0 显示 `—`；PV 口径下回退/刷新可能让分子略大于分母，**展示时封顶 100%**，原始次数照实显示
+- 所有数字明确叫「访问次数」，**不叫「人数/IP」**
+
+#### 关键文件
+
+- 表：`install/ownka.sql` 第 11 段
+- 服务：`app/service/VisitStat.php`（校验、维度解析、原子 upsert、查询）
+- C 端上报：`app/h5/controller/Visit.php`
+- 管理端：`app/admin/controller/Visit.php`
+- 前端：`web/h5/src/utils/visit.ts`、`web/admin/src/api/visit.ts`
+- 抽屉：`web/admin/src/views/dashboard/workplace/components/visit-stats-drawer.vue`
 
 ## 十一半、系统日志体系（v51 落地）
 
@@ -1130,8 +1456,8 @@ RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`
 - **基础信息里新增「来源与上游」区块**：`上游渠道`（下拉已启用渠道，可清空表示纯本地）+ `上游产品编码`
   - 选了渠道必须填编码（后端 422 拦截），存 `source_type=2`
   - 清空渠道 → `channel_id=null` + `source_type=1`（纯本地，不推上游）
-- **删除「短信验证码」重复开关**：`verify_mode=1/3` 已表达短信验证，`need_sms_code` 仅作为上游原始标记保留在库内
-  - 导入时按 `need_sms_code` **自动推导** `verify_mode=1`，避免上游要求了却不生效
+- **删除「短信验证码」重复开关**：`verify_mode=1/3` 已表达短信验证，产品表不再存 `need_sms_code`
+  - 导入时按适配器返回的 `need_sms_code` **自动推导** `verify_mode=1`，原始标记不落库
 
 **产品表单（v50）**
 - **佣金（`upstream_commission`）可编辑**：导入时是上游快照，运营可按实际结算调整（后端 `fieldMap` 已加 `dec2`）
@@ -1159,6 +1485,14 @@ RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`
 - Tab 内容区 `max-height: calc(100vh - 320px)` + 内部滚动
 - 详情接口需额外返回 `channelName` / `channelProductCode` / `channelNote` / `rebateText`
 
+**手动查单（推送记录）**
+- 订单详情「产品与推送 → 推送记录」操作列：`查单` + `详情`；`查单`仅在 `channelCapabilities.query=true` 时显示
+- `POST /admin/order/queryUpstream {id,pushId?}`：按该推送记录查上游，返回本系统/上游字段对比 + 一次性 token（缓存 10 分钟），**不落库**
+- `POST /admin/order/confirmUpstream {id,token}`：校验缓存后调用 `applyUpstreamState(..., 'manual')`，写审计 `order.query_update`
+- 查单键由 `queryKey()` 决定：多数渠道用系统订单号，极团/云号卡用上游订单号
+- **不再有定时对账任务**；`order:reconcile` 命令、crontab、CronHealth 任务均已移除
+- `applyUpstreamState` 的幂等判断必须覆盖 `upstream_status_text` / `express_company` / `select_number` / `channel_order_no` / `reject_reason` / `completed_at`，否则只有这些字段变化时会被提前 return 吞掉
+
 **列表状态开关（v54）**
 - 渠道管理 / 风控管理：状态列直接用 `a-switch`，点击即启用/停用，无需进编辑弹窗
 - 渠道用专用接口 `POST /admin/channel/status {id, status}`（不走 save，避免凭证校验）
@@ -1171,6 +1505,7 @@ RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`
 - 工具栏：账户名搜索 + 适配器筛选 + 状态筛选（前端过滤，数据量小）
 - 表格列：渠道/账户（适配器彩色标签）→ 对接凭证（**已配置/待补全** + 2/2 计数 + 前 2 项摘要 + 「查看全部」）→ 回调地址（可复制）→ 产品/订单数 → **最近调用**（时间 + 出站/回调 + 近 7 天次数）→ 状态 → 操作（彩色胶囊按钮）
 - 后端 `list` 额外返回 `adapter_name` / `credentials_ready` / `order_count` / `last_call_at` / `last_call_direction` / `calls_7d` + `stats` 汇总
+- 适配器标签颜色在 `ADAPTER_COLORS` 固定映射，**新增适配器必须登记唯一颜色**，否则会落到 gray 与已有渠道撞色（云号卡 gold / 天号城 pinkpurple / 号氪云 red）
 - **Collection 没有 `sum()`**：统计要 `toArray()` 后 foreach 累加
 
 **订单列表（v50）**
@@ -1186,7 +1521,7 @@ RPC 风格签名，`percentEncode` = `rawurlencode` 后把 `+→%20`、`*→%2A`
 - H5 支付页用 `qrcode` 库自绘 canvas（Vant 4 核心不含 Qrcode 组件）
 
 ### ApiZes（后台可视化配置）
-「系统设置 → 接口服务」：`apizes_config{enabled, base_url, uid, secret_key, sign_type, timeout}` + `sms_config` + `kaye_default.back_url`。
+「系统设置 → 接口服务」：`apizes_config{enabled, base_url, uid, secret_key, sign_type, timeout}` + `sms_config`。
 
 - 签名：`ksort(SORT_STRING|SORT_FLAG_CASE)` → `json_encode` → `hash_hmac('sha256', ..., secret_key)` → 头 `X-Signature`
 - 后台「测试连接」调免费余额接口，不扣积分
@@ -1344,7 +1679,7 @@ app/service/risk/
 ─────────
 [数据表占用环形图 + 图例]  [环境版本卡片 + 扩展标签]
 ─────────
-[定时任务 4 卡片（左色条标示健康）]
+[定时任务卡片（左色条标示健康）]
 ─────────
 [服务器详情 2 列网格]
 ```
@@ -1387,20 +1722,19 @@ v75 去掉了：本页已由 `system.info`（高危权限，默认只给超管�
 
 ### ⚠️ 定时任务健康检测（这个最实用）
 
-部署时最容易漏配 crontab，导致对账、清理、通知全都不跑，**而且不会有任何报错**。
+部署时最容易漏配 crontab，导致清理、通知、商品同步不跑，**而且不会有任何报错**。
 
 检测方式：从各命令的「副作用」反推最后执行时间，不依赖额外状态表：
 
 | 命令 | 副作用落点 |
 |---|---|
-| `order:reconcile` | `order_events`（type=reconcile） |
 | `data:clean` | `cleanup_logs` |
 | `notify:dispatch` | `notification_deliveries`（status=1 的 sent_at） |
 | `notify:report` | `notifications`（event=report.daily） |
 
 判定：超过 `建议间隔 × 容差倍数` 未执行 → `stale` 告警；无记录 → `unknown`（不误报为异常）。
 
-**实测抓到了真问题**：本机「订单对账」已 1 天 22 小时未跑，页面正确标红。
+> 订单状态同步已改为「订单详情 → 推送记录 → 查单」手动比对更新，不再有定时查单任务。
 
 ### ⚠️ TP8 的 max() / min() 对 datetime 返回年份
 
@@ -1430,20 +1764,22 @@ Db::name('x')->min('created_at')   // 同上
 
 ## 十一又七分之一、消息通知（v73）
 
-### 事件目录只有 7 个（刻意从简）
+### 事件目录只有 6 个（刻意从简）
 
 | 分组 | 事件 | 默认 | 说明 |
 |---|---|---|---|
-| 订单 | `order.created` 新订单 | 开 | 支付成功并入这里（免费单直接已支付，拆开是重复） |
-| | `order.shipped` 已发货 | 开 | 首次发货（`completed_at` 为空时才算首次） |
+| 订单 | `order.shipped` 已发货 | 开 | 首次发货（`completed_at` 为空时才算首次） |
 | | `order.activated` 已激活 | 开 | 佣金可结算的关键节点 |
 | | `order.problem` 订单异常 | 开 | 推送失败 / 订单失败 / 订单异常 |
 | 产品 | `product.offline` 被上游下架 | 开 | 只在「在售 → 下架」时通知 |
 | 渠道 | `system.channel_down` 渠道推送故障 | 开 | 连续 3 次基础设施失败 |
 | 报表 | `report.daily` 经营日报 | 关 | `notify:report` 生成 |
 
+**「新订单」不在通知中心**：走后台右下角独立卡片（见下节），不参与订阅配置、不进铃铛未读数。
+
 **砍掉的事件与理由**（避免以后想加回来）：
-- 支付成功 → 并入新订单
+- 新订单 → 改为右下角独立卡片，所有人可见（按数据范围隔离）
+- 支付成功 → 与新订单重复
 - 推送成功 → 流程中间步骤，成功是常态
 - 已完成 → 恒等于「已发货且已激活」，由激活触发，再发一条是重复
 - 退款 → 只能后台人工操作，操作人自己知道
@@ -1487,12 +1823,21 @@ $out[] = ['channel'=>'mail', 'target_id'=>'mail_'.$admin['id'], 'admin_id'=>$adm
 
 **测试邮件发给当前登录人自己的邮箱**（`Notify::test`），不再用全局收件人。
 
-### 站内信默认只推新订单
+### 新订单右下角卡片（不走通知中心）
 
-`Event::defaults()` 里只有 `order.created` 默认进站内信。
+`GET /admin/order/newAlerts?afterId=` 每 15 秒轮询一次：
 
-铃铛是「来单了」的即时提醒，其余事件（发货/激活/异常/产品/渠道）如果都进站内信，
-未读数会一直涨、反而没人看。需要的用户可在自己的通知设置里单独勾上。
+- `afterId=0` 只返回当前可见的最大订单 ID 作为基线，**不补弹历史订单**
+- 之后只返回该用户有权限看到的新订单（`DataScope` 与订单列表一致：超管/`order.view.all` 看全部，否则只看 `promo_user_id=自己`）
+- 只提醒最近 10 分钟内的订单；最多同时展示 5 张卡片
+- 前端组件 `components/new-order-alert/index.vue` 挂在 `default-layout`，只对有 `order.view` 权限的人加载
+- 卡片刻意不读通知订阅：每个人都会收到自己范围内的新订单，不需要用户自己开启
+- 标题直接显示「新订单提醒：订单号」；主体左侧主图 + 右侧四行（产品/联系人/联系电话/推送状态），与主图等高；按钮「查看订单」「关闭全部」靠右
+- 「查看订单」跳 `/orders/list?orderNo=xxx`；「关闭全部」清空所有卡片
+- `newAlerts` 额外返回 `push_status` / `push_count` / `pushText`（已推送 ×N / 推送失败 / 未推送）
+- **新订单提示音**：Web Audio 合成双音，不依赖音频文件；默认开启，卡片标题栏喇叭图标可开关（`localStorage.new-order-sound=1/0`）
+- 浏览器自动播放限制：首次进入后台后需有一次点击/按键解锁 AudioContext；之后新订单到达即响，无需再操作
+- 通知中心已移除 `order.created`，`Event::defaults()` 不再默认把任何事件投到站内信
 
 ### ⚠️ 空 channels 是有意义的状态
 
@@ -1840,9 +2185,65 @@ crontab：
 2. `canvas.toDataURL()` 在图片跨域时抛异常——同源场景不会遇到
 3. 组件 `redraw()` 必须带**绘制令牌**（`drawToken`），异步加载多张图时防止旧请求覆盖新结果
 
-### 系统设置页（4 Tab）
-`基础信息`（名称/域名/Logo/客服二维码/联系方式/公告/页脚）、`接口服务`（ApiZes + 短信 + 卡业默认回调）、`支付配置`（易支付/支付宝/微信 + 回调地址提示）、`风控规则`（频率限制）。
+### 系统设置页（9 Tab）
+`基础信息` / `接口服务`（ApiZes + 短信） / `支付配置` / `风控规则` / `安全防护` / `存储配置` / `消息通知` / `数据清理` / `关于系统`。
+
+- **敏感字段回显统一打码**：ApiZes `secret_key`、支付私钥/APIv3 密钥/易支付密钥、人机验证厂商密钥、存储 SecretKey 均返回 `********`；保存时传空或掩码表示不修改（`mergeSecrets()` 用旧值回填），不会把掩码写进库
+- **配置保存先全量校验再统一落库**：避免多个键一起提交时，前面的键已保存、后面的键报 422 造成部分生效
 
 - 「保存当前页」只提交当前 Tab，避免未填完的其他配置被覆盖
 - 数组类配置 `all()` 时与默认值 `array_replace_recursive` 深度合并，新增子键自动有默认值
 - Arco `a-upload` 自定义触发器必须放 `<template #upload-button>`，否则渲染成默认按钮
+
+## 十三、管理后台自检基线（v80）
+
+本节记录 2026-11-25 全后台走查发现的真实问题与回归口径，后续改动不得回退。
+
+### 权限/数据范围修复
+
+| 问题 | 修复 |
+|---|---|
+| `order/detail` 只做 DataScope、未校验 `order.view` | 增加 `Rbac::guard(order.view)` |
+| `order/export` 未套数据范围，普通账号可导出全量 | `DataScope::applyOrder()` |
+| `order/export` 忽略大部分列表筛选 | 补齐订单号/上游单号/手机号/姓名/选号/ICCID/物流单/来源/支付单号/备注/地址/各状态/渠道/推广人/异常/运营商/产品类型/产品编码/渠道备注等筛选 |
+| 导出 CSV 公式注入 | 以 `= + - @` 开头的单元格前加 `'` |
+| `checkOnline` / `checkExpress` 任意登录用户可查任意订单并消耗 ApiZes 积分 | 登记 `AdminRbac` 为 `order.view`，并加 DataScope |
+| 销售渠道 `detail` 可越权读取他人渠道 | 增加 `DataScope::canAccessSales()` |
+| 从订单拉黑可对任意订单操作（目标参数也未校验） | 增加 DataScope；`target` 只允许 phone/idcard |
+| 产品/渠道/黑名单删除、产品改状态对不存在 ID 返回成功 | 统一 404 |
+| 订单备注对不存在 ID 返回成功并写 order_id=0 事件 | 增加订单存在性校验 |
+| 已取消订单仍可调用 push 并先修改资料 | push 入口先校验 status 4/6 |
+| 退款记录只 select 部分字段，写审计时 `order_no` 未定义导致 500 | 补 `order_no`；免费订单直接 422 |
+| 订单编辑允许写 NULL 到 NOT NULL 收件字段 | 非空字段改为 `''`，姓名/省/市/详址为空时 422 |
+| 订单编辑省市区编码可伪造 | 后端按名称反查 `Region::codeByPath()`，不信任前端编码 |
+
+### 安全/审计修复
+
+- `Setting::all()` 对支付私钥、ApiZes 密钥、人机验证密钥统一脱敏；保存时掩码/空值不覆盖旧密钥
+- `Setting::save()` 先校验全部键再写入，失败不会部分生效
+- `AdminAudit` 请求体改为**递归打码**：渠道 `credentials`、`storage_config`、`login_protect` 的嵌套密钥不会进明文审计
+- 新增敏感键：`token` / `secret_id`；`AuditLog::mask()` 改为 public 供中间件复用
+
+### 前端自检口径
+
+- 管理端 10 个页面在 1440 / 1024 / 768 / 390 宽度均无页面级横向溢出
+- 系统设置 9 个 Tab、日志 5 个 Tab、订单详情 4 个 Tab 均能切换并渲染
+- **加载态实测**（用 XHR 延迟 1.5s 放大观察窗口）：
+  - 订单 / 产品 / 用户 / 对接渠道 / 系统日志 / 系统设置：进入页面时 `.arco-spin-loading` 出现，数据返回后消失
+  - 订单详情抽屉：打开时 `detailLoading` 遮罩出现，详情返回后消失
+  - 系统设置「关于系统」Tab：点击时 `sysLoading` 遮罩出现，`/admin/system/info` 返回后消失
+  - 日志「ApiZes 日志」「验证记录」Tab：切换时表格 loading 出现后消失；「上游日志」已预加载，切换无重复 loading
+  - 订单详情 4 个 Tab 为本地数据切换，无网络请求，不出现 loading 属正确行为
+- 系统设置首屏 `onMounted` 已改为：先 `notifyMeta`，其余 6 个独立请求 `Promise.all` 并行，避免串行等待导致 loading 过长
+- 无权限账号只显示有权限菜单；直接访问越权 URL 会弹回首个有权限页面
+- 产品编辑抽屉、用户编辑、销售渠道编辑、对接渠道编辑、黑名单新增、上游导入弹窗均能正常打开
+- 新订单卡片 + 提示音、订单照片修改/客户链接、重提修改资料/照片均已回归
+
+### 回归命令
+
+```bash
+find app -name '*.php' -print0 | xargs -0 -n1 php -l
+cd web/admin && npm run build
+php think data:clean --dry-run
+# install/ownka.sql 用临时库重建：24 条语句 / 19 张表
+```

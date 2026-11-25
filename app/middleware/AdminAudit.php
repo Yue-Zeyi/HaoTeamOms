@@ -50,6 +50,7 @@ class AdminAudit
         'import'         => '导入产品',
         'status'         => '改状态',
         'uploadphoto'    => '上传照片',
+        'photolink'      => '获取照片上传链接',
         'upload'         => '上传文件',
         'blacklist'      => '拉黑',
         'remove'         => '解除',
@@ -124,6 +125,8 @@ class AdminAudit
                 $body[$k] = '***';
             }
         }
+        // 递归打码（渠道 credentials / 登录验证密钥等嵌套结构）
+        $body = AuditLog::mask($body);
         // 截断过长文本
         foreach ($body as $k => $v) {
             if (is_string($v) && mb_strlen($v) > 200) {

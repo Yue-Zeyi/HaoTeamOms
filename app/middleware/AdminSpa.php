@@ -32,11 +32,16 @@ class AdminSpa
             return $this->serveHtml('manage/index.html');
         }
 
-        // C 端静态资源目录（存在则由 web 服务器直接服务，一般不会进到这里）
+        // C 端：/site/* 是 H5 的 history 路由前缀（/site/photo/{token}、/site/result/...）
+        // 真实静态文件放行；带扩展名的缺失资源 404；其余回落到 site/index.html。
         if (str_starts_with($path, 'site/')) {
             if (is_file(public_path() . '/' . $path)) {
                 return $next($request);
             }
+            if ((bool) pathinfo($path, PATHINFO_EXTENSION)) {
+                return json_fail(404, '资源不存在');
+            }
+            return $this->serveHtml('site/index.html');
         }
 
         // 安装向导（public/install/index.php）：直接放行给 Web 服务器

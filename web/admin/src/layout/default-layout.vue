@@ -41,6 +41,7 @@
         </a-layout>
       </a-layout>
     </a-layout>
+    <NewOrderAlert v-if="permission.has('order.view')" />
   </a-layout>
 </template>
 
@@ -52,6 +53,7 @@
   import Menu from '@/components/menu/index.vue';
   import Footer from '@/components/footer/index.vue';
   import TabBar from '@/components/tab-bar/index.vue';
+  import NewOrderAlert from '@/components/new-order-alert/index.vue';
   import usePermission from '@/hooks/permission';
   import useResponsive from '@/hooks/responsive';
   import PageLayout from './page-layout.vue';
@@ -87,9 +89,9 @@
     appStore.updateSettings({ menuCollapse: val });
   };
   watch(
-    () => userStore.role,
-    (roleValue) => {
-      if (roleValue && !permission.accessRouter(route))
+    () => userStore.infoLoaded,
+    (loaded) => {
+      if (loaded && !permission.accessRouter(route))
         router.push({ name: 'notFound' });
     }
   );

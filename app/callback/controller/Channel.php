@@ -32,6 +32,17 @@ class Channel extends BaseController
         if (!$channel) {
             return $this->replyOk($channel); // token 无效/渠道停用：按成功应答避免重试风暴
         }
+        $caps = $channel::capabilities();
+        if (empty($caps[ChannelInterface::CAP_CALLBACK_ORDER])) {
+            return $this->replyOk($channel); // 适配器不支持订单回调
+        }
+        // 部分上游（号易）配置回调时会先 GET 一条 {msg:check}
+        if (($params['msg'] ?? '') === 'check') {
+            $ping = (string) ($caps['callback_ping_ack'] ?? '');
+            if ($ping !== '') {
+                return $this->text($ping);
+            }
+        }
         $normalized = $channel->parseOrderCallback($params);
         if ($normalized === null) {
             return $this->replyOk($channel); // 非法（验签失败/缺字段）：记日志后不再重试
@@ -48,30 +59,47 @@ class Channel extends BaseController
     }
 
     /**
-     * 各上游成功应答约定：
-     *   卡业联盟 → 字符串 OK
-     *   广梦云   → HTTP 200（空响应体亦可）
+     * 成功应答：由适配器 capabilities()['callback_ack'] 声明
+     *
+     * OK / HTTP200 / success（号易，小写）/ SUCCESS（敢探号，大写）/ JSON（172）/ JSON_SUCCESS（天号城）/ UNKNOWN（暂按 OK）
      */
     private function replyOk(?ChannelInterface $channel): \think\Response
     {
-        if ($channel !== null && $this->expectsHttp200($channel)) {
-            return response('', 200);
-        }
-        return response('OK');
+        $ack = $channel !== null ? (string) ($channel::capabilities()['callback_ack'] ?? 'OK') : 'OK';
+        return match ($ack) {
+            'HTTP200' => $this->text('')
+                ->code(200),
+            'success' => $this->text('success'),      // 号易：小写
+            'SUCCESS' => $this->text('SUCCESS'),      // 敢探号：大写
+            'JSON'    => json(['code' => 0, 'message' => '上传成功']),
+            'JSON_SUCCESS' => json(['success' => true]), // 天号城
+            default   => $this->text('OK'),
+        };
     }
 
     private function replyFail(?ChannelInterface $channel): \think\Response
     {
-        if ($channel !== null && $this->expectsHttp200($channel)) {
-            return response('', 500);
-        }
-        return response('ERR');
+        $ack = $channel !== null ? (string) ($channel::capabilities()['callback_ack'] ?? 'OK') : 'OK';
+        return match ($ack) {
+            'HTTP200' => $this->text('')
+                ->code(500),
+            'success' => $this->text('fail'),
+            'SUCCESS' => $this->text('FAIL'),
+            'JSON'    => json(['code' => 1, 'message' => '处理失败']),
+            'JSON_SUCCESS' => json(['success' => false]),
+            default   => $this->text('ERR'),
+        };
     }
 
-    /** 是否以 HTTP 状态码表达成功（广梦云） */
-    private function expectsHttp200(ChannelInterface $channel): bool
+    /**
+     * 纯文本应答（回调上游只认字符串）
+     *
+     * 必须显式声明 text/plain：TP 的 trace 调试中间件会给非 HTML、非 JSON 响应追加
+     * 调试面板 HTML，导致本地 APP_DEBUG=true 时上游收到「SUCCESS<style>...」判定失败。
+     */
+    private function text(string $body, int $status = 200): \think\Response
     {
-        return $channel instanceof \app\service\channel\guangmeng\GuangmengChannel;
+        return response($body, $status, ['Content-Type' => 'text/plain; charset=utf-8']);
     }
 
     /**
@@ -84,11 +112,14 @@ class Channel extends BaseController
 
         $channel = ChannelManager::makeByToken($token);
         if (!$channel) {
-            return response('OK');
+            return $this->replyOk(null);
+        }
+        if (empty($channel::capabilities()[ChannelInterface::CAP_CALLBACK_PRODUCT])) {
+            return $this->replyOk($channel); // 适配器不支持商品上下架回调
         }
         $normalized = $channel->parseProductCallback($params);
         if ($normalized === null) {
-            return response('OK');
+            return $this->replyOk($channel);
         }
         try {
             // 只更新本账户下的产品，避免多账户同编码互相覆盖
@@ -125,9 +156,9 @@ class Channel extends BaseController
         } catch (\Throwable $e) {
             // 通知失败不能影响回调应答（上游会重试，重复更新无害）
             \think\facade\Log::error('[notify] 产品状态回调处理失败: ' . $e->getMessage());
-            return response('ERR');
+            return $this->replyFail($channel);
         }
-        return response('OK');
+        return $this->replyOk($channel);
     }
 
     /**
@@ -175,7 +206,7 @@ class Channel extends BaseController
                 'channel_id' => $channelId ?: null,
                 'direction'  => 2,
                 'api_path'   => "callback/{$token}/{$scene}",
-                'request'    => json_encode($params, JSON_UNESCAPED_UNICODE),
+                'request'    => json_encode(\app\service\channel\AbstractChannel::maskSensitive($params), JSON_UNESCAPED_UNICODE),
                 'source_ip'  => $request->ip(),
             ]);
         } catch (\Throwable) {

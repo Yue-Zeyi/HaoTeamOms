@@ -5,6 +5,7 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\Rbac;
+use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use think\facade\Db;
@@ -40,13 +41,16 @@ class Channel extends BaseController
             }
             $row['credentials_masked'] = $maskedCreds;
             $row['schema'] = $schema;
-            unset($row['credentials'], $row['api_key']);
+            unset($row['credentials']);
 
             $row['product_count'] = Db::name('products')->where('channel_id', $row['id'])->count();
             $row['order_count']   = Db::name('orders')->where('channel_id', $row['id'])->count();
-            $row['extra'] = is_string($row['extra']) ? (json_decode($row['extra'], true) ?: (object) []) : (object) [];
-            $row['callback_url'] = $row['callback_token']
+            $caps = ChannelManager::capabilitiesOf($code);
+            $row['capabilities'] = $caps;
+            $row['callback_url'] = ($row['callback_token'] && !empty($caps[ChannelInterface::CAP_CALLBACK_ORDER]))
                 ? '/callback/channel/' . $row['callback_token'] . '/order' : null;
+            $row['product_callback_url'] = (!empty($caps[ChannelInterface::CAP_CALLBACK_PRODUCT]) && $row['callback_token'])
+                ? '/callback/channel/' . $row['callback_token'] . '/product' : null;
 
             // 适配器展示名
             $cls = \app\service\channel\ChannelManager::class;
@@ -113,13 +117,13 @@ class Channel extends BaseController
 
     /**
      * POST /admin/channel/save 新增或编辑（同一适配器可配多个账户）
-     * body: {id?, code, name, status, back_url?, credentials:{按 schema 的键值}}
+     * body: {id?, code, name, status, credentials:{按 schema 的键值}}
      *
      * credentials 的敏感字段留空 = 不修改（沿用已存的）
      */
     public function save(Request $request)
     {
-        $data = $request->only(['id', 'code', 'name', 'back_url', 'status', 'credentials']);
+        $data = $request->only(['id', 'code', 'name', 'status', 'credentials']);
 
         $rules = [
             'code' => 'require|alphaDash|max:30',
@@ -187,7 +191,6 @@ class Channel extends BaseController
         $row = [
             'code'        => $code,
             'name'        => (string) $data['name'],
-            'back_url'    => trim((string) ($data['back_url'] ?? '')) ?: null,
             'status'      => (int) ($data['status'] ?? 1),
             'credentials' => json_encode($creds, JSON_UNESCAPED_UNICODE),
         ];
@@ -206,22 +209,32 @@ class Channel extends BaseController
                 'callback_url' => '/callback/channel/' . ($channel['callback_token'] ?? '') . '/order',
             ], ['category' => 'channel', 'target_type' => 'channel', 'target_id' => $id]);
 
-        return json_ok([
+        $caps = ChannelManager::capabilitiesOf($code);
+        $resp = [
             'id'             => $id,
             'callback_token' => $channel['callback_token'],
-            'callback_url'   => '/callback/channel/' . $channel['callback_token'] . '/order',
-        ]);
+            'callback_url'   => !empty($caps[ChannelInterface::CAP_CALLBACK_ORDER])
+                ? '/callback/channel/' . $channel['callback_token'] . '/order' : null,
+        ];
+        if (!empty($caps[ChannelInterface::CAP_CALLBACK_PRODUCT])) {
+            $resp['product_callback_url'] = '/callback/channel/' . $channel['callback_token'] . '/product';
+        }
+        return json_ok($resp);
     }
 
     /** POST /admin/channel/del（产品引用时拒绝） */
     public function del(Request $request)
     {
         $id = (int) $request->post('id', 0);
+        $channel = Db::name('channels')->where('id', $id)->find();
+        if (!$channel) {
+            return json_fail(404, '渠道账户不存在');
+        }
         $used = Db::name('products')->where('channel_id', $id)->count();
         if ($used > 0) {
             return json_fail(422, "该渠道下有 {$used} 个产品引用，禁止删除");
         }
-        $name = (string) Db::name('channels')->where('id', $id)->value('name');
+        $name = (string) $channel['name'];
         Db::name('channels')->where('id', $id)->delete();
         \app\service\AuditLog::write($request, 'channel.delete', '删除渠道账户', ['name' => $name],
             ['category' => 'channel', 'target_type' => 'channel', 'target_id' => $id, 'level' => 2]);
@@ -239,6 +252,14 @@ class Channel extends BaseController
             $channel = ChannelManager::makeById($id);
         } catch (\InvalidArgumentException $e) {
             return json_fail(422, $e->getMessage());
+        }
+
+        if (!ChannelManager::capable($id, ChannelInterface::CAP_CATALOG)) {
+            return json_ok([
+                'ok'      => false,
+                'cost_ms' => 0,
+                'msg'     => '该渠道未提供商品列表接口，无法通过商品接口测试连接',
+            ]);
         }
 
         $start = microtime(true);

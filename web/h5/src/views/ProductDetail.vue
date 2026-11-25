@@ -282,7 +282,7 @@
 
   const voiceText = computed(() => {
     const v = String(p.value?.voice_minutes ?? '').trim();
-    if (v) return /^\d/.test(v) ? `${v}分钟` : v;
+    if (v) return /^\d+(?:\.\d+)?$/.test(v) ? `${v}分钟` : v;
     return parseFromSubtitle(/\d+\s*分钟/) || '—';
   });
 

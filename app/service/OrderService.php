@@ -9,7 +9,6 @@ use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use app\service\risk\RiskBlockedException;
 use app\service\risk\RuleEngine;
-use app\service\storage\Manager as StorageManager;
 use app\service\storage\PhotoAsset;
 use RuntimeException;
 use think\facade\Db;
@@ -175,6 +174,11 @@ class OrderService
             'sale_price' => $salePrice,
             'commission' => $product['upstream_commission'],
             'rebate_type' => $product['rebate_type'],
+            // 材料照片要求快照（产品后续改配置不影响历史订单的补传要求）
+            'need_idcard_photos' => (int) ($product['need_idcard_photos'] ?? 0),
+            'need_photo4' => (int) ($product['need_photo4'] ?? 0),
+            'photo4_title' => (string) ($product['photo4_title'] ?? ''),
+            'photo4_prompt' => (string) ($product['photo4_prompt'] ?? ''),
         ];
 
         // 5.1 销售渠道归因（实时归因：以本次下单链接里的 ?c= 为准，不做缓存/有效期）
@@ -301,7 +305,10 @@ class OrderService
     // ------------------------------------------------------------------
 
     /**
-     * 推送订单到上游渠道（首次推送或重推，重推自动换新 apiOrderId）
+     * 推送订单到上游渠道（首次推送或重推）
+     *
+     * apiOrderId 固定使用我方系统订单号（orders.order_no），重推也不变；
+     * 推送版本只记录在 order_pushes.push_no，唯一键为 (order_id, push_no)。
      *
      * @param string $photoBaseUrl 照片外链域名（settings.site_url 或请求域名）
      * @return array{ok: bool, msg: string}
@@ -324,30 +331,70 @@ class OrderService
         } catch (\InvalidArgumentException $e) {
             return ['ok' => false, 'msg' => $e->getMessage()];
         }
+        if (!ChannelManager::capable((int) $order['channel_id'], ChannelInterface::CAP_SUBMIT)) {
+            return ['ok' => false, 'msg' => '该渠道不支持下单'];
+        }
 
         $product = Db::name('products')->where('id', (int) $order['product_id'])->find();
-        $pushNo  = (int) $order['push_count'] + 1;
-        $apiOrderId = $orderId . '-' . $pushNo;
+
+        // 提交给上游的 apiOrderId 永远是系统订单号，重推不换号
+        $apiOrderId = trim((string) ($order['order_no'] ?? ''));
+        if ($apiOrderId === '') {
+            $apiOrderId = (string) $orderId;
+        }
+
+        // 防并发：同一订单已有「进行中」的推送记录时直接拒绝（120 秒内视为仍在推）
+        $runningBefore = date('Y-m-d H:i:s', time() - 120);
+        $running = Db::name('order_pushes')
+            ->where('order_id', $orderId)
+            ->where('status', 0)
+            ->where('updated_at', '>=', $runningBefore)
+            ->find();
+        if ($running) {
+            return ['ok' => false, 'msg' => '该订单正在推送中，请稍后再试'];
+        }
+
+        // 上次进程被中断会留下 status=0 的孤儿记录，先标记失败再开新版本
+        Db::name('order_pushes')
+            ->where('order_id', $orderId)
+            ->where('status', 0)
+            ->update([
+                'status'     => 2,
+                'error_msg'  => '推送中断（未收到上游响应）',
+                'pushed_at'  => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+
+        // 推送版本以 order_pushes 实际最大值为准，不能只信 orders.push_count：
+        // 进程中断时 push_count 未更新，重推会复用同一 push_no 撞唯一键
+        $pushNo = ((int) Db::name('order_pushes')->where('order_id', $orderId)->max('push_no')) + 1;
+        $nowStart = date('Y-m-d H:i:s');
 
         // 记录当前渠道要的照片形态（url/base64/multipart），供 buildPushPayload 分流
         self::$currentPhotoMode = $channel->photoMode();
 
+        // 该账户的回调地址（部分上游要求随提单传入，如极团）
+        $callbackToken = (string) Db::name('channels')->where('id', (int) $order['channel_id'])->value('callback_token');
+        $callbackUrl = $callbackToken !== ''
+            ? rtrim($photoBaseUrl, '/') . '/callback/channel/' . $callbackToken . '/order'
+            : '';
+
         // 推送记录先行落库（含打码 payload）
-        $payloadForLog = self::buildPushPayload($order, $product, $apiOrderId, $photoBaseUrl, true);
+        $payloadForLog = self::buildPushPayload($order, $product, $apiOrderId, $photoBaseUrl, true, $callbackUrl);
         $pushId = (int) Db::name('order_pushes')->insertGetId([
             'order_id'     => $orderId,
             'push_no'      => $pushNo,
             'api_order_id' => $apiOrderId,
             'payload'      => json_encode($payloadForLog, JSON_UNESCAPED_UNICODE),
             'status'       => 0,
-            'created_at'   => date('Y-m-d H:i:s'),
-            'updated_at'   => date('Y-m-d H:i:s'),
+            'created_at'   => $nowStart,
+            'updated_at'   => $nowStart,
         ]);
 
         // 真实提单（密文解出明文身份证）
         $idcardPlain = Crypto::decryptIdcard((string) $order['receiver_idcard_cipher']);
         $realOrder = array_merge($order, ['receiver_idcard' => $idcardPlain]);
-        $payloadReal = self::buildPushPayload($realOrder, $product, $apiOrderId, $photoBaseUrl, false);
+        $payloadReal = self::buildPushPayload($realOrder, $product, $apiOrderId, $photoBaseUrl, false, $callbackUrl);
 
         try {
             $result = $channel->submitOrder($payloadReal);
@@ -374,6 +421,10 @@ class OrderService
                 'updated_at'       => $now,
             ]);
             self::addEvent($orderId, 'push', "推送上游成功（第{$pushNo}次，上游单号 {$result['upstream_order_no']}）", null, $operator);
+            // 下单与照片同属一个动作：照片自动上传失败时订单仍算推送成功，但必须留痕
+            if (!empty($result['photo_error'])) {
+                self::addEvent($orderId, 'photo_resend', '下单成功，但照片自动上传失败：' . $result['photo_error'], null, $operator);
+            }
             // 渠道恢复：清零连续失败计数（不发通知，恢复是预期结果）
             self::healthSuccess((int) ($order['channel_id'] ?? 0));
             return ['ok' => true, 'msg' => '推送成功，上游单号 ' . $result['upstream_order_no']];
@@ -423,7 +474,14 @@ class OrderService
      *
      * @param bool $masked true=日志用（身份证打码）
      */
-    private static function buildPushPayload(array $order, ?array $product, string $apiOrderId, string $photoBaseUrl, bool $masked): array
+    private static function buildPushPayload(
+        array $order,
+        ?array $product,
+        string $apiOrderId,
+        string $photoBaseUrl,
+        bool $masked,
+        string $callbackUrl = ''
+    ): array
     {
         $idcard = $masked
             ? mask_idcard(Crypto::decryptIdcard((string) $order['receiver_idcard_cipher']))
@@ -435,14 +493,20 @@ class OrderService
         return [
             'api_order_id'     => $apiOrderId,
             'product_code'     => (string) ($product['channel_product_code'] ?? ''),
+            'product_name'     => (string) ($product['title'] ?? ''),
             'receiver_name'    => $order['receiver_name'],
             'receiver_phone'   => $order['receiver_phone'],
             'receiver_idcard'  => $idcard,
             'receiver_province' => $order['receiver_province'],
             'receiver_city'    => $order['receiver_city'],
             'receiver_district' => $order['receiver_district'],
+            'receiver_province_code' => $order['receiver_province_code'] ?? '',
+            'receiver_city_code'     => $order['receiver_city_code'] ?? '',
+            'receiver_district_code' => $order['receiver_district_code'] ?? '',
             'receiver_address' => $order['receiver_address'],
             'select_number'    => $order['select_number'],
+            'number_meta'      => self::decode($order['number_meta'] ?? null) ?? [],
+            'callback_url'     => $callbackUrl,
             'photos'           => $photoUrls,
             '_masked'          => $masked,
         ];
@@ -510,16 +574,33 @@ class OrderService
      * 应用上游状态到订单（回调与对账共用）
      *
      * @param array $normalized 适配器 parseOrderCallback/queryOrders 的标准化结构
-     * @param string $source callback | reconcile
+     * @param string $source callback | reconcile | manual
      */
     public static function applyUpstreamState(array $normalized, string $source): bool
     {
-        $apiOrderId = (string) $normalized['api_order_id'];
-        $push = Db::name('order_pushes')->where('api_order_id', $apiOrderId)->find();
-        if (!$push) {
+        $apiOrderId = trim((string) ($normalized['api_order_id'] ?? ''));
+        if ($apiOrderId === '') {
             return false;
         }
-        $order = Db::name('orders')->where('id', (int) $push['order_id'])->find();
+
+        // apiOrderId 固定为系统订单号，优先直接按 orders.order_no 命中
+        // （不依赖推送记录：推送记录可能被数据清理删掉，但订单号永远在）
+        $order = Db::name('orders')->where('order_no', $apiOrderId)->find();
+
+        // 兼容历史数据：早期推送给上游的是 {order_id}-{push_no}
+        if (!$order) {
+            $push = Db::name('order_pushes')
+                ->where('api_order_id', $apiOrderId)
+                ->order('id', 'desc')
+                ->find();
+            if ($push) {
+                $order = Db::name('orders')->where('id', (int) $push['order_id'])->find();
+            }
+        }
+        // 推送记录已被清理/规范化时，按旧格式解析回订单 ID（在途回调用旧单号）
+        if (!$order && preg_match('/^(\d+)-(\d+)$/', $apiOrderId, $m)) {
+            $order = Db::name('orders')->where('id', (int) $m[1])->find();
+        }
         if (!$order) {
             return false;
         }
@@ -537,13 +618,57 @@ class OrderService
             return false;
         }
 
-        // 幂等：内容无变化直接跳过
-        if ((int) $order['status'] === (int) ($normalized['status'] ?? $order['status'])
-            && (string) $order['express_no'] === (string) ($normalized['express_no'] ?? '')
-            && (int) ($order['number_status'] ?? 0) === (int) ($normalized['number_status'] ?? 0)
-            && (int) ($order['financial_status'] ?? 0) === (int) ($normalized['financial_status'] ?? 0)
-            && (string) $order['iccid'] === (string) ($normalized['iccid'] ?? '')
-        ) {
+        // 幂等：所有可更新字段都与库里一致才跳过
+        // （早期只比 status/express/number/financial/iccid，ship/active/charge/充值/激活时间变化会被吞掉）
+        $idemFields = [
+            'status', 'number_status', 'financial_status', 'financial_reason',
+            'express_no', 'iccid', 'activation_time', 'recharge_amount',
+            'ship_status', 'active_status', 'charge_status',
+        ];
+        $unchanged = true;
+        foreach ($idemFields as $f) {
+            if (!array_key_exists($f, $normalized) || $normalized[$f] === null) {
+                continue;
+            }
+            if ((string) ($order[$f] ?? '') !== (string) $normalized[$f]) {
+                $unchanged = false;
+                break;
+            }
+        }
+
+        // 幂等还要覆盖「状态文字 / 物流公司 / 上游单号回填 / 选号回填 / 失败原因 / 发货时间」
+        // 否则只有这些字段变化时会被提前 return 吞掉（手动查单曾因此显示有差异但不落库）。
+        $statusText = (string) ($normalized['upstream_status_name'] ?? '');
+        if ($statusText === '') {
+            $statusText = (string) ($normalized['upstream_order_status'] ?? '');
+        }
+        if ($statusText !== '' && (string) ($order['upstream_status_text'] ?? '') !== mb_substr($statusText, 0, 32)) {
+            $unchanged = false;
+        }
+        if (!empty($normalized['express'])
+            && (string) ($order['express_company'] ?? '') !== (string) $normalized['express']) {
+            $unchanged = false;
+        }
+        if (empty($order['channel_order_no']) && !empty($normalized['channel_order_no'])) {
+            $unchanged = false;
+        }
+        if (empty($order['select_number']) && !empty($normalized['select_number'])) {
+            $unchanged = false;
+        }
+
+        $normalizedStatus = (int) ($normalized['status'] ?? $order['status'] ?? 0);
+        $reason = (string) ($normalized['reject_reason'] ?? $normalized['remark'] ?? '');
+        if ($reason !== '' && in_array($normalizedStatus, [4, 5], true)
+            && (string) ($order['reject_reason'] ?? '') !== mb_substr($reason, 0, 255)) {
+            $unchanged = false;
+        }
+
+        $willShipEarly = (int) ($normalized['ship_status'] ?? 0) >= 2 || $normalizedStatus >= 3;
+        if ($willShipEarly && empty($order['completed_at'])) {
+            $unchanged = false;
+        }
+
+        if ($unchanged) {
             return true;
         }
 
@@ -562,10 +687,10 @@ class OrderService
             $update['express_company'] = $normalized['express'];
         }
 
-        // 保存上游原始状态文字：用于「待传照片」这类上游特有能力的前端提示
-        // （本地主状态只有 1-5，表达不了「待传照片」）
-        if (!empty($normalized['upstream_order_status'])) {
-            $update['upstream_status_text'] = mb_substr((string) $normalized['upstream_order_status'], 0, 32);
+        // 保存上游原始状态文字：优先用适配器给的展示名（中文），没有才回退状态码
+        // （本地主状态只有 1-5，表达不了「待传照片」这类上游特有能力）
+        if ($statusText !== '') {
+            $update['upstream_status_text'] = mb_substr($statusText, 0, 32);
         }
 
         // ---- 单向守卫：回调重放/乱序不允许状态回退 ----
@@ -607,8 +732,11 @@ class OrderService
         if ($numSt === 3) {
             $update['charge_status'] = 2;
         }
-        if (!empty($normalized['remark']) && (int) ($update['status'] ?? 0) === 5) {
-            $update['reject_reason'] = mb_substr((string) $normalized['remark'], 0, 255);
+        // 失败原因：适配器有的返回 remark，有的返回 reject_reason；状态 4/5 都应落库
+        $reason = (string) ($normalized['reject_reason'] ?? $normalized['remark'] ?? '');
+        $effStatus = (int) ($update['status'] ?? $order['status'] ?? 0);
+        if ($reason !== '' && in_array($effStatus, [4, 5], true)) {
+            $update['reject_reason'] = mb_substr($reason, 0, 255);
         }
         // 上游单号补录
         if (!empty($normalized['channel_order_no']) && empty($order['channel_order_no'])) {
@@ -649,7 +777,12 @@ class OrderService
         if (isset($update['reject_reason'])) {
             $parts[] = '原因: ' . $update['reject_reason'];
         }
-        $title = ($source === 'reconcile' ? '对账修正' : '上游回调') . '：' . (implode('；', array_filter($parts)) ?: '数据同步');
+        $sourceLabel = match ($source) {
+            'reconcile' => '对账修正',
+            'manual'    => '手动查单更新',
+            default     => '上游回调',
+        };
+        $title = $sourceLabel . '：' . (implode('；', array_filter($parts)) ?: '数据同步');
         self::addEvent((int) $order['id'], $source, $title, ['normalized' => $normalized], 'system');
 
         // 发货 / 激活不在 addEvent 的 type 里，需要按字段单独判断
@@ -661,9 +794,13 @@ class OrderService
             try {
                 $fresh = Db::name('orders')->where('id', (int) $order['id'])->find();
                 if ($fresh) {
+                    $problem = match ($source) {
+                        'reconcile' => '对账发现订单异常',
+                        'manual'    => '手动查单发现订单异常',
+                        default     => '上游回调返回异常/失败状态',
+                    };
                     \app\service\notify\NotifyService::orderEvent($fresh, $problemEvent, [
-                        'problem' => $source === 'reconcile' ? '对账发现订单异常' : '上游回调返回异常/失败状态'
-                            . ($fresh['reject_reason'] ? '：' . $fresh['reject_reason'] : ''),
+                        'problem' => $problem . ($fresh['reject_reason'] ? '：' . $fresh['reject_reason'] : ''),
                     ]);
                 }
             } catch (\Throwable $e) {
@@ -766,18 +903,6 @@ class OrderService
     }
 
     /**
-     * 按 key 从当前存储驱动读回文件内容
-     *
-     * 用于「临时照片在云端」的情形：本地 photos_tmp 里没有文件，
-     * 但对象存储里有，必须通过驱动读回来才能转正。
-     */
-    private static function readStorage(string $key): string
-    {
-        $bin = StorageManager::get($key);
-        return $bin === null ? '' : $bin;
-    }
-
-    /**
      * 可发地区校验（最小粒度到「市」）
      *
      * service_regions 唯一格式（国标 6 位码，省码做 key）：
@@ -847,109 +972,13 @@ class OrderService
     }
 
     /**
-     * 临时照片转正：photos_tmp/{token} → photos/{token}，并按产品开关校验必传
-     *
-     * 两种材料**完全独立**，互不依赖（这是易混淆点，务必理解正确）：
-     *
-     *   need_idcard_photos=1  需要三照  → idcard_front / idcard_back / idcard_hand
-     *   need_photo4=1         需要自定义照片 → photo4（字段名沿用历史命名，语义是「自定义照片」）
-     *
-     * 四种组合都合法：
-     *   ③ 只开三照           → 上传人像面/国徽面/手持
-     *   ① 只开自定义照片     → 只上传自定义那一张（用户下单只需传这一张）
-     *   ④ 两者都开           → 三照 + 自定义照片（业务上叫「四照」，但仍是两个独立开关）
-     *   ⓪ 都不开             → 无需上传
-     *
-     * 注意：产品历史命名里叫「第四照」，实际与三照无耦合关系。
+     * 临时照片转正（统一交给 OrderPhotoService；下单时的产品要求在这里校验）
      *
      * @return array 键 → {file, token, size}
      */
     private static function materializePhotos(array $product, array $photoTokens): array
     {
-        $required = [];
-        if ((int) $product['need_idcard_photos'] === 1) {
-            $required = ['idcard_front', 'idcard_back', 'idcard_hand'];
-        }
-        // 自定义照片独立判断：即使没开三照，也要校验这一张
-        if ((int) $product['need_photo4'] === 1) {
-            $required[] = 'photo4';
-        }
-
-        /**
-         * 临时照片的位置取决于**上传时**的存储驱动：
-         *   本地驱动 → public/storage/photos_tmp/{token}.{ext}
-         *   云端驱动 → 对象存储里的 photos_tmp/{token}.{ext}（本地压根没有这个文件）
-         *
-         * 旧实现只在本地 glob，一旦运营切了云端存储，下单会 100% 报
-         * 「照片已过期或不存在」。现在两条路都走：
-         *   1. 本地文件存在就直接读（快，且兼容历史数据）
-         *   2. 否则用当前驱动把 photos_tmp/{token}.{ext} 读回来
-         *      （PhotoAsset 已有「本地优先 → HTTP 下载」的能力，直接复用）
-         */
-        $tmpDir = public_path() . 'storage/photos_tmp';
-
-        $result = [];
-        foreach ($photoTokens as $key => $token) {
-            $token = strtolower(trim((string) $token));
-            // 只接受 32 位十六进制 token，防目录穿越
-            if (!preg_match('/^[0-9a-f]{32}$/', $token)) {
-                continue;
-            }
-            if (!in_array($key, array_merge($required, ['idcard_front', 'idcard_back', 'idcard_hand', 'photo4']), true)) {
-                continue; // 产品未开启的材料忽略
-            }
-            $matches = glob($tmpDir . '/' . $token . '.*');
-            $tmpFile = $matches[0] ?? '';
-            $ext     = $tmpFile !== '' ? strtolower(pathinfo($tmpFile, PATHINFO_EXTENSION)) : '';
-            $binary  = '';
-
-            if ($tmpFile !== '') {
-                // 情况 1：本地有临时文件（本地驱动，或切换驱动前上传的）
-                $binary = (string) file_get_contents($tmpFile);
-            } else {
-                // 情况 2：临时文件在云端 —— 按当前驱动逐个扩展名尝试读取
-                foreach (['jpg', 'jpeg', 'png', 'webp', 'gif'] as $tryExt) {
-                    try {
-                        $binary = self::readStorage("photos_tmp/{$token}.{$tryExt}");
-                        if ($binary !== '') { $ext = $tryExt; break; }
-                    } catch (\Throwable) {
-                        // 该扩展名不存在，继续试下一个
-                    }
-                }
-            }
-
-            if ($binary === '') {
-                throw new RuntimeException('照片已过期或不存在，请重新上传');
-            }
-
-            $mime = match ($ext) {
-                'png'  => 'image/png',
-                'webp' => 'image/webp',
-                'gif'  => 'image/gif',
-                default => 'image/jpeg',
-            };
-
-            // 正式照片落到当前配置的驱动（本地或云端）
-            $url = StorageManager::put("photos/{$token}.{$ext}", $binary, $mime);
-
-            // 转正成功后删临时文件（本地文件直接删；云端由存储层生命周期清理）
-            if ($tmpFile !== '') {
-                @unlink($tmpFile);
-            }
-
-            $result[$key] = [
-                'file'  => $url,
-                'token' => $token,
-                'size'  => strlen($binary),
-            ];
-        }
-
-        foreach ($required as $key) {
-            if (!isset($result[$key])) {
-                throw new RuntimeException('请上传' . (self::PHOTO_LABELS[$key] ?? $key));
-            }
-        }
-        return $result;
+        return OrderPhotoService::materializeForCreate($product, $photoTokens);
     }
 
     /**

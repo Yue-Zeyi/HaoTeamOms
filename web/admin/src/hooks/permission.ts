@@ -35,31 +35,22 @@ export default function usePermission() {
     has,
     hasAny,
     /**
-     * 路由可访问判定
-     * 优先看 meta.permission（权限点），回退到旧 meta.roles（兼容历史配置）
+     * 路由可访问判定：只看 meta.permission（无角色体系）
      */
     accessRouter(route: RouteLocationNormalized | RouteRecordRaw) {
       if (!route.meta?.requiresAuth) return true;
 
       const needPerm = (route.meta as any)?.permission as string | undefined;
-      if (needPerm) return has(needPerm);
-
-      const roles = route.meta?.roles as string[] | undefined;
-      if (!roles || roles.includes('*')) return true;
-      return roles.includes(userStore.role);
+      return needPerm ? has(needPerm) : true;
     },
 
     /** 找到第一个有权限的路由（登录后重定向用） */
-    findFirstPermissionRoute(_routers: any, role = 'admin') {
+    findFirstPermissionRoute(_routers: any) {
       const cloneRouters = [..._routers];
       while (cloneRouters.length) {
         const firstElement = cloneRouters.shift();
         const needPerm = firstElement?.meta?.permission as string | undefined;
-        const roles = firstElement?.meta?.roles as string[] | undefined;
-        const ok = needPerm
-          ? has(needPerm)
-          : roles?.find((el: string) => el.includes('*') || el.includes(role));
-        if (ok) return { name: firstElement.name };
+        if (needPerm && has(needPerm)) return { name: firstElement.name };
         if (firstElement?.children) cloneRouters.push(...firstElement.children);
       }
       return null;

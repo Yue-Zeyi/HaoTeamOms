@@ -44,7 +44,13 @@ class AdminRbac
         'order/cancel'          => 'order.cancel',
         'order/setexpress'      => 'order.express',
         'order/markactivated'   => 'order.activate',
+        'order/uploadphoto'     => 'order.resend_photo',
         'order/resendphotos'    => 'order.resend_photo',
+        'order/photolink'       => 'order.resend_photo',
+        'order/queryupstream'   => 'order.push',
+        'order/confirmupstream' => 'order.push',
+        'order/checkonline'     => 'order.view',
+        'order/checkexpress'    => 'order.view',
         'order/refund'          => 'order.refund',
         'order/export'          => 'order.export',
         'order/blacklist'       => 'order.blacklist',
@@ -69,6 +75,7 @@ class AdminRbac
 
         // 系统设置
         'setting/save'          => 'setting.write',
+        'setting/testapizes'    => 'setting.write',
         'storage/test'          => 'setting.write',
         'storage/orphans'       => 'setting.write',
         'cleanup/saveconfig'    => 'setting.write',

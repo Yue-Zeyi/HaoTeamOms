@@ -1399,6 +1399,7 @@
 
           <!-- ==================== 关于系统（仪表盘） ==================== -->
           <a-tab-pane key="about" title="关于系统">
+            <a-spin :loading="sysLoading" style="width: 100%">
             <div class="pane-wrap dash-wrap">
               <!-- ===== 顶部：版本横幅 ===== -->
               <div class="sys-banner">
@@ -1637,6 +1638,7 @@
                 </a-alert>
               </div>
             </div>
+            </a-spin>
           </a-tab-pane>
         </a-tabs>
 
@@ -2789,13 +2791,16 @@
   };
 
   onMounted(async () => {
-    await loadCaptchaMeta();
-    await loadStorageMeta();
-    await loadRiskMeta();
+    // loadNotify 依赖 notifyMeta.events，其余请求互不依赖，并行拉取缩短首屏 loading
     await loadNotifyMeta();
-    await loadNotify();
-    await loadCleanup();
-    await load();
+    await Promise.all([
+      loadCaptchaMeta(),
+      loadStorageMeta(),
+      loadRiskMeta(),
+      loadNotify(),
+      loadCleanup(),
+      load(),
+    ]);
     // 「关于系统」耗时较长（查 information_schema + 多表 count），
     // 且不常看，改为切到该 Tab 时才加载
   });
@@ -4158,19 +4163,11 @@
     }
   }
 
-  // 定时任务卡片
+  // 定时任务卡片：按数量自动铺满整行（当前 3 个任务 → 3 等分，不留下空列）
   .cron-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
     gap: 12px;
-
-    @media (max-width: 1400px) {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    @media (max-width: 800px) {
-      grid-template-columns: minmax(0, 1fr);
-    }
   }
 
   .cron-card {

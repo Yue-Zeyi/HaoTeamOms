@@ -24,7 +24,6 @@ export function getUserInfo() {
     id: number;
     username: string;
     name: string;
-    role: string;
     is_super: boolean;
     permissions: string[];
     last_login_at: string;

@@ -260,4 +260,76 @@ class Log extends BaseController
             ],
         ]);
     }
+
+    /**
+     * GET /admin/log/verify 验证记录（短信验证码 / 三要素核验）
+     *
+     * 这些数据原先只写不读：raw（上游原始响应）、cost（消耗积分）、
+     * biz_id（上游流水号）、result/target（三要素核验结果）在后台没有任何入口。
+     */
+    public function verify(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'log.view')) {
+            return $deny;
+        }
+        $query = Db::name('verify_records');
+
+        $type = (string) $request->get('type', '');
+        if ($type !== '') {
+            $query->where('type', (int) $type);
+        }
+        $mobile = trim((string) $request->get('mobile', ''));
+        if ($mobile !== '') {
+            $query->whereLike('mobile', "%{$mobile}%");
+        }
+        if ($request->get('result', '') !== '') {
+            $query->where('result', (int) $request->get('result'));
+        }
+        foreach (['dateStart' => '>=', 'dateEnd' => '<='] as $field => $op) {
+            $val = (string) $request->get($field, '');
+            if ($val !== '') {
+                $query->where('created_at', $op, $field === 'dateEnd' ? $val . ' 23:59:59' : $val . ' 00:00:00');
+            }
+        }
+
+        $page     = max(1, (int) $request->get('page', 1));
+        $pageSize = min(100, max(1, (int) $request->get('pageSize', 20)));
+        $total    = (clone $query)->count();
+        $list     = $query->order('id', 'desc')->page($page, $pageSize)
+            ->field('id, type, mobile, target, result, ip, expire_at, used_at, created_at')
+            ->select()
+            ->each(function (&$row) {
+                $row['typeText']   = (int) $row['type'] === 1 ? '短信验证码' : '三要素核验';
+                $row['resultText'] = $row['result'] === null
+                    ? '待验证'
+                    : ((int) $row['result'] === 1 ? '通过' : '未通过');
+                return $row;
+            });
+
+        return json_ok([
+            'list'     => $list,
+            'total'    => $total,
+            'page'     => $page,
+            'pageSize' => $pageSize,
+        ]);
+    }
+
+    /** GET /admin/log/verifyDetail?id= 验证记录详情（含上游原始响应） */
+    public function verifyDetail(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'log.view')) {
+            return $deny;
+        }
+        $row = Db::name('verify_records')->where('id', (int) $request->get('id', 0))
+            ->field('id, type, mobile, target, result, biz_id, ip, expire_at, used_at, created_at')
+            ->find();
+        if (!$row) {
+            return json_fail(404, '验证记录不存在');
+        }
+        $row['typeText']   = (int) $row['type'] === 1 ? '短信验证码' : '三要素核验';
+        $row['resultText'] = $row['result'] === null
+            ? '待验证'
+            : ((int) $row['result'] === 1 ? '通过' : '未通过');
+        return json_ok($row);
+    }
 }

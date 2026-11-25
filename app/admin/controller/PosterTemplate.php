@@ -65,8 +65,6 @@ class PosterTemplate extends BaseController
                 'name'      => '系统默认',
                 'type'      => 1,
                 'bg_image'  => (string) ($cfg['shop_bg'] ?? self::SYS_DEFAULTS[1]['shop_bg']),
-                'bg_width'  => 800,
-                'bg_height' => 1100,
                 'qr_box'    => self::boxes($cfg['shop_qr'] ?? self::SYS_DEFAULTS[1]['shop_qr']),
                 'img_box'   => null,
                 'fill_mode' => 'contain',
@@ -78,8 +76,6 @@ class PosterTemplate extends BaseController
                 'name'      => '系统默认',
                 'type'      => 2,
                 'bg_image'  => (string) ($cfg['product_bg'] ?? self::SYS_DEFAULTS[2]['product_bg']),
-                'bg_width'  => 800,
-                'bg_height' => 1100,
                 'qr_box'    => self::boxes($cfg['product_qr'] ?? self::SYS_DEFAULTS[2]['product_qr']),
                 'img_box'   => self::boxes($cfg['product_img'] ?? self::SYS_DEFAULTS[2]['product_img']),
                 'fill_mode' => 'contain',
@@ -90,7 +86,6 @@ class PosterTemplate extends BaseController
         $rows = Db::name('poster_templates')
             ->where('owner_id', $adminId)
             ->where('type', $type)
-            ->where('status', 1)
             ->order('is_default', 'desc')->order('id', 'desc')
             ->select()->toArray();
 
@@ -108,7 +103,7 @@ class PosterTemplate extends BaseController
 
     /**
      * POST /admin/posterTpl/save 新建/编辑
-     * body: {id?, type, name, bg_image, bg_width?, bg_height?, qr_box, img_box?, fill_mode?}
+
      */
     public function save(Request $request)
     {
@@ -116,8 +111,6 @@ class PosterTemplate extends BaseController
         $type    = (int) $request->post('type', 0);
         $name    = trim((string) $request->post('name', ''));
         $bgImage = trim((string) $request->post('bg_image', ''));
-        $bgW     = (int) $request->post('bg_width', 0);
-        $bgH     = (int) $request->post('bg_height', 0);
         $qrBox   = $request->post('qr_box', []);
         $imgBox  = $request->post('img_box', null);
         $fill    = (string) $request->post('fill_mode', 'contain');
@@ -148,8 +141,6 @@ class PosterTemplate extends BaseController
             'type'       => $type,
             'name'       => $name,
             'bg_image'   => $bgImage,
-            'bg_width'   => $bgW > 0 ? $bgW : null,
-            'bg_height'  => $bgH > 0 ? $bgH : null,
             'qr_box'     => json_encode($this->normBox($qrBox), JSON_UNESCAPED_UNICODE),
             'img_box'    => $type === 2 ? json_encode($this->normBox($imgBox), JSON_UNESCAPED_UNICODE) : null,
             'fill_mode'  => $fill,
@@ -182,14 +173,15 @@ class PosterTemplate extends BaseController
         // 新建：数量限制
         $used = Db::name('poster_templates')
             ->where('owner_id', (int) $request->adminId)
-            ->where('type', $type)->where('status', 1)->count();
+            ->where('type', $type)
+            ->count();
+
         if ($used >= self::MAX_PER_TYPE) {
             return json_fail(422, '每类最多创建 ' . self::MAX_PER_TYPE . ' 套模板，请先删除不用的');
         }
 
         $payload['owner_id']   = (int) $request->adminId;
         $payload['is_default'] = $used === 0 ? 1 : 0;   // 第一套自动设默认
-        $payload['status']     = 1;
         $payload['created_at'] = date('Y-m-d H:i:s');
         $newId = (int) Db::name('poster_templates')->insertGetId($payload);
 
@@ -220,7 +212,6 @@ class PosterTemplate extends BaseController
         if ((int) $row['is_default'] === 1) {
             $next = Db::name('poster_templates')
                 ->where('owner_id', (int) $row['owner_id'])
-                ->where('type', (int) $row['type'])->where('status', 1)
                 ->order('id', 'desc')->value('id');
             if ($next) {
                 Db::name('poster_templates')->where('id', (int) $next)->update(['is_default' => 1]);
@@ -262,8 +253,6 @@ class PosterTemplate extends BaseController
             'name'       => (string) $r['name'],
             'type'       => (int) $r['type'],
             'bg_image'   => (string) $r['bg_image'],
-            'bg_width'   => $r['bg_width'] !== null ? (int) $r['bg_width'] : null,
-            'bg_height'  => $r['bg_height'] !== null ? (int) $r['bg_height'] : null,
             'qr_box'     => self::boxes(is_string($r['qr_box']) ? (json_decode($r['qr_box'], true) ?: []) : []),
             'img_box'    => $r['img_box'] ? self::boxes(is_string($r['img_box']) ? (json_decode($r['img_box'], true) ?: []) : []) : null,
             'fill_mode'  => (string) ($r['fill_mode'] ?? 'contain'),

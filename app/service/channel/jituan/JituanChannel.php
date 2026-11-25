@@ -25,6 +25,26 @@ use app\service\storage\PhotoAsset;
  */
 class JituanChannel extends AbstractChannel
 {
+    public static function capabilities(): array
+    {
+        $caps = parent::capabilities();
+        return array_replace($caps, [
+            self::CAP_CATALOG             => true,
+            self::CAP_PRODUCT_SYNC        => true,
+            self::CAP_NUMBERS             => true,
+            self::CAP_SUBMIT              => true,
+            self::CAP_SUBMIT_CALLBACK_URL => true,
+            self::CAP_CALLBACK_ORDER      => true,
+            self::CAP_QUERY               => true,
+            self::CAP_PHOTOS_RESEND       => true,
+            self::CAP_PHOTOS_UPLOAD       => true,
+            self::CAP_PHOTOS_INLINE       => true,
+            'query_batch'  => 1,
+            'callback_ack' => 'UNKNOWN',
+            'photos_mode'  => 'multipart',
+        ]);
+    }
+
     private const API_PRODUCTS      = '/order/api/haoteam/getlist';
     private const API_NUMBERS       = '/order/api/haoteam/gethao';
     private const API_SUBMIT        = '/order/api/haoteam/pushorder';
@@ -70,7 +90,7 @@ class JituanChannel extends AbstractChannel
 
     public static function adapterName(): string
     {
-        return '极团';
+        return '号卡极团';
     }
 
     public static function adapterDescription(): string
@@ -88,6 +108,12 @@ class JituanChannel extends AbstractChannel
             ['key' => 'apipwd', 'label' => '接入密钥', 'type' => 'password', 'required' => true, 'secret' => true,
              'hint' => '对方站点获取的原始密钥；系统会自动 MD5 后传输，无需手填密文'],
         ];
+    }
+
+    /** 查单用上游订单号（api_sn），不是我们的 api_xid */
+    public function queryKey(): string
+    {
+        return 'channel_order_no';
     }
 
     /** apipwd 统一 md5 后使用 */
@@ -115,6 +141,12 @@ class JituanChannel extends AbstractChannel
         $rows = $this->postForm(self::API_PRODUCTS, $this->baseParams());
         $list = is_array($rows) ? $rows : [];
 
+        // 上游不支持按编码单查，本地过滤（导入/同步都依赖）
+        if (!empty($filters['productNumber'])) {
+            $code = (string) $filters['productNumber'];
+            $list = array_values(array_filter($list, fn($r) => (string) ($r['id'] ?? '') === $code));
+        }
+
         $total = count($list);
         $offset = max(0, ($page - 1) * $pageSize);
         $slice = array_slice($list, $offset, $pageSize);
@@ -124,45 +156,152 @@ class JituanChannel extends AbstractChannel
 
     public function normalizeProduct(array $raw): array
     {
-        $operator = (string) ($raw['shop_yys'] ?? '');
-        $needPhoto = (string) ($raw['shop_photos'] ?? '0') === '1';
+        $rule   = $this->parseRule((string) ($raw['shop_rule'] ?? ''));
+        $photos = (int) ($raw['shop_photos'] ?? 0);
+        $tagList = array_values(array_filter(array_map(
+            'trim',
+            preg_split('/[,，]/u', (string) ($raw['shop_tag'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: []
+        )));
 
-        // shop_money：0 次月返 / 1 秒返 / 2 月月返
+        // 上游结构化资费优先；为 0 时再从描述抠
+        $monthly = (int) ($raw['monthly_rent'] ?? 0) > 0
+            ? (string) $raw['monthly_rent']
+            : self::extractFee((string) ($raw['shop_des'] ?? ''));
+        $general = (int) ($raw['general_flow'] ?? 0) > 0
+            ? (string) $raw['general_flow'] . 'G'
+            : self::extractData((string) ($raw['shop_des'] ?? ''), '通用');
+        $directional = (int) ($raw['directed_flow'] ?? 0) > 0
+            ? (string) $raw['directed_flow'] . 'G'
+            : self::extractData((string) ($raw['shop_des'] ?? ''), '定向');
+        $voice = (int) ($raw['call_minutes'] ?? 0) > 0
+            ? (string) $raw['call_minutes'] . '分钟'
+            : self::extractVoice((string) ($raw['shop_des'] ?? ''));
+
+        $location = (string) ($rule['套餐归属'] ?? '');
+        if ($location === '' && !empty($raw['area'])) {
+            $location = (string) $raw['area'];
+        }
+
         $rebate = match ((string) ($raw['shop_money'] ?? '0')) {
             '1' => 2,
             '2' => 1,
             default => 1,
         };
 
-        // 佣金：shop_bkge 为基础佣金，first_bkge 为秒返额外部分
         $commission = (float) ($raw['shop_bkge'] ?? 0);
-
-        $ruleHtml = (string) ($raw['shop_rule'] ?? '');
 
         return [
             'channel_product_code' => (string) ($raw['id'] ?? ''),
             'product_type'         => 'sim',
             'title'                => (string) ($raw['shop_name'] ?? ''),
-            'subtitle'             => mb_substr(trim(strip_tags((string) ($raw['shop_des'] ?? ''))), 0, 200),
-            'operator'             => self::OPERATOR_MAP[$operator] ?? null,
-            'cover_img'            => (string) ($raw['shop_img'] ?? ''),
-            'detail_content'       => $ruleHtml,
-            'monthly_fee'          => self::extractFee((string) ($raw['shop_des'] ?? '')),
-            'data_general'         => self::extractData((string) ($raw['shop_des'] ?? ''), '通用'),
-            'data_directional'     => self::extractData((string) ($raw['shop_des'] ?? ''), '定向'),
-            'voice_minutes'        => self::extractVoice((string) ($raw['shop_des'] ?? '')),
-            'contract_period'      => null,
+            'subtitle'             => mb_substr((string) ($raw['shop_des'] ?? ''), 0, 200),
+            'selling_points'       => array_slice($tagList, 0, 6),
+            'operator'             => self::OPERATOR_MAP[(string) ($raw['shop_yys'] ?? '')] ?? null,
+            'cover_img'            => $this->absoluteUrl((string) ($raw['shop_img'] ?? '')),
+            'detail_content'       => $this->normalizeHtml((string) ($raw['shop_link'] ?? '')),
+            'monthly_fee'          => $monthly,
+            'data_general'         => $general,
+            'data_directional'     => $directional,
+            'voice_minutes'        => $voice,
+            'contract_period'      => (string) ($rule['套餐合约'] ?? '') ?: null,
             'rebate_type'          => $rebate,
             'upstream_commission'  => $commission > 0 ? $commission : null,
+            'settlement_note'      => mb_substr((string) ($rule['其他备注'] ?? ''), 0, 255) ?: null,
+            'location_desc'        => mb_substr($location, 0, 100) ?: null,
+            'delivery_method'      => mb_substr((string) ($rule['配送方式'] ?? ''), 0, 50) ?: null,
+            'activation_desc'      => !empty($rule['开卡方式'])
+                ? '<p>' . htmlspecialchars((string) $rule['开卡方式'], ENT_QUOTES, 'UTF-8') . '</p>' : null,
+            'first_charge_desc'    => (string) ($rule['首充渠道'] ?? '') ?: null,
+            'service_regions'      => $this->mapServiceRegions($raw),
+            'age_min'              => isset($raw['min_age']) && $raw['min_age'] !== '' ? (int) $raw['min_age'] : null,
+            'age_max'              => isset($raw['max_age']) && $raw['max_age'] !== '' ? (int) $raw['max_age'] : null,
             'need_select_number'   => (string) ($raw['shop_number'] ?? '') !== '' ? 1 : 0,
+            // shop_photos: 0 无 / 1 三照 / 2 四照（四照时 otherphoto 是自定义照片标题）
+            'need_idcard_photos'   => $photos > 0 ? 1 : 0,
+            'need_photo4'          => $photos === 2 ? 1 : 0,
+            'photo4_title'         => $photos === 2 && !empty($raw['otherphoto']) ? mb_substr((string) $raw['otherphoto'], 0, 100) : null,
             'need_sms_code'        => 0,
-            'need_idcard_photos'   => $needPhoto ? 1 : 0,
-            'need_photo4'          => 0,
-            'sold_count'           => 0,
-            'age_min'              => isset($raw['min_age']) ? (int) $raw['min_age'] : null,
-            'age_max'              => isset($raw['max_age']) ? (int) $raw['max_age'] : null,
             'upstream_raw'         => $raw,
         ];
+    }
+
+    /** 规则 HTML 解析成 key=>value（套餐归属/配送方式/开卡方式/首充渠道/套餐合约/其他备注…） */
+    private function parseRule(string $html): array
+    {
+        if ($html === '') {
+            return [];
+        }
+        $html = str_ireplace(['<br>', '<br/>', '<br />', '</p>'], "\n", $html);
+        $text = html_entity_decode(strip_tags($html), ENT_QUOTES, 'UTF-8');
+        $out = [];
+        foreach (preg_split('/\n+/u', $text) ?: [] as $line) {
+            if (preg_match('/^\s*([^：:]{2,12})[：:]\s*(.*)$/u', $line, $m)) {
+                $out[trim($m[1])] = trim($m[2]);
+            }
+        }
+        return $out;
+    }
+
+    /** 详情 HTML 里的相对图片补全域名 */
+    private function normalizeHtml(string $html): ?string
+    {
+        if ($html === '') {
+            return null;
+        }
+        $base = $this->baseUrl();
+        $html = preg_replace_callback('/src=([\'"])(\/[^\'"]+)/i', fn($m) => 'src=' . $m[1] . $base . $m[2], $html);
+        return $html;
+    }
+
+    /** shop_img / 图片路径 → 绝对 URL */
+    private function absoluteUrl(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return '';
+        }
+        if (preg_match('#^https?://#i', $url)) {
+            return $url;
+        }
+        if (str_starts_with($url, '//')) {
+            return 'https:' . $url;
+        }
+        return rtrim($this->baseUrl(), '/') . '/' . ltrim($url, '/');
+    }
+
+    /**
+     * 可发地区：shop_provinces 是允许省份，shop_citys 是允许城市
+     *
+     * 省为空 = 全国可发；单省 + 城市列表 → 精确到市；多省 → 整省可发。
+     */
+    private function mapServiceRegions(array $raw): ?array
+    {
+        $provinceNames = array_values(array_filter(array_map('trim', preg_split('/[,，]/u', (string) ($raw['shop_provinces'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [])));
+        if ($provinceNames === []) {
+            return null;
+        }
+        $cityNames = array_values(array_filter(array_map('trim', preg_split('/[,，]/u', (string) ($raw['shop_citys'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: [])));
+
+        $out = [];
+        foreach ($provinceNames as $province) {
+            $pcode = \app\service\Region::codeByName($province, 1);
+            if ($pcode === '') {
+                continue;
+            }
+            if (count($provinceNames) === 1 && $cityNames !== []) {
+                $cities = [];
+                foreach ($cityNames as $city) {
+                    $ccode = \app\service\Region::codeByName($city, 2, $pcode);
+                    if ($ccode !== '') {
+                        $cities[] = $ccode;
+                    }
+                }
+                $out[$pcode] = array_values(array_unique($cities));
+            } else {
+                $out[$pcode] = [];
+            }
+        }
+        return $out !== [] ? $out : null;
     }
 
     /** 从描述里抠月租：「19元包50G…」 */
@@ -213,32 +352,26 @@ class JituanChannel extends AbstractChannel
             throw new ChannelHttpException('选号接口返回异常');
         }
 
-        // 元素可能是纯号码串，也可能是 {号码, 密文} 结构
+        // 统一契约：返回号码字符串数组（上游已无 checkCode）
         $numbers = [];
         foreach ($rows as $item) {
-            if (is_string($item)) {
-                $numbers[] = ['number' => $item, 'check_code' => ''];
-            } elseif (is_array($item)) {
-                $numbers[] = [
-                    'number'     => (string) ($item['number'] ?? $item['haoma'] ?? ''),
-                    'check_code' => (string) ($item['checkCode'] ?? ''),
-                ];
+            $number = is_string($item)
+                ? $item
+                : (string) (is_array($item) ? ($item['number'] ?? $item['haoma'] ?? '') : '');
+            $number = trim($number);
+            if ($number !== '') {
+                $numbers[] = $number;
             }
         }
 
-        // 搜索过滤 + 本地分页（上游一次返回全量）
         if ($searchName !== '') {
             $numbers = array_values(array_filter(
                 $numbers,
-                fn($n) => str_contains($n['number'], $searchName)
+                fn($n) => str_contains($n, $searchName)
             ));
         }
 
-        $pageSize = 20;
-        $total = count($numbers);
-        $slice = array_slice($numbers, max(0, ($page - 1) * $pageSize), $pageSize);
-
-        return ['list' => $slice, 'total' => $total];
+        return array_values(array_unique($numbers));
     }
 
     // ------------------------------------------------------------------
@@ -272,9 +405,6 @@ class JituanChannel extends AbstractChannel
 
         if (!empty($order['select_number'])) {
             $multipart[] = ['name' => 'haoma', 'contents' => (string) $order['select_number']];
-        }
-        if (!empty($order['check_code'])) {
-            $multipart[] = ['name' => 'checkCode', 'contents' => (string) $order['check_code']];
         }
         if (!empty($order['callback_url'])) {
             $multipart[] = ['name' => 'callbackurl', 'contents' => (string) $order['callback_url']];
@@ -330,14 +460,20 @@ class JituanChannel extends AbstractChannel
             if ((string) ($res['code'] ?? '') !== '200') {
                 continue;
             }
-
+            // 极团查不到订单也返回 code=200 + msg=未查询到此订单，没有 order_status
             $status = (string) ($res['order_status'] ?? '');
+            if ($status === '') {
+                continue;
+            }
             $mapped = self::STATUS_MAP[$status] ?? ['local' => null, 'ship' => null];
 
             // 物流：「顺丰快递 SF1613919984815」
             [$company, $no] = self::splitExpress((string) ($res['order_Express'] ?? ''));
 
             $out[$key] = array_filter([
+                'api_order_id'          => (string) $key,
+                'upstream_status_name'  => $status,
+                'channel_order_no'      => (string) ($res['order_id'] ?? '') ?: null,
                 'status'                => $mapped['local'],
                 'upstream_order_status' => $status,
                 'ship_status'           => $mapped['ship'],
@@ -349,6 +485,22 @@ class JituanChannel extends AbstractChannel
             ], fn($v) => $v !== null && $v !== '');
         }
         return $out;
+    }
+
+    /**
+     * 主动查询在售商品编码（极团无上下架回调，且列表只返回在售）
+     */
+    public function productCodesOnSale(): array
+    {
+        $res = $this->queryProducts(1, 1000, ['isOnSale' => 1]);
+        $codes = [];
+        foreach ($res['list'] as $row) {
+            $id = (string) ($row['id'] ?? '');
+            if ($id !== '') {
+                $codes[] = $id;
+            }
+        }
+        return array_values(array_unique($codes));
     }
 
     // ------------------------------------------------------------------
@@ -468,6 +620,7 @@ class JituanChannel extends AbstractChannel
             'channel_order_no'      => (string) ($params['order_id'] ?? ''),
             'status'                => $mapped['local'],
             'upstream_order_status' => $status,
+            'upstream_status_name'  => $status,
             'ship_status'           => $mapped['ship'],
             'express'               => $company,
             'express_no'            => $no,

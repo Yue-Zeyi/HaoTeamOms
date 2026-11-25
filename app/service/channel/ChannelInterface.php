@@ -15,6 +15,32 @@ use app\service\storage\PhotoAsset;
  */
 interface ChannelInterface
 {
+    /** 核心能力标识（capabilities() 的键） */
+    public const CAP_CATALOG             = 'catalog';              // 产品拉取
+    public const CAP_CATALOG_SKU         = 'catalog_sku';          // 产品多规格
+    public const CAP_PRODUCT_SYNC        = 'product_sync';         // 无下架回调时的主动同步
+    public const CAP_NUMBERS             = 'numbers';              // 选号
+    public const CAP_NUMBERS_META        = 'numbers_meta';         // 选号附加信息（numberId/checkCode 等）
+    public const CAP_SUBMIT              = 'submit';               // 下单
+    public const CAP_SUBMIT_SKU          = 'submit_sku';           // 下单传 SKU
+    public const CAP_SUBMIT_NUMBER_META  = 'submit_number_meta';   // 下单传选号附加信息
+    public const CAP_SUBMIT_CALLBACK_URL = 'submit_callback_url';  // 下单传回调地址
+    public const CAP_CALLBACK_ORDER      = 'callback_order';       // 订单回调
+    public const CAP_CALLBACK_PRODUCT    = 'callback_product';     // 商品上下架回调
+    public const CAP_QUERY               = 'query';                // 查单
+    public const CAP_PHOTOS_RESEND       = 'photos_resend';        // 补传照片
+    public const CAP_PHOTOS_UPLOAD       = 'photos_upload';        // 独立照片上传
+    public const CAP_PHOTOS_INLINE       = 'photos_inline_submit'; // 照片随下单自动提交
+
+    /**
+     * 能力声明（唯一事实来源）
+     *
+     * 业务层/后台/定时任务按此决定是否允许调用，禁止再靠「返回空数组/false」判断。
+     * 额外元信息：callback_ack（成功应答格式）、callback_ping_ack（GET 连通性测试应答）、
+     * photos_mode（url/base64/multipart）、query_batch（单次查单上限）。
+     */
+    public static function capabilities(): array;
+
     /**
      * 拉取上游产品列表
      * 出参：['list' => 上游原始产品数组, 'total' => int]
@@ -52,6 +78,14 @@ interface ChannelInterface
     public function submitOrder(array $order): array;
 
     /**
+     * 查单使用的单号类型
+     *
+     * api_order_id  → 我方系统订单号 orders.order_no（大多数上游，重推不变）
+     * channel_order_no → 上游返回的订单号（极团 api_sn）
+     */
+    public function queryKey(): string;
+
+    /**
      * 批量查询上游订单（对账/补偿，单次 ≤50）
      * 出参：[apiOrderId => [status,number_status,financial_status,financial_reason,express,express_no,remark,
      *                          activation_time,recharge_amount,iccid,channel_order_no]]（查不到的键缺失）
@@ -71,6 +105,16 @@ interface ChannelInterface
      *         select_number/remark/activation_time/recharge_amount/iccid
      */
     public function parseOrderCallback(array $params): ?array;
+
+    /**
+     * 主动查询上游在售商品编码（无商品下架回调的渠道，由定时任务调用）
+     *
+     * 返回「上游当前在售」的商品编码数组；本地有、返回里没有 → 视为已下架。
+     * 不返回完整商品结构，避免把同步逻辑散落到适配器外部。
+     *
+     * @return string[]
+     */
+    public function productCodesOnSale(): array;
 
     /**
      * 解析商品上下架回调；非法返回 null

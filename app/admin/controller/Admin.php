@@ -29,7 +29,7 @@ class Admin extends BaseController
 
         $keyword = trim((string) $request->get('keyword', ''));
         $query = Db::name('admins')->field(
-            'id, username, name, role, is_super, status, shop_code, last_login_at, last_login_ip, created_at'
+            'id, username, name, is_super, status, shop_code, last_login_at, last_login_ip, created_at'
         );
         if ($keyword !== '') {
             $query->where('username|name', 'like', "%{$keyword}%");
@@ -223,13 +223,11 @@ class Admin extends BaseController
                 'username'      => $username,
                 'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                 'name'          => $name,
-                'role'          => 'admin',       // 旧字段，不再使用
                 'is_super'      => $isSuper,
                 'status'        => $status,
                 'shop_code'     => $shopCode !== '' ? $shopCode : null,
                 'shop_config'   => $this->normalizeShopConfig($shopConfig),
                 'token_version' => 0,
-                'created_by'    => (int) $request->adminId,
                 'created_at'    => date('Y-m-d H:i:s'),
             ]);
             if (!$isSuper) {

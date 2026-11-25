@@ -105,7 +105,6 @@ export interface ProductDetail extends ProductCard {
   first_charge_desc: string | null;
   delivery_desc: string | null;
   forbidden_text: string | null;
-  need_sms_code: number;
   photo4_title: string | null;
   photo4_prompt: string | null;
   /** 自定义照片示例图（产品级；留空用系统默认 photo_demo.custom） */
@@ -162,6 +161,59 @@ export function uploadImage(file: File) {
     size?: number;
   }>>('/h5/upload/image', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+  });
+}
+
+/* ---------------- 订单材料照片（客户专属链接） ---------------- */
+
+export interface OrderPhotoRequirement {
+  key: string;
+  label: string;
+  required: boolean;
+  hint: string;
+  demo: string;
+  uploaded: boolean;
+}
+
+export interface OrderPhotoInfo {
+  order_no: string;
+  product_title: string;
+  receiver_name: string;
+  receiver_phone: string;
+  status_text: string;
+  expires_at: string;
+  last_at: string;
+  submit_count: number;
+  requirements: OrderPhotoRequirement[];
+  contact: string;
+  site_name: string;
+}
+
+export function getOrderPhotoInfo(token: string) {
+  return http.get<never, HttpResponse<OrderPhotoInfo>>('/h5/photo/info', {
+    params: { token },
+  });
+}
+
+/** 通过订单链接上传一张临时照片（token 用于校验链接，避免裸上传接口被刷） */
+export function uploadOrderPhotoForLink(token: string, file: File) {
+  const form = new FormData();
+  form.append('token', token);
+  form.append('file', file);
+  return http.post<never, HttpResponse<{
+    token: string;
+    preview: string;
+    path?: string;
+    size?: number;
+  }>>('/h5/photo/upload', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+}
+
+export function submitOrderPhotos(token: string, photos: Record<string, string>) {
+  return http.post<never, HttpResponse<{ ok: boolean }>>('/h5/photo/submit', {
+    token,
+    photos,
   });
 }
 

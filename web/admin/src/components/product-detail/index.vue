@@ -1,11 +1,12 @@
 <template>
   <!--
-    产品详情弹窗（只读，展示 products 表全部业务字段）
+    产品详情弹窗（只读）
     ──────────────────────────────────────────
     产品管理页「详情」与订单管理页「产品名称」点击共用此组件。
 
-    用 Tab 分栏而不是长滚动：字段有 40 多个，一屏塞不下，
-    长滚动时「下面还有什么」很难被发现。
+    三个 Tab：基础（含资费/规格） / 办理与对接 / 内容。
+    ⚠️ 弹窗头部已用标签展示「标题 / 状态 / 类型 / 运营商 / 结算模式」，
+    正文不再重复列这几个字段——重复只会让弹窗显得啰嗦。
   -->
   <a-modal
     v-model:visible="visible"
@@ -27,10 +28,10 @@
 
     <a-spin :loading="loading" style="width: 100%">
       <a-tabs v-if="data" v-model:active-key="tab" type="line" class="pd-tabs">
-        <!-- ============ Tab1 概览 ============ -->
-        <a-tab-pane key="base" title="概览">
+        <!-- ============ Tab1 基础（含资费与规格） ============ -->
+        <a-tab-pane key="base" title="基础">
           <div class="pd-pane">
-            <!-- 头部：封面 + 标题 + 时间 + 金额 -->
+            <!-- 头部：封面 + 标签 + 时间 + 金额（标题在弹窗标题栏） -->
             <div class="pd-head">
               <div
                 class="pd-cover"
@@ -74,23 +75,39 @@
               </div>
             </div>
 
+            <!-- 资费与规格：四个核心指标固定一行 -->
+            <div class="pd-block-title">资费与规格</div>
+            <div class="pd-grid is-4">
+              <div class="pd-cell"><span class="pd-cell-label">月租</span><span class="pd-cell-value">{{ monthlyFeeText(data) }}</span></div>
+              <div class="pd-cell">
+                <span class="pd-cell-label">{{ isBroadband(data) ? '宽带速率' : '通用流量' }}</span>
+                <span class="pd-cell-value">{{ generalText(data) }}</span>
+              </div>
+              <div class="pd-cell">
+                <span class="pd-cell-label">{{ isBroadband(data) ? '附加说明' : '定向流量' }}</span>
+                <span class="pd-cell-value">{{ directionalText(data) }}</span>
+              </div>
+              <div class="pd-cell"><span class="pd-cell-label">通话</span><span class="pd-cell-value">{{ voiceText(data) }}</span></div>
+            </div>
+
             <div class="pd-grid">
-              <div class="pd-cell"><span class="pd-cell-label">产品类型</span><span class="pd-cell-value">{{ typeText(data) }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">运营商</span><span class="pd-cell-value">{{ data.operatorText || opName(data.operator) }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">上架状态</span><span class="pd-cell-value">{{ statusText(data) }}</span></div>
+              <div class="pd-cell"><span class="pd-cell-label">合约期</span><span class="pd-cell-value">{{ data.contract_period || '—' }}</span></div>
+              <div class="pd-cell"><span class="pd-cell-label">年龄限制</span><span class="pd-cell-value">{{ ageText(data) }}</span></div>
+              <div class="pd-cell"><span class="pd-cell-label">配送方式</span><span class="pd-cell-value">{{ data.delivery_method || '—' }}</span></div>
+              <div class="pd-cell is-wide"><span class="pd-cell-label">结算规则说明</span><span class="pd-cell-value is-wrap">{{ data.settlement_note || '—' }}</span></div>
+            </div>
+
+            <!-- 基本信息：只列头部没有的运营字段 -->
+            <div class="pd-block-title mt">基本信息</div>
+            <div class="pd-grid is-2">
               <div class="pd-cell"><span class="pd-cell-label">定时下架</span><span class="pd-cell-value">{{ data.take_down_time || '未设置' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">归属地说明</span><span class="pd-cell-value">{{ data.location_desc || '—' }}</span></div>
-              <!-- 占位：短字段数需凑满 3 的倍数，否则最后一行会空出半格 -->
-              <div class="pd-cell is-ghost" />
-              <div class="pd-cell is-wide"><span class="pd-cell-label">产品标题</span><span class="pd-cell-value is-wrap">{{ data.title || '—' }}</span></div>
-              <div class="pd-cell is-wide"><span class="pd-cell-label">资费描述</span><span class="pd-cell-value is-wrap">{{ data.subtitle || '—' }}</span></div>
               <div class="pd-cell is-wide">
                 <span class="pd-cell-label">封面图地址</span>
                 <span class="pd-cell-value is-wrap pd-mono">{{ data.cover_img || '未上传' }}</span>
               </div>
             </div>
 
-            <!-- 卖点属于产品身份的一部分，放概览而不是内容 Tab -->
             <div class="pd-block">
               <div class="pd-block-title">产品卖点</div>
               <div v-if="(data.selling_points || []).length" class="pd-tags">
@@ -101,79 +118,39 @@
           </div>
         </a-tab-pane>
 
-        <!-- ============ Tab2 资费与规格 ============ -->
-        <a-tab-pane key="price" title="资费与规格">
+        <!-- ============ Tab2 办理与对接 ============ -->
+        <a-tab-pane key="require" title="办理与对接">
           <div class="pd-pane">
-            <!-- 四个核心资费指标固定一行 -->
-            <div class="pd-grid is-4">
-              <div class="pd-cell"><span class="pd-cell-label">月租</span><span class="pd-cell-value">{{ data.monthly_fee ? `¥${data.monthly_fee}` : '—' }}</span></div>
-              <div class="pd-cell">
-                <span class="pd-cell-label">{{ isBroadband(data) ? '宽带速率' : '通用流量' }}</span>
-                <span class="pd-cell-value">{{ data.data_general || '—' }}</span>
-              </div>
-              <div class="pd-cell">
-                <span class="pd-cell-label">{{ isBroadband(data) ? '附加说明' : '定向流量' }}</span>
-                <span class="pd-cell-value">{{ data.data_directional || '—' }}</span>
-              </div>
-              <div class="pd-cell"><span class="pd-cell-label">通话</span><span class="pd-cell-value">{{ data.voice_minutes || '—' }}</span></div>
-            </div>
-
-            <div class="pd-grid">
-              <div class="pd-cell"><span class="pd-cell-label">合约期</span><span class="pd-cell-value">{{ data.contract_period || '—' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">年龄限制</span><span class="pd-cell-value">{{ ageText(data) }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">配送方式</span><span class="pd-cell-value">{{ data.delivery_method || '—' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">结算模式</span><span class="pd-cell-value">{{ rebateName(data) || '—' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">推广佣金</span><span class="pd-cell-value">¥{{ moneyText(data.upstream_commission ?? 0) }}</span></div>
-              <div class="pd-cell">
-                <span class="pd-cell-label">商品售价</span>
-                <span class="pd-cell-value">{{ Number(data.sale_price) > 0 ? `¥${moneyText(data.sale_price)}` : '免费申领' }}</span>
-              </div>
-              <div class="pd-cell is-wide"><span class="pd-cell-label">结算规则说明</span><span class="pd-cell-value is-wrap">{{ data.settlement_note || '—' }}</span></div>
-            </div>
-          </div>
-        </a-tab-pane>
-
-        <!-- ============ Tab3 办理要求 ============ -->
-        <a-tab-pane key="require" title="办理要求">
-          <div class="pd-pane">
+            <div class="pd-block-title">办理要求</div>
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">下单验证方式</span><span class="pd-cell-value">{{ verifyModeText(data.verify_mode) }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">需要选号</span><span class="pd-cell-value">{{ Number(data.need_select_number) === 1 ? '是' : '否' }}</span></div>
-              <div class="pd-cell">
-                <span class="pd-cell-label">照片要求</span>
-                <span class="pd-cell-value">{{ photoText(data) }}</span>
+              <div class="pd-cell"><span class="pd-cell-label">照片要求</span><span class="pd-cell-value">{{ photoText(data) }}</span></div>
+              <!-- 自定义照片的标题与提示合并成一格，避免出现两个「—」占位 -->
+              <div class="pd-cell is-wide">
+                <span class="pd-cell-label">自定义照片说明（标题 / 提示）</span>
+                <span class="pd-cell-value is-wrap">{{ photo4Text(data) }}</span>
               </div>
-              <div class="pd-cell"><span class="pd-cell-label">自定义照片标题</span><span class="pd-cell-value">{{ data.photo4_title || '—' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">自定义照片提示</span><span class="pd-cell-value">{{ data.photo4_prompt || '—' }}</span></div>
-              <!-- 占位：短字段数需凑满 3 的倍数 -->
-              <div class="pd-cell is-ghost" />
               <div class="pd-cell is-wide">
                 <span class="pd-cell-label">可发地区</span>
                 <span class="pd-cell-value is-wrap">{{ regionText(data) }}</span>
               </div>
             </div>
 
-            <!-- 自定义照片示例图（产品级；三照示例图是系统级） -->
+            <!-- 自定义照片示例图（产品级；三照示例图是系统级，不在此展示） -->
             <div v-if="data.photo4_demo" class="pd-block">
               <div class="pd-block-title">自定义照片示例图</div>
               <img class="pd-thumb" :src="data.photo4_demo" alt="" @click="openPreview(data.photo4_demo)" />
             </div>
-          </div>
-        </a-tab-pane>
 
-        <!-- ============ Tab4 对接信息 ============ -->
-        <a-tab-pane key="channel" title="对接信息">
-          <div class="pd-pane">
+            <div class="pd-block-title mt">对接信息</div>
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">来源</span><span class="pd-cell-value">{{ data.sourceText || (Number(data.source_type) === 2 ? '上游导入' : '本地创建') }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">对接渠道</span><span class="pd-cell-value">{{ data.channelName || '本地' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">上游产品编码</span><span class="pd-cell-value pd-mono">{{ data.channel_product_code || '—' }}</span></div>
-              <!-- 选号接口偶尔与提单接口用不同编码，属于对接细节，放这里更合适 -->
+              <!-- 选号接口偶尔与提单接口用不同编码，属于对接细节 -->
               <div class="pd-cell"><span class="pd-cell-label">选号接口编码</span><span class="pd-cell-value pd-mono">{{ data.select_number_code || '（沿用上游编码）' }}</span></div>
-              <!-- 占位：短字段数需凑满 3 的倍数 -->
-              <div class="pd-cell is-ghost" />
-              <div class="pd-cell is-ghost" />
-              <div class="pd-cell is-wide"><span class="pd-cell-label">渠道备注（内部）</span><span class="pd-cell-value is-wrap">{{ data.channel_note || '—' }}</span></div>
+              <div class="pd-cell is-span2"><span class="pd-cell-label">渠道备注（内部）</span><span class="pd-cell-value">{{ data.channel_note || '—' }}</span></div>
             </div>
 
             <div v-if="hasUpstreamRaw(data)" class="pd-block">
@@ -186,10 +163,10 @@
           </div>
         </a-tab-pane>
 
-        <!-- ============ Tab5 内容 ============ -->
+        <!-- ============ Tab3 内容 ============ -->
         <a-tab-pane key="content" title="内容">
           <div class="pd-pane">
-            <div v-if="hasDesc(data)" class="pd-block">
+            <template v-if="hasDesc(data)">
               <div class="pd-block-title">说明文案</div>
               <div class="pd-richtext">
                 <template v-if="data.activation_desc">
@@ -205,15 +182,15 @@
                   <div class="pd-rt-body" v-html="data.delivery_desc" />
                 </template>
               </div>
-            </div>
+            </template>
 
-            <div v-if="data.detail_content" class="pd-block">
-              <div class="pd-block-title">详情图文</div>
+            <template v-if="data.detail_content">
+              <div class="pd-block-title mt">详情图文</div>
               <div class="pd-rt-body" v-html="data.detail_content" />
-            </div>
+            </template>
 
             <div v-if="!hasDesc(data) && !data.detail_content" class="pd-empty-line">
-              该产品未配置任何内容
+              该产品未配置说明文案与详情图文
             </div>
           </div>
         </a-tab-pane>
@@ -231,11 +208,11 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { moneyShort } from '@/utils';
 
   /**
-   * 产品只读详情弹窗（覆盖 products 表全部业务字段）
+   * 产品只读详情弹窗
    *
    * 产品管理页与订单管理页共用；数据由调用方传 getProductDetail 的结果，
    * 组件内不发请求。
@@ -256,8 +233,17 @@
 
   const data = computed(() => props.product);
 
-  /** 当前 Tab（弹窗每次重新挂载，默认回「概览」） */
+  /** 当前 Tab（弹窗每次重新挂载，默认回「基础」） */
   const tab = ref('base');
+
+  // 组件实例常驻（父页面不销毁），每次打开都要回到第一个 Tab，
+  // 否则会停在上次查看的产品所停留的 Tab 上
+  watch(
+    () => props.visible,
+    (v) => {
+      if (v) tab.value = 'base';
+    },
+  );
 
   /* ---------------- 图片预览 ---------------- */
 
@@ -273,6 +259,48 @@
   const moneyText = (v: number | string | null | undefined) => moneyShort(v ?? 0, { prefix: '' });
 
   const isBroadband = (p: Record<string, any>) => p.product_type === 'broadband';
+
+  /**
+   * 资费字段兜底
+   *
+   * 上游导入的产品常常只有 subtitle（如「成都七仔卡39.9元包255G+200分钟」），
+   * monthly_fee / data_general / voice_minutes 全是 NULL。
+   * C 端已用这套正则兜底，后台详情不兜底就会出现「月租 —」但卡片上明明写着 39.9 元。
+   */
+  const parseFromText = (p: Record<string, any>, re: RegExp): string => {
+    const text = `${p.subtitle ?? ''} ${p.title ?? ''}`;
+    const m = String(text).match(re);
+    return m ? m[0].replace(/\s+/g, '') : '';
+  };
+
+  const monthlyFeeText = (p: Record<string, any>) => {
+    const v = String(p.monthly_fee ?? '').trim();
+    if (v) return `¥${moneyText(v)}`;
+    const parsed = parseFromText(p, /(\d+(?:\.\d+)?)\s*元/);
+    return parsed ? `¥${parsed.replace('元', '')}` : '—';
+  };
+
+  const generalText = (p: Record<string, any>) => {
+    const v = String(p.data_general ?? '').trim();
+    if (v) return v;
+    if (isBroadband(p)) {
+      const m = `${p.title ?? ''} ${p.subtitle ?? ''}`.match(/(\d+)\s*M(?![a-zA-Z]*B)/i);
+      return m ? `${m[1]}M` : '—';
+    }
+    return parseFromText(p, /\d+\s*[GT]B?/i) || '—';
+  };
+
+  const directionalText = (p: Record<string, any>) => {
+    const v = String(p.data_directional ?? '').trim();
+    return v || parseFromText(p, /定向\s*\d+\s*[GT]B?/i) || '—';
+  };
+
+  const voiceText = (p: Record<string, any>) => {
+    const v = String(p.voice_minutes ?? '').trim();
+    if (v) return /^\d+(?:\.\d+)?$/.test(v) ? `${v}分钟` : v;
+    return parseFromText(p, /\d+\s*分钟/) || '—';
+  };
+
 
   const typeText = (p: Record<string, any>) =>
     p.typeText || (p.product_type === 'broadband' ? '宽带' : '号卡');
@@ -318,6 +346,14 @@
     if (idcard) return '三张（三照）';
     if (custom) return '一张（自定义）';
     return '无需照片';
+  };
+
+  /** 自定义照片的标题与提示合并成一句 */
+  const photo4Text = (p: Record<string, any>) => {
+    const title = String(p.photo4_title ?? '').trim();
+    const prompt = String(p.photo4_prompt ?? '').trim();
+    if (!title && !prompt) return Number(p.need_photo4) === 1 ? '沿用默认文案' : '—';
+    return [title, prompt].filter(Boolean).join('：');
   };
 
   const ageText = (p: Record<string, any>) => {
@@ -392,7 +428,7 @@
   .pd-pane {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 12px;
     max-height: calc(100vh - 300px);
     min-height: 320px;
     padding-right: 4px;
@@ -542,8 +578,8 @@
    * 数据网格
    *
    * ⚠️ 不要用「容器铺灰底 + 1px gap」画分隔线：
-   *    格子数凑不满一行时，空槽位会露出灰底，看起来像一块脏斑（截图里那一块）。
-   *    改为每个单元格自己描边框（inset box-shadow），空槽位就是干净的白底。
+   *    格子数凑不满一行时，空槽位会露出灰底，看起来像一块脏斑。
+   *    改为每个单元格自己描边框（inset box-shadow），空槽位就是干净白底。
    */
   .pd-grid {
     display: grid;
@@ -557,6 +593,11 @@
     /* 四个核心资费指标一行 */
     &.is-4 {
       grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    /* 稀疏字段用两列，避免为了凑 3 的倍数硬塞占位格 */
+    &.is-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   }
 
@@ -573,9 +614,9 @@
       grid-column: 1 / -1;
     }
 
-    /* 占位格：内容和正常格一样是白底描边，只是没有文字 */
-    &.is-ghost {
-      min-height: 52px;
+    /* 三列网格里跨两列（与旁边的单列格拼满一行） */
+    &.is-span2 {
+      grid-column: span 2;
     }
   }
 
@@ -615,6 +656,11 @@
     color: var(--color-text-2);
     font-weight: 600;
     font-size: 13px;
+
+    /* 多个区块挨着时留点上间距 */
+    &.mt {
+      margin-top: 6px;
+    }
 
     &::before {
       display: inline-block;
@@ -724,6 +770,10 @@
     .pd-grid,
     .pd-grid.is-4 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .pd-cell.is-span2 {
+      grid-column: 1 / -1;
     }
 
     .pd-head {

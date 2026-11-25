@@ -28,6 +28,8 @@ class Rbac
     public const PERMISSIONS = [
         // 数据概览
         'dashboard.view'        => ['group' => '数据概览', 'label' => '查看数据概览', 'high' => false],
+        'visit.view'            => ['group' => '数据概览', 'label' => '查看访问统计（仅自己店铺）', 'high' => false],
+        'visit.view.all'        => ['group' => '数据概览', 'label' => '查看全站访问统计', 'high' => true],
 
         // 用户管理
         'admin.view'            => ['group' => '用户管理', 'label' => '查看用户列表', 'high' => false],
@@ -48,7 +50,7 @@ class Rbac
         'order.cancel'          => ['group' => '订单管理', 'label' => '取消订单', 'high' => true],
         'order.express'         => ['group' => '订单管理', 'label' => '填写物流单号', 'high' => false],
         'order.activate'        => ['group' => '订单管理', 'label' => '标记已激活', 'high' => false],
-        'order.resend_photo'    => ['group' => '订单管理', 'label' => '重传照片', 'high' => false],
+        'order.resend_photo'    => ['group' => '订单管理', 'label' => '修改/补传照片', 'high' => false],
         'order.refund'          => ['group' => '订单管理', 'label' => '发起退款', 'high' => true],
         'order.export'          => ['group' => '订单管理', 'label' => '导出订单', 'high' => false],
         'order.blacklist'       => ['group' => '订单管理', 'label' => '从订单拉黑客户', 'high' => false],

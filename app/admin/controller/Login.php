@@ -149,7 +149,7 @@ class Login extends BaseController
     public function me(Request $request)
     {
         $admin = Db::name('admins')
-            ->field('id, username, name, role, is_super, last_login_at, last_login_ip')
+            ->field('id, username, name, is_super, last_login_at, last_login_ip')
             ->where('id', $request->adminId)
             ->find();
         if (!$admin) {

@@ -37,6 +37,30 @@ class Setting extends BaseController
         'storage_config',
     ];
 
+    /** 敏感字段路径：返回前端时统一打码，保存时留空/保留掩码表示不修改 */
+    private const SECRET_PATHS = [
+        'apizes_config' => [
+            ['secret_key'],
+        ],
+        'pay_config' => [
+            ['alipay', 'private_key'],
+            ['wxpay', 'api_key'],
+            ['wxpay', 'api_v3_key'],
+            ['wxpay', 'private_key'],
+            ['epay', 'key'],
+            ['epay', 'private_key'],
+        ],
+        'login_protect' => [
+            ['providers', 'geetest', 'captcha_key'],
+            ['providers', 'aliyun', 'access_key_secret'],
+            ['providers', 'tencent', 'app_secret_key'],
+            ['providers', 'tencent', 'secret_key'],
+        ],
+    ];
+
+    /** 掩码固定值：前端回传该值视为不修改 */
+    private const SECRET_MASK = '********';
+
     /** GET /admin/setting/all */
     public function all(Request $request)
     {
@@ -57,6 +81,9 @@ class Setting extends BaseController
                 }
             } else {
                 $config[$key] = $stored ?? $default;
+            }
+            if (isset(self::SECRET_PATHS[$key]) && is_array($config[$key])) {
+                $config[$key] = $this->maskSecrets($key, $config[$key]);
             }
         }
         return json_ok($config);
@@ -159,12 +186,27 @@ class Setting extends BaseController
             return json_fail(422, '没有需要保存的配置');
         }
 
+        /**
+         * 先全量校验/规整，再统一落库。
+         *
+         * 旧实现边校验边写：如果 site_name 合法、后面的 pay_config 非法，
+         * 会先保存 site_name 再返回 422，前端看到失败但配置已被部分修改。
+         */
+        $normalized = [];
         foreach ($data as $key => $value) {
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
             }
             if (in_array($key, ['order_limit_rules', 'apizes_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
+            }
+            // 敏感字段：空值或固定掩码「********」一律视为不修改
+            if (isset(self::SECRET_PATHS[$key])) {
+                $existingRaw = Db::name('settings')->where('s_key', $key)->value('s_value');
+                $existing = is_string($existingRaw)
+                    ? (json_decode($existingRaw, true) ?: [])
+                    : (is_array($existingRaw) ? $existingRaw : []);
+                $value = $this->mergeSecrets($key, $value, $existing);
             }
             // 存储凭证：secret 字段传空表示「不修改」，用库里旧值合并
             if ($key === 'storage_config') {
@@ -200,6 +242,10 @@ class Setting extends BaseController
                     'provider', 'sign_name', 'template_code', 'code_length', 'expire_seconds', 'daily_limit',
                 ]));
             }
+            $normalized[$key] = $value;
+        }
+
+        foreach ($normalized as $key => $value) {
             // 保存前先取旧值，用于换图后的孤儿文件清理
             $oldRaw = Db::name('settings')->where('s_key', $key)->value('s_value');
 
@@ -398,6 +444,61 @@ class Setting extends BaseController
         if ($stale !== []) {
             \app\service\ImageGc::deleteMany($stale, "设置项 {$key} 换图");
         }
+    }
+
+    /** 按路径读取/写入嵌套数组 */
+    private function getPath(array $arr, array $path): mixed
+    {
+        $cur = $arr;
+        foreach ($path as $p) {
+            if (!is_array($cur) || !array_key_exists($p, $cur)) {
+                return null;
+            }
+            $cur = $cur[$p];
+        }
+        return $cur;
+    }
+
+    private function setPath(array &$arr, array $path, mixed $value): void
+    {
+        $ref = &$arr;
+        foreach ($path as $i => $p) {
+            if ($i === count($path) - 1) {
+                $ref[$p] = $value;
+                return;
+            }
+            if (!isset($ref[$p]) || !is_array($ref[$p])) {
+                $ref[$p] = [];
+            }
+            $ref = &$ref[$p];
+        }
+    }
+
+    /** 输出前把敏感字段替换为固定掩码 */
+    private function maskSecrets(string $key, array $cfg): array
+    {
+        foreach (self::SECRET_PATHS[$key] as $path) {
+            $v = $this->getPath($cfg, $path);
+            if (is_string($v) && $v !== '') {
+                $this->setPath($cfg, $path, self::SECRET_MASK);
+            }
+        }
+        return $cfg;
+    }
+
+    /** 保存时用旧值回填空值/掩码，避免把 ******** 写进库 */
+    private function mergeSecrets(string $key, array $incoming, array $existing): array
+    {
+        foreach (self::SECRET_PATHS[$key] as $path) {
+            $new = $this->getPath($incoming, $path);
+            if ($new === '' || $new === self::SECRET_MASK || $new === null) {
+                $old = $this->getPath($existing, $path);
+                if ($old !== null && $old !== '') {
+                    $this->setPath($incoming, $path, $old);
+                }
+            }
+        }
+        return $incoming;
     }
 
     /**

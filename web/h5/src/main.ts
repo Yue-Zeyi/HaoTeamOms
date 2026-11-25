@@ -3,6 +3,7 @@ import { createRouter, createWebHistory } from 'vue-router';
 import Vant from 'vant';
 import App from './App.vue';
 import { routes } from './router';
+import { installVisitTracker } from './utils/visit';
 import 'vant/lib/index.css';
 import './style.css';
 
@@ -14,6 +15,9 @@ const router = createRouter({
   history: createWebHistory('/site/'),
   routes,
 });
+
+// 页面访问统计：必须在 app.use(router) 之前注册，才能捕获初始路由
+installVisitTracker(router);
 
 // 懒加载 chunk 失败兜底：重建部署后旧页面自动强刷一次
 router.onError((error, to) => {

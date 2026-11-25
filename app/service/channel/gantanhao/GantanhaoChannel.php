@@ -20,17 +20,36 @@ use GuzzleHttp\Exception\GuzzleException;
  *   key = strtoupper(md5(api_token . share_id)) 取前 32 字节
  *   加密后 base64；适用于 id_name / id_num / mobile / name / address
  *
- * 该平台只提供「提交订单」接口（无商品列表/选号/查单），
- * 商品在后台手工新建，查单依赖状态回调。
+ * 该平台只提供「提交订单」接口（无商品列表/选号/查单）；
+ * 有订单状态回调 + 商品上下架回调，成功应答均为大写 SUCCESS。
+ * 商品在后台手工新建，订单状态靠回调（无查单兜底）。
  */
 class GantanhaoChannel extends AbstractChannel
 {
+    public static function capabilities(): array
+    {
+        $caps = parent::capabilities();
+        return array_replace($caps, [
+            self::CAP_SUBMIT          => true,
+            self::CAP_CALLBACK_ORDER  => true,
+            self::CAP_CALLBACK_PRODUCT => true,
+            self::CAP_PHOTOS_INLINE   => true,
+            'callback_ack'      => 'SUCCESS',
+            'callback_ping_ack' => 'SUCCESS',
+            'photos_mode'       => 'url',
+        ]);
+    }
+
     /** 提单接口（V2） */
     private const API_PURCHASE = '/api/plan-market/order/purchase/v2';
 
-    /** 上游订单状态（文档只明确 120=受理成功） */
-    public const STATUS_MAP = [
-        120 => ['local' => 2, 'label' => '已受理', 'ship' => null],
+    /** 订单回调状态（中文）→ 本地状态 */
+    private const CALLBACK_STATUS_MAP = [
+        '待发货'       => ['local' => 2, 'ship' => null],
+        '已发货'       => ['local' => 2, 'ship' => 2],
+        '开卡失败'     => ['local' => 4, 'ship' => null],
+        '身份证审核失败' => ['local' => 4, 'ship' => null],
+        '订单终止'     => ['local' => 4, 'ship' => null],
     ];
 
     public static function credentialsSchema(): array
@@ -44,7 +63,7 @@ class GantanhaoChannel extends AbstractChannel
             [
                 'key' => 'api_token', 'label' => 'API Token', 'type' => 'password',
                 'required' => true, 'secret' => true,
-                'hint' => '用于生成 sign 与 AES 加密密钥',
+                'hint' => '同时用于生成 sign 与 AES 密钥；AES 密钥无需单独配置，按「md5(api_token+share_id) 转大写」自动推导',
             ],
             [
                 'key' => 'base_url', 'label' => '接口地址', 'type' => 'url',
@@ -61,7 +80,7 @@ class GantanhaoChannel extends AbstractChannel
 
     public static function adapterDescription(): string
     {
-        return '凭证为 share_id + api_token（MD5 签名，敏感字段 AES-256-ECB 加密）';
+        return '公开接口仅支持提单（share_id + api_token，MD5 签名 + AES-256-ECB 加密）；无商品/选号/查单，有订单与商品上下架回调';
     }
 
     // ------------------------------------------------------------------
@@ -115,10 +134,12 @@ class GantanhaoChannel extends AbstractChannel
 
     public function submitOrder(array $order): array
     {
-        $sku      = (string) $order['product_code'];
-        $sourceId = (string) $order['api_order_id'];
-        $shareId  = (string) $this->cred('share_id');
-        $token    = (string) $this->cred('api_token');
+        // 文档：sku=商品名称，source_sku=商品编码（2026.1.12 新增）
+        $sourceSku = (string) $order['product_code'];
+        $sku       = trim((string) ($order['product_name'] ?? '')) ?: $sourceSku;
+        $sourceId  = (string) $order['api_order_id'];
+        $shareId   = (string) $this->cred('share_id');
+        $token     = (string) $this->cred('api_token');
 
         if ($shareId === '' || $token === '') {
             return ['ok' => false, 'upstream_order_no' => null, 'error' => '敢探号未配置 share_id / api_token', 'raw' => null];
@@ -129,6 +150,7 @@ class GantanhaoChannel extends AbstractChannel
 
         $body = [
             'sku'        => $sku,
+            'source_sku' => $sourceSku,
             'source_id'  => $sourceId,
             'share_id'   => $shareId,
             // 敏感字段 AES 加密
@@ -153,6 +175,15 @@ class GantanhaoChannel extends AbstractChannel
         if ($distCode !== '') $body['district_code'] = (int) $distCode;
         if (!empty($order['select_number'])) {
             $body['pretty_number'] = (string) $order['select_number'];
+            // 选号附加参数（文档要求与平台确认后开启；有省市区编码时带上）
+            if ($provCode !== '' && $cityCode !== '') {
+                $body['attach'] = [
+                    'mobile_province_code' => (int) $provCode,
+                    'mobile_province'      => (string) $order['receiver_province'],
+                    'mobile_city_code'     => (int) $cityCode,
+                    'mobile_city'          => (string) $order['receiver_city'],
+                ];
+            }
         }
 
         // 照片：优先传外链 URL（避免 multipart 复杂度）
@@ -168,11 +199,16 @@ class GantanhaoChannel extends AbstractChannel
             return ['ok' => false, 'upstream_order_no' => null, 'error' => $e->getMessage(), 'raw' => null];
         }
 
-        $status = (int) ($res['status'] ?? 0);
-        if ($status === 120) {
+        // 文档响应：{"msg":{"code":0,"info":""},"data":{"status":120,"id":...}}
+        $msgNode = $res['msg'] ?? null;
+        $msgCode = is_array($msgNode) ? (int) ($msgNode['code'] ?? -1) : -1;
+        $msgInfo = is_array($msgNode) ? (string) ($msgNode['info'] ?? '') : (string) $msgNode;
+        $data    = is_array($res['data'] ?? null) ? $res['data'] : [];
+        $status  = (int) ($data['status'] ?? 0);
+        if ($msgCode === 0 && $status === 120) {
             return [
                 'ok' => true,
-                'upstream_order_no' => (string) ($res['id'] ?? ''),
+                'upstream_order_no' => (string) ($data['id'] ?? ''),
                 'error' => null,
                 'raw' => $res,
             ];
@@ -186,7 +222,13 @@ class GantanhaoChannel extends AbstractChannel
             51601 => '解密失败',
             52000 => '数据异常（外部单号重复？）',
         ];
-        $msg = $errMap[$status] ?? (string) ($res['message'] ?? $res['msg'] ?? ('未知错误 ' . $status));
+        $msg = (string) ($errMap[$status] ?? '');
+        if ($msg === '') {
+            $msg = $msgInfo;
+        }
+        if ($msg === '') {
+            $msg = (string) ($res['message'] ?? ('未知错误 ' . $status));
+        }
         return ['ok' => false, 'upstream_order_no' => null, 'error' => $msg, 'raw' => $res];
     }
 
@@ -201,55 +243,88 @@ class GantanhaoChannel extends AbstractChannel
     }
 
     /**
-     * 订单回调
-     * 平台未公开回调字段细节，这里按 source_id + status 做通用解析，
-     * 校验来源用 share_id 匹配。
+     * 订单回调（form-data）
+     *
+     * 验签：outer_id、plan_mobile_produced、status 按字段名升序拼 key=val&...，
+     * 末尾追加 api_token，md5 小写。
+     * 成功应答：大写 SUCCESS。
      */
     public function parseOrderCallback(array $params): ?array
     {
-        $shareId = (string) ($params['share_id'] ?? '');
-        if ($shareId !== '' && $shareId !== (string) $this->cred('share_id')) {
-            return null;
-        }
-        $sourceId = (string) ($params['source_id'] ?? '');
-        if ($sourceId === '') {
+        $outerId = (string) ($params['outer_id'] ?? '');
+        $status  = (string) ($params['status'] ?? '');
+        $mobile  = (string) ($params['plan_mobile_produced'] ?? '');
+        $sign    = strtolower((string) ($params['sign'] ?? ''));
+        if ($outerId === '' || $status === '' || $sign === '') {
             return null;
         }
 
-        $status = (int) ($params['status'] ?? 0);
-        // 120 已受理；其余按有物流信息判断发货，有激活时间判断激活
-        $expressNo = (string) ($params['express_no'] ?? $params['expressNo'] ?? '');
-        $activeAt  = $params['activated_at'] ?? $params['activation_time'] ?? null;
+        $token = (string) $this->cred('api_token');
+        $calc  = md5('outer_id=' . $outerId . '&plan_mobile_produced=' . $mobile . '&status=' . $status . $token);
+        if (!hash_equals($calc, $sign)) {
+            return null;
+        }
 
-        $local = 2;
-        $ship = $expressNo !== '' ? 2 : null;
-        if ($activeAt) {
-            $ship = 2;
+        $mapped = self::CALLBACK_STATUS_MAP[$status] ?? null;
+        if ($mapped === null) {
+            return null; // 文档外的状态不处理
+        }
+
+        $activated = (string) ($params['is_activated'] ?? '') === '1';
+        $recharged = (string) ($params['is_recharged'] ?? '') === '1';
+        $reason = (string) ($params['reason_tag'] ?? '')
+            ?: (string) ($params['reason'] ?? '')
+            ?: (string) ($params['upstream_reason'] ?? '');
+
+        $numberStatus = null;
+        if ($recharged) {
+            $numberStatus = 3;
+        } elseif ($activated) {
+            $numberStatus = 2;
         }
 
         return [
-            'api_order_id'          => $sourceId,
-            'channel_order_no'      => (string) ($params['id'] ?? '') ?: null,
-            'status'                => $local,
+            'api_order_id'          => $outerId,
+            'channel_order_no'      => null,
+            'status'                => $mapped['local'],
             'upstream_order_status' => $status,
-            'upstream_status_name'  => (string) ($params['status_text'] ?? ''),
-            'number_status'         => $activeAt ? 2 : null,
+            'upstream_status_name'  => $status,
+            'number_status'         => $numberStatus,
             'financial_status'      => null,
             'financial_reason'      => null,
-            'express'               => (string) ($params['express'] ?? $params['express_company'] ?? '') ?: null,
-            'express_no'            => $expressNo ?: null,
-            'select_number'         => (string) ($params['number'] ?? $params['mobile'] ?? '') ?: null,
+            'express'               => (string) ($params['tracking_company'] ?? '') ?: null,
+            'express_no'            => (string) ($params['tracking_number'] ?? '') ?: null,
+            'select_number'         => $mobile ?: null,
             'iccid'                 => (string) ($params['iccid'] ?? '') ?: null,
-            'activation_time'       => $this->parseTime($activeAt),
-            'recharge_amount'       => isset($params['first_charge']) ? (float) $params['first_charge'] : null,
-            'reject_reason'         => (string) ($params['remark'] ?? $params['fail_reason'] ?? '') ?: null,
-            'ship_status'           => $ship,
+            'activation_time'       => $this->parseTime($params['activated_at'] ?? null),
+            'recharge_amount'       => isset($params['recharge_amount']) && $params['recharge_amount'] !== ''
+                ? (float) $params['recharge_amount'] : null,
+            'reject_reason'         => $reason ?: null,
+            'ship_status'           => $mapped['ship'],
         ];
     }
 
+    /**
+     * 商品上下架回调
+     *
+     * 字段 event_type=product_status / product_status=1上架 2下架 / product_code
+     * 文档未提供签名，成功应答大写 SUCCESS。
+     */
     public function parseProductCallback(array $params): ?array
     {
-        return null;
+        $event = (string) ($params['event_type'] ?? '');
+        if ($event !== '' && $event !== 'product_status') {
+            return null;
+        }
+        $code   = (string) ($params['product_code'] ?? '');
+        $status = (int) ($params['product_status'] ?? 0);
+        if ($code === '' || !in_array($status, [1, 2], true)) {
+            return null;
+        }
+        return [
+            'channel_product_code' => $code,
+            'upstream_status'      => $status,
+        ];
     }
 
     public function resendPhotos(string $orderNumber, array $photos): bool
@@ -267,18 +342,35 @@ class GantanhaoChannel extends AbstractChannel
     // 工具
     // ------------------------------------------------------------------
 
-    /** AES-256-ECB 加密（key = 大写 md5(api_token . share_id)，base64 输出） */
+    /**
+     * AES-256-ECB 加密（base64 输出）
+     *
+     * 敢探号没有独立的「AES 密钥」配置项，文档规定由凭证推导：
+     *   aes_key = strtoupper(md5(api_token . share_id))   // 32 位十六进制 = 32 字节
+     * 加密字段：id_name / id_num / mobile / name / address
+     */
     private function encrypt(string $plain): string
     {
         if ($plain === '') {
             return '';
         }
+        $key = $this->aesKey();
+        $cipher = openssl_encrypt($plain, 'aes-256-ecb', $key, OPENSSL_RAW_DATA);
+        if ($cipher === false) {
+            throw new ChannelHttpException('敢探号 AES 加密失败：' . (openssl_error_string() ?: '未知错误'));
+        }
+        return base64_encode($cipher);
+    }
+
+    /** 文档：aes_key = strtoupper(md5(api_token . share_id)) */
+    private function aesKey(): string
+    {
         $token   = (string) $this->cred('api_token');
         $shareId = (string) $this->cred('share_id');
-        $key = substr(strtoupper(md5($token . $shareId)), 0, 32);
-
-        $cipher = openssl_encrypt($plain, 'aes-256-ecb', $key, OPENSSL_RAW_DATA);
-        return $cipher === false ? '' : base64_encode($cipher);
+        if ($token === '' || $shareId === '') {
+            throw new ChannelHttpException('敢探号未配置 share_id / api_token，无法生成 AES 密钥');
+        }
+        return strtoupper(md5($token . $shareId));
     }
 
     /** 行政区名称 → 6 位国标码（复用已生成的映射表） */
