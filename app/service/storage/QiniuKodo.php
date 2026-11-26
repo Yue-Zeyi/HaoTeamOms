@@ -48,7 +48,7 @@ final class QiniuKodo implements StorageInterface
              'required' => true, 'secret' => false,
              'hint' => '如 https://cdn.example.com（七牛必须绑定域名，不能直接用 bucket.qiniudn.com）'],
             ['key' => 'prefix', 'label' => '路径前缀', 'type' => 'text',
-             'required' => false, 'secret' => false, 'default' => 'ownka/'],
+             'required' => false, 'secret' => false, 'default' => 'haoteamoms/'],
         ];
     }
 

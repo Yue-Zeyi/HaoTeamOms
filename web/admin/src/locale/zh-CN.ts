@@ -30,5 +30,5 @@ export default {
   ...localeLogin,
   // 系统品牌文案（覆盖脚手架默认值）
   'login.form.title': 'HaoTeam OMS',
-  'login.form.subTitle': '自营号卡推广 · 订单管理',
+  'login.form.subTitle': 'HaoTeam OMS · 号卡极团订单管理',
 };

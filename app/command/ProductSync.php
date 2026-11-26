@@ -8,6 +8,7 @@ use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use app\service\notify\NotifyService;
+use app\service\system\CronHeartbeat;
 use think\console\Command;
 use think\console\Input;
 use think\console\input\Option;
@@ -47,6 +48,9 @@ class ProductSync extends Command
         $dryRun      = (bool) $input->getOption('dry-run');
         $allowEmpty  = (bool) $input->getOption('allow-empty');
         $limit       = max(1, (int) $input->getOption('limit'));
+        if (!$dryRun) {
+            CronHeartbeat::touch('product:sync');
+        }
 
         $query = Db::name('channels')->where('status', 1);
         if ($onlyChannel > 0) {

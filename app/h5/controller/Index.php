@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 namespace app\h5\controller;
 
 use app\BaseController;
@@ -11,7 +13,7 @@ class Index extends BaseController
     public function index()
     {
         return json_ok([
-            'app'  => 'ownka-h5-api',
+            'app'  => 'haoteamoms-h5-api',
             'time' => date('Y-m-d H:i:s'),
         ]);
     }

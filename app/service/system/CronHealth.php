@@ -24,10 +24,29 @@ final class CronHealth
      * tolerance  容差倍数：超过 interval * tolerance 才告警
      */
     public const TASKS = [
+        'product:offline' => [
+            'label'     => '定时下架',
+            'command'   => 'php think product:offline',
+            'cron'      => '* * * * *',
+            'log'       => 'product_offline.log',
+            'desc'      => '把到达 take_down_time 的已上架产品自动下架',
+            'interval'  => 60,
+            'tolerance' => 5,
+        ],
+        'product:sync' => [
+            'label'     => '商品同步',
+            'command'   => 'php think product:sync',
+            'cron'      => '0 4 * * *',
+            'log'       => 'product_sync.log',
+            'desc'      => '无下架回调的渠道，主动同步上游在售状态',
+            'interval'  => 86400,
+            'tolerance' => 3,
+        ],
         'data:clean' => [
             'label'     => '数据清理',
             'command'   => 'php think data:clean',
             'cron'      => '0 3 * * *',
+            'log'       => 'clean.log',
             'desc'      => '按保留策略清理日志、材料照片、孤儿文件',
             'interval'  => 86400,
             'tolerance' => 3,
@@ -36,14 +55,16 @@ final class CronHealth
             'label'     => '通知分发',
             'command'   => 'php think notify:dispatch',
             'cron'      => '* * * * *',
+            'log'       => 'notify.log',
             'desc'      => '补发未发送的通知 + 重试失败的投递',
             'interval'  => 60,
             'tolerance' => 5,
         ],
         'notify:report' => [
             'label'     => '经营日报',
-            'command'   => 'php think notify:report',
+            'command'   => 'php think notify:report --type=daily',
             'cron'      => '0 9 * * *',
+            'log'       => 'notify.log',
             'desc'      => '汇总前一日经营数据并推送',
             'interval'  => 86400,
             'tolerance' => 3,
@@ -61,6 +82,7 @@ final class CronHealth
     public static function check(): array
     {
         $out = [];
+        $root = escapeshellarg(rtrim(root_path(), DIRECTORY_SEPARATOR));
         foreach (self::TASKS as $task => $meta) {
             $lastAt = self::lastRunOf($task);
             $status = 'unknown';
@@ -90,6 +112,8 @@ final class CronHealth
                 'command' => $meta['command'],
                 'cron'    => $meta['cron'],
                 'desc'    => $meta['desc'],
+                'copyCommand' => 'cd ' . $root . ' && ' . $meta['command']
+                    . ' >> runtime/' . $meta['log'] . ' 2>&1',
                 'lastAt'  => $lastAt,
                 'lastAgo' => $ago,
                 'status'  => $status,
@@ -113,10 +137,12 @@ final class CronHealth
     /**
      * 反推某任务最后执行时间
      *
-     * 各命令的副作用落点：
+     * 有可靠数据库副作用的直接查表；没有的（商品下架/商品同步）读 runtime 心跳文件。
      *   data:clean       → cleanup_logs
      *   notify:dispatch  → notification_deliveries（有 sent_at 的）
      *   notify:report    → notifications（event=report.daily）
+     *   product:offline  → runtime/cron/product:offline.txt
+     *   product:sync     → runtime/cron/product:sync.txt
      *
      * ⚠️ 用 order()->value() 而不是 max()：
      * TP8 的 max() 对 datetime 字段只返回年份（实测拿到 "2026"），
@@ -126,6 +152,7 @@ final class CronHealth
     {
         try {
             return match ($task) {
+                'product:offline', 'product:sync' => CronHeartbeat::lastRun($task),
                 'data:clean' => self::val(
                     Db::name('cleanup_logs')->order('created_at', 'desc')->value('created_at')
                 ),

@@ -22,7 +22,7 @@
                     </a-col>
                     <a-col :xs="24" :md="12">
                       <a-form-item label="站点域名" field="site_url" extra="照片外链给上游用，需含协议">
-                        <a-input v-model="form.site_url" placeholder="https://ownka.com" allow-clear />
+                        <a-input v-model="form.site_url" placeholder="https://your-domain.com" allow-clear />
                       </a-form-item>
                     </a-col>
                   </a-row>
@@ -228,6 +228,65 @@
                 </a-col>
               </a-row>
             </a-form>
+            </section>
+
+            <section class="setting-section">
+              <header class="section-head">
+                <h3 class="section-title">AI 对话接口</h3>
+                <p class="section-desc">OpenAI 兼容接口，用于产品管理 / 推广海报里的「AI 推广文案生成」</p>
+              </header>
+              <a-form :model="ai" layout="vertical">
+                <a-form-item label="启用 AI 接口">
+                  <a-switch v-model="ai.enabled" />
+                  <span class="inline-hint">关闭时后台「生成推广文案」会提示未配置</span>
+                </a-form-item>
+
+                <a-row :gutter="16">
+                  <a-col :span="12">
+                    <a-form-item label="接口地址 base_url" field="ai.base_url">
+                      <a-input v-model="ai.base_url" placeholder="https://api.openai.com/v1" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="6">
+                    <a-form-item label="模型 ID" field="ai.model">
+                      <a-input v-model="ai.model" placeholder="如 gpt-4o-mini" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="6">
+                    <a-form-item label="接口格式">
+                      <a-select v-model="ai.format">
+                        <a-option value="chat">chat（/chat/completions）</a-option>
+                        <a-option value="responses">responses（/responses）</a-option>
+                      </a-select>
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+
+                <a-row :gutter="16">
+                  <a-col :span="12">
+                    <a-form-item label="接口密钥 api_key" field="ai.api_key" extra="保存后留空表示不修改">
+                      <a-input-password v-model="ai.api_key" placeholder="sk-..." allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="4">
+                    <a-form-item label="超时（秒）">
+                      <a-input-number v-model="ai.timeout" :min="5" :max="120" style="width: 100%" />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="8">
+                    <a-form-item label="连通性测试" extra="发送一句极短测试，会消耗少量 token">
+                      <a-button :loading="aiTesting" @click="testAi">
+                        <template #icon><icon-thunderbolt /></template>
+                        测试连接
+                      </a-button>
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+                <a-alert type="info">
+                  base_url 需包含版本前缀（如 <code>/v1</code>）；系统按「chat」或「responses」自动拼接
+                  <code>/chat/completions</code> 或 <code>/responses</code>。
+                </a-alert>
+              </a-form>
             </section>
             </div>
           </a-tab-pane>
@@ -1624,13 +1683,22 @@
                       <span class="cron-card-label">{{ c.label }}</span>
                       <a-tag :color="cronColor(c.status)" size="small">{{ cronText(c.status) }}</a-tag>
                     </div>
-                    <div class="cron-card-cmd">{{ c.command }}</div>
+                    <div class="cron-card-cmd-row">
+                      <code class="cron-card-cmd">{{ c.command }}</code>
+                      <a-button type="text" size="mini" @click="copyText(c.copyCommand)">复制命令</a-button>
+                    </div>
+                    <div class="cron-card-desc">{{ c.desc }}</div>
                     <div class="cron-card-foot">
-                      <span class="cron-card-cron">{{ c.cron }}</span>
+                      <span class="cron-card-cron">周期 {{ c.cron }}</span>
                       <span class="cron-card-ago">{{ c.lastAgo ? c.lastAgo + '前' : '无记录' }}</span>
                     </div>
                   </div>
                 </div>
+
+                <p class="cron-help">
+                  宝塔「计划任务 → Shell 脚本」：周期按卡片上的 <code>cron</code> 设置，脚本粘贴「复制命令」的完整内容
+                  （已包含 cd 站点目录与日志重定向）。
+                </p>
 
                 <a-alert v-if="!sysInfo.cronHealthy" type="warning" class="mt16">
                   有定时任务超过预计间隔未执行。若刚部署，请到宝塔「计划任务」确认已添加对应脚本；
@@ -1687,6 +1755,10 @@
     provider: 'apizes', sign_name: '', template_code: '',
     code_length: 6, expire_seconds: 300, daily_limit: 5,
   });
+  const ai = reactive<Record<string, any>>({
+    enabled: false, base_url: '', api_key: '', model: '', format: 'chat', timeout: 30,
+  });
+  const aiTesting = ref(false);
   // 支付配置：methodList 是 checkbox 绑定数组，提交时转成 {scene: bool} 对象
   const PAY_METHODS = [
     { code: 'alipay', name: '支付宝', officialName: '官方支付宝', color: '#1677ff' },
@@ -2551,6 +2623,7 @@
         });
       }
       if (d.apizes_config) Object.assign(api, d.apizes_config);
+      if (d.ai_config) Object.assign(ai, d.ai_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
       if (d.order_limit_rules) {
         // 后端已把旧扁平格式归一化成 {enabled, match, rules[]}，直接用
@@ -2670,6 +2743,22 @@
     }
   };
 
+  /** 测试 AI 接口：先保存当前表单，再发一条极短消息 */
+  const testAi = async () => {
+    aiTesting.value = true;
+    try {
+      await saveSettings({ ai_config: { ...ai } });
+      const res = await axios.post('/admin/ai/test');
+      const d = (res.data as any)?.data ?? res.data;
+      if (d?.ok) Message.success(d.msg);
+      else Message.error(d?.msg ?? '连接失败');
+    } catch (e: any) {
+      Message.error(e?.message || '连接失败');
+    } finally {
+      aiTesting.value = false;
+    }
+  };
+
   /** 测试存储连接（用已保存的配置） */
   const testStorage = async () => {
     testingStorage.value = true;
@@ -2710,6 +2799,7 @@
         });
       } else if (tab.value === 'api') {
         payload.apizes_config = { ...api };
+        payload.ai_config = { ...ai };
         payload.sms_config = { ...sms };
       } else if (tab.value === 'pay') {
         // methodList 数组 → methods 对象；gateways 直接提交
@@ -4199,7 +4289,15 @@
     font-size: 13px;
   }
 
+  .cron-card-cmd-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
   .cron-card-cmd {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     padding: 4px 8px;
     color: var(--color-text-2);
@@ -4209,6 +4307,26 @@
     border-radius: 4px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .cron-card-desc {
+    margin-top: 6px;
+    color: var(--color-text-3);
+    font-size: 11.5px;
+    line-height: 17px;
+  }
+
+  .cron-help {
+    margin: 10px 0 0;
+    color: var(--color-text-3);
+    font-size: 11.5px;
+    line-height: 18px;
+
+    code {
+      padding: 1px 4px;
+      border-radius: 3px;
+      background: var(--color-fill-2);
+    }
   }
 
   .cron-card-foot {

@@ -47,7 +47,9 @@
       <section v-if="!submitted" class="card">
         <div class="card-head">
           <h2>材料照片</h2>
-          <span class="required-tip">带 * 为必传</span>
+          <span class="required-tip">
+            {{ allUploaded && !hasNewPhotos ? '照片已齐全，可点替换修改' : '带 * 为必传' }}
+          </span>
         </div>
 
         <my-uploader
@@ -76,8 +78,15 @@
       </section>
 
       <div v-if="!submitted" class="bottom-bar">
-        <van-button type="primary" block round :loading="submitting" @click="submit">
-          提交照片
+        <van-button
+          type="primary"
+          block
+          round
+          :loading="submitting"
+          :disabled="!hasNewPhotos"
+          @click="submit"
+        >
+          {{ hasNewPhotos ? '提交照片' : '请先上传或替换照片' }}
         </van-button>
       </div>
 
@@ -91,7 +100,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { onMounted, reactive, ref } from 'vue';
+  import { computed, onMounted, reactive, ref } from 'vue';
   import { useRoute } from 'vue-router';
   import { showToast } from 'vant';
   import MyUploader from './components/MyUploader.vue';
@@ -111,6 +120,11 @@
   const photoTokens = reactive<Record<string, string>>({});
   const submitting = ref(false);
   const submitted = ref(false);
+
+  const hasNewPhotos = computed(() => Object.values(photoTokens).some(Boolean));
+  const allUploaded = computed(() =>
+    (info.value?.requirements ?? []).every((r) => !r.required || r.uploaded),
+  );
 
   const load = async () => {
     loading.value = true;
@@ -340,4 +354,136 @@
     background: rgba(255, 255, 255, 0.96);
     border-top: 1px solid #f2f3f5;
   }
+</style>
+
+<style scoped>
+/* ==================== 统一视觉覆盖 ==================== */
+.photo-page {
+  min-height: 100vh;
+  padding-bottom: calc(94px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 70vh;
+  padding: 40px 20px;
+}
+
+.state-contact {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.hero {
+  padding: 24px 20px 26px;
+  background: linear-gradient(135deg, #1a2946 0%, #2a4068 58%, #355786 100%);
+}
+
+.hero-icon {
+  width: 56px;
+  height: 56px;
+}
+
+.hero-title {
+  margin-top: 11px;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.hero-sub {
+  margin-top: 5px;
+  font-size: 11.5px;
+}
+
+.card {
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.order-card {
+  padding: 4px 16px;
+}
+
+.order-row {
+  padding: 9px 0;
+  border-bottom-color: var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.order-row b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.expire-tip {
+  margin: 2px 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 143, 31, 0.08);
+  color: #a86500;
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.card-head {
+  padding-bottom: 2px;
+}
+
+.card-head h2 {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.required-tip {
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
+.last-tip {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.notice-card {
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.85;
+}
+
+.notice-card h3 {
+  margin-bottom: 5px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.bottom-bar {
+  padding: 9px 16px calc(9px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.97);
+  border-top: 0;
+  box-shadow: 0 -4px 18px rgba(21, 33, 56, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.bottom-bar .van-button {
+  height: 44px;
+  border-radius: 22px;
+  font-size: 14px;
+  font-weight: 600;
+}
 </style>

@@ -52,6 +52,19 @@
           </div>
         </div>
         <div class="stage-foot">预览效果，下载后为 {{ stageSizeText }} 原图</div>
+
+        <section class="op-section stage-actions">
+          <h4 class="op-title">海报操作</h4>
+          <div class="btn-row">
+            <a-button type="primary" :loading="saving" @click="save">
+              {{ editable ? '保存位置' : '下载海报' }}
+            </a-button>
+            <a-button v-if="allowAdjust" @click="editable = !editable">
+              {{ editable ? '退出调整' : '调整二维码位置' }}
+            </a-button>
+          </div>
+          <p class="tip">可拖动二维码调整位置，右下角小圆点等比缩放；位置保存在本机浏览器</p>
+        </section>
       </div>
 
       <!-- 右：操作 -->
@@ -65,25 +78,39 @@
           <p class="tip">客户扫码或点开即进入对应页面，渠道参数自动带入</p>
         </section>
 
-        <section class="op-section">
-          <h4 class="op-title">海报操作</h4>
-          <div class="btn-row">
-            <a-button type="primary" :loading="saving" @click="save">
-              {{ editable ? '保存位置' : '下载海报' }}
-            </a-button>
-            <a-button v-if="allowAdjust" @click="editable = !editable">
-              {{ editable ? '退出调整' : '调整二维码位置' }}
-            </a-button>
-          </div>
-          <p class="tip">可拖动二维码调整位置，右下角小圆点等比缩放；位置保存在本机浏览器</p>
-        </section>
-
         <div v-if="editable" class="edit-hint">
           <icon-edit /> 调整模式：拖动虚线框移动二维码，拖右下角圆点缩放
         </div>
 
-        <!-- 使用建议：填满右侧剩余空间 -->
-        <section class="op-section usage">
+        <!-- 推广文案：产品/店铺推广时用 AI 生成；C 端海报仍显示使用建议 -->
+        <section v-if="aiProduct || aiShopName" class="op-section ai-section">
+          <div class="ai-head">
+            <h4 class="op-title">AI 推广文案</h4>
+            <a-button type="primary" size="small" :loading="aiLoading" @click="generateAi">
+              <template #icon><icon-thunderbolt /></template>
+              生成文案
+            </a-button>
+          </div>
+          <a-radio-group v-model="aiPlatform" type="button" size="small" class="ai-platforms">
+            <a-radio value="wechat_chat">微信聊天</a-radio>
+            <a-radio value="wechat_moments">朋友圈</a-radio>
+            <a-radio value="douyin">抖音</a-radio>
+            <a-radio value="xiaohongshu">小红书</a-radio>
+          </a-radio-group>
+          <div v-if="aiText" class="ai-output">
+            <textarea class="ai-text" readonly :value="aiText" />
+            <div class="ai-output-ops">
+              <span class="ai-output-hint">文案默认带下单链接，请发布前自行核对</span>
+              <a-button size="small" @click="copyAi">复制文案</a-button>
+            </div>
+          </div>
+          <div v-else class="ai-empty">
+            选择平台后点击右上角「生成文案」，生成结果会显示在这里
+          </div>
+          <p class="tip">首次使用请先在「系统设置 → 接口服务 → AI 对话接口」配置</p>
+        </section>
+
+        <section v-else class="op-section usage">
           <h4 class="op-title">使用建议</h4>
           <ul class="usage-list">
             <li>海报支持长按保存或点「下载海报」，建议发朋友圈、社群</li>
@@ -99,9 +126,10 @@
 <script lang="ts" setup>
   import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { Message } from '@arco-design/web-vue';
-  import { IconEdit } from '@arco-design/web-vue/es/icon';
+  import { IconEdit, IconThunderbolt } from '@arco-design/web-vue/es/icon';
   import QRCode from 'qrcode';
   import type { PosterTemplate } from '@/api/share';
+  import { generateAiCopy, AiPlatform } from '@/api/ai';
 
   type Box = { x: number; y: number; w: number; h: number };
 
@@ -121,6 +149,10 @@
     templates?: PosterTemplate[];
     /** 是否允许管理模板（新建/编辑） */
     allowTplManage?: boolean;
+    /** 产品推广：传入后展示 AI 文案生成 */
+    aiProduct?: { id: number; title: string } | null;
+    /** 店铺推广：传入店铺名后展示 AI 文案生成 */
+    aiShopName?: string;
   }>();
 
   const emit = defineEmits<{
@@ -161,6 +193,42 @@
     const sep = props.baseLink.includes('?') ? '&' : '?';
     return channel.value ? `${props.baseLink}${sep}c=${encodeURIComponent(channel.value)}` : props.baseLink;
   });
+
+  /* ---------------- AI 推广文案 ---------------- */
+  const aiPlatform = ref<AiPlatform>('wechat_chat');
+  const aiLoading = ref(false);
+  const aiText = ref('');
+
+  const generateAi = async () => {
+    if (!props.aiProduct && !props.aiShopName) return;
+    aiLoading.value = true;
+    try {
+      const res = await generateAiCopy({
+        context: props.aiProduct ? 'product' : 'shop',
+        product_id: props.aiProduct?.id ?? 0,
+        shop_name: props.aiShopName ?? '',
+        platform: aiPlatform.value,
+        // 文案默认带下单链接，复制即可直接发聊天/评论区
+        include_link: true,
+        link: link.value,
+      });
+      aiText.value = res.data.text || '';
+    } catch (e: any) {
+      Message.error(e?.message || '文案生成失败');
+    } finally {
+      aiLoading.value = false;
+    }
+  };
+
+  const copyAi = async () => {
+    if (!aiText.value) return;
+    try {
+      await navigator.clipboard.writeText(aiText.value);
+      Message.success('文案已复制');
+    } catch {
+      Message.error('复制失败，请手动选择');
+    }
+  };
 
   /* ---------------- 拖拽 ---------------- */
   /** 画布实际输出尺寸文案 */
@@ -608,6 +676,82 @@
 
   .usage {
     flex: 1;
+  }
+
+  /* ---------- AI 推广文案 ---------- */
+  .stage-actions {
+    margin-top: 6px;
+  }
+
+  .ai-section {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    gap: 10px;
+  }
+
+  .ai-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .ai-platforms {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .ai-output {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    gap: 8px;
+  }
+
+  .ai-text {
+    flex: 1;
+    width: 100%;
+    min-height: 220px;
+    padding: 10px;
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+    background: var(--color-bg-2);
+    color: var(--color-text-1);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 19px;
+    resize: none;
+  }
+
+  .ai-output-ops {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .ai-output-hint {
+    color: var(--color-text-3);
+    font-size: 11px;
+  }
+
+  .ai-empty {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    min-height: 220px;
+    padding: 20px;
+    border: 1px dashed var(--color-border-2);
+    border-radius: 8px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
   }
 
   .usage-list {

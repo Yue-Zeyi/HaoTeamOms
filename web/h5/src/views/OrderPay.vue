@@ -55,22 +55,34 @@
           </div>
         </div>
 
-        <div v-if="!methods.length" class="empty-tip">暂无可用的支付通道，请联系客服</div>
+        <div class="pay-note">
+          <van-icon name="shield-o" size="13" />
+          支付完成后订单将自动提交运营商审核
+        </div>
 
-        <div class="pay-actions">
+        <div v-if="methods.length" class="pay-actions">
           <van-button
             type="danger"
             round
             block
             :loading="paying"
-            :disabled="!methods.length"
             @click="doPay"
           >
             立即支付 {{ amountText }}
           </van-button>
-          <van-button plain round block style="margin-top: 12px" @click="$router.push({ name: 'home' })">
+          <van-button plain round block class="later-btn" @click="$router.push({ name: 'home' })">
             稍后支付
           </van-button>
+        </div>
+
+        <div v-else class="pay-empty">
+          <van-icon name="card" size="38" />
+          <b>暂无可用的支付通道</b>
+          <p>请稍后重试，或返回订单联系店铺客服</p>
+          <div class="pay-empty-actions">
+            <van-button plain round block @click="load">重新加载</van-button>
+            <van-button type="danger" round block @click="$router.push({ name: 'home' })">稍后支付</van-button>
+          </div>
         </div>
       </template>
     </div>
@@ -231,6 +243,7 @@
   const onBack = () => router.back();
 
   onMounted(async () => {
+    document.title = '订单支付';
     await load();
     startPoll();
   });
@@ -299,4 +312,208 @@
 .method-info { flex: 1; min-width: 0; }
 .method-name { font-size: 14.5px; font-weight: 600; color: #1a1a1a; }
 .method-sub { margin-top: 2px; font-size: 11px; color: #969799; }
+</style>
+
+<style scoped>
+/* ==================== 统一视觉覆盖 ==================== */
+.pay-page {
+  min-height: calc(100vh - 46px);
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.amount-box {
+  margin: 12px var(--gutter) 0;
+  padding: 22px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(160deg, #fff8f2 0%, #ffffff 62%);
+  box-shadow: var(--shadow);
+}
+
+.amount-label {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.amount-value {
+  margin-top: 5px;
+  color: var(--brand);
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: -0.8px;
+}
+
+.yuan {
+  margin-right: 2px;
+  color: var(--brand);
+  font-size: 18px;
+  opacity: 0.75;
+}
+
+.order-no {
+  display: inline-block;
+  margin-top: 9px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: #f5f6f8;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 支付方式 ---------- */
+.methods {
+  padding: 14px var(--gutter) 0;
+}
+
+.method-card {
+  gap: 12px;
+  margin-bottom: 9px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.method-card.active {
+  border-color: rgba(232, 84, 42, 0.42);
+  background: #fffaf7;
+  box-shadow: 0 4px 16px rgba(232, 84, 42, 0.08);
+}
+
+.method-name {
+  color: var(--ink);
+  font-size: 14.5px;
+}
+
+.method-sub {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.pay-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 12px var(--gutter) 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: rgba(43, 92, 255, 0.05);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.pay-actions {
+  padding: 16px var(--gutter) 0;
+}
+
+.pay-actions .van-button {
+  height: 44px;
+  border: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.later-btn {
+  margin-top: 10px;
+  height: 42px !important;
+  border: 1px solid var(--line) !important;
+  color: var(--muted) !important;
+  font-weight: 500 !important;
+}
+
+/* ---------- 无支付通道 ---------- */
+.pay-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 12px var(--gutter) 0;
+  padding: 30px 20px 22px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--faint);
+  text-align: center;
+}
+
+.pay-empty b {
+  margin-top: 11px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pay-empty p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 17px;
+}
+
+.pay-empty-actions {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  margin-top: 18px;
+}
+
+.pay-empty-actions .van-button {
+  height: 40px;
+  font-size: 13px;
+}
+
+/* ---------- 已支付 ---------- */
+.paid-box {
+  margin: 12px var(--gutter) 0;
+  padding: 32px 20px 24px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.paid-title {
+  margin-top: 13px;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.paid-sub {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.paid-box .pay-actions {
+  width: 100%;
+}
+
+/* ---------- 二维码 ---------- */
+.qr-box {
+  margin: 12px var(--gutter) 0;
+  padding: 24px 16px 22px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.qr-title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.qr-wrap {
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.qr-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
 </style>

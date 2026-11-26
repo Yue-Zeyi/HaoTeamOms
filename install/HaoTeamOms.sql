@@ -1,5 +1,5 @@
 -- =====================================================================
--- ownka.com 自营号卡推广订单管理系统 建表脚本
+-- HaoTeam OMS——号卡极团订单管理系统 建表脚本
 -- 环境：MySQL 8.0 / InnoDB / utf8mb4_unicode_ci
 -- 依据：docs/design/数据表设计.md（定稿）
 -- =====================================================================
@@ -116,6 +116,7 @@ CREATE TABLE `products` (
   `channel_product_code` VARCHAR(50)     NULL                   COMMENT '上游产品编码',
   `upstream_raw`         JSON            NULL                   COMMENT '上游原始返回快照',
   `location_desc`        VARCHAR(100)    NULL                   COMMENT '归属地说明快照',
+  `forbidden_regions`    VARCHAR(255)    NULL                   COMMENT '禁发区域（上游文字快照，C 端商品资料展示）',
   `need_select_number`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否选号',
   `select_number_code`   VARCHAR(50)     NULL                   COMMENT '选号接口专用编码（留空则用 channel_product_code，部分上游两者不同）',
   `need_idcard_photos`   TINYINT         NOT NULL DEFAULT 0     COMMENT '是否三照',
@@ -538,7 +539,7 @@ INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 -- 登录防护 + 人机验证（默认 PoW 无感：零配置、零成本）
 ('login_protect', '{"enabled":true,"captcha_provider":"pow","max_fail":5,"lock_minutes":15,"captcha_after":3,"ip_max_fail":20,"providers":{"geetest":{"captcha_id":"","captcha_key":""},"aliyun":{"access_key_id":"","access_key_secret":"","scene_id":"","prefix":"","endpoint":"captcha.cn-shanghai.aliyuncs.com"},"tencent":{"captcha_app_id":"","app_secret_key":"","secret_id":"","secret_key":""},"pow":{"difficulty":4},"gd":{"length":4,"ttl":60}}}'),
 -- 图片存储（默认本地磁盘；可切阿里云 OSS / 腾讯云 COS / 七牛 Kodo）
-('storage_config', '{"driver":"local","providers":{"aliyun":{"access_key_id":"","access_key_secret":"","bucket":"","region":"cn-hangzhou","endpoint":"oss-cn-hangzhou.aliyuncs.com","cdn_domain":"","prefix":"ownka/"},"tencent":{"secret_id":"","secret_key":"","bucket":"","region":"ap-guangzhou","cdn_domain":"","prefix":"ownka/"},"qiniu":{"access_key":"","secret_key":"","bucket":"","domain":"","prefix":"ownka/"}}}'),
+('storage_config', '{"driver":"local","providers":{"aliyun":{"access_key_id":"","access_key_secret":"","bucket":"","region":"cn-hangzhou","endpoint":"oss-cn-hangzhou.aliyuncs.com","cdn_domain":"","prefix":"haoteamoms/"},"tencent":{"secret_id":"","secret_key":"","bucket":"","region":"ap-guangzhou","cdn_domain":"","prefix":"haoteamoms/"},"qiniu":{"access_key":"","secret_key":"","bucket":"","domain":"","prefix":"haoteamoms/"}}}'),
 -- 数据清理策略（全部时间可配；默认值均为保守值）
 ('cleanup_config', '{"auto_enabled":false,"batch_limit":500,"policies":{"channel_logs":{"days":30,"enabled":true},"audit_logs":{"days":180,"enabled":true},"apizes_logs":{"days":90,"enabled":true},"order_events":{"days":365,"enabled":true},"order_pushes":{"days":365,"enabled":true},"verify_records":{"days":7,"enabled":true},"cleanup_logs":{"days":180,"enabled":true}},"photo":{"enabled":false,"retain_days":90,"keep_failed_push":true},"orphan":{"enabled":false,"retain_days":7}}'),
 ('apizes_config', '{"enabled":false,"base_url":"","uid":"","secret_key":""}'),

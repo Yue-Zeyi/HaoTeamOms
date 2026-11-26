@@ -99,11 +99,19 @@ class Order extends BaseController
             ->order('id', 'desc')
             ->limit(20)
             ->field('id, order_no, product_snapshot, select_number, status, express_company, express_no, '
-                . 'number_status, activation_time, created_at')
+                . 'number_status, activation_time, reject_reason, pay_status, pay_amount, pay_method, '
+                . 'created_at, submitted_at, completed_at')
             ->select()
             ->each(function (&$row) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title'] = (string) ($snapshot['title'] ?? '');
+                // 卡片展示用的产品快照字段（历史单不受产品改价/换图影响）
+                $row['cover_img']        = (string) ($snapshot['cover_img'] ?? '');
+                $row['monthly_fee']      = $snapshot['monthly_fee'] ?? null;
+                $row['data_general']     = (string) ($snapshot['data_general'] ?? '');
+                $row['data_directional'] = (string) ($snapshot['data_directional'] ?? '');
+                $row['voice_minutes']    = (string) ($snapshot['voice_minutes'] ?? '');
+                $row['sale_price']       = (float) ($snapshot['sale_price'] ?? 0);
                 unset($row['product_snapshot']);
                 $row['statusText']  = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
                 $row['numberText']  = $row['number_status'] !== null
@@ -140,12 +148,8 @@ class Order extends BaseController
         $order['numberText']    = $order['number_status'] !== null
             ? (OrderService::NUMBER_STATUS_LABELS[(int) $order['number_status']] ?? '') : '';
 
-        $events = Db::name('order_events')
-            ->where('order_id', Db::name('orders')->where('order_no', $orderNo)->value('id'))
-            ->order('id', 'asc')
-            ->field('title, created_at')
-            ->select();
-
-        return json_ok(['order' => $order, 'events' => $events]);
+        // 注意：order_events 含推送上游、内部备注等运营信息，绝不能透给 C 端。
+        // 客户只需要状态时间线，由订单字段推导。
+        return json_ok(['order' => $order]);
     }
 }

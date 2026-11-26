@@ -1,7 +1,28 @@
 :root {
-  /* 品牌主色：与店铺头图、卡片强调色一致 */
+  /* ---------- 品牌与语义色 ---------- */
   --brand: #e8542a;
-  --brand-dark: #d14420;
+  --brand-dark: #cf441f;
+  --brand-soft: #fff1eb;
+  --ink: #1b2436;
+  --text: #3b4354;
+  --muted: #8b93a3;
+  --faint: #b6bcc7;
+  --line: #edf0f4;
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --navy: #1d2b4a;
+  --navy-2: #35507f;
+  --green: #10a86a;
+  --blue: #2b5cff;
+  --orange: #ff8f1f;
+  --red: #e5484d;
+
+  /* ---------- 尺寸 ---------- */
+  --radius: 14px;
+  --radius-sm: 10px;
+  --gutter: 14px;
+  --shadow: 0 4px 16px rgba(21, 33, 56, 0.05);
+  --shadow-strong: 0 8px 24px rgba(21, 33, 56, 0.12);
 
   /* 覆盖 Vant 4 主题变量（按钮/单选/复选/标签/加载统一跟随品牌色） */
   --van-primary-color: #e8542a;
@@ -16,42 +37,362 @@
   --van-tag-primary-color: #e8542a;
   --van-loading-spinner-color: #e8542a;
   --van-tabs-bottom-bar-color: #e8542a;
-  --van-nav-bar-icon-color: #1d2b4a;
-  --van-nav-bar-text-color: #1d2b4a;
+  --van-nav-bar-icon-color: #1b2436;
+  --van-nav-bar-text-color: #1b2436;
+  --van-popup-round-radius: 18px;
 }
 
-* { box-sizing: border-box; }
+* {
+  box-sizing: border-box;
+}
 
 body {
   margin: 0;
-  background: #f4f5f7;
+  background: var(--bg);
+  color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
 
+#app {
+  min-height: 100vh;
+}
+
+/* 勾选框在 flex 行内不允许被压缩：Vant 自带 overflow:hidden，压窄后只剩半个圆 */
+.van-checkbox {
+  flex-shrink: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* ---------- 导航栏统一 ---------- */
+.van-nav-bar {
+  background: var(--surface);
+}
+
+.van-nav-bar__title {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.van-nav-bar__arrow {
+  color: var(--ink);
+}
+
+.van-nav-bar__text {
+  color: var(--muted);
+}
+
+/* ---------- 基础布局 ---------- */
+.h5-page {
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.h5-hero {
+  padding: 22px 18px 20px;
+  color: #fff;
+  background: linear-gradient(135deg, var(--navy) 0%, var(--navy-2) 100%);
+}
+
+.h5-hero--green {
+  background: linear-gradient(135deg, #0c8f58 0%, #12b76a 70%, #25c47c 100%);
+}
+
+.h5-hero-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.h5-hero-sub {
+  margin: 6px 0 0;
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ---------- 卡片 ---------- */
+.h5-card {
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.h5-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.h5-card-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.h5-card-title::before {
+  content: '';
+  width: 3px;
+  height: 15px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), #f6a15f);
+}
+
+.h5-card-hint {
+  color: var(--faint);
+  font-size: 11px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.h5-muted {
+  color: var(--muted);
+}
+
+.h5-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.h5-note--ok {
+  background: rgba(16, 168, 106, 0.08);
+  color: #0b8b57;
+}
+
+.h5-note--warn {
+  background: rgba(255, 143, 31, 0.09);
+  color: #a86500;
+}
+
+/* ---------- 弹层 ---------- */
+.h5-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.h5-sheet-body {
+  max-height: 66vh;
+  overflow-y: auto;
+  padding: 16px 18px calc(20px + env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ---------- 通用胶囊 ---------- */
+.h5-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 13px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: #f5f6f8;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.h5-chip.is-active {
+  border-color: rgba(232, 84, 42, 0.32);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+/* ---------- 商品卖点标签（列表/详情共用） ---------- */
+.h5-tag {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f2f3f5;
+  color: #646566;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 14px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.h5-tag.tone-blue {
+  background: #edf4ff;
+  color: #2f6fec;
+}
+
+.h5-tag.tone-green {
+  background: #eef9e7;
+  color: #4ea72e;
+}
+
+.h5-tag.tone-orange {
+  background: #fff4e5;
+  color: #e28a16;
+}
+
+.h5-tag.tone-red {
+  background: #fff0f0;
+  color: #e5484d;
+}
+
+/* ---------- 底部操作栏 ---------- */
+.h5-bottom-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 -4px 18px rgba(21, 33, 56, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.h5-bottom-btn {
+  flex: 0 0 142px;
+  height: 44px;
+  border: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- 价格 ---------- */
+.h5-price {
+  color: var(--brand);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.h5-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 空状态 ---------- */
+.h5-empty {
+  padding: 52px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.h5-empty p {
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+/* ---------- 大屏：C 端固定为手机版宽度并居中 ---------- */
+/* 桌面/平板访问时不能让卡片无限拉宽；固定栏与底部弹层跟随内容同宽 */
+:root {
+  --app-max-width: 560px;
+}
+
+#app {
+  width: 100%;
+  max-width: var(--app-max-width);
+  margin: 0 auto;
+  background: var(--bg);
+}
+
+/* 固定栏：左右 0 + 自动外边距 + max-width，居中且不破坏原有动画 */
+.van-nav-bar--fixed,
+.h5-bottom-bar,
+.pd-bottom,
+.bottom-bar,
+.bar {
+  right: 0;
+  left: 0;
+  max-width: var(--app-max-width);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+/* 底部弹层（筛选/规格/客服/海报）在 PC 上不应横跨整屏 */
+.van-popup--bottom {
+  right: 0;
+  left: 0;
+  max-width: var(--app-max-width);
+  margin-right: auto;
+  margin-left: auto;
+}
+
+@media (min-width: 561px) {
+  body {
+    background: #e9edf3;
+  }
+
+  #app {
+    box-shadow: 0 0 48px rgba(21, 33, 56, 0.14);
+  }
+
+  /* 弹层默认 width:100% 会把 right 撑开，导致 margin auto 失效；固定成内容宽度才能居中 */
+  .van-popup--bottom {
+    width: var(--app-max-width);
+  }
+}
+
+/* 兼容旧页面的小工具类 */
 .page { padding: 12px; padding-bottom: 70px; }
 .price { color: var(--brand); font-weight: 600; }
-
 .point-tag {
   display: inline-block;
   margin: 2px 6px 2px 0;
   padding: 1px 7px;
-  font-size: 11px;
-  color: #e8542a;
-  background: rgba(232, 84, 42, 0.07);
-  border: 1px solid rgba(232, 84, 42, 0.18);
+  color: var(--brand);
+  background: var(--brand-soft);
+  border: 1px solid rgba(232, 84, 42, 0.16);
   border-radius: 3px;
+  font-size: 11px;
 }
-.card-title { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
-.card-sub { font-size: 12px; color: #969799; margin: 0; }
-.spec-grid { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.card-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.card-sub { margin: 0; color: var(--muted); font-size: 12px; }
+.spec-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .spec-item {
-  font-size: 11px;
-  color: #646566;
-  background: #f2f3f5;
-  border-radius: 3px;
   padding: 2px 6px;
+  border-radius: 3px;
+  background: #f2f3f5;
+  color: #646566;
+  font-size: 11px;
 }
-.empty-tip { text-align: center; color: #969799; padding: 40px 0; font-size: 13px; }
-.notice-block { font-size: 13px; color: #646566; white-space: pre-wrap; word-break: break-all; }
+.empty-tip { padding: 40px 0; color: var(--muted); font-size: 13px; text-align: center; }
+.notice-block { color: #646566; font-size: 13px; white-space: pre-wrap; word-break: break-all; }

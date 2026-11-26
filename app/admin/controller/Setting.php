@@ -17,6 +17,7 @@ class Setting extends BaseController
     /** 允许后台写入的配置键 */
     public const ALLOW_KEYS = [
         'apizes_config',
+        'ai_config',
         'pay_config',
         'site_url',
         'site_name',
@@ -41,6 +42,9 @@ class Setting extends BaseController
     private const SECRET_PATHS = [
         'apizes_config' => [
             ['secret_key'],
+        ],
+        'ai_config' => [
+            ['api_key'],
         ],
         'pay_config' => [
             ['alipay', 'private_key'],
@@ -197,7 +201,7 @@ class Setting extends BaseController
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
             }
-            if (in_array($key, ['order_limit_rules', 'apizes_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'apizes_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             // 敏感字段：空值或固定掩码「********」一律视为不修改
@@ -222,6 +226,18 @@ class Setting extends BaseController
                 }
                 // 过滤未知键，避免误存
                 $value = array_intersect_key($value, array_flip(['enabled', 'base_url', 'uid', 'secret_key', 'sign_type', 'timeout']));
+            }
+            if ($key === 'ai_config') {
+                if (!empty($value['enabled'])) {
+                    foreach (['base_url', 'api_key', 'model'] as $f) {
+                        if (empty($value[$f])) {
+                            return json_fail(422, "启用 AI 接口时必须填写 {$f}");
+                        }
+                    }
+                }
+                $value = array_intersect_key($value, array_flip(['enabled', 'base_url', 'api_key', 'model', 'format', 'timeout']));
+                $value['format'] = ($value['format'] ?? 'chat') === 'responses' ? 'responses' : 'chat';
+                $value['timeout'] = min(120, max(5, (int) ($value['timeout'] ?? 30)));
             }
             if ($key === 'pay_config') {
                 try {
@@ -655,6 +671,10 @@ class Setting extends BaseController
             'apizes_config' => [
                 'enabled' => false, 'base_url' => '', 'uid' => '', 'secret_key' => '',
                 'sign_type' => 'hmac-sha256', 'timeout' => 20,
+            ],
+            'ai_config' => [
+                'enabled' => false, 'base_url' => '', 'api_key' => '', 'model' => '',
+                'format' => 'chat', 'timeout' => 30,
             ],
             'pay_config' => [
                 // 支付方式 → 网关（'' 关闭 / 官方通道 / epay）

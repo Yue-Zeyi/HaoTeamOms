@@ -101,6 +101,8 @@ export interface ProductCard {
 }
 
 export interface ProductDetail extends ProductCard {
+  /** 禁发区域（上游文字快照；空 = 全国可发） */
+  forbidden_regions: string | null;
   activation_desc: string | null;
   first_charge_desc: string | null;
   delivery_desc: string | null;
@@ -124,8 +126,20 @@ export interface ProductListQuery {
   operator?: string;
   productType?: string;
   keyword?: string;
-  /** 特惠：no_photo / select_number / no_verify / free */
-  feature?: string;
+  /** 是否付费：free=免费申领 / paid=需要付费 */
+  payType?: string;
+  /** 照片需求：none / single / three / four */
+  photoRequirement?: string;
+  /** 是否选号：1=可选号 / 0=随机分配 */
+  selectNumber?: string;
+  /** 月租范围（元） */
+  monthlyMin?: string;
+  monthlyMax?: string;
+  /** 通用流量范围（GB） */
+  dataMin?: string;
+  dataMax?: string;
+  /** 适用年龄（岁） */
+  age?: string;
   /** 综合 default / 最新 new / 月租 price / 流量 data */
   sort?: string;
   province?: string;
@@ -133,7 +147,15 @@ export interface ProductListQuery {
 }
 
 export function getProductList(params: ProductListQuery = {}) {
-  return http.get<never, HttpResponse<{ list: ProductCard[]; total: number; page: number }>>(
+  return http.get<
+    never,
+    HttpResponse<{
+      list: ProductCard[];
+      total: number;
+      page: number;
+      typeCounts?: Record<string, number>;
+    }>
+  >(
     '/h5/product/list',
     { params: { pageSize: 10, ...params } },
   );

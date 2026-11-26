@@ -51,14 +51,14 @@ final class TencentCos implements StorageInterface
             ['key' => 'secret_key', 'label' => 'SecretKey', 'type' => 'password',
              'required' => true, 'secret' => true, 'hint' => '禁止使用主账号密钥'],
             ['key' => 'bucket', 'label' => 'Bucket', 'type' => 'text',
-             'required' => true, 'secret' => false, 'hint' => '格式：名称-APPID，如 ownka-1250000000'],
+             'required' => true, 'secret' => false, 'hint' => '格式：名称-APPID，如 haoteamoms-1250000000'],
             ['key' => 'region', 'label' => 'Region', 'type' => 'text',
              'required' => true, 'secret' => false, 'default' => 'ap-guangzhou',
              'hint' => '如 ap-guangzhou / ap-shanghai（需与 Bucket 所在地域一致）'],
             ['key' => 'cdn_domain', 'label' => '访问域名 / CDN', 'type' => 'text',
              'required' => false, 'secret' => false, 'hint' => '如 https://cdn.example.com；不填用默认域名'],
             ['key' => 'prefix', 'label' => '路径前缀', 'type' => 'text',
-             'required' => false, 'secret' => false, 'default' => 'ownka/'],
+             'required' => false, 'secret' => false, 'default' => 'haoteamoms/'],
         ];
     }
 

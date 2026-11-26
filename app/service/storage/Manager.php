@@ -124,15 +124,15 @@ final class Manager
                 'aliyun'  => [
                     'access_key_id' => '', 'access_key_secret' => '', 'bucket' => '',
                     'region' => 'cn-hangzhou', 'endpoint' => 'oss-cn-hangzhou.aliyuncs.com',
-                    'cdn_domain' => '', 'prefix' => 'ownka/',
+                    'cdn_domain' => '', 'prefix' => 'haoteamoms/',
                 ],
                 'tencent' => [
                     'secret_id' => '', 'secret_key' => '', 'bucket' => '',
-                    'region' => 'ap-guangzhou', 'cdn_domain' => '', 'prefix' => 'ownka/',
+                    'region' => 'ap-guangzhou', 'cdn_domain' => '', 'prefix' => 'haoteamoms/',
                 ],
                 'qiniu'   => [
                     'access_key' => '', 'secret_key' => '', 'bucket' => '',
-                    'domain' => '', 'prefix' => 'ownka/',
+                    'domain' => '', 'prefix' => 'haoteamoms/',
                 ],
             ],
         ];

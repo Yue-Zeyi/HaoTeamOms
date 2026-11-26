@@ -241,6 +241,7 @@ class Product extends BaseController
             'service_regions' => 'jsonObj',
             'activation_desc' => 'textNull', 'first_charge_desc' => 'textNull', 'delivery_desc' => 'textNull', 'detail_content' => 'textNull',
             'delivery_method' => 'nstr50', 'status' => 'int',
+            'forbidden_regions' => 'nstr255',
             'take_down_time' => 'nstr',
             // 上游关联（留空 = 纯本地产品）
             'channel_id' => 'intNull', 'channel_product_code' => 'nstr50',
@@ -383,6 +384,76 @@ class Product extends BaseController
         return json_ok();
     }
 
+    /** POST /admin/product/batchStatus 批量上下架 body: {ids: number[], status: 1|2} */
+    public function batchStatus(Request $request)
+    {
+        $ids    = $this->batchIds($request);
+        $status = (int) $request->post('status', 0);
+        if (!$ids) {
+            return json_fail(422, '请先选择产品');
+        }
+        if (!in_array($status, [1, 2], true)) {
+            return json_fail(422, 'status 仅支持 1上架 2下架');
+        }
+
+        $count = Db::name('products')->whereIn('id', $ids)->update(['status' => $status]);
+        \app\service\AuditLog::write($request, 'product.batch_status', '批量变更产品状态', [
+            'ids'        => $ids,
+            'status'     => $status,
+            'statusText' => [1 => '上架', 2 => '下架'][$status] ?? '',
+            'count'      => $count,
+        ], ['category' => 'product', 'target_type' => 'product']);
+
+        return json_ok(['count' => (int) $count]);
+    }
+
+    /**
+     * POST /admin/product/batchDel 批量删除 body: {ids: number[]}
+     * 有订单引用的产品逐个跳过并返回原因；成功删除的同步清理孤儿图片。
+     */
+    public function batchDel(Request $request)
+    {
+        $ids = $this->batchIds($request);
+        if (!$ids) {
+            return json_fail(422, '请先选择产品');
+        }
+
+        $deleted = 0;
+        $skipped = [];
+        foreach ($ids as $id) {
+            $product = Db::name('products')->where('id', $id)->find();
+            if (!$product) {
+                $skipped[] = ['id' => $id, 'title' => '', 'reason' => '产品不存在'];
+                continue;
+            }
+            $used = Db::name('orders')->where('product_id', $id)->count();
+            if ($used > 0) {
+                $skipped[] = ['id' => $id, 'title' => (string) $product['title'], 'reason' => "已有 {$used} 笔订单"];
+                continue;
+            }
+            Db::name('products')->where('id', $id)->delete();
+            // 先删记录再清图（referenced 会查表，顺序反了永远删不掉）
+            \app\service\ImageGc::gcDeletedProduct($product);
+            $deleted++;
+        }
+
+        \app\service\AuditLog::write($request, 'product.batch_del', '批量删除产品', [
+            'ids'     => $ids,
+            'deleted' => $deleted,
+            'skipped' => $skipped,
+        ], ['category' => 'product', 'target_type' => 'product']);
+
+        return json_ok(['deleted' => $deleted, 'skipped' => $skipped]);
+    }
+
+    /** 批量接口的 ids 归一化：去重、转 int、最多 200 条 */
+    private function batchIds(Request $request): array
+    {
+        $raw = (array) $request->post('ids', []);
+        $ids = array_values(array_unique(array_filter(array_map('intval', $raw), static fn($v) => $v > 0)));
+        return array_slice($ids, 0, 200);
+    }
+
     /**
      * GET /admin/product/import-list 上游产品列表（标准化后返回，标记已导入）
      * 参数：channel_id, page, pageSize
@@ -433,6 +504,7 @@ class Product extends BaseController
     {
         $channelId = (int) $request->post('channel_id', 0);
         $status    = (int) $request->post('status', 0);
+        $transferImages = (bool) $request->post('transfer_images', true);
         if (!in_array($status, [0, 1, 2], true)) {
             $status = 0;
         }
@@ -505,7 +577,7 @@ class Product extends BaseController
             }
 
             try {
-                $id = $this->insertImportedDraft($draft, $channelId, $status);
+                $id = $this->insertImportedDraft($draft, $channelId, $status, $transferImages);
             } catch (\Throwable $e) {
                 $skipped[] = ['code' => $code, 'reason' => '写入失败: ' . $e->getMessage()];
                 continue;
@@ -530,18 +602,20 @@ class Product extends BaseController
         ]);
     }
 
-    /** 把标准化草稿写入 products（含图片转存与富文本拼装） */
-    private function insertImportedDraft(array $draft, int $channelId, int $status): int
+    /** 把标准化草稿写入 products（可选图片转存与富文本拼装） */
+    private function insertImportedDraft(array $draft, int $channelId, int $status, bool $transferImages = true): int
     {
-        // 图片转存（失败回退使用原始 URL，不阻塞导入）
-        foreach (['cover_img', 'photo4_demo', 'detail_img', 'activation_img'] as $imgKey) {
-            if (empty($draft[$imgKey])) {
-                continue;
-            }
-            try {
-                $draft[$imgKey] = ImageStore::saveFromUrl($draft[$imgKey]);
-            } catch (\Throwable $e) {
-                // 单张失败保留原 URL
+        // 图片转存（仅开启时；失败回退使用原始 URL，不阻塞导入）
+        if ($transferImages) {
+            foreach (['cover_img', 'photo4_demo', 'detail_img', 'activation_img'] as $imgKey) {
+                if (empty($draft[$imgKey])) {
+                    continue;
+                }
+                try {
+                    $draft[$imgKey] = ImageStore::saveFromUrl($draft[$imgKey]);
+                } catch (\Throwable $e) {
+                    // 单张失败保留原 URL
+                }
             }
         }
         // 详情图 → 详情图文（上游没有富文本，只有一张详情图）
@@ -557,8 +631,10 @@ class Product extends BaseController
                 . '" style="max-width:100%"></p>';
         }
         // 富文本内联图片转存（号易等上游的详情图文本身是 <img> HTML）
-        $draft['detail_content']  = $this->transferRichImages($draft['detail_content'] ?? null);
-        $draft['activation_desc'] = $this->transferRichImages($draft['activation_desc'] ?? null);
+        if ($transferImages) {
+            $draft['detail_content']  = $this->transferRichImages($draft['detail_content'] ?? null);
+            $draft['activation_desc'] = $this->transferRichImages($draft['activation_desc'] ?? null);
+        }
 
         $now = date('Y-m-d H:i:s');
         return (int) Db::name('products')->insertGetId([
@@ -584,6 +660,7 @@ class Product extends BaseController
             'channel_product_code' => $draft['channel_product_code'],
             'upstream_raw'        => json_encode($draft['upstream_raw'], JSON_UNESCAPED_UNICODE),
             'location_desc'       => $draft['location_desc'],
+            'forbidden_regions'   => $draft['forbidden_regions'],
             'delivery_method'     => $draft['delivery_method'],
             'service_regions'     => !empty($draft['service_regions'])
                 ? json_encode($draft['service_regions'], JSON_UNESCAPED_UNICODE) : null,
@@ -682,6 +759,7 @@ class Product extends BaseController
             'is_sku'               => false,
             'upstream_raw'         => [],
             'location_desc'        => null,
+            'forbidden_regions'    => null,
             'delivery_method'      => null,
             'service_regions'      => null,
             'need_select_number'   => 0,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\h5\controller;
 
 use app\BaseController;
+use app\service\http\HttpClient;
 use app\service\SettingService;
 use think\facade\Db;
 use think\Request;
@@ -118,5 +119,62 @@ class Share extends BaseController
             'monthly_fee'  => $row['monthly_fee'],
             'product_type' => (string) $row['product_type'],
         ]);
+    }
+
+    /**
+     * GET /h5/share/productImage?id=3
+     *
+     * 产品封面可能来自上游外链，外链没有 CORS 时 Canvas 无法绘制。
+     * 这里只按产品 ID 读取已入库的 cover_img，再同源输出，避免前端传任意 URL。
+     */
+    public function productImage(Request $request)
+    {
+        $id = (int) $request->get('id', 0);
+        if ($id <= 0) {
+            return response('', 404);
+        }
+        $cover = (string) Db::name('products')->where('id', $id)->value('cover_img');
+        $cover = trim($cover);
+        if ($cover === '') {
+            return response('', 404);
+        }
+
+        $headers = [
+            'Content-Type'  => 'image/jpeg',
+            'Cache-Control' => 'public, max-age=3600',
+        ];
+
+        // 本地 /storage 文件
+        if (!preg_match('#^https?://#i', $cover)) {
+            $publicRoot = realpath(public_path());
+            $path = realpath(public_path() . ltrim($cover, '/'));
+            if (!$path || !$publicRoot || !str_starts_with($path, $publicRoot) || !is_file($path)) {
+                return response('', 404);
+            }
+            $mime = function_exists('mime_content_type') ? (string) mime_content_type($path) : '';
+            if ($mime !== '') {
+                $headers['Content-Type'] = $mime;
+            }
+            return response((string) file_get_contents($path), 200, $headers);
+        }
+
+        // 上游外链：服务端拉取后同源输出（仅限已入库的产品封面）
+        if (!filter_var($cover, FILTER_VALIDATE_URL)) {
+            return response('', 404);
+        }
+        try {
+            $res = HttpClient::get($cover, 15);
+            $body = (string) ($res['body'] ?? '');
+            $type = strtolower(trim(explode(';', (string) ($res['content_type'] ?? ''))[0]));
+            if ((int) ($res['http_code'] ?? 0) !== 200 || $body === '' || strlen($body) > 8 * 1024 * 1024) {
+                return response('', 404);
+            }
+            if (str_starts_with($type, 'image/')) {
+                $headers['Content-Type'] = $type;
+            }
+            return response($body, 200, $headers);
+        } catch (\Throwable) {
+            return response('', 404);
+        }
     }
 }

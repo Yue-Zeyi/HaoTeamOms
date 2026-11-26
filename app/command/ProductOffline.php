@@ -8,6 +8,7 @@ use think\console\Input;
 use think\console\input\Option;
 use think\console\Output;
 use think\facade\Db;
+use app\service\system\CronHeartbeat;
 
 /**
  * 定时下架（建议 crontab 每分钟：php think product:offline）
@@ -34,6 +35,9 @@ class ProductOffline extends Command
         $dryRun = (bool) $input->getOption('dry-run');
         $limit  = max(1, (int) $input->getOption('limit'));
         $now    = date('Y-m-d H:i:s');
+        if (!$dryRun) {
+            CronHeartbeat::touch('product:offline');
+        }
 
         $rows = Db::name('products')
             ->where('status', 1)

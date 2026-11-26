@@ -456,6 +456,7 @@
         :allow-adjust="true"
         :templates="shopTemplates"
         :allow-tpl-manage="true"
+        :ai-shop-name="`${posterOwner || '店铺'}的号卡小店`"
         storage-key="poster-box-shop"
         @edit-template="(t: any) => openTplEditor(t)"
         @delete-template="(t: any) => confirmDeleteTpl(t)"

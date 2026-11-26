@@ -139,6 +139,19 @@ export function setProductStatus(id: number, status: number) {
   return axios.post('/admin/product/status', { id, status });
 }
 
+/** 批量上下架 */
+export function batchProductStatus(ids: number[], status: number) {
+  return axios.post('/admin/product/batchStatus', { ids, status });
+}
+
+/** 批量删除（有订单引用的会跳过并返回原因） */
+export function batchDeleteProducts(ids: number[]) {
+  return axios.post<{ deleted: number; skipped: Array<{ id: number; title: string; reason: string }> }>(
+    '/admin/product/batchDel',
+    { ids }
+  );
+}
+
 /** 上游产品（标准化草稿） */
 export interface ImportDraft {
   channel_product_code: string;
@@ -177,11 +190,12 @@ export interface ImportResult {
  *
  * status：0 草稿 / 1 直接上架 / 2 直接下架
  */
-export function importProducts(channelId: number, productCodes: string[], status = 0) {
+export function importProducts(channelId: number, productCodes: string[], status = 0, transferImages = true) {
   return axios.post<ImportResult>('/admin/product/import', {
     channel_id: channelId,
     product_codes: productCodes,
     status,
+    transfer_images: transferImages,
   });
 }
 

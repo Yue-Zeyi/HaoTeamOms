@@ -1,12 +1,15 @@
 <template>
   <div class="query">
-    <van-nav-bar title="订单查询" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()" />
+    <van-nav-bar title="订单查询" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()">
+      <template #right>
+        <van-icon name="service-o" size="18" class="nav-service" @click="showService = true" />
+      </template>
+    </van-nav-bar>
 
     <header class="q-head">
       <h1>查询我的订单</h1>
-      <p>输入下单时填写的手机号，可查看办理进度与物流</p>
+      <p>输入下单时填写的手机号，查看办理进度与物流信息</p>
     </header>
-
     <section class="q-card">
       <div class="q-input-wrap">
         <van-icon name="phone-o" size="16" color="#969799" />
@@ -14,11 +17,13 @@
           v-model.trim="phone"
           class="q-input"
           type="tel"
+          inputmode="numeric"
+          autocomplete="tel"
           maxlength="11"
           placeholder="请输入下单手机号"
           @keyup.enter="query"
         />
-        <button v-if="phone" class="q-clear" @click="phone = ''">
+        <button v-if="phone" class="q-clear" type="button" aria-label="清空" @click="phone = ''">
           <van-icon name="cross" size="12" />
         </button>
       </div>
@@ -27,39 +32,88 @@
       </van-button>
     </section>
 
-    <!-- 结果 -->
+    <!-- 快捷服务（未查询时展示，替代原来的三步说明） -->
+    <section v-if="!searched" class="quick-card">
+      <h2 class="quick-title">快捷服务</h2>
+
+      <a class="quick-item" :href="yhcxUrl" target="_blank" rel="noopener noreferrer">
+        <span class="quick-icon">
+          <van-icon name="idcard" size="18" />
+        </span>
+        <div class="quick-copy">
+          <b>查询名下电话卡数量</b>
+          <p>工信部「一证通查」，了解本人名下号码</p>
+        </div>
+        <van-icon name="arrow" size="12" class="quick-arrow" />
+      </a>
+
+      <div class="quick-provider">
+        <div class="quick-sub">
+          <b>运营商官方渠道</b>
+          <span>登录后可查询办理订单</span>
+        </div>
+        <div class="provider-grid">
+          <a
+            v-for="p in providers"
+            :key="p.name"
+            class="provider"
+            :href="p.url"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <b>{{ p.name }}</b>
+            <span>前往官网 <van-icon name="arrow" size="10" /></span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 查询结果 -->
     <div v-if="searched" class="q-result">
       <div class="q-count">
-        共 <b>{{ list.length }}</b> 条订单
+        共 <b>{{ list.length }}</b> 条办理记录
       </div>
 
       <article v-for="o in list" :key="o.order_no" class="o-card" @click="openProgress(o)">
-        <div class="o-top">
-          <span class="o-title">{{ o.product_title }}</span>
-          <span class="o-tag" :class="statusClass(o.status)">{{ o.statusText }}</span>
+        <div class="o-head">
+          <div class="o-cover">
+            <img v-if="o.cover_img" :src="o.cover_img" :alt="o.product_title" />
+            <van-icon v-else name="sim-card" size="24" />
+          </div>
+          <div class="o-main">
+            <div class="o-title-row">
+              <h3 class="o-title">{{ o.product_title || '号卡办理' }}</h3>
+              <span class="o-tag" :class="tagClass(o)">{{ payTag(o) }}</span>
+            </div>
+            <p class="o-spec">{{ specText(o) }}</p>
+            <div class="o-no">
+              <span>{{ o.order_no }}</span>
+              <button type="button" class="o-copy" @click.stop="copyNo(o.order_no)">复制</button>
+            </div>
+          </div>
         </div>
 
-        <div class="o-no">
-          <span>{{ o.order_no }}</span>
-          <van-icon name="arrow" size="12" color="#c8c9cc" />
+        <div class="o-meta">
+          <span>下单时间 {{ o.created_at }}</span>
+          <span v-if="o.express_no" class="o-express">{{ o.express_company || '快递' }} {{ o.express_no }}</span>
         </div>
 
-        <div class="o-rows">
-          <div class="o-row">
-            <span>下单时间</span>
-            <b>{{ o.created_at }}</b>
-          </div>
-          <div v-if="o.express_no" class="o-row">
-            <span>物流信息</span>
-            <b>{{ o.express_company }} {{ o.express_no }}</b>
-          </div>
-          <div v-if="o.numberText" class="o-row">
-            <span>号码状态</span>
-            <b>{{ o.numberText }}</b>
-          </div>
-          <div v-if="o.status === 5 && o.reject_reason" class="o-row warn">
-            <span>异常原因</span>
-            <b>{{ o.reject_reason }}</b>
+        <div v-if="o.status === 4 || o.status === 5" class="o-error">
+          订单未通过或处理异常，请联系店铺客服协助处理
+        </div>
+
+        <div class="o-foot">
+          <span class="o-hint">{{ payHint(o) }}</span>
+          <div class="o-ops">
+            <button
+              v-if="canPay(o)"
+              type="button"
+              class="o-pay"
+              @click.stop="goPay(o)"
+            >
+              立即支付
+            </button>
+            <span class="o-detail">查看进度 <van-icon name="arrow" size="11" /></span>
           </div>
         </div>
       </article>
@@ -72,10 +126,13 @@
     </div>
 
     <footer class="q-foot">
-      <p>如查询不到订单，请联系店铺客服协助处理</p>
+      <button type="button" class="q-service" @click="showService = true">
+        <van-icon name="service-o" size="14" />
+        查询不到订单？联系客服
+      </button>
     </footer>
 
-    <!-- 进度弹层 -->
+    <!-- 办理进度 -->
     <van-popup v-model:show="showProgress" position="bottom" round :style="{ maxHeight: '82%' }">
       <div class="sheet-head">
         <span>办理进度</span>
@@ -85,85 +142,181 @@
       <div v-if="progress" class="p-body">
         <div class="p-summary">
           <div class="p-name">{{ progress.order.product_title }}</div>
-          <div class="p-no">{{ progress.order.order_no }}</div>
-          <div class="p-status" :class="statusClass(progress.order.status)">
-            {{ progress.order.statusText }}
+          <div class="p-no">
+            <span>{{ progress.order.order_no }}</span>
+            <button type="button" class="p-copy" @click="copyNo(progress.order.order_no)">复制</button>
           </div>
+          <span class="p-status" :class="statusClass(progress.order.status)">
+            {{ progress.order.statusText }}
+          </span>
         </div>
 
         <div class="p-steps">
-          <div class="p-step done">
-            <span class="dot"></span>
+          <div v-for="s in progressSteps" :key="s.title" class="p-step" :class="s.state">
+            <span class="dot" />
             <div>
-              <b>提交申请</b>
-              <span>{{ progress.order.created_at }}</span>
-            </div>
-          </div>
-          <div class="p-step" :class="{ done: progress.order.submitted_at }">
-            <span class="dot"></span>
-            <div>
-              <b>推送运营商</b>
-              <span>{{ progress.order.submitted_at || '等待推送' }}</span>
-            </div>
-          </div>
-          <div class="p-step" :class="{ done: progress.order.express_no }">
-            <span class="dot"></span>
-            <div>
-              <b>发货</b>
-              <span>
-                {{ progress.order.express_no
-                  ? `${progress.order.express_company || ''} ${progress.order.express_no}`
-                  : '等待发货' }}
-              </span>
-            </div>
-          </div>
-          <div class="p-step" :class="{ done: progress.order.numberText }">
-            <span class="dot"></span>
-            <div>
-              <b>号码状态</b>
-              <span>{{ progress.order.numberText || '等待激活' }}</span>
-            </div>
-          </div>
-          <div v-if="progress.order.status === 5" class="p-step bad">
-            <span class="dot"></span>
-            <div>
-              <b>订单异常</b>
-              <span>{{ progress.order.reject_reason || '请联系客服' }}</span>
+              <b>{{ s.title }}</b>
+              <span>{{ s.desc }}</span>
             </div>
           </div>
         </div>
 
-        <div v-if="progress.events?.length" class="p-events">
-          <h3 class="p-events-title">进度明细</h3>
-          <div v-for="ev in progress.events" :key="ev.created_at + ev.title" class="ev">
-            <span class="ev-time">{{ ev.created_at }}</span>
-            <span class="ev-title">{{ ev.title }}</span>
-          </div>
+        <div v-if="progress.order.status === 4 || progress.order.status === 5" class="p-alert">
+          订单未通过或处理异常，请保持电话畅通，或联系店铺客服协助处理。
         </div>
+
+        <div class="p-actions">
+          <van-button plain round block class="p-service-btn" @click="openServiceFromProgress">
+            联系客服
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
+
+    <!-- 联系客服 -->
+    <van-popup v-model:show="showService" position="bottom" round>
+      <div class="sheet-head">
+        <span>联系客服</span>
+        <van-icon name="cross" size="16" @click="showService = false" />
+      </div>
+      <div class="service-body">
+        <img
+          v-if="siteCfg.site_service_qr"
+          :src="siteCfg.site_service_qr"
+          class="service-qr"
+          alt="客服二维码"
+          @click="previewQr"
+        />
+        <div v-else class="service-placeholder">
+          <van-icon name="service-o" size="40" />
+          <p>客服二维码未配置</p>
+        </div>
+        <p class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</p>
       </div>
     </van-popup>
   </div>
 </template>
 
 <script lang="ts" setup>
-  import { onMounted, ref } from 'vue';
-  import { useRoute } from 'vue-router';
-  import { showToast } from 'vant';
-  import { queryOrders, orderProgress } from '../api';
+  import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+  import { useRoute, useRouter } from 'vue-router';
+  import { showImagePreview, showToast } from 'vant';
+  import { queryOrders, orderProgress, fetchSiteConfig, SiteConfig } from '../api';
 
   const route = useRoute();
+  const router = useRouter();
   const phone = ref('');
   const list = ref<any[]>([]);
   const loading = ref(false);
   const searched = ref(false);
   const showProgress = ref(false);
+  const showService = ref(false);
   const progress = ref<any>(null);
+  const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
+
+  /** 全国移动电话卡「一证通查」（中国信通院） */
+  const yhcxUrl = 'https://getsimnum.caict.ac.cn/m/#/';
+
+  /** 运营商官方查单地址（登录后查询订单 / 办理撤销） */
+  const providers = [
+    { name: '中国电信', url: 'https://pms.189.cn/cljy-ui/xshkzzfw/xshkzzfw_index?shopid=szs-ah&cmpid=szs-ah' },
+    { name: '中国联通', url: 'https://m.10010.com/myorder/' },
+    { name: '中国移动', url: 'https://dev.coc.10086.cn/coc/web/coc2020/cardqueryorder/' },
+    { name: '中国广电', url: 'https://www.10099.com.cn/login.html' },
+  ];
 
   const statusClass = (s: number) => {
-    if (s === 1) return 'wait';
-    if (s === 2 || s === 3) return 'ok';
-    if (s === 5) return 'bad';
-    return 'muted';
+    if (s === 2) return 'ing';
+    if (s === 3) return 'ok';
+    if (s === 4 || s === 5) return 'bad';
+    return 'wait';
+  };
+
+  const statusHint = (o: any) => {
+    if (o.status === 1) return '订单已提交，等待处理';
+    if (o.status === 2) return '运营商审核中，请保持电话畅通';
+    if (o.status === 3) return '订单已完成，可查看物流与激活状态';
+    if (o.status === 4) return '订单未通过，请联系客服';
+    if (o.status === 5) return '订单异常，请联系客服处理';
+    return '';
+  };
+
+  /* -------- 待支付：15 分钟内可继续支付，前端每秒刷新倒计时 -------- */
+  const PAY_MINUTES = 15;
+  const now = ref(Date.now());
+  let clockTimer: number | undefined;
+
+  const isUnpaid = (o: any) => Number(o.pay_status) === 0 && Number(o.pay_amount) > 0;
+
+  const remainSeconds = (o: any): number | null => {
+    if (!isUnpaid(o)) return null;
+    // Safari 对 "YYYY-MM-DD HH:mm:ss" 解析不稳定，替换成斜杠
+    const start = new Date(String(o.created_at ?? '').replace(/-/g, '/')).getTime();
+    if (!Number.isFinite(start)) return null;
+    const end = start + PAY_MINUTES * 60 * 1000;
+    return Math.max(0, Math.floor((end - now.value) / 1000));
+  };
+
+  const canPay = (o: any) => {
+    const s = remainSeconds(o);
+    return s !== null && s > 0;
+  };
+
+  const fmtSeconds = (s: number) => {
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  };
+
+  const payTag = (o: any) => {
+    if (!isUnpaid(o)) return o.statusText || '';
+    return canPay(o) ? '待付款' : '支付超时';
+  };
+
+  const tagClass = (o: any) => {
+    if (isUnpaid(o)) return canPay(o) ? 'pay' : 'bad';
+    return statusClass(o.status);
+  };
+
+  const payHint = (o: any) => {
+    const s = remainSeconds(o);
+    if (s === null) return statusHint(o);
+    if (s <= 0) return '支付已超时，请重新下单';
+    return `待支付 ¥${Number(o.pay_amount).toFixed(2)} · 剩余 ${fmtSeconds(s)}`;
+  };
+
+  const goPay = (o: any) => {
+    router.push({ name: 'pay', params: { orderNo: o.order_no } });
+  };
+
+  const feeText = (o: any) => {
+    const fee = Number(o.monthly_fee ?? 0);
+    if (!(fee > 0)) return '免费';
+    return `¥${Number.isInteger(fee) ? fee : fee.toFixed(2)}/月`;
+  };
+
+  /** 卡片上的规格摘要：月租 · 通用 · 定向 · 通话 · 选号 */
+  const specText = (o: any) => {
+    const items = [feeText(o)];
+    if (o.data_general) items.push(`${o.data_general}通用`);
+    if (o.data_directional && parseFloat(o.data_directional) > 0) items.push(`${o.data_directional}定向`);
+    if (o.voice_minutes) items.push(`${o.voice_minutes}通话`);
+    if (o.select_number) items.push(`选号 ${o.select_number}`);
+    return items.join(' · ');
+  };
+
+  const copyNo = async (no: string) => {
+    try {
+      await navigator.clipboard.writeText(no);
+      showToast('订单号已复制');
+    } catch {
+      showToast('复制失败，请长按选择');
+    }
+  };
+
+  const previewQr = () => {
+    if (!siteCfg.value.site_service_qr) return;
+    showImagePreview({ images: [siteCfg.value.site_service_qr], closeable: true });
   };
 
   const query = async () => {
@@ -193,160 +346,718 @@
     }
   };
 
-  onMounted(() => {
+  /** 客户视角的四步进度（不展示任何推送/上游内部信息） */
+  const progressSteps = computed(() => {
+    const o = progress.value?.order;
+    if (!o) return [];
+    const failed = o.status === 4 || o.status === 5;
+
+    const audit = failed
+      ? { state: 'bad', desc: '审核未通过，请联系客服' }
+      : o.status >= 2
+        ? { state: 'done', desc: '运营商已受理，正在审核' }
+        : { state: 'wait', desc: '等待提交运营商' };
+
+    const ship = o.express_no
+      ? { state: 'done', desc: `${o.express_company || '快递'} ${o.express_no}` }
+      : o.completed_at
+        ? { state: 'done', desc: '已发货，等待签收' }
+        : { state: 'wait', desc: '审核通过后安排发货' };
+
+    const active = o.activation_time || Number(o.number_status) >= 2
+      ? { state: 'done', desc: o.activation_time || o.numberText || '已激活' }
+      : { state: 'wait', desc: '签收后按随卡说明激活' };
+
+    return [
+      { title: '提交申请', state: 'done', desc: o.created_at },
+      { title: '运营商审核', ...audit },
+      { title: '发货配送', ...ship },
+      { title: '激活使用', ...active },
+    ];
+  });
+
+  const openServiceFromProgress = () => {
+    showProgress.value = false;
+    showService.value = true;
+  };
+
+  onMounted(async () => {
     document.title = '订单查询';
-    // 从结果页跳来时自动带手机号并查询
-    const saved = sessionStorage.getItem('lastOrderPhone');
-    if (saved) {
-      phone.value = saved;
+    clockTimer = window.setInterval(() => {
+      now.value = Date.now();
+    }, 1000);
+    const initial = route.query.phone
+      ? String(route.query.phone)
+      : (sessionStorage.getItem('lastOrderPhone') ?? '');
+    if (initial) {
+      phone.value = initial;
       query();
     }
-    if (route.query.phone) {
-      phone.value = String(route.query.phone);
-      query();
+    try {
+      const cfg = await fetchSiteConfig();
+      if (cfg) siteCfg.value = cfg;
+    } catch {
+      /* 静默：客服信息拿不到不影响查单 */
     }
+  });
+
+  onBeforeUnmount(() => {
+    if (clockTimer) window.clearInterval(clockTimer);
   });
 </script>
 
 <style scoped>
-.query { min-height: 100vh; background: #f4f5f7; padding-bottom: 24px; }
-
-.q-head {
-  padding: 20px 20px 18px;
-  background: linear-gradient(135deg, #1d2b4a, #35507f);
-  color: #fff;
+.query {
+  min-height: 100vh;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  background: var(--bg);
 }
-.q-head h1 { margin: 0; font-size: 19px; font-weight: 700; }
-.q-head p { margin: 6px 0 0; font-size: 11.5px; color: rgba(255, 255, 255, 0.74); }
+
+/* ---------- 导航客服 ---------- */
+.nav-service {
+  display: flex;
+  padding: 10px;
+  color: var(--ink);
+}
+
+/* ---------- 头部与查询卡 ---------- */
+.q-head {
+  padding: 20px 18px 6px;
+  background: var(--bg);
+}
+
+.q-head h1 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+}
+
+.q-head h1::before {
+  content: '';
+  width: 3px;
+  height: 17px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), #f6a15f);
+}
+
+.q-head p {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 17px;
+}
 
 .q-card {
-  margin: -10px 12px 0;
-  padding: 14px;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 2px 10px rgba(20, 32, 56, 0.06);
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
-.q-input-wrap {
-  display: flex; align-items: center; gap: 8px;
-  height: 42px; padding: 0 12px;
-  border-radius: 8px; background: #f7f8fa;
-}
-.q-input {
-  flex: 1; min-width: 0;
-  border: 0; outline: none; background: transparent;
-  font-size: 15px; letter-spacing: 1px; color: #1a1a1a;
-  font-family: inherit;
-}
-.q-input::placeholder { font-size: 13px; letter-spacing: 0; color: #c0c4cc; }
-.q-clear {
-  flex: 0 0 18px; width: 18px; height: 18px;
-  border: 0; border-radius: 50%;
-  background: #dcdee0; color: #fff;
-  display: flex; align-items: center; justify-content: center;
-}
-.q-btn { margin-top: 12px; height: 42px; font-size: 14px; font-weight: 600; border: 0; }
 
-.q-result { padding: 16px 12px 0; }
-.q-count { padding: 0 2px 9px; font-size: 11.5px; color: #969799; }
-.q-count b { color: #1a1a1a; font-weight: 600; }
+.q-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 13px;
+  border-radius: 10px;
+  background: #f7f8fa;
+}
+
+.q-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  letter-spacing: 1px;
+}
+
+.q-input::placeholder {
+  color: var(--faint);
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+
+.q-clear {
+  display: flex;
+  flex: 0 0 20px;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: #dcdee0;
+  color: #fff;
+}
+
+.q-btn {
+  height: 44px;
+  margin-top: 12px;
+  border: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- 快捷服务 ---------- */
+.quick-card {
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.quick-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.quick-title::before {
+  content: '';
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--brand), #f6a15f);
+}
+
+.quick-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafbfc;
+  text-decoration: none;
+}
+
+.quick-icon {
+  display: flex;
+  flex: 0 0 36px;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.quick-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.quick-copy b {
+  display: block;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.quick-copy p {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.quick-arrow {
+  flex: 0 0 auto;
+  color: var(--faint);
+}
+
+.quick-provider {
+  margin-top: 14px;
+}
+
+.quick-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.quick-sub b {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.quick-sub span {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.provider-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+.provider {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  text-decoration: none;
+}
+
+.provider b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.provider span {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--brand);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+/* ---------- 结果列表 ---------- */
+.q-result {
+  padding: 16px var(--gutter) 0;
+}
+
+.q-count {
+  padding: 0 2px 9px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.q-count b {
+  color: var(--ink);
+  font-weight: 600;
+}
 
 .o-card {
-  margin-bottom: 10px; padding: 13px 14px;
-  border-radius: 12px; background: #fff;
+  margin-bottom: 10px;
+  padding: 14px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
-.o-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+
+.o-head {
+  display: flex;
+  gap: 11px;
+}
+
+.o-cover {
+  display: flex;
+  flex: 0 0 64px;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #f3f5f9;
+  color: var(--faint);
+}
+
+.o-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.o-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.o-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .o-title {
-  flex: 1; min-width: 0;
-  font-size: 13.5px; font-weight: 600; line-height: 19px; color: #1a1a1a;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
+
 .o-tag {
   flex: 0 0 auto;
-  padding: 2px 8px; border-radius: 4px;
-  font-size: 10.5px; font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 16px;
 }
+
 .o-tag.wait { color: #a86500; background: #fff5e6; }
+.o-tag.ing { color: #2456c7; background: #edf4ff; }
 .o-tag.ok { color: #0f9462; background: rgba(18, 183, 106, 0.1); }
 .o-tag.bad { color: #d33; background: rgba(221, 51, 51, 0.09); }
-.o-tag.muted { color: #969799; background: #f2f3f5; }
+.o-tag.pay { color: #c0392b; background: #fff1eb; }
+
+.o-spec {
+  margin: 3px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
 .o-no {
-  display: flex; align-items: center; gap: 4px;
-  margin-top: 6px;
-  font-size: 11px; color: #8b94a5;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  margin-top: 4px;
+  color: var(--faint);
+  font-size: 10px;
+  line-height: 14px;
   font-variant-numeric: tabular-nums;
 }
-.o-rows {
-  margin-top: 8px; padding-top: 8px;
-  border-top: 1px solid #f4f5f7;
-}
-.o-row {
-  display: flex; justify-content: space-between; gap: 12px;
-  padding: 3px 0;
-  font-size: 11.5px; color: #969799;
-}
-.o-row b { font-weight: 400; color: #4b4f57; text-align: right; }
-.o-row.warn b { color: #d33; }
 
-.q-empty { padding: 48px 0 32px; text-align: center; color: #b0b4bd; }
-.q-empty p { margin: 10px 0 4px; font-size: 13px; color: #646566; }
-.q-empty span { font-size: 11px; }
+.o-copy {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 14px;
+}
 
-.q-foot { padding: 14px 24px 0; text-align: center; }
-.q-foot p { margin: 0; font-size: 10.5px; color: #b6bac2; }
+.o-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.o-express {
+  color: var(--text);
+}
+
+.o-error {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: rgba(221, 51, 51, 0.06);
+  color: #c0392b;
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.o-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.o-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.o-detail {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.o-ops {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.o-pay {
+  height: 26px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 13px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.q-empty {
+  padding: 44px 0 32px;
+  text-align: center;
+  color: var(--faint);
+}
+
+.q-empty p {
+  margin: 10px 0 4px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.q-empty span {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.q-foot {
+  padding: 10px 24px 0;
+  text-align: center;
+}
+
+.q-service {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 10.5px;
+}
 
 /* ---------- 弹层 ---------- */
 .sheet-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 16px; border-bottom: 1px solid #f2f3f5;
-  font-size: 14px; font-weight: 600; color: #1a1a1a;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
 }
-.p-body { max-height: 70vh; overflow-y: auto; padding: 14px 16px 26px; }
+
+.p-body {
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 16px 18px calc(20px + env(safe-area-inset-bottom));
+}
+
 .p-summary {
   position: relative;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: linear-gradient(135deg, #f7f9fc, #eef2f9);
+  padding: 13px 14px;
+  border-radius: 11px;
+  background: #f7f8fa;
 }
-.p-name { font-size: 13px; font-weight: 600; color: #1a1a1a; padding-right: 72px; }
-.p-no { margin-top: 3px; font-size: 11px; color: #8b94a5; }
+
+.p-name {
+  padding-right: 64px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.p-no {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.p-copy {
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 14px;
+}
+
 .p-status {
-  position: absolute; top: 12px; right: 14px;
-  padding: 2px 8px; border-radius: 4px;
-  font-size: 10.5px; font-weight: 500;
+  position: absolute;
+  top: 13px;
+  right: 14px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
 }
+
 .p-status.wait { color: #a86500; background: #fff5e6; }
+.p-status.ing { color: #2456c7; background: #edf4ff; }
 .p-status.ok { color: #0f9462; background: rgba(18, 183, 106, 0.12); }
 .p-status.bad { color: #d33; background: rgba(221, 51, 51, 0.1); }
-.p-status.muted { color: #969799; background: #f2f3f5; }
 
-.p-steps { margin-top: 16px; }
+.p-steps {
+  margin-top: 17px;
+}
+
 .p-step {
   position: relative;
-  display: flex; gap: 10px;
+  display: flex;
+  gap: 10px;
   padding-bottom: 16px;
 }
-.p-step:last-child { padding-bottom: 0; }
+
+.p-step:last-child {
+  padding-bottom: 0;
+}
+
 .p-step::before {
   content: '';
-  position: absolute; left: 4px; top: 12px; bottom: 0;
-  width: 1px; background: #eef0f3;
+  position: absolute;
+  top: 12px;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--line);
 }
-.p-step:last-child::before { display: none; }
-.p-step .dot {
-  flex: 0 0 9px; width: 9px; height: 9px; margin-top: 4px;
-  border-radius: 50%; border: 2px solid #dcdee0; background: #fff;
-}
-.p-step.done .dot { border-color: #12b76a; background: #12b76a; }
-.p-step.bad .dot { border-color: #d33; background: #d33; }
-.p-step div { display: flex; flex-direction: column; }
-.p-step b { font-size: 12.5px; font-weight: 500; color: #969799; }
-.p-step.done b { color: #1a1a1a; font-weight: 600; }
-.p-step.bad b { color: #d33; font-weight: 600; }
-.p-step span { margin-top: 2px; font-size: 11px; color: #a8adb8; line-height: 16px; }
 
-.p-events { margin-top: 18px; padding-top: 14px; border-top: 1px solid #f4f5f7; }
-.p-events-title { margin: 0 0 10px; font-size: 12.5px; font-weight: 600; color: #1a1a1a; }
-.ev { display: flex; gap: 10px; padding: 3px 0; font-size: 11px; color: #7b828f; }
-.ev-time { flex: 0 0 128px; color: #b0b4bd; font-variant-numeric: tabular-nums; }
+.p-step:last-child::before {
+  display: none;
+}
+
+.p-step .dot {
+  flex: 0 0 9px;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  border: 2px solid #dcdee0;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.p-step.done .dot {
+  border-color: #12b76a;
+  background: #12b76a;
+}
+
+.p-step.bad .dot {
+  border-color: #d33;
+  background: #d33;
+}
+
+.p-step b {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 17px;
+}
+
+.p-step.done b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.p-step.bad b {
+  color: #d33;
+  font-weight: 600;
+}
+
+.p-step span {
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.p-alert {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(221, 51, 51, 0.06);
+  color: #c0392b;
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.p-actions {
+  margin-top: 18px;
+}
+
+.p-service-btn {
+  height: 42px;
+  border-color: var(--line);
+  color: var(--text);
+  font-size: 13px;
+}
+
+/* ---------- 客服弹层 ---------- */
+.service-body {
+  padding: 20px 24px calc(28px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.service-qr {
+  width: 168px;
+  height: 168px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.service-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 0;
+  color: #c8c9cc;
+}
+
+.service-placeholder p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.service-contact {
+  margin: 14px 0 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
 </style>

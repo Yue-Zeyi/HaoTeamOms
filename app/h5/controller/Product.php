@@ -41,16 +41,78 @@ class Product extends BaseController
             $query->where('title|subtitle', 'like', '%' . $keyword . '%');
         }
 
-        // 特惠标签
-        $feature = (string) $request->get('feature', '');
-        if ($feature === 'no_photo') {
-            $query->where('need_idcard_photos', 0);
-        } elseif ($feature === 'select_number') {
-            $query->where('need_select_number', 1);
-        } elseif ($feature === 'no_verify') {
-            $query->where('verify_mode', 0);
-        } elseif ($feature === 'free') {
+        // 是否付费：free=免费申领 / paid=需要付费
+        $payType = (string) $request->get('payType', '');
+        if ($payType === 'free') {
             $query->where('sale_price', 0);
+        } elseif ($payType === 'paid') {
+            $query->where('sale_price', '>', 0);
+        } else {
+            // 兼容旧参数 feature=free
+            $feature = (string) $request->get('feature', '');
+            if ($feature === 'free') {
+                $query->where('sale_price', 0);
+            }
+        }
+
+        // 照片需求四组合：
+        //   none   无需照片 = 三照关 + 自定义照关
+        //   single 单照     = 三照关 + 自定义照开
+        //   three  三照     = 三照开 + 自定义照关
+        //   four   四照     = 三照开 + 自定义照开
+        $photoRequirement = (string) $request->get('photoRequirement', '');
+        if ($photoRequirement === 'none') {
+            $query->where('need_idcard_photos', 0)->where('need_photo4', 0);
+        } elseif ($photoRequirement === 'single') {
+            $query->where('need_idcard_photos', 0)->where('need_photo4', 1);
+        } elseif ($photoRequirement === 'three') {
+            $query->where('need_idcard_photos', 1)->where('need_photo4', 0);
+        } elseif ($photoRequirement === 'four') {
+            $query->where('need_idcard_photos', 1)->where('need_photo4', 1);
+        }
+
+        // 是否选号：1=可选号 / 0=随机分配
+        $selectNumber = (string) $request->get('selectNumber', '');
+        if ($selectNumber === '1' || $selectNumber === '0') {
+            $query->where('need_select_number', (int) $selectNumber);
+        }
+
+        // 月租范围（元）
+        $monthlyMin = trim((string) $request->get('monthlyMin', ''));
+        $monthlyMax = trim((string) $request->get('monthlyMax', ''));
+        if ($monthlyMin !== '' && is_numeric($monthlyMin)) {
+            $query->where('monthly_fee', '>=', max(0, (float) $monthlyMin));
+        }
+        if ($monthlyMax !== '' && is_numeric($monthlyMax)) {
+            $query->where('monthly_fee', '<=', max(0, (float) $monthlyMax));
+        }
+
+        // 流量范围（GB；1000M 按 /1024 折算，空值不命中范围）
+        $dataExpr = "CASE
+            WHEN data_general IS NULL OR data_general = '' THEN NULL
+            WHEN UPPER(data_general) LIKE '%M%' AND UPPER(data_general) NOT LIKE '%G%'
+                THEN CAST(NULLIF(REGEXP_REPLACE(data_general, '[^0-9.]', ''), '') AS DECIMAL(10,2)) / 1024
+            ELSE CAST(NULLIF(REGEXP_REPLACE(data_general, '[^0-9.]', ''), '') AS DECIMAL(10,2))
+        END";
+        $dataMin = trim((string) $request->get('dataMin', ''));
+        $dataMax = trim((string) $request->get('dataMax', ''));
+        if ($dataMin !== '' && is_numeric($dataMin)) {
+            $query->whereRaw("({$dataExpr}) >= ?", [max(0, (float) $dataMin)]);
+        }
+        if ($dataMax !== '' && is_numeric($dataMax)) {
+            $query->whereRaw("({$dataExpr}) <= ?", [max(0, (float) $dataMax)]);
+        }
+
+        // 适用年龄：age 落在产品 age_min~age_max 内；空边界按不限处理
+        $age = trim((string) $request->get('age', ''));
+        if ($age !== '' && is_numeric($age)) {
+            $ageNum = (int) $age;
+            if ($ageNum > 0 && $ageNum <= 120) {
+                $query->whereRaw(
+                    'COALESCE(age_min, 0) <= ? AND COALESCE(age_max, 999) >= ?',
+                    [$ageNum, $ageNum]
+                );
+            }
         }
 
         // 可发地区筛选（国标 6 位码，省码做 key）
@@ -174,6 +236,7 @@ class Product extends BaseController
             'delivery_desc'    => $row['delivery_desc'],
             'activation_desc'  => $row['activation_desc'],
             'first_charge_desc' => $row['first_charge_desc'],
+            'forbidden_regions' => $row['forbidden_regions'] ?? null,
             'forbidden_text'   => $row['settlement_note'], // 备注/限制说明透出
             // 办理材料开关（C 端表单动态渲染）
             'need_select_number'   => (int) $row['need_select_number'],

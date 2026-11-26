@@ -29,7 +29,7 @@ final class HttpFactory
             'http_errors'     => false,
             'allow_redirects' => ['max' => 3, 'strict' => false],
             'headers'         => [
-                'User-Agent' => 'ownka/1.0 (+php-guzzle)',
+                'User-Agent' => 'HaoTeamOMS/1.0 (+php-guzzle)',
             ],
         ]);
     }

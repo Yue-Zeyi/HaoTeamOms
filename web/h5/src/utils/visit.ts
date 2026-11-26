@@ -99,7 +99,7 @@ function toPositiveInt(v: unknown): number {
 }
 
 /**
- * 每次路由变化都更新上下文（包括不计数的 /guide /query /photo），
+ * 每次路由变化都更新上下文（包括不计数的 /query /photo），
  * 这样从产品详情绕到其它页再进入支付/结果时，上下文不会丢。
  */
 function updateContext(to: RouteLocationNormalized): void {

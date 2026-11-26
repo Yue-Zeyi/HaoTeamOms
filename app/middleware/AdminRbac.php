@@ -34,7 +34,9 @@ class AdminRbac
         // 产品
         'product/save'          => 'product.write',
         'product/status'        => 'product.write',
+        'product/batchstatus'   => 'product.write',
         'product/del'           => 'product.del',
+        'product/batchdel'      => 'product.del',
         'product/import'        => 'product.import',
 
         // 订单

@@ -53,7 +53,7 @@ final class AliyunOss implements StorageInterface
              'required' => false, 'secret' => false,
              'hint' => '如 https://cdn.example.com；不填则用 Bucket 公网域名'],
             ['key' => 'prefix', 'label' => '路径前缀', 'type' => 'text',
-             'required' => false, 'secret' => false, 'default' => 'ownka/',
+             'required' => false, 'secret' => false, 'default' => 'haoteamoms/',
              'hint' => '所有文件会存放在该前缀下，便于与其他业务隔离'],
         ];
     }

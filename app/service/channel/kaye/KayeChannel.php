@@ -92,10 +92,20 @@ class KayeChannel extends AbstractChannel
             $desc = (string) ($raw['name'] ?? '');
         }
 
-        // tags 是逗号分隔的卖点串
+        // tags 是卖点串：常规为逗号分隔，兼容数组 / JSON 数组
+        $rawTags = $raw['tags'] ?? '';
+        if (is_string($rawTags) && str_starts_with(trim($rawTags), '[')) {
+            $decoded = json_decode($rawTags, true);
+            if (is_array($decoded)) {
+                $rawTags = $decoded;
+            }
+        }
+        $parts = is_array($rawTags)
+            ? $rawTags
+            : (preg_split('/[,，]/u', (string) $rawTags, -1, PREG_SPLIT_NO_EMPTY) ?: []);
         $tagList = array_values(array_filter(array_map(
-            'trim',
-            preg_split('/[,，]/u', (string) ($raw['tags'] ?? ''), -1, PREG_SPLIT_NO_EMPTY) ?: []
+            static fn($v) => trim((string) $v),
+            $parts
         )));
 
         // 激活方式：openCardMethod + againType（后者有时是数字代码，过滤掉）
@@ -130,6 +140,8 @@ class KayeChannel extends AbstractChannel
             'upstream_commission' => isset($raw['commission']) ? (float) $raw['commission'] : null,
             'settlement_note'     => mb_substr((string) ($raw['settlementRules'] ?? ''), 0, 255) ?: null,
             'location_desc'       => mb_substr((string) ($raw['location'] ?? ''), 0, 100) ?: null,
+            // 禁发区域：上游是自由文本（省份列表 / “仅发某某”），原样存快照供 C 端展示
+            'forbidden_regions'   => mb_substr(trim((string) ($raw['forbiddenArea'] ?? '')), 0, 255) ?: null,
             'delivery_method'     => mb_substr((string) ($raw['deliveryMethod'] ?? ''), 0, 50) ?: null,
             'activation_desc'     => $activationDesc ?: null,
             'first_charge_desc'   => trim((string) ($raw['firstChargeChannel'] ?? '')) ?: null,

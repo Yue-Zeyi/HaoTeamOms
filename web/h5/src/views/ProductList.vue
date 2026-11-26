@@ -1,9 +1,10 @@
 <template>
-  <div class="store">
-    <!-- ============ 品牌头图 ============ -->
+  <div class="store h5-page">
+    <!-- ==================== 店铺品牌 ==================== -->
     <header class="hero">
-      <div class="hero-deco d1"></div>
-      <div class="hero-deco d2"></div>
+      <span class="hero-glow g1"></span>
+      <span class="hero-glow g2"></span>
+
       <div class="hero-top">
         <div class="brand">
           <van-image v-if="cfg.site_logo" :src="cfg.site_logo" class="brand-logo" fit="contain" />
@@ -11,7 +12,7 @@
           <div class="brand-text">
             <div class="brand-name">{{ cfg.site_name || 'HaoTeam OMS' }}</div>
             <div class="brand-slogan">
-              <template v-if="cfg.shop_owner_name">{{ cfg.shop_owner_name }} 的店铺 · </template>
+              <template v-if="cfg.shop_owner_name">{{ cfg.shop_owner_name }} · </template>
               {{ cfg.h5_slogan || '正规运营商号卡 · 官方直发 · 全程售后' }}
             </div>
           </div>
@@ -23,102 +24,91 @@
       </div>
 
       <div class="trust-row">
-        <span class="trust-item"><van-icon name="passed" />官方正品</span>
-        <span class="trust-item"><van-icon name="shield-o" />实名合规</span>
-        <span class="trust-item"><van-icon name="logistics" />快递包邮</span>
-        <span class="trust-item"><van-icon name="service-o" />一对一售后</span>
+        <span><van-icon name="passed" />官方正品</span>
+        <span><van-icon name="shield-o" />实名合规</span>
+        <span><van-icon name="logistics" />快递包邮</span>
+        <span><van-icon name="service-o" />一对一售后</span>
       </div>
     </header>
 
-    <!-- ============ 服务入口 ============ -->
+    <!-- ==================== 快捷入口 ==================== -->
     <nav class="quick-nav">
       <button v-for="it in quickNav" :key="it.key" class="quick-item" @click="onQuick(it.key)">
-        <span class="quick-icon" :style="{ background: it.bg }">
-          <van-icon :name="it.icon" :color="it.fg" size="20" />
+        <span class="quick-icon" :style="{ background: it.bg, color: it.fg }">
+          <van-icon :name="it.icon" size="19" />
         </span>
         <span class="quick-label">{{ it.label }}</span>
       </button>
     </nav>
 
-    <van-notice-bar
-      v-if="cfg.h5_notice"
-      class="notice"
-      :text="cfg.h5_notice"
-      left-icon="volume-o"
-      color="#9a5b00"
-      background="#fff8e6"
-      :scrollable="false"
-    />
-
-    <!-- ============ 地区 + 运营商 + 排序（吸顶） ============ -->
+    <!-- ==================== 筛选区 ==================== -->
     <div class="filter-sticky">
-      <div class="region-line">
-        <button class="region-pill" @click="openRegion">
+      <div class="catalog-bar">
+        <div class="search-box">
+          <button class="search-go" type="button" aria-label="搜索" @click="applySearch">
+            <van-icon name="search" size="15" />
+          </button>
+          <input
+            v-model="keyword"
+            class="search-input"
+            type="search"
+            placeholder="搜索产品 / 资费"
+            @keyup.enter="applySearch"
+          />
+          <button v-if="keyword" class="search-clear" @click="clearSearch">
+            <van-icon name="cross" size="11" />
+          </button>
+        </div>
+        <button class="region-btn" @click="openRegion">
           <van-icon name="location-o" size="13" />
           <span>{{ regionLabel }}</span>
-          <van-icon name="arrow-down" size="10" />
+          <van-icon name="arrow-down" size="9" />
         </button>
-        <span class="region-hint">{{ region ? '仅显示可发往该地区的产品' : '筛选可发地区' }}</span>
-        <button v-if="region" class="region-clear" @click="clearRegion">全国</button>
-      </div>
-
-      <!-- 产品类型：号卡 / 宽带（一级切换） -->
-      <div class="type-tabs">
-        <button
-          v-for="t in typeTabs"
-          :key="t.code"
-          class="type-tab"
-          :class="{ active: productType === t.code }"
-          @click="switchType(t.code)"
-        >
-          <van-icon :name="t.icon" size="13" />
-          {{ t.name }}
-          <span v-if="typeCounts[t.code]" class="type-count">{{ typeCounts[t.code] }}</span>
+        <button class="filter-btn" :class="{ active: activeFilterCount > 0 }" @click="openFilter">
+          <van-icon name="filter-o" size="14" />
+          <span>筛选</span>
+          <b v-if="activeFilterCount">{{ activeFilterCount }}</b>
         </button>
       </div>
 
-      <div class="op-tabs">
-        <button
-          v-for="t in operatorTabs"
-          :key="t.code"
-          class="op-tab"
-          :class="{ active: operator === t.code }"
-          @click="switchOperator(t.code)"
-        >
-          <span v-if="t.code" class="op-dot" :style="{ background: t.color }" />
-          {{ t.name }}
-        </button>
-      </div>
-
-      <div class="sort-line">
-        <button
-          v-for="s in sortTabs"
-          :key="s.code"
-          class="sort-tab"
-          :class="{ active: sort === s.code }"
-          @click="switchSort(s.code)"
-        >
-          {{ s.name }}
-        </button>
-        <div class="sort-search" @click="showSearch = true">
-          <van-icon name="search" size="14" />
+      <div class="filter-line">
+        <div class="op-tabs">
+          <button
+            v-for="op in operatorTabs"
+            :key="op.code"
+            class="op-tab"
+            :class="{ active: operator === op.code }"
+            @click="switchOperator(op.code)"
+          >
+            {{ op.name }}
+          </button>
         </div>
+        <button class="type-toggle" type="button" title="点击切换：全部 / 号卡 / 宽带" @click="cycleType">
+          <span class="ts-prefix">类型</span>{{ typeSwitchLabel }}
+          <van-icon name="swap" size="11" />
+        </button>
       </div>
 
-      <div class="feature-line">
+      <div class="catalog-meta">
+        <span>共 {{ totalCount }} 款产品</span>
+        <span v-if="region" class="meta-region">可发 {{ regionLabel }}</span>
+      </div>
+
+      <div v-if="activeFilters.length" class="active-filters">
         <button
-          v-for="f in featureChips"
-          :key="f.code"
-          class="feature-chip"
-          :class="{ active: feature === f.code }"
-          @click="switchFeature(f.code)"
+          v-for="f in activeFilters"
+          :key="f.key"
+          class="active-chip"
+          @click="removeFilter(f.key)"
         >
-          {{ f.name }}
+          {{ f.label }}
+          <van-icon name="cross" size="10" />
         </button>
+        <button class="active-clear" @click="resetAll">清空</button>
       </div>
     </div>
 
-    <!-- ============ 商品列表 ============ -->
+    <!-- ==================== 产品列表 ==================== -->
     <div class="list-wrap">
       <van-list
         v-model:loading="loading"
@@ -127,92 +117,86 @@
         :immediate-check="false"
         @load="onLoad"
       >
-        <article
-          v-for="p in list"
-          :key="p.id"
-          class="p-card"
-          @click="goDetail(p.id)"
-        >
-          <!-- 图像 / 数据块 -->
-          <div class="p-media" :class="{ 'has-img': !!p.cover_img }">
-            <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="p-media-img" />
-            <template v-else>
-              <div class="p-media-top" :style="{ background: colorOf(p.operator) }">
-                {{ operatorName(p.operator) || '号卡' }}
+        <article v-for="p in list" :key="p.id" class="p-card" @click="goDetail(p.id)">
+          <div class="p-body">
+            <div class="p-media" :class="{ 'has-img': !!p.cover_img }">
+              <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="p-media-img" />
+              <template v-else>
+                <b class="p-media-flow">{{ isBroadband(p) ? bandwidthOf(p) : flowOf(p) }}</b>
+                <span class="p-media-label">{{ isBroadband(p) ? '宽带速率' : '通用流量' }}</span>
+              </template>
+            </div>
+
+            <div class="p-main">
+              <div class="p-top">
+                <h3 class="p-title">{{ p.title }}</h3>
+                <span v-if="isBroadband(p)" class="p-type">宽带</span>
               </div>
-              <div class="p-media-flow">{{ isBroadband(p) ? bandwidthOf(p) : flowOf(p) }}</div>
-              <div class="p-media-flow-label">{{ isBroadband(p) ? '宽带速率' : '通用流量' }}</div>
-              <div class="p-media-price">{{ monthlyOf(p) }}</div>
-            </template>
-            <span v-if="!p.need_idcard_photos" class="p-media-badge">免三照</span>
+              <p class="p-sub">{{ p.subtitle || '—' }}</p>
+              <div v-if="cardTags(p).length" class="p-tags">
+                <span
+                  v-for="tag in cardTags(p)"
+                  :key="tag"
+                  class="h5-tag"
+                  :class="tagTone(tag)"
+                >{{ tag }}</span>
+              </div>
+            </div>
           </div>
 
-          <!-- 主体 -->
-          <div class="p-main">
-            <h3 class="p-title">{{ p.title }}</h3>
-            <p class="p-sub">{{ p.subtitle || '—' }}</p>
+          <div v-if="hasSpecs(p)" class="p-specs">
+            <template v-if="isBroadband(p)">
+              <div v-if="hasSpecValue(bandwidthOf(p))" class="spec">
+                <b>{{ bandwidthOf(p) }}</b><span>宽带速率</span>
+              </div>
+              <div v-if="hasSpecValue(p.contract_period)" class="spec">
+                <b>{{ p.contract_period }}</b><span>合约期</span>
+              </div>
+              <div v-if="hasSpecValue(p.delivery_method)" class="spec">
+                <b>{{ p.delivery_method }}</b><span>安装方式</span>
+              </div>
+            </template>
+            <template v-else>
+              <div v-if="hasSpecValue(flowOf(p))" class="spec">
+                <b>{{ flowOf(p) }}</b><span>通用流量</span>
+              </div>
+              <div v-if="hasSpecValue(p.data_directional)" class="spec">
+                <b>{{ p.data_directional }}</b><span>定向流量</span>
+              </div>
+              <div v-if="hasSpecValue(voiceOf(p))" class="spec">
+                <b>{{ voiceOf(p) }}</b><span>通话时长</span>
+              </div>
+            </template>
+          </div>
 
-            <div class="p-tags">
-              <span v-if="isBroadband(p)" class="tag tag-purple">宽带</span>
-              <span v-if="p.location_desc" class="tag tag-blue">{{ p.location_desc }}归属</span>
-              <span v-if="p.need_select_number" class="tag">可选号</span>
-              <span v-if="!p.need_idcard_photos" class="tag">无需照片</span>
-              <span v-if="p.verify_mode === 0" class="tag">免核验</span>
-              <span v-for="pt in (p.selling_points || []).slice(0, 2)" :key="pt" class="tag tag-orange">
-                {{ pt }}
-              </span>
+          <div class="p-foot">
+            <div class="p-price">
+              <span class="p-price-num">{{ monthlyOf(p) }}</span>
+              <span class="p-price-unit">/月</span>
+              <span v-if="ageOf(p)" class="p-age-inline">{{ ageOf(p) }}</span>
             </div>
-
-            <div v-if="isBroadband(p)" class="p-specs">
-              <div class="spec">
-                <b>{{ bandwidthOf(p) }}</b>
-                <span>宽带速率</span>
-              </div>
-              <div class="spec">
-                <b>{{ p.contract_period || '—' }}</b>
-                <span>合约期</span>
-              </div>
-              <div class="spec">
-                <b>{{ p.delivery_method || '上门安装' }}</b>
-                <span>安装方式</span>
-              </div>
-            </div>
-            <div v-else class="p-specs">
-              <div class="spec">
-                <b>{{ flowOf(p) }}</b>
-                <span>通用流量</span>
-              </div>
-              <div class="spec">
-                <b>{{ directionalOf(p) }}</b>
-                <span>定向流量</span>
-              </div>
-              <div class="spec">
-                <b>{{ voiceOf(p) }}</b>
-                <span>通话时长</span>
-              </div>
-            </div>
-
-            <div class="p-meta">
-              <span v-if="ageOf(p)" class="meta-item"><van-icon name="friends-o" />{{ ageOf(p) }}</span>
-              <span v-if="p.contract_period" class="meta-item"><van-icon name="clock-o" />{{ p.contract_period }}</span>
-              <span v-if="p.delivery_method" class="meta-item"><van-icon name="logistics" />{{ p.delivery_method }}</span>
-            </div>
-
-            <div class="p-foot">
-              <div class="p-price">
-                <span class="p-price-num">{{ monthlyOf(p) }}</span>
-                <span class="p-price-unit">/月</span>
-                <span v-if="p.sale_price > 0" class="p-sale">售价 ¥{{ p.sale_price.toFixed(2) }}</span>
-                <span v-else class="p-sale free">免费申领</span>
-              </div>
-              <button class="p-cta" @click.stop="goDetail(p.id)">立即办理</button>
+            <div class="p-actions">
+              <button
+                type="button"
+                class="p-share"
+                aria-label="分享产品"
+                title="分享产品"
+                @click.stop="openProductShare(p)"
+              >
+                <van-icon name="share-o" size="15" />
+              </button>
+              <button class="p-cta" @click.stop="goDetail(p.id)">{{ ctaText(p) }}</button>
             </div>
           </div>
         </article>
       </van-list>
 
+      <div v-if="loading && !list.length" class="list-loading">
+        <van-loading size="24" vertical>加载产品…</van-loading>
+      </div>
+
       <div v-if="finished && !list.length" class="empty">
-        <van-icon name="search" size="34" />
+        <van-icon name="search" size="32" />
         <p>没有符合条件的产品</p>
         <button class="empty-btn" @click="resetAll">清空筛选</button>
       </div>
@@ -221,7 +205,6 @@
     <footer class="site-foot">
       <p v-if="cfg.h5_footer">{{ cfg.h5_footer }}</p>
       <p class="foot-note">本平台仅办理正规运营商号卡，严禁转售 · 请本人实名办理</p>
-      <!-- ICP 备案号：点击跳工信部备案系统（未配置则不显示） -->
       <a
         v-if="cfg.site_icp"
         class="foot-icp"
@@ -231,9 +214,9 @@
       >{{ cfg.site_icp }}</a>
     </footer>
 
-    <!-- ============ 地区选择 ============ -->
+    <!-- ==================== 地区选择 ==================== -->
     <van-popup v-model:show="showRegion" position="bottom" round :style="{ height: '66%' }">
-      <div class="sheet-head">
+      <div class="h5-sheet-head">
         <span>选择收货地区</span>
         <van-icon name="cross" size="16" @click="showRegion = false" />
       </div>
@@ -275,25 +258,166 @@
       </div>
     </van-popup>
 
-    <!-- ============ 搜索 ============ -->
-    <van-popup v-model:show="showSearch" position="top" :style="{ padding: '12px 16px' }">
-      <van-search
-        v-model="keyword"
-        placeholder="搜索产品名称 / 资费"
-        show-action
-        autofocus
-        @search="applySearch"
-        @cancel="showSearch = false"
-      >
-        <template #action>
-          <span class="search-btn" @click="applySearch">搜索</span>
-        </template>
-      </van-search>
+    <!-- ==================== 筛选面板 ==================== -->
+    <van-popup v-model:show="showFilter" position="bottom" round>
+      <div class="filter-sheet">
+        <div class="h5-sheet-head">
+          <span>筛选与排序</span>
+          <van-icon name="cross" size="16" @click="showFilter = false" />
+        </div>
+
+        <div class="filter-body">
+          <section class="filter-group">
+            <h3>运营商</h3>
+            <div class="filter-options">
+              <button
+                v-for="op in operatorTabs"
+                :key="op.code"
+                class="h5-chip"
+                :class="{ 'is-active': draftOperator === op.code }"
+                @click="draftOperator = op.code"
+              >
+                <i v-if="op.code" class="op-dot" :style="{ background: op.color }"></i>
+                {{ op.name }}
+              </button>
+            </div>
+          </section>
+
+          <section class="filter-group">
+            <h3>月租 / 流量 / 年龄</h3>
+            <div class="numeric-filters">
+              <div class="numeric-row">
+                <span class="numeric-label">月租</span>
+                <input
+                  v-model="draftMonthlyMin"
+                  class="range-input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  placeholder="最低"
+                />
+                <span class="range-sep">—</span>
+                <input
+                  v-model="draftMonthlyMax"
+                  class="range-input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  placeholder="最高"
+                />
+                <span class="range-unit">元</span>
+              </div>
+              <div class="numeric-row">
+                <span class="numeric-label">流量</span>
+                <input
+                  v-model="draftDataMin"
+                  class="range-input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  placeholder="最低"
+                />
+                <span class="range-sep">—</span>
+                <input
+                  v-model="draftDataMax"
+                  class="range-input"
+                  type="number"
+                  inputmode="decimal"
+                  min="0"
+                  placeholder="最高"
+                />
+                <span class="range-unit">G</span>
+              </div>
+              <div class="numeric-row">
+                <span class="numeric-label">年龄</span>
+                <input
+                  v-model="draftAge"
+                  class="range-input is-single"
+                  type="number"
+                  inputmode="numeric"
+                  min="1"
+                  max="120"
+                  placeholder="输入年龄"
+                />
+                <span class="range-unit">岁</span>
+              </div>
+            </div>
+          </section>
+
+          <section class="filter-group">
+            <h3>照片需求</h3>
+            <div class="filter-options">
+              <button
+                v-for="f in photoNeedOptions"
+                :key="f.code"
+                class="h5-chip"
+                :class="{ 'is-active': draftPhotoNeed === f.code }"
+                @click="draftPhotoNeed = f.code"
+              >
+                {{ f.name }}
+              </button>
+            </div>
+          </section>
+
+          <section class="filter-group">
+            <h3>是否选号</h3>
+            <div class="filter-options">
+              <button
+                v-for="f in selectNumberOptions"
+                :key="f.code"
+                class="h5-chip"
+                :class="{ 'is-active': draftSelectNumber === f.code }"
+                @click="draftSelectNumber = f.code"
+              >
+                {{ f.name }}
+              </button>
+            </div>
+          </section>
+
+          <section class="filter-group">
+            <h3>是否付费</h3>
+            <div class="filter-options">
+              <button
+                v-for="f in payOptions"
+                :key="f.code"
+                class="h5-chip"
+                :class="{ 'is-active': draftPayType === f.code }"
+                @click="draftPayType = f.code"
+              >
+                {{ f.name }}
+              </button>
+            </div>
+          </section>
+
+          <section class="filter-group">
+            <h3>排序方式</h3>
+            <div class="filter-options">
+              <button
+                v-for="s in sortTabs"
+                :key="s.code"
+                class="h5-chip"
+                :class="{ 'is-active': draftSort === s.code }"
+                @click="draftSort = s.code"
+              >
+                {{ s.name }}
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div class="filter-actions">
+          <button class="filter-reset" @click="resetFilter">重置</button>
+          <button class="filter-apply" @click="applyFilter">查看产品</button>
+        </div>
+      </div>
     </van-popup>
 
-    <!-- ============ 客服 ============ -->
+    <!-- ==================== 办理须知（后台 C 端公告） ==================== -->
+    <NoticePopup v-model:show="showNotice" :notice="cfg.h5_notice" />
+
+    <!-- ==================== 客服 ==================== -->
     <van-popup v-model:show="showService" position="bottom" round>
-      <div class="sheet-head">
+      <div class="h5-sheet-head">
         <span>联系客服</span>
         <van-icon name="cross" size="16" @click="showService = false" />
       </div>
@@ -308,16 +432,63 @@
       </div>
     </van-popup>
 
-    <!-- ============ 分享店铺（客户转发用，不带推广参数）============ -->
-    <van-popup v-model:show="showShare" position="bottom" round>
-      <div class="sheet-head">
-        <span>分享店铺</span>
-        <van-icon name="cross" size="16" @click="showShare = false" />
+    <!-- ==================== 分享店铺海报 ==================== -->
+    <van-popup
+      v-model:show="showShare"
+      position="bottom"
+      round
+      :style="{ maxHeight: '92%' }"
+    >
+      <div class="share-sheet">
+        <div class="h5-sheet-head">
+          <span>分享店铺海报</span>
+          <van-icon name="cross" size="16" @click="showShare = false" />
+        </div>
+        <div class="share-poster-body">
+          <div v-if="shareCfgLoading" class="share-loading">
+            <van-loading size="24" vertical>正在生成海报…</van-loading>
+          </div>
+          <SharePoster
+            v-else-if="shareCfg"
+            :bg-url="posterUrl(shareCfg.poster.shop_bg)"
+            :qr-box="shareCfg.poster.shop_qr"
+            :base-link="storePosterBase"
+            storage-key="h5-poster-shop"
+          />
+          <div v-else class="share-loading">
+            <p>海报配置加载失败</p>
+            <van-button size="small" round @click="ensureShareCfg">重新加载</van-button>
+          </div>
+        </div>
       </div>
-      <div class="share-body">
-        <p class="share-tip">把店铺发给好友，一起挑好卡</p>
-        <div class="share-link">{{ shareUrl }}</div>
-        <van-button type="danger" block round @click="copyLink">复制链接</van-button>
+    </van-popup>
+
+    <!-- ==================== 分享产品海报 ==================== -->
+    <van-popup
+      v-model:show="showProductShare"
+      position="bottom"
+      round
+      :style="{ maxHeight: '92%' }"
+    >
+      <div class="share-sheet">
+        <div class="h5-sheet-head">
+          <span>分享产品海报</span>
+          <van-icon name="cross" size="16" @click="showProductShare = false" />
+        </div>
+        <div class="share-poster-body">
+          <div v-if="productShareLoading || !shareProduct" class="share-loading">
+            <van-loading size="24" vertical>正在生成海报…</van-loading>
+          </div>
+          <SharePoster
+            v-else-if="shareCfg"
+            :bg-url="posterUrl(shareProduct.cover_img ? shareCfg.poster.product_bg : shareCfg.poster.shop_bg)"
+            :qr-box="shareProduct.cover_img ? shareCfg.poster.product_qr : shareCfg.poster.shop_qr"
+            :img-box="shareProduct.cover_img ? shareCfg.poster.product_img : null"
+            :product-img="productPosterImage"
+            :base-link="productPosterBase"
+            storage-key="h5-poster-product"
+          />
+        </div>
       </div>
     </van-popup>
   </div>
@@ -327,8 +498,22 @@
   import { computed, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
-  import { fetchSiteConfig, getProductList, ProductCard, SiteConfig, OPERATOR_LIST } from '../api';
-  import { promoOf, withPromo, linkWithPromo } from '../utils/promo';
+  import {
+    fetchSiteConfig, getProductList, getShareConfig, getShareProduct,
+    ProductCard, ShareConfig, SiteConfig, OPERATOR_LIST,
+  } from '../api';
+  import NoticePopup from './components/NoticePopup.vue';
+  import SharePoster from './components/SharePoster.vue';
+  import { linkWithPromo, promoOf, withPromo } from '../utils/promo';
+  import { tagTone } from '../utils/tagTone';
+
+  interface ProductPosterData {
+    id: number;
+    title: string;
+    cover_img: string;
+    monthly_fee: string | null;
+    product_type: string;
+  }
 
   const router = useRouter();
   const route = useRoute();
@@ -340,33 +525,49 @@
   const cfg = ref<SiteConfig>({});
 
   /* ---------------- 筛选状态 ---------------- */
-  /** 产品类型：sim 号卡 / broadband 宽带（空=全部） */
   const productType = ref('');
   const typeCounts = ref<Record<string, number>>({});
-  const typeTabs = [
-    { code: '', name: '全部', icon: 'apps-o' },
-    { code: 'sim', name: '号卡', icon: 'phone-o' },
-    { code: 'broadband', name: '宽带', icon: 'wap-home-o' },
-  ];
   const operator = ref('');
   const sort = ref('default');
-  const feature = ref('');
+  const payType = ref('');
+  const photoNeed = ref('');
+  const selectNumber = ref('');
+  const monthlyMin = ref<string | number>('');
+  const monthlyMax = ref<string | number>('');
+  const dataMin = ref<string | number>('');
+  const dataMax = ref<string | number>('');
+  const age = ref<string | number>('');
   const keyword = ref('');
   const region = ref<{ province: string; city: string } | null>(null);
 
   const operatorTabs = [{ code: '', name: '全部', color: '' }, ...OPERATOR_LIST];
+
+  /** 类型切换按钮文案：全部 → 号卡 → 宽带 循环 */
+  const typeSwitchLabel = computed(() =>
+    productType.value === 'sim' ? '号卡' : productType.value === 'broadband' ? '宽带' : '全部'
+  );
   const sortTabs = [
     { code: 'default', name: '综合' },
     { code: 'new', name: '最新' },
     { code: 'price', name: '月租' },
     { code: 'data', name: '流量' },
   ];
-  const featureChips = [
+  const photoNeedOptions = [
+    { code: '', name: '全部' },
+    { code: 'single', name: '单照' },
+    { code: 'three', name: '三照' },
+    { code: 'four', name: '四照' },
+    { code: 'none', name: '无需照片' },
+  ];
+  const selectNumberOptions = [
+    { code: '', name: '全部' },
+    { code: '1', name: '可选号' },
+    { code: '0', name: '随机分配' },
+  ];
+  const payOptions = [
     { code: '', name: '全部' },
     { code: 'free', name: '免费申领' },
-    { code: 'no_photo', name: '免三照' },
-    { code: 'select_number', name: '可选号' },
-    { code: 'no_verify', name: '免核验' },
+    { code: 'paid', name: '需要付费' },
   ];
 
   const quickNav = [
@@ -376,11 +577,143 @@
     { key: 'share', label: '分享店铺', icon: 'share-o', bg: '#f1ecff', fg: '#7b5cff' },
   ];
 
+  /* ---------------- 筛选面板 ---------------- */
+  const showFilter = ref(false);
+  const draftOperator = ref(operator.value);
+  const draftSort = ref(sort.value);
+  const draftPayType = ref(payType.value);
+  const draftPhotoNeed = ref(photoNeed.value);
+  const draftSelectNumber = ref(selectNumber.value);
+  const draftMonthlyMin = ref(monthlyMin.value);
+  const draftMonthlyMax = ref(monthlyMax.value);
+  const draftDataMin = ref(dataMin.value);
+  const draftDataMax = ref(dataMax.value);
+  const draftAge = ref(age.value);
+
+  type FilterKey =
+    | 'operator'
+    | 'sort'
+    | 'payType'
+    | 'photoNeed'
+    | 'selectNumber'
+    | 'monthly'
+    | 'data'
+    | 'age';
+
+  const labelOf = (list: Array<{ code: string; name: string }>, code: string) =>
+    list.find((x) => x.code === code)?.name ?? '';
+
+  /** input[type=number] 的 v-model 会给出 number，统一转成字符串再处理 */
+  const textOf = (v: string | number): string => String(v ?? '').trim();
+
+  const rangeLabel = (
+    name: string,
+    min: string | number,
+    max: string | number,
+    unit: string,
+  ): string => {
+    const a = textOf(min);
+    const b = textOf(max);
+    if (!a && !b) return '';
+    if (a && b) return `${name} ${a}-${b}${unit}`;
+    return a ? `${name} ≥${a}${unit}` : `${name} ≤${b}${unit}`;
+  };
+
+  const activeFilters = computed(() => {
+    const out: Array<{ key: FilterKey; label: string }> = [];
+    if (payType.value) out.push({ key: 'payType', label: labelOf(payOptions, payType.value) });
+    if (photoNeed.value) out.push({ key: 'photoNeed', label: labelOf(photoNeedOptions, photoNeed.value) });
+    if (selectNumber.value) out.push({ key: 'selectNumber', label: labelOf(selectNumberOptions, selectNumber.value) });
+
+    const monthly = rangeLabel('月租', monthlyMin.value, monthlyMax.value, '元');
+    if (monthly) out.push({ key: 'monthly', label: monthly });
+    const data = rangeLabel('流量', dataMin.value, dataMax.value, 'G');
+    if (data) out.push({ key: 'data', label: data });
+    const ageText = textOf(age.value);
+    if (ageText) out.push({ key: 'age', label: `年龄 ${ageText}岁` });
+    if (sort.value !== 'default') out.push({ key: 'sort', label: labelOf(sortTabs, sort.value) });
+    return out;
+  });
+  const activeFilterCount = computed(() => activeFilters.value.length);
+
+  const openFilter = () => {
+    draftOperator.value = operator.value;
+    draftSort.value = sort.value;
+    draftPayType.value = payType.value;
+    draftPhotoNeed.value = photoNeed.value;
+    draftSelectNumber.value = selectNumber.value;
+    draftMonthlyMin.value = monthlyMin.value;
+    draftMonthlyMax.value = monthlyMax.value;
+    draftDataMin.value = dataMin.value;
+    draftDataMax.value = dataMax.value;
+    draftAge.value = age.value;
+    showFilter.value = true;
+  };
+
+  const applyFilter = () => {
+    operator.value = draftOperator.value;
+    sort.value = draftSort.value;
+    payType.value = draftPayType.value;
+    photoNeed.value = draftPhotoNeed.value;
+    selectNumber.value = draftSelectNumber.value;
+    monthlyMin.value = draftMonthlyMin.value;
+    monthlyMax.value = draftMonthlyMax.value;
+    dataMin.value = draftDataMin.value;
+    dataMax.value = draftDataMax.value;
+    age.value = draftAge.value;
+    showFilter.value = false;
+    reload();
+  };
+
+  const resetFilter = () => {
+    draftOperator.value = '';
+    draftSort.value = 'default';
+    draftPayType.value = '';
+    draftPhotoNeed.value = '';
+    draftSelectNumber.value = '';
+    draftMonthlyMin.value = '';
+    draftMonthlyMax.value = '';
+    draftDataMin.value = '';
+    draftDataMax.value = '';
+    draftAge.value = '';
+    operator.value = '';
+    sort.value = 'default';
+    payType.value = '';
+    photoNeed.value = '';
+    selectNumber.value = '';
+    monthlyMin.value = '';
+    monthlyMax.value = '';
+    dataMin.value = '';
+    dataMax.value = '';
+    age.value = '';
+    showFilter.value = false;
+    reload();
+  };
+
+  const removeFilter = (key: FilterKey) => {
+    if (key === 'operator') operator.value = '';
+    if (key === 'sort') sort.value = 'default';
+    if (key === 'payType') payType.value = '';
+    if (key === 'photoNeed') photoNeed.value = '';
+    if (key === 'selectNumber') selectNumber.value = '';
+    if (key === 'monthly') {
+      monthlyMin.value = '';
+      monthlyMax.value = '';
+    }
+    if (key === 'data') {
+      dataMin.value = '';
+      dataMax.value = '';
+    }
+    if (key === 'age') age.value = '';
+    reload();
+  };
+
   /* ---------------- 列表 ---------------- */
   const list = ref<ProductCard[]>([]);
   const page = ref(0);
   const loading = ref(false);
   const finished = ref(false);
+  const totalCount = ref(0);
   let reqId = 0;
 
   const onLoad = async () => {
@@ -397,20 +730,32 @@
         operator: operator.value || undefined,
         productType: productType.value || undefined,
         sort: sort.value,
-        feature: feature.value || undefined,
+        payType: payType.value || undefined,
+        photoRequirement: photoNeed.value || undefined,
+        selectNumber: selectNumber.value || undefined,
+        monthlyMin: textOf(monthlyMin.value) || undefined,
+        monthlyMax: textOf(monthlyMax.value) || undefined,
+        dataMin: textOf(dataMin.value) || undefined,
+        dataMax: textOf(dataMax.value) || undefined,
+        age: textOf(age.value) || undefined,
         keyword: keyword.value.trim() || undefined,
         province: region.value?.province || undefined,
         city: region.value?.city || undefined,
       });
-      if (token !== reqId) return; // 已被新的筛选条件取代
+      if (token !== reqId) return;
       if (res.data.typeCounts) typeCounts.value = res.data.typeCounts;
+      if (next === 1) totalCount.value = Number(res.data.total ?? 0);
       page.value = next;
       list.value = next === 1 ? res.data.list : [...list.value, ...res.data.list];
-      finished.value = list.value.length >= (res.data.total ?? 0) || res.data.list.length === 0;
+      finished.value = list.value.length >= totalCount.value || res.data.list.length === 0;
     } catch (e: any) {
       if (token === reqId) {
         finished.value = true;
-        if (next === 1) showToast(e.message || '加载失败');
+        if (next === 1) {
+          list.value = [];
+          totalCount.value = 0;
+          showToast(e.message || '加载失败');
+        }
       }
     } finally {
       if (token === reqId) loading.value = false;
@@ -425,10 +770,11 @@
     onLoad();
   };
 
-  const switchType = (code: string) => {
-    if (productType.value === code) return;
-    productType.value = code;
-    operator.value = '';   // 切类型时重置运营商（宽带的运营商维度意义不同）
+  /** 类型按钮：点一下在 全部 → 号卡 → 宽带 之间循环 */
+  const cycleType = () => {
+    const order = ['', 'sim', 'broadband'];
+    const idx = order.indexOf(productType.value);
+    productType.value = order[(idx + 1) % order.length];
     reload();
   };
 
@@ -437,25 +783,28 @@
     operator.value = code;
     reload();
   };
-  const switchSort = (code: string) => {
-    if (sort.value === code) return;
-    sort.value = code;
-    reload();
-  };
-  const switchFeature = (code: string) => {
-    if (feature.value === code) return;
-    feature.value = code;
-    reload();
-  };
+
   const applySearch = () => {
-    showSearch.value = false;
     reload();
   };
+
+  const clearSearch = () => {
+    keyword.value = '';
+    reload();
+  };
+
   const resetAll = () => {
     productType.value = '';
     operator.value = '';
     sort.value = 'default';
-    feature.value = '';
+    payType.value = '';
+    photoNeed.value = '';
+    selectNumber.value = '';
+    monthlyMin.value = '';
+    monthlyMax.value = '';
+    dataMin.value = '';
+    dataMax.value = '';
+    age.value = '';
     keyword.value = '';
     region.value = null;
     persistRegion();
@@ -465,10 +814,6 @@
   /* ---------------- 地区 ---------------- */
   const showRegion = ref(false);
 
-  /**
-   * 省市区数据：与后台、下单页共用 public/storage/regions.json
-   * （scripts/gen-regions.mjs 生成，统一 6 位码）
-   */
   type RCity = { code: string; name: string; short?: string; children?: any[] };
   type RProvince = { code: string; name: string; short?: string; children: RCity[] };
   const regions = ref<RProvince[]>([]);
@@ -478,9 +823,8 @@
 
   const draftCities = computed(() => {
     if (!draftProvince.value) return [];
-    const pv = regions.value.find((p) => p.name === draftProvince.value);
+    const pv = regions.value.find((x) => x.name === draftProvince.value);
     if (!pv) return [];
-    // 直辖市的市级是「市辖区」，对用户没意义，展示成省名
     return (pv.children ?? []).map((c) => (c.name === '市辖区' ? pv.name : c.name));
   });
 
@@ -504,12 +848,6 @@
     reload();
   };
 
-  const clearRegion = () => {
-    region.value = null;
-    persistRegion();
-    reload();
-  };
-
   const persistRegion = () => {
     try {
       localStorage.setItem('h5-region', JSON.stringify(region.value));
@@ -519,13 +857,8 @@
   };
 
   /* ---------------- 展示辅助 ---------------- */
-  const operatorName = (op: string | null) => OPERATOR_LIST.find((o) => o.code === op)?.name ?? '';
-  const colorOf = (op: string | null) => OPERATOR_LIST.find((o) => o.code === op)?.color ?? '#3d5177';
-
-  /** 通用流量：优先结构化字段，缺失时取资费摘要中的流量串（真实文案，不编造） */
   const isBroadband = (p: ProductCard) => p.product_type === 'broadband';
 
-  /** 宽带速率：从标题/资费摘要里取「1000M」「500M」等 */
   const bandwidthOf = (p: ProductCard) => {
     const m = /(\d+)\s*M(?![a-zA-Z]*B)/i.exec(`${p.title || ''} ${p.subtitle || ''}`);
     return m ? `${m[1]}M` : '—';
@@ -536,7 +869,27 @@
     const m = /(\d+(?:\.\d+)?)\s*G/i.exec(p.subtitle || p.title || '');
     return m ? `${m[1]}G` : '—';
   };
-  const directionalOf = (p: ProductCard) => p.data_directional || '—';
+  const ageOf = (p: ProductCard) => {
+    if (p.age_min && p.age_max) return `${p.age_min}-${p.age_max}周岁`;
+    if (p.age_min) return `${p.age_min}周岁起`;
+    if (p.age_max) return `${p.age_max}周岁内`;
+    return '';
+  };
+
+  /** 空值 / 无意义占位值不渲染规格 */
+  const hasSpecValue = (v: unknown): boolean => {
+    const s = String(v ?? '').trim();
+    return s !== '' && s !== '—' && s !== '无' && s !== '0' && s !== '0G';
+  };
+
+  /** 只显示有值的规格；空字段不再占一列显示「—」 */
+  const hasSpecs = (p: ProductCard): boolean => {
+    if (isBroadband(p)) {
+      return hasSpecValue(bandwidthOf(p)) || hasSpecValue(p.contract_period) || hasSpecValue(p.delivery_method);
+    }
+    return hasSpecValue(flowOf(p)) || hasSpecValue(p.data_directional) || hasSpecValue(voiceOf(p));
+  };
+
   const voiceOf = (p: ProductCard) => {
     if (p.voice_minutes) return p.voice_minutes;
     const m = /(\d+)\s*分钟/.exec(p.subtitle || '');
@@ -550,45 +903,110 @@
     const m = /(\d+(?:\.\d+)?)\s*元/.exec(p.subtitle || p.title || '');
     return m ? `¥${m[1]}` : '¥—';
   };
-  const ageOf = (p: ProductCard) => {
-    if (p.age_min && p.age_max) return `${p.age_min}-${p.age_max}周岁`;
-    if (p.age_min) return `${p.age_min}周岁起`;
-    if (p.age_max) return `${p.age_max}周岁内`;
-    return '';
+  /** 卡片展示全部产品卖点；核验方式、年龄等条件放到详情页 */
+  const cardTags = (p: ProductCard): string[] =>
+    (p.selling_points ?? []).filter(Boolean);
+
+  /** 免费单按钮显示「免费办理」，付费单直接把金额放进按钮 */
+  const ctaText = (p: ProductCard): string => {
+    const price = Number(p.sale_price ?? 0);
+    if (price <= 0) return '免费办理';
+    const text = price.toFixed(2).replace(/\.?0+$/, '');
+    return `¥${text}办理`;
   };
 
   /* ---------------- 交互 ---------------- */
-  const showSearch = ref(false);
   const showService = ref(false);
+  const showNotice = ref(false);
   const showShare = ref(false);
 
-  const shareUrl = computed(() => {
-    const base = `${location.origin}/site/`;
-    return linkWithPromo(base, promo.value);
+  const shareCfg = ref<ShareConfig | null>(null);
+  const shareCfgLoading = ref(false);
+  const showProductShare = ref(false);
+  const productShareLoading = ref(false);
+  const shareProduct = ref<ProductPosterData | null>(null);
+  const productShareTarget = ref<ProductCard | null>(null);
+
+  /** 海报底图/产品图可能是 /storage 相对路径，统一转成绝对地址 */
+  const posterUrl = (url: string): string => {
+    if (!url) return '';
+    if (/^https?:\/\//i.test(url)) return url;
+    return url.startsWith('/') ? `${location.origin}${url}` : `${location.origin}/${url}`;
+  };
+
+  /** C 端海报直接沿用当前页链接的 ?u= / ?c=，不提供销售渠道选择 */
+  const storePosterBase = computed(() =>
+    linkWithPromo(`${location.origin}/site/`, promo.value),
+  );
+
+  const productPosterBase = computed(() => {
+    const p = productShareTarget.value;
+    if (!p) return '';
+    return linkWithPromo(`${location.origin}/site/product/${p.id}`, promo.value);
   });
+
+  /** 产品图走后端同源代理：上游外链没有 CORS 时 Canvas 也能绘制 */
+  const productPosterImage = computed(() => {
+    const p = shareProduct.value;
+    if (!p?.cover_img) return '';
+    return `${location.origin}/h5/share/productImage?id=${p.id}`;
+  });
+
+  const ensureShareCfg = async (): Promise<ShareConfig | null> => {
+    if (shareCfg.value) return shareCfg.value;
+    if (shareCfgLoading.value) return null;
+    shareCfgLoading.value = true;
+    try {
+      shareCfg.value = await getShareConfig(promo.value.user || undefined);
+      return shareCfg.value;
+    } catch (e: any) {
+      showToast(e?.message || '海报配置加载失败');
+      return null;
+    } finally {
+      shareCfgLoading.value = false;
+    }
+  };
+
+  const openStoreShare = () => {
+    showShare.value = true;
+    void ensureShareCfg();
+  };
+
+  const loadProductPoster = async (p: ProductCard) => {
+    productShareLoading.value = true;
+    try {
+      const config = await ensureShareCfg();
+      if (!config) {
+        showProductShare.value = false;
+        return;
+      }
+      shareProduct.value = await getShareProduct(p.id);
+    } catch (e: any) {
+      showToast(e?.message || '产品海报加载失败');
+      showProductShare.value = false;
+    } finally {
+      productShareLoading.value = false;
+    }
+  };
+
+  const openProductShare = (p: ProductCard) => {
+    productShareTarget.value = p;
+    shareProduct.value = null;
+    showProductShare.value = true;
+    void loadProductPoster(p);
+  };
 
   const onQuick = (key: string) => {
     if (key === 'order') router.push({ name: 'query', query: withPromo({}, promo.value) });
-    else if (key === 'guide') router.push({ name: 'guide', query: withPromo({}, promo.value) });
+    else if (key === 'guide') showNotice.value = true;
     else if (key === 'service') showService.value = true;
-    else showShare.value = true;
+    else openStoreShare();
   };
 
   const goDetail = (id: number) =>
     router.push({ name: 'detail', params: { id }, query: withPromo({}, promo.value) });
 
-  const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(shareUrl.value);
-      showToast('链接已复制');
-      showShare.value = false;
-    } catch {
-      showToast('复制失败，请手动选择链接');
-    }
-  };
-
   onMounted(async () => {
-    // 区划数据：与后台、下单页同一份 regions.json
     fetch('/storage/regions.json')
       .then((r) => (r.ok ? r.json() : []))
       .then((d) => { regions.value = d; })
@@ -614,28 +1032,37 @@
 </script>
 
 <style scoped>
-/* ---------- 全局容器 ---------- */
-.store {
-  min-height: 100vh;
-  background: #f4f5f7;
-  padding-bottom: 24px;
-}
-
-/* ---------- 品牌头图 ---------- */
+/* ==================== 品牌头图 ==================== */
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 18px 16px 14px;
-  background: linear-gradient(135deg, #1d2b4a 0%, #2f4a78 58%, #3d5f95 100%);
+  padding: 16px 16px 13px;
   color: #fff;
+  background: linear-gradient(135deg, #2456c7 0%, #2f74f0 55%, #5b9bff 100%);
+  box-shadow: 0 4px 18px rgba(36, 86, 199, 0.16);
 }
-.hero-deco {
+
+.hero-glow {
   position: absolute;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.09);
+  pointer-events: none;
 }
-.hero-deco.d1 { width: 180px; height: 180px; right: -60px; top: -80px; }
-.hero-deco.d2 { width: 110px; height: 110px; right: 40px; bottom: -70px; background: rgba(255, 255, 255, 0.05); }
+
+.g1 {
+  top: -70px;
+  right: -50px;
+  width: 170px;
+  height: 170px;
+}
+
+.g2 {
+  right: 42px;
+  bottom: -70px;
+  width: 100px;
+  height: 100px;
+  background: rgba(255, 255, 255, 0.05);
+}
 
 .hero-top {
   position: relative;
@@ -644,339 +1071,901 @@
   justify-content: space-between;
   gap: 12px;
 }
-.brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand-logo { width: 42px; height: 42px; border-radius: 10px; background: rgba(255, 255, 255, 0.12); }
-.brand-badge {
-  width: 42px; height: 42px; border-radius: 10px;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 21px; font-weight: 700;
-  background: rgba(255, 255, 255, 0.16);
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
 }
-.brand-name { font-size: 17px; font-weight: 700; letter-spacing: 0.3px; }
-.brand-slogan { margin-top: 3px; font-size: 11px; color: rgba(255, 255, 255, 0.72); }
+
+.brand-logo,
+.brand-badge {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+
+.brand-logo {
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 10px rgba(12, 40, 100, 0.16);
+}
+
+.brand-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.brand-text {
+  min-width: 0;
+}
+
+.brand-name {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 22px;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.brand-slogan {
+  margin-top: 2px;
+  overflow: hidden;
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 10px;
+  line-height: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 
 .hero-count {
-  flex: 0 0 auto; text-align: center;
-  padding: 4px 10px; border-radius: 8px;
-  background: rgba(255, 255, 255, 0.12);
+  flex: 0 0 auto;
+  min-width: 52px;
+  padding: 5px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  text-align: center;
 }
-.hero-count b { display: block; font-size: 17px; line-height: 20px; }
-.hero-count span { font-size: 10px; color: rgba(255, 255, 255, 0.72); }
+
+.hero-count b {
+  display: block;
+  color: #fff;
+  font-size: 17px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-count span {
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 9.5px;
+}
 
 .trust-row {
   position: relative;
-  display: flex; flex-wrap: wrap; gap: 12px;
-  margin-top: 14px;
-}
-.trust-item {
-  display: inline-flex; align-items: center; gap: 3px;
-  font-size: 11px; color: rgba(255, 255, 255, 0.82);
-}
-
-/* ---------- 服务入口 ---------- */
-.quick-nav {
-  display: grid; grid-template-columns: repeat(4, 1fr);
-  background: #fff;
-  padding: 12px 4px 10px;
-}
-.quick-item {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  background: none; border: 0; padding: 0; font: inherit;
-}
-.quick-icon {
-  width: 40px; height: 40px; border-radius: 12px;
-  display: flex; align-items: center; justify-content: center;
-}
-.quick-label { font-size: 12px; color: #323233; }
-
-.notice { margin: 8px 12px 0; border-radius: 8px; font-size: 12px; }
-
-/* ---------- 筛选吸顶 ---------- */
-.filter-sticky {
-  position: sticky; top: 0; z-index: 20;
-  margin-top: 8px;
-  background: #f4f5f7;
-  padding-bottom: 2px;
-}
-.region-line {
-  display: flex; align-items: center; gap: 8px;
-  padding: 0 12px 8px;
-}
-.region-pill {
-  display: inline-flex; align-items: center; gap: 4px;
-  height: 28px; padding: 0 10px;
-  border: 0; border-radius: 14px;
-  background: #fff;
-  font-size: 12px; color: #1d2b4a; font-weight: 500;
-}
-.region-hint { flex: 1; font-size: 11px; color: #969799; text-align: right; }
-.region-clear {
-  border: 0; background: none; padding: 0 2px;
-  font-size: 11px; color: #2b5cff;
-}
-
-/* 产品类型一级切换（号卡 / 宽带） */
-.type-tabs {
   display: flex;
-  gap: 8px;
-  padding: 0 12px 8px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
 }
-.type-tab {
+
+.trust-row span {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 34px;
-  padding: 0 14px;
-  color: #646566;
-  font-size: 13px;
-  background: #fff;
-  border: 1px solid transparent;
-  border-radius: 9px;
-}
-.type-tab.active {
-  color: #fff;
-  font-weight: 600;
-  background: linear-gradient(135deg, #1d2b4a, #35507f);
-}
-.type-count {
-  padding: 0 4px;
+  gap: 3px;
+  color: rgba(255, 255, 255, 0.82);
   font-size: 10px;
-  line-height: 14px;
-  border-radius: 7px;
-  background: rgba(0, 0, 0, 0.06);
+  white-space: nowrap;
 }
-.type-tab.active .type-count { background: rgba(255, 255, 255, 0.2); }
+
+.trust-row .van-icon {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+/* ==================== 快捷入口 ==================== */
+.quick-nav {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 10px 4px 9px;
+  background: var(--surface);
+}
+
+.quick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.quick-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+
+.quick-label {
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+/* ==================== 筛选区 ==================== */
+.filter-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--bg);
+}
+
+.catalog-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px var(--gutter) 7px;
+  background: var(--bg);
+}
+
+.search-box {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.search-box:focus-within {
+  border-color: rgba(232, 84, 42, 0.42);
+  box-shadow: 0 0 0 3px rgba(232, 84, 42, 0.06);
+}
+
+.search-go {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.search-input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.search-input::placeholder {
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+.search-clear {
+  display: flex;
+  flex: 0 0 18px;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #e6e9ee;
+  color: #fff;
+}
+
+.region-btn,
+.filter-btn {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.filter-btn {
+  position: relative;
+}
+
+.filter-btn.active {
+  border-color: rgba(232, 84, 42, 0.32);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.filter-btn b {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.filter-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--gutter) 7px;
+}
 
 .op-tabs {
-  display: flex; gap: 4px;
-  padding: 0 12px 6px;
+  display: flex;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.op-tabs::-webkit-scrollbar { display: none; }
+
+.op-tabs::-webkit-scrollbar {
+  display: none;
+}
+
 .op-tab {
   flex: 0 0 auto;
-  display: inline-flex; align-items: center; gap: 4px;
-  height: 32px; padding: 0 12px;
-  border: 0; border-radius: 8px;
-  background: transparent;
-  font-size: 13px; color: #646566;
-  transition: all 0.15s;
-}
-.op-tab.active {
-  background: #fff;
-  color: #1d2b4a;
-  font-weight: 600;
-  box-shadow: 0 1px 4px rgba(29, 43, 74, 0.08);
-}
-.op-dot { width: 6px; height: 6px; border-radius: 50%; }
-
-.sort-line {
-  display: flex; align-items: center; gap: 14px;
-  padding: 4px 12px 1px;
-}
-.sort-tab {
-  border: 0; background: none; padding: 4px 0;
-  font-size: 12px; color: #969799;
-}
-.sort-tab.active { color: #1d2b4a; font-weight: 600; }
-.sort-search {
-  margin-left: auto;
-  width: 26px; height: 26px; border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  background: #fff; color: #646566;
-}
-
-.feature-line {
-  display: flex; gap: 6px; overflow-x: auto;
-  padding: 8px 12px 6px;
-  scrollbar-width: none;
-}
-.feature-line::-webkit-scrollbar { display: none; }
-.feature-chip {
-  flex: 0 0 auto;
-  height: 26px; padding: 0 11px;
-  border: 1px solid transparent; border-radius: 13px;
-  background: #fff;
-  font-size: 11.5px; color: #646566;
-}
-.feature-chip.active {
-  color: #2b5cff;
-  border-color: rgba(43, 92, 255, 0.42);
-  background: rgba(43, 92, 255, 0.07);
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: #eef1f6;
+  color: var(--muted);
+  font-size: 11.5px;
   font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
 }
 
-/* ---------- 商品卡 ---------- */
-.list-wrap { padding: 0 12px; }
+.op-tab.active {
+  border-color: rgba(232, 84, 42, 0.24);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.type-toggle {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 3px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--navy);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.type-toggle .van-icon {
+  color: var(--muted);
+}
+
+.ts-prefix {
+  margin-right: 1px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.catalog-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px var(--gutter) 7px;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.meta-region {
+  color: var(--blue);
+}
+
+.active-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--gutter) 8px;
+}
+
+.active-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid rgba(232, 84, 42, 0.2);
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 10.5px;
+}
+
+.active-clear {
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+/* ==================== 产品卡片 ==================== */
+.list-wrap {
+  padding: 0 var(--gutter);
+}
 
 .p-card {
-  display: flex; gap: 10px;
   margin-bottom: 10px;
-  padding: 12px 12px 10px;
-  border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 1px 3px rgba(20, 32, 56, 0.05);
+  padding: 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.p-body {
+  display: flex;
+  gap: 11px;
+  align-items: stretch;
 }
 
 .p-media {
   position: relative;
-  flex: 0 0 92px;
-  width: 92px; height: 128px;
-  border-radius: 10px;
+  display: flex;
+  flex: 0 0 96px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 96px;
+  height: 96px;
   overflow: hidden;
-  background: linear-gradient(160deg, #eef2f9, #e3e9f4);
-  display: flex; flex-direction: column;
-  align-items: center; justify-content: center;
-}
-.p-media.has-img { background: #f2f3f5; }
-.p-media-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.p-media-top {
-  position: absolute; top: 0; left: 0; right: 0;
-  height: 20px; line-height: 20px;
-  font-size: 10px; letter-spacing: 1px;
-  color: #fff; text-align: center;
-}
-.p-media-flow {
-  margin-top: 10px;
-  font-size: 21px; font-weight: 700; color: #1d2b4a;
-  letter-spacing: -0.4px;
-}
-.p-media-flow-label { font-size: 9px; color: #8b94a5; }
-.p-media-price {
-  margin-top: 6px;
-  font-size: 13px; font-weight: 600; color: #e8542a;
-}
-.p-media-badge {
-  position: absolute; bottom: 0; left: 0; right: 0;
-  height: 17px; line-height: 17px;
-  font-size: 9.5px; text-align: center;
-  color: #fff; background: rgba(18, 183, 106, 0.9);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(160deg, #eef2f9, #e2e8f2);
 }
 
-.p-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.p-media.has-img {
+  background: #f2f3f5;
+}
+
+.p-media-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.p-media-flow {
+  margin-top: 0;
+  color: var(--navy);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 22px;
+  letter-spacing: -0.4px;
+}
+
+.p-media-label {
+  margin-top: 1px;
+  color: #8b94a5;
+  font-size: 9px;
+}
+
+.p-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 96px;
+}
+
+.p-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 .p-title {
+  display: -webkit-box;
+  flex: 1;
   margin: 0;
-  font-size: 13.5px; font-weight: 600; line-height: 19px;
-  color: #1a1a1a;
-  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
+
+.p-type {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(123, 92, 255, 0.1);
+  color: #6a4cf0;
+  font-size: 9.5px;
+  line-height: 15px;
+}
+
 .p-sub {
-  margin: 3px 0 0;
-  font-size: 11px; color: #969799; line-height: 15px;
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
-.p-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
-.tag {
-  padding: 1px 5px; border-radius: 3px;
-  font-size: 9.5px; line-height: 14px;
-  color: #646566; background: #f2f3f5;
-}
-.tag-blue { color: #2b5cff; background: rgba(43, 92, 255, 0.09); }
-.tag-orange { color: #e8542a; background: rgba(232, 84, 42, 0.09); }
-.tag-purple { color: #7b5cff; background: rgba(123, 92, 255, 0.1); }
 
 .p-specs {
   display: flex;
-  margin-top: 7px;
-  padding: 6px 0;
-  border-top: 1px solid #f2f3f5;
-  border-bottom: 1px solid #f2f3f5;
+  margin-top: 10px;
+  padding: 8px 0;
+  border-radius: 9px;
+  background: #f7f8fa;
 }
+
 .spec {
+  display: flex;
   flex: 1;
-  display: flex; flex-direction: column; align-items: center;
-  border-right: 1px solid #f2f3f5;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  border-right: 1px solid #eceff4;
 }
-.spec:last-child { border-right: 0; }
-.spec b { font-size: 12.5px; font-weight: 600; color: #1a1a1a; }
-.spec span { margin-top: 1px; font-size: 9.5px; color: #969799; }
+
+.spec:last-child {
+  border-right: 0;
+}
+
+.spec b {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.spec span {
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 13px;
+}
+
+.p-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
 
 .p-meta {
-  display: flex; flex-wrap: wrap; gap: 8px;
-  margin-top: 6px;
-  font-size: 10px; color: #8b94a5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 14px;
 }
-.meta-item { display: inline-flex; align-items: center; gap: 2px; }
 
 .p-foot {
-  display: flex; align-items: flex-end; justify-content: space-between;
-  margin-top: auto; padding-top: 7px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
 }
-.p-price { display: flex; align-items: baseline; gap: 2px; flex-wrap: wrap; }
-.p-price-num { font-size: 18px; font-weight: 700; color: #e8542a; letter-spacing: -0.3px; }
-.p-price-unit { font-size: 10px; color: #969799; }
-.p-sale {
-  margin-left: 5px; padding: 1px 5px;
-  font-size: 9.5px; color: #646566;
-  background: #f7f8fa; border-radius: 3px;
+
+.p-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px;
+  min-width: 0;
 }
-.p-sale.free { color: #12b76a; background: rgba(18, 183, 106, 0.1); }
+
+.p-price-num {
+  color: var(--brand);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 22px;
+  letter-spacing: -0.3px;
+}
+
+.p-price-unit {
+  color: var(--muted);
+  font-size: 9.5px;
+}
+
+.p-age-inline {
+  margin-left: 6px;
+  padding-left: 7px;
+  border-left: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.p-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.p-share {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #f7f9ff;
+  color: var(--blue);
+}
+
 .p-cta {
   flex: 0 0 auto;
-  height: 28px; padding: 0 13px;
-  border: 0; border-radius: 14px;
-  background: linear-gradient(135deg, #e8542a, #f07a3c);
-  font-size: 12px; font-weight: 500; color: #fff;
+  height: 30px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 15px;
+  background: linear-gradient(135deg, var(--brand), #f07a3c);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.list-loading {
+  padding: 56px 0 40px;
+  color: var(--muted);
+  text-align: center;
 }
 
 .empty {
-  padding: 56px 0 40px; text-align: center; color: #969799;
+  padding: 52px 0 40px;
+  color: var(--muted);
+  text-align: center;
 }
-.empty p { margin: 10px 0 16px; font-size: 13px; }
+
+.empty p {
+  margin: 10px 0 16px;
+  font-size: 13px;
+}
+
 .empty-btn {
-  height: 32px; padding: 0 20px;
-  border: 1px solid #dcdee0; border-radius: 16px;
-  background: #fff; font-size: 12px; color: #646566;
+  height: 34px;
+  padding: 0 20px;
+  border: 1px solid var(--line);
+  border-radius: 17px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
 }
 
-/* ---------- 页脚 ---------- */
-.site-foot { padding: 18px 24px 8px; text-align: center; }
-.site-foot p { margin: 0; font-size: 11px; color: #b6bac2; line-height: 17px; }
-.foot-note { margin-top: 4px !important; font-size: 10px; color: #c8c9cc; }
+/* ==================== 页脚 ==================== */
+.site-foot {
+  padding: 18px 24px calc(12px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.site-foot p {
+  margin: 0;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 17px;
+}
+
+.foot-note {
+  margin-top: 4px !important;
+  color: #c4c9d2 !important;
+  font-size: 9.5px !important;
+}
+
 .foot-icp {
-  display: inline-block; margin-top: 6px;
-  font-size: 10px; color: #c8c9cc; text-decoration: none;
+  display: inline-block;
+  margin-top: 6px;
+  color: #c4c9d2;
+  font-size: 9.5px;
+  text-decoration: none;
 }
 
-/* ---------- 弹层 ---------- */
-.sheet-head {
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 14px 16px; border-bottom: 1px solid #f2f3f5;
-  font-size: 14px; font-weight: 600; color: #1a1a1a;
+/* ==================== 弹层 ==================== */
+.region-body {
+  display: flex;
+  height: calc(100% - 53px);
 }
-.region-body { display: flex; height: calc(100% - 49px); }
-.region-col { flex: 1; overflow-y: auto; padding: 6px 0; }
-.region-col.cities { background: #fafbfc; }
+
+.region-col {
+  flex: 1;
+  overflow-y: auto;
+  padding: 6px 0;
+}
+
+.region-col.cities {
+  background: #fafbfc;
+}
+
 .region-row {
-  display: block; width: 100%;
-  padding: 11px 16px;
-  border: 0; background: none;
-  text-align: left; font-size: 13px; color: #323233;
+  display: block;
+  width: 100%;
+  padding: 12px 16px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
 }
-.region-row.active { color: #2b5cff; font-weight: 600; background: rgba(43, 92, 255, 0.06); }
-.region-tip { padding: 24px 16px; font-size: 12px; color: #b6bac2; text-align: center; }
 
-.search-btn { font-size: 13px; color: #2b5cff; }
+.region-row.active {
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-weight: 600;
+}
 
-.service-body { padding: 20px 24px 28px; text-align: center; }
-.service-qr { width: 168px; height: 168px; object-fit: contain; border-radius: 8px; }
+.region-tip {
+  padding: 24px 16px;
+  color: var(--faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.filter-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 86vh;
+}
+
+.filter-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 0 16px 8px;
+}
+
+.filter-group {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.filter-group:last-child {
+  border-bottom: 0;
+}
+
+.filter-group h3 {
+  margin: 0 0 7px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-sheet .h5-chip {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+.numeric-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.numeric-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.numeric-label {
+  flex: 0 0 30px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.range-input {
+  width: 86px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  outline: none;
+  background: #f7f8fa;
+  color: var(--ink);
+  font-size: 16px;
+  -moz-appearance: textfield;
+}
+
+.range-input::-webkit-outer-spin-button,
+.range-input::-webkit-inner-spin-button {
+  margin: 0;
+  -webkit-appearance: none;
+}
+
+.range-input:focus {
+  border-color: rgba(232, 84, 42, 0.4);
+  background: #fff;
+  box-shadow: 0 0 0 3px rgba(232, 84, 42, 0.06);
+}
+
+.range-input.is-single {
+  width: 110px;
+}
+
+.range-input::placeholder {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.range-sep {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.range-unit {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.op-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.filter-actions {
+  display: flex;
+  gap: 10px;
+  padding: 8px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.filter-reset,
+.filter-apply {
+  height: 42px;
+  border-radius: 21px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.filter-reset {
+  flex: 0 0 96px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.filter-apply {
+  flex: 1;
+  border: 0;
+  background: linear-gradient(135deg, var(--brand), #f07a3c);
+  color: #fff;
+}
+
+.service-body {
+  padding: 20px 24px calc(28px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.service-qr {
+  width: 168px;
+  height: 168px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
 .service-placeholder {
-  display: flex; flex-direction: column; align-items: center; gap: 6px;
-  padding: 26px 0; color: #c8c9cc;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 0;
+  color: var(--faint);
 }
-.service-placeholder p { margin: 0; font-size: 12px; }
-.service-contact { margin: 14px 0 4px; font-size: 15px; font-weight: 600; color: #1a1a1a; }
-.service-tip { margin: 0; font-size: 11px; color: #969799; }
 
-.share-body { padding: 18px 20px 26px; }
+.service-placeholder p {
+  margin: 0;
+  font-size: 12px;
+}
 
-.share-tip { margin: 0 0 10px; font-size: 12px; color: #969799; }
-.share-link {
-  padding: 10px 12px; margin-bottom: 14px;
-  border-radius: 8px; background: #f7f8fa;
-  font-size: 11.5px; color: #646566;
-  word-break: break-all;
+.service-contact {
+  margin: 14px 0 4px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.service-tip {
+  margin: 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.share-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+}
+
+.share-poster-body {
+  flex: 0 1 auto;
+  max-height: calc(92vh - 53px);
+  overflow-y: auto;
+  padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+}
+
+.share-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 320px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.share-loading p {
+  margin: 0 0 12px;
 }
 </style>

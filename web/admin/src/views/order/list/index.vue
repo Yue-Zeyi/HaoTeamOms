@@ -92,9 +92,10 @@
                 </div>
                 <div class="cell-row">
                   <span class="cell-label">结算规则</span>
-                  <span v-if="record.commission" class="price">¥{{ moneyText(record.commission) }}</span>
+                  <span v-if="record.commission" class="price">
+                    {{ record.rebateText || '' }}¥{{ moneyText(record.commission) }}
+                  </span>
                   <span v-else class="cell-dim">--</span>
-                  <span class="cell-dim">/ {{ record.rebateText || '--' }}</span>
                 </div>
                 <div class="cell-row">
                   <span class="cell-label">上游渠道</span>

@@ -7,12 +7,12 @@
         <van-icon name="passed" size="34" />
       </div>
       <h1 class="hero-title">申请提交成功</h1>
-      <p class="hero-sub">{{ detail?.order?.status === 5 ? '订单已提交，待客服协助处理' : '运营商将在 1 个工作日内审核' }}</p>
+      <p class="hero-sub">{{ detail?.order?.status === 5 ? '订单已提交，待客服协助处理' : '订单将尽快审核，审核通过后为您快马加鞭发出' }}</p>
 
-      <div class="hero-no" @click="copyNo">
+      <div class="hero-no">
         <span class="no-label">订单号</span>
         <span class="no-value">{{ orderNo }}</span>
-        <van-icon name="records" size="13" />
+        <button type="button" class="no-copy" @click="copyNo">复制</button>
       </div>
     </section>
 
@@ -30,6 +30,7 @@
     </section>
 
     <section v-if="detail?.order" class="info-card">
+      <h2 class="next-title">订单信息</h2>
       <div class="info-row">
         <span>办理产品</span>
         <b>{{ detail.order.product_title }}</b>
@@ -44,11 +45,35 @@
       </div>
     </section>
 
+    <!-- 客服：二维码 + 联系方式（后台可配） -->
+    <section class="service-card">
+      <h2 class="next-title">联系客服</h2>
+      <div class="service-row">
+        <button
+          v-if="siteCfg.site_service_qr"
+          type="button"
+          class="service-qr-btn"
+          aria-label="查看客服二维码"
+          @click="previewQr"
+        >
+          <img :src="siteCfg.site_service_qr" alt="客服二维码" />
+        </button>
+        <div v-else class="service-qr-empty">
+          <van-icon name="service-o" size="30" />
+        </div>
+        <div class="service-copy">
+          <b>{{ siteCfg.site_service_qr ? '扫码添加店铺客服' : '联系店铺客服' }}</b>
+          <p>订单、物流、激活等问题都可以咨询</p>
+          <span class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</span>
+        </div>
+      </div>
+    </section>
+
     <div class="actions">
-      <van-button plain round block class="act-ghost" @click="$router.push({ name: 'query' })">
+      <van-button type="danger" round block class="act-main" @click="$router.push({ name: 'query' })">
         查看办理进度
       </van-button>
-      <van-button type="danger" round block class="act-main" @click="$router.push({ name: 'home' })">
+      <van-button plain round block class="act-ghost" @click="$router.push({ name: 'home' })">
         继续挑选号卡
       </van-button>
     </div>
@@ -63,18 +88,19 @@
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
   import { useRoute } from 'vue-router';
-  import { showToast } from 'vant';
-  import { orderProgress } from '../api';
+  import { showImagePreview, showToast } from 'vant';
+  import { orderProgress, fetchSiteConfig, SiteConfig } from '../api';
 
   const route = useRoute();
   const orderNo = route.params.orderNo as string;
   const detail = ref<any>(null);
   const phone = ref('');
+  const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
 
   const maskedPhone = computed(() => (phone.value ? `${phone.value.slice(0, 3)}****${phone.value.slice(-4)}` : '—'));
 
   const nextSteps = [
-    { title: '运营商审核', desc: '核验实名信息与办理资格，通常在 1 个工作日内完成' },
+    { title: '运营商审核', desc: '核验实名信息与办理资格，请保持电话畅通' },
     { title: '发货配送', desc: '审核通过后安排发货，可在订单查询中查看物流单号' },
     { title: '激活使用', desc: '签收后按随卡说明激活，注意首充档位与激活时限' },
   ];
@@ -88,6 +114,11 @@
     }
   };
 
+  const previewQr = () => {
+    if (!siteCfg.value.site_service_qr) return;
+    showImagePreview({ images: [siteCfg.value.site_service_qr], closeable: true });
+  };
+
   onMounted(async () => {
     document.title = '提交成功';
     // 结果页轻提示：尝试取一次进度（手机号未知时静默失败）
@@ -96,6 +127,12 @@
       if (phone.value) detail.value = (await orderProgress(orderNo, phone.value)).data;
     } catch {
       /* 静默 */
+    }
+    try {
+      const cfg = await fetchSiteConfig();
+      if (cfg) siteCfg.value = cfg;
+    } catch {
+      /* 静默：客服信息拿不到不影响结果页 */
     }
   });
 </script>
@@ -168,4 +205,226 @@
 
 .foot { padding: 18px 24px 0; text-align: center; }
 .foot p { margin: 0; font-size: 10px; line-height: 16px; color: #b6bac2; }
+</style>
+
+<style scoped>
+/* ==================== 统一视觉覆盖 ==================== */
+.result {
+  min-height: 100vh;
+  padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.hero {
+  padding: 26px 20px 24px;
+  background: linear-gradient(135deg, #0c8f58 0%, #12b76a 70%, #25c47c 100%);
+}
+
+.hero-icon {
+  width: 58px;
+  height: 58px;
+}
+
+.hero-title {
+  margin: 11px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.hero-sub {
+  margin: 5px 0 0;
+  font-size: 11.5px;
+}
+
+.hero-no {
+  margin-top: 13px;
+  padding: 7px 14px;
+  border-radius: 18px;
+  font-size: 11px;
+}
+
+.no-copy {
+  margin-left: 2px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.24);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+.no-copy:active {
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.next-card,
+.info-card {
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.next-title {
+  margin-bottom: 13px;
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.next-title::before {
+  width: 3px;
+  height: 15px;
+}
+
+.next-list {
+  gap: 13px;
+}
+
+.next-idx {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin-top: 0;
+  border-radius: 6px;
+  font-size: 10px;
+}
+
+.next-item b {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.next-item p {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.info-row {
+  padding: 7px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.info-row b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* ---------- 客服 ---------- */
+.service-card {
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.service-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.service-qr-btn,
+.service-qr-empty {
+  flex: 0 0 92px;
+  width: 92px;
+  height: 92px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #f7f8fa;
+}
+
+.service-qr-btn {
+  padding: 0;
+  border: 1px solid var(--line);
+  cursor: zoom-in;
+}
+
+.service-qr-btn img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.service-qr-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--faint);
+}
+
+.service-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.service-copy b {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.service-copy p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.service-contact {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 7px;
+  padding: 3px 8px;
+  overflow-wrap: anywhere;
+  border-radius: 5px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.actions {
+  gap: 9px;
+  padding: 18px 16px 0;
+}
+
+.act-main,
+.act-ghost {
+  height: 44px;
+  border-radius: 22px;
+  font-size: 14px;
+}
+
+.act-main {
+  border: 0;
+  font-weight: 600;
+}
+
+.act-ghost {
+  height: 42px;
+  border-color: var(--line);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.foot {
+  padding: 16px 24px 0;
+}
+
+.foot p {
+  color: var(--faint);
+  font-size: 9.5px;
+  line-height: 16px;
+}
 </style>

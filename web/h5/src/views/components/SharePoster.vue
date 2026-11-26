@@ -34,7 +34,7 @@
         <button class="btn-primary" :disabled="saving" @click="save">
           {{ editable ? '保存位置' : '保存海报' }}
         </button>
-        <button class="btn-ghost" @click="toggleEdit">
+        <button v-if="allowAdjust" class="btn-ghost" @click="toggleEdit">
           {{ editable ? '退出调整' : '调整位置' }}
         </button>
         <button class="btn-ghost" @click="copyLink">复制链接</button>
@@ -63,7 +63,7 @@
     baseLink: string;
     /** 可选销售渠道 */
     channels?: Array<{ id: number; code: string; name: string }>;
-    /** 是否显示渠道选择 */
+    /** 是否显示渠道选择（C 端传 false：直接沿用当前链接的 ?u= / ?c=） */
     showChannel?: boolean;
     /** 是否允许拖拽调整位置 */
     allowAdjust?: boolean;

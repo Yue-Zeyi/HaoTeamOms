@@ -27,23 +27,12 @@
             <span v-else class="oa-cover-ph">卡</span>
           </div>
           <div class="oa-info">
-            <div class="oa-row">
-              <span class="oa-label">产品名称</span>
-              <span class="oa-value" :title="a.product_title">{{ a.product_title || '未知产品' }}</span>
+            <div class="oa-product" :title="a.product_title">{{ a.product_title || '未知产品' }}</div>
+            <div class="oa-customer">
+              {{ a.receiver_name || '—' }} · {{ a.receiver_phone || '—' }}
             </div>
-            <div class="oa-row">
-              <span class="oa-label">客户姓名</span>
-              <span class="oa-value">{{ a.receiver_name || '—' }}</span>
-            </div>
-            <div class="oa-row">
-              <span class="oa-label">联系电话</span>
-              <span class="oa-value">{{ a.receiver_phone || '—' }}</span>
-            </div>
-            <div class="oa-row">
-              <span class="oa-label">推送状态</span>
-              <span class="oa-value oa-push" :class="pushClass(a.push_status)">
-                {{ a.pushText || '未推送' }}
-              </span>
+            <div class="oa-push" :class="pushClass(a.push_status)">
+              {{ a.pushText || '未推送' }}
             </div>
           </div>
         </div>
@@ -189,7 +178,7 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-    width: 390px;
+    width: 340px;
     max-width: calc(100vw - 40px);
     pointer-events: none;
   }
@@ -276,35 +265,35 @@
     min-width: 0;
     height: 84px;
     flex-direction: column;
-    justify-content: space-between;
+    justify-content: center;
+    gap: 5px;
   }
 
-  .oa-row {
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    min-width: 0;
-    line-height: 18px;
-  }
-
-  .oa-label {
-    flex: 0 0 56px;
-    color: var(--color-text-3);
-    font-size: 12px;
-  }
-
-  .oa-value {
-    flex: 1;
-    min-width: 0;
+  .oa-product {
+    display: -webkit-box;
     overflow: hidden;
     color: var(--color-text-1);
-    font-size: 12.5px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 18px;
+    word-break: break-all;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .oa-customer {
+    overflow: hidden;
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 16px;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
   .oa-push {
+    font-size: 11.5px;
     font-weight: 500;
+    line-height: 16px;
 
     &.is-ok {
       color: rgb(var(--green-6));

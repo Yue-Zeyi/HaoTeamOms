@@ -17,7 +17,7 @@ ini_set('display_errors', '0');
 define('ROOT_PATH', dirname(__DIR__, 2));
 define('LOCK_FILE', ROOT_PATH . '/install/install.lock');
 define('ENV_FILE', ROOT_PATH . '/.env');
-define('SQL_FILE', ROOT_PATH . '/install/ownka.sql');
+define('SQL_FILE', ROOT_PATH . '/install/HaoTeamOms.sql');
 
 session_start();
 
@@ -86,7 +86,7 @@ function env_checks(): array
 
     // 必要文件
     $files = [
-        '建表脚本 install/ownka.sql' => SQL_FILE,
+        '建表脚本 install/HaoTeamOms.sql' => SQL_FILE,
         '依赖 vendor/autoload.php'   => ROOT_PATH . '/vendor/autoload.php',
     ];
     foreach ($files as $label => $file) {
@@ -184,7 +184,7 @@ function install_database(array $db): array
 
     // 3. 导入建表脚本
     if (!is_file(SQL_FILE)) {
-        return ['ok' => false, 'msg' => '找不到建表脚本 install/ownka.sql', 'steps' => $steps];
+        return ['ok' => false, 'msg' => '找不到建表脚本 install/HaoTeamOms.sql', 'steps' => $steps];
     }
     $sql = (string) file_get_contents(SQL_FILE);
     if (trim($sql) === '') {
@@ -234,7 +234,35 @@ function install_database(array $db): array
         // 非致命
     }
 
+    // 6. 站点地址：取当前访问域名，避免新装后分享/回调地址仍是 127.0.0.1
+    $origin = detect_origin();
+    if ($origin !== '') {
+        try {
+            $exists = $pdo->prepare("SELECT COUNT(*) FROM settings WHERE s_key = 'site_url'");
+            $exists->execute();
+            if ((int) $exists->fetchColumn() === 0) {
+                $ins = $pdo->prepare("INSERT INTO settings (s_key, s_value) VALUES ('site_url', ?)");
+                $ins->execute([json_encode($origin, JSON_UNESCAPED_UNICODE)]);
+                $steps[] = '写入站点地址 ' . $origin;
+            }
+        } catch (Throwable $e) {
+            // 非致命
+        }
+    }
+
     return ['ok' => true, 'msg' => '数据库安装完成', 'steps' => $steps];
+}
+
+/** 当前访问源（http(s)://host[:port]），用于初始化 site_url */
+function detect_origin(): string
+{
+    $host = trim((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    if ($host === '' || !preg_match('/^[A-Za-z0-9\.\-:\[\]]+$/', $host)) {
+        return '';
+    }
+    $https = (!empty($_SERVER['HTTPS']) && strtolower((string) $_SERVER['HTTPS']) !== 'off')
+        || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
+    return ($https ? 'https' : 'http') . '://' . $host;
 }
 
 /** 写入管理员账号 */
@@ -481,7 +509,7 @@ $steps = $_SESSION['install_steps'] ?? [];
         <h2>软件安装许可协议</h2>
         <div class="agree-box">
           <h3>一、授权范围</h3>
-          <p>本软件（HaoTeam OMS，以下简称「本系统」）授予您在自有服务器上部署、使用的非排他性权利。您可以在不限数量的自有域名下部署本系统用于自身业务经营。</p>
+          <p>本软件（HaoTeam OMS——号卡极团订单管理系统，以下简称「本系统」）授予您在自有服务器上部署、使用的非排他性权利。您可以在不限数量的自有域名下部署本系统用于自身业务经营。</p>
 
           <h3>二、使用限制</h3>
           <p>1. 您不得移除、隐藏本系统及页面中的版权标识后对外销售或分发；<br>
@@ -572,7 +600,7 @@ $steps = $_SESSION['install_steps'] ?? [];
           <div class="row">
             <div class="field">
               <label>数据库名</label>
-              <input name="name" value="<?= h($_POST['name'] ?? 'ownka') ?>" placeholder="ownka">
+              <input name="name" value="<?= h($_POST['name'] ?? 'haoteamoms') ?>" placeholder="haoteamoms">
               <div class="hint">不存在会自动创建（仅允许字母、数字、下划线）</div>
             </div>
             <div class="field">

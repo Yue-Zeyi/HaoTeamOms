@@ -23,9 +23,30 @@
           </a-space>
         </a-col>
         <a-col :span="12" style="display: flex; align-items: center; justify-content: end">
-          <a-tooltip content="刷新">
-            <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
-          </a-tooltip>
+          <a-space :size="12">
+            <span v-if="selectedIds.length" class="sel-count">已选 {{ selectedIds.length }}</span>
+            <a-checkbox
+              :model-value="allSelected"
+              :indeterminate="someSelected"
+              @change="toggleSelectAll"
+            >
+              全选当页
+            </a-checkbox>
+            <a-dropdown :disabled="!selectedIds.length" @select="onBatchAction">
+              <a-button :disabled="!selectedIds.length">
+                批量操作
+                <icon-down style="margin-left: 4px" />
+              </a-button>
+              <template #content>
+                <a-doption value="online">批量上架</a-doption>
+                <a-doption value="offline">批量下架</a-doption>
+                <a-doption value="delete" class="batch-danger">批量删除</a-doption>
+              </template>
+            </a-dropdown>
+            <a-tooltip content="刷新">
+              <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
+            </a-tooltip>
+          </a-space>
         </a-col>
       </a-row>
       <!-- ===== 卡片网格布局 ===== -->
@@ -35,9 +56,17 @@
             v-for="p in list"
             :key="p.id"
             class="product-card is-clickable"
+            :class="{ 'is-selected': isSelected(p.id) }"
             title="点击查看详情"
             @click="openDetail(p)"
           >
+            <!-- 多选：卡片左上角，点击不打开详情 -->
+            <div class="card-select" @click.stop>
+              <a-checkbox
+                :model-value="isSelected(p.id)"
+                @change="(v) => toggleSelect(p.id, v)"
+              />
+            </div>
             <!--
               第一层：封面 + 标题/运营商 + 描述 + 关键要求
                 左：封面（含产品 ID）
@@ -391,11 +420,11 @@
                     <a-input v-model="form.contract_period" placeholder="如 6个月" />
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
-                  <a-form-item label="配送方式" field="delivery_method">
-                    <a-input v-model="form.delivery_method" placeholder="如 京东" />
-                  </a-form-item>
-                </a-col>
+              <a-col :span="8">
+                <a-form-item label="配送方式" field="delivery_method">
+                  <a-input v-model="form.delivery_method" placeholder="如 京东" />
+                </a-form-item>
+              </a-col>
               </template>
               <template v-else>
                 <a-col :span="8">
@@ -404,17 +433,6 @@
                   </a-form-item>
                 </a-col>
               </template>
-
-              <a-col :span="8">
-                <a-form-item label="下单年龄下限" field="age_min">
-                  <a-input-number v-model="form.age_min" :min="16" :max="80" style="width: 100%" placeholder="如 18" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item label="下单年龄上限" field="age_max">
-                  <a-input-number v-model="form.age_max" :min="16" :max="85" style="width: 100%" placeholder="如 70" />
-                </a-form-item>
-              </a-col>
             </a-row>
 
             <!-- 宽带的附加说明：单独占整行，避免破坏三栏栅格 -->
@@ -485,6 +503,20 @@
         <!-- ========== Tab3 办理要求 ========== -->
         <a-tab-pane key="require" title="办理要求">
           <a-form :model="form" layout="vertical" class="form-block">
+            <a-divider orientation="left">办理年龄</a-divider>
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item label="下单年龄下限" field="age_min">
+                  <a-input-number v-model="form.age_min" :min="16" :max="80" style="width: 100%" placeholder="如 18" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="下单年龄上限" field="age_max">
+                  <a-input-number v-model="form.age_max" :min="16" :max="85" style="width: 100%" placeholder="如 70" />
+                </a-form-item>
+              </a-col>
+            </a-row>
+
             <a-divider orientation="left">下单验证方式</a-divider>
             <a-form-item field="verify_mode" extra="开启后 C 端下单需先完成对应验证；选择「短信验证码」即启用短信校验，无需额外开关">
               <a-radio-group v-model="form.verify_mode" type="button">
@@ -619,6 +651,18 @@
             >
               <RegionTreeSelect v-model="form.service_regions" />
             </a-form-item>
+            <a-form-item
+              field="forbidden_regions"
+              label="禁发区域"
+              extra="上游文字快照（如「北京,云南,新疆」或「仅发成都」）；C 端「商品资料」原样展示，留空显示全国可发"
+            >
+              <a-input
+                v-model="form.forbidden_regions"
+                :max-length="255"
+                placeholder="例如：北京,云南,西藏,新疆"
+                allow-clear
+              />
+            </a-form-item>
           </a-form>
         </a-tab-pane>
 
@@ -675,6 +719,8 @@
               <a-radio :value="1">直接上架</a-radio>
               <a-radio :value="2">直接下架</a-radio>
             </a-radio-group>
+            <a-checkbox v-model="importTransferImages">转存图片</a-checkbox>
+            <span class="hint">{{ importTransferImages ? '图片会下载到本系统存储' : '直接使用上游图片 URL，不转存' }}</span>
           </a-space>
         </a-col>
         <a-col :span="9" class="toolbar-right">
@@ -794,6 +840,7 @@
         :allow-adjust="true"
         :templates="productTemplates"
         :allow-tpl-manage="true"
+        :ai-product="shareProduct"
         storage-key="poster-box-product"
         @edit-template="(t: any) => openTplEditor(t)"
         @delete-template="(t: any) => confirmDeleteTpl(t)"
@@ -830,6 +877,7 @@
   import { Message, Modal } from '@arco-design/web-vue';
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus,
+    batchProductStatus, batchDeleteProducts,
     getImportList, importProducts, getChannels, ChannelRow, ProductRow, ImportDraft,
   } from '@/api/channel';
   import RegionTreeSelect from './RegionTreeSelect.vue';
@@ -864,6 +912,29 @@
     form.value.channel_product_code = '';
   };
   const loading = ref(true);
+
+  // ===== 卡片多选（仅当前页） =====
+  const selectedIds = ref<number[]>([]);
+  const selectedSet = computed(() => new Set(selectedIds.value));
+  const allSelected = computed(
+    () => list.value.length > 0 && selectedIds.value.length === list.value.length
+  );
+  const someSelected = computed(
+    () => selectedIds.value.length > 0 && selectedIds.value.length < list.value.length
+  );
+  const isSelected = (id: number) => selectedSet.value.has(id);
+  const toggleSelect = (id: number, value: boolean | (string | number | boolean)[]) => {
+    const checked = Array.isArray(value) ? value.length > 0 : !!value;
+    if (checked) {
+      if (!selectedSet.value.has(id)) selectedIds.value = [...selectedIds.value, id];
+    } else {
+      selectedIds.value = selectedIds.value.filter((x) => x !== id);
+    }
+  };
+  const toggleSelectAll = (value: boolean | (string | number | boolean)[]) => {
+    const checked = Array.isArray(value) ? value.length > 0 : !!value;
+    selectedIds.value = checked ? list.value.map((p) => p.id) : [];
+  };
   const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
   /** 模板已写 ¥，这里只输出缩写后的数字（佣金/售价可能上万） */
   const moneyText = (v: any) => moneyShort(v, { prefix: '' });
@@ -992,9 +1063,9 @@
     },
   ]);
   const pagination = reactive({
-    total: 0, current: 1, pageSize: 15,
+    total: 0, current: 1, pageSize: 12,
     showTotal: true, showJumper: true, showPageSize: true,
-    pageSizeOptions: [10, 15, 20, 50],
+    pageSizeOptions: [12, 24, 48],
   });
 
   const editVisible = ref(false);
@@ -1016,6 +1087,7 @@
   const importingCode = ref('');
   const batchImporting = ref(false);
   const importStatus = ref(0);
+  const importTransferImages = ref(true);
   const importSelected = ref<string[]>([]);
   const importPagination = reactive({ total: 0, current: 1, pageSize: 10, showTotal: true });
 
@@ -1097,6 +1169,7 @@
 
   const load = async () => {
     loading.value = true;
+    selectedIds.value = [];
     try {
       // 创建时间区间：[start, end]
       const created = Array.isArray(queryForm.createdRange) && queryForm.createdRange.length === 2
@@ -1165,6 +1238,7 @@
 
   const blankForm = () => ({
     product_type: 'sim', title: '', subtitle: '', operator: null, cover_img: '', location_desc: '',
+    forbidden_regions: '',
     selling_points: [] as string[], sort: 0,
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
     contract_period: '', age_min: null, age_max: null,
@@ -1329,6 +1403,58 @@
     }
   };
 
+  // ===== 批量操作 =====
+  const batchSetStatus = (status: 1 | 2, label: string) => {
+    const ids = [...selectedIds.value];
+    if (!ids.length) return;
+    Modal.confirm({
+      title: `批量${label}`,
+      content: `确认${label}选中的 ${ids.length} 个产品？`,
+      onOk: async () => {
+        try {
+          const res = await batchProductStatus(ids, status);
+          Message.success(`已${label} ${res.data.count} 个产品`);
+          await load();
+        } catch {
+          /* 拦截器已提示 */
+        }
+      },
+    });
+  };
+
+  const onBatchAction = (value: string | number | Record<string, any> | undefined) => {
+    const action = String(value ?? '');
+    if (action === 'online') batchSetStatus(1, '上架');
+    if (action === 'offline') batchSetStatus(2, '下架');
+    if (action === 'delete') batchDelete();
+  };
+
+  const batchDelete = () => {
+    const ids = [...selectedIds.value];
+    if (!ids.length) return;
+    Modal.confirm({
+      title: '批量删除',
+      content: `确认删除选中的 ${ids.length} 个产品？有订单引用的产品会自动跳过，删除后不可恢复。`,
+      okButtonProps: { status: 'danger' },
+      onOk: async () => {
+        try {
+          const res = await batchDeleteProducts(ids);
+          const { deleted, skipped } = res.data;
+          if (deleted > 0) Message.success(`已删除 ${deleted} 个产品`);
+          if (skipped?.length) {
+            const names = skipped.slice(0, 3).map((s) => s.title || `#${s.id}`).join('、');
+            Message.warning(
+              `${skipped.length} 个产品未删除（${names}${skipped.length > 3 ? ' 等' : ''}）：有订单引用，请改为下架`
+            );
+          }
+          await load();
+        } catch {
+          /* 拦截器已提示 */
+        }
+      },
+    });
+  };
+
   // ===== 图片上传 =====
   const uploadImage = async (file: File, scene = 'products'): Promise<string> => {
     const fd = new FormData();
@@ -1424,7 +1550,7 @@
     if (!importChannelId.value) return;
     importingCode.value = row.channel_product_code;
     try {
-      const res = await importProducts(importChannelId.value, [row.channel_product_code], importStatus.value);
+      const res = await importProducts(importChannelId.value, [row.channel_product_code], importStatus.value, importTransferImages.value);
       const r = res.data;
       if (r.count > 0) {
         Message.success(`已导入：${row.title}（${importStatusLabel(importStatus.value)}）`);
@@ -1446,7 +1572,7 @@
     if (!importChannelId.value || !importSelected.value.length) return;
     batchImporting.value = true;
     try {
-      const res = await importProducts(importChannelId.value, importSelected.value, importStatus.value);
+      const res = await importProducts(importChannelId.value, importSelected.value, importStatus.value, importTransferImages.value);
       const r = res.data;
       if (r.count > 0) {
         let msg = `已导入 ${r.count} 个产品（${importStatusLabel(importStatus.value)}）`;
@@ -1928,9 +2054,33 @@
    */
   .product-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr));
-    justify-items: center;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+  }
+
+  /* 列数只走 1/2/3/4/6，刻意跳过 5 列，保证卡片宽度不尴尬 */
+  @media (min-width: 760px) {
+    .product-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1100px) {
+    .product-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1500px) {
+    .product-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 2100px) {
+    .product-grid {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
   }
 
   /**
@@ -1944,7 +2094,6 @@
     display: flex;
     flex-direction: column;
     width: 100%;
-    max-width: 520px;
     background: var(--color-bg-2);
     border: 1px solid var(--color-border-1);
     border-radius: 8px;
@@ -1959,6 +2108,57 @@
     &.is-clickable {
       cursor: pointer;
     }
+
+    &.is-selected {
+      border-color: rgb(var(--arcoblue-6));
+      box-shadow: 0 0 0 1px rgba(22, 93, 255, 0.22), 0 2px 12px rgba(22, 93, 255, 0.1);
+    }
+  }
+
+  /* 卡片多选框：左上角，带白底避免压在封面上看不清 */
+  .card-select {
+    position: absolute;
+    top: 9px;
+    left: 9px;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+
+    /* 只隐藏圆形 hover 背景，不能隐藏整个 hover 容器（勾选图标就在它里面） */
+    :deep(.arco-checkbox-icon-hover) {
+      background: transparent;
+
+      &::before {
+        display: none;
+      }
+    }
+
+    :deep(.arco-checkbox) {
+      padding: 0;
+    }
+
+    :deep(.arco-checkbox-icon) {
+      width: 16px;
+      height: 16px;
+      border: 1.5px solid #86909c !important;
+      border-radius: 4px;
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 1px 4px rgba(0, 0, 0, 0.2);
+    }
+
+    :deep(.arco-checkbox-checked .arco-checkbox-icon) {
+      border-color: rgb(var(--primary-6)) !important;
+      background: rgb(var(--primary-6));
+    }
+  }
+
+  .batch-danger {
+    color: rgb(var(--red-6));
+  }
+
+  .sel-count {
+    color: var(--color-text-2);
+    font-size: 12px;
   }
 
   /* ---------- 第一层：头部 ---------- */

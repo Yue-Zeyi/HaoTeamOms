@@ -1,26 +1,37 @@
 <template>
   <div v-if="p" class="order-page">
-    <van-nav-bar title="填写办理信息" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()" />
+    <van-nav-bar title="填写办理信息" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()">
+      <template #right>
+        <van-icon name="service-o" size="18" class="nav-service" @click="showService = true" />
+      </template>
+    </van-nav-bar>
 
     <!-- ============ 产品回执 ============ -->
     <section class="recap">
-      <div class="recap-media" :style="{ background: operatorBg }">
-        <span class="recap-op">{{ OPERATOR_LABEL[p.operator || ''] || '号卡' }}</span>
-        <span class="recap-flow">{{ flowText }}</span>
-      </div>
+      <button
+        type="button"
+        class="recap-media"
+        :aria-label="p.cover_img ? '查看产品主图' : '产品主图'"
+        @click="previewCover"
+      >
+        <img v-if="p.cover_img" :src="p.cover_img" class="recap-cover" :alt="p.title" />
+        <span v-else class="recap-fallback" :style="{ background: operatorBg }">
+          <i>{{ OPERATOR_LABEL[p.operator || ''] || '号卡' }}</i>
+          <b>{{ isBroadband ? bandwidthText : flowText }}</b>
+        </span>
+        <span v-if="p.cover_img" class="recap-zoom">
+          <van-icon name="search" size="9" />
+        </span>
+      </button>
+
       <div class="recap-main">
         <h1 class="recap-title">{{ p.title }}</h1>
-        <p class="recap-sub">{{ p.subtitle }}</p>
         <div class="recap-meta">
-          <span v-if="isBroadband">{{ bandwidthText }}宽带</span>
-          <span v-else-if="flowText !== '—'">{{ flowText }}通用</span>
-          <span v-if="voiceText">{{ voiceText }}通话</span>
-          <span v-if="p.contract_period">合约{{ p.contract_period }}</span>
+          <span class="recap-chip is-price"><b>{{ monthlyText }}</b>/月</span>
+          <span class="recap-chip"><b>{{ flowText }}</b>通用</span>
+          <span class="recap-chip"><b>{{ directionalText }}</b>定向</span>
+          <span class="recap-chip"><b>{{ voiceText }}</b>通话</span>
         </div>
-      </div>
-      <div class="recap-price">
-        <b>{{ monthlyText }}</b>
-        <span>/月</span>
       </div>
     </section>
 
@@ -32,7 +43,13 @@
       </header>
       <div class="field">
         <label class="f-label">姓名</label>
-        <input v-model.trim="form.receiver_name" class="f-input" placeholder="请输入真实姓名" maxlength="20" />
+        <input
+          v-model.trim="form.receiver_name"
+          class="f-input"
+          placeholder="请输入真实姓名"
+          maxlength="20"
+          autocomplete="name"
+        />
       </div>
       <div class="field">
         <label class="f-label">身份证号</label>
@@ -41,6 +58,7 @@
           class="f-input"
           placeholder="18 位身份证号码"
           maxlength="18"
+          autocomplete="off"
           :type="showIdcard ? 'text' : 'password'"
         />
         <button class="f-eye" @click="showIdcard = !showIdcard">
@@ -54,6 +72,8 @@
           class="f-input"
           placeholder="运营商联系与物流通知使用"
           type="tel"
+          inputmode="numeric"
+          autocomplete="tel"
           maxlength="11"
         />
       </div>
@@ -61,6 +81,46 @@
         <van-icon name="shield-o" size="12" />
         信息经加密传输，仅用于运营商实名开卡，不作他用
       </p>
+
+      <div v-if="needSms || needThree" class="verify-block">
+        <div class="verify-title">
+          <span>安全验证</span>
+          <em>运营商要求</em>
+        </div>
+
+        <template v-if="needSms">
+          <div class="field">
+            <label class="f-label">短信验证码</label>
+            <input
+              v-model.trim="smsCode"
+              class="f-input"
+              placeholder="请输入 6 位验证码"
+              type="digit"
+              inputmode="numeric"
+              maxlength="8"
+            />
+            <button class="f-send" :disabled="codeCountdown > 0 || sendingSms" @click="doSendSms">
+              {{ codeCountdown > 0 ? `${codeCountdown}s` : '获取验证码' }}
+            </button>
+          </div>
+          <p class="card-note">
+            <van-icon name="info-o" size="12" />验证码发送至 {{ form.receiver_phone || '（待填写手机号）' }}
+          </p>
+        </template>
+
+        <template v-if="needThree">
+          <div class="verify-row">
+            <div class="verify-info">
+              <b>三要素核验</b>
+              <span>校验姓名、身份证号与手机号是否一致</span>
+            </div>
+            <van-tag v-if="threePassed" type="success" round size="medium">已通过</van-tag>
+            <van-button v-else size="small" type="danger" round :loading="checkingThree" @click="doCheckThree">
+              立即核验
+            </van-button>
+          </div>
+        </template>
+      </div>
     </section>
 
     <!-- ============ 2. 收货信息 ============ -->
@@ -83,12 +143,10 @@
           class="f-input"
           placeholder="街道 / 小区 / 楼栋门牌号"
           maxlength="100"
+          autocomplete="street-address"
         />
       </div>
-      <p v-if="!allowed" class="card-note ok">
-        <van-icon name="passed" size="12" />该产品全国可发
-      </p>
-      <p v-else class="card-note warn">
+      <p v-if="allowed" class="card-note warn">
         <van-icon name="info-o" size="12" />仅可配送至 {{ allowedProvincesText }}，其他地区无法下单
       </p>
     </section>
@@ -107,6 +165,8 @@
             v-model.trim="numberSearch"
             class="num-search-input"
             placeholder="输入喜欢的数字，如 8888"
+            type="tel"
+            inputmode="numeric"
             @keyup.enter="loadNumbers"
           />
         </div>
@@ -173,62 +233,18 @@
           :label="p.photo4_title || '补充材料'"
           :hint="p.photo4_prompt || '按示例拍摄，确保内容完整清晰'"
           :demo="p.photo4_demo || photoDemo.custom"
-          :btn-text="`上传${p.photo4_title || '补充材料'}`"
         />
       </div>
     </section>
 
-    <!-- ============ 5. 安全验证 ============ -->
-    <section v-if="needSms || needThree" class="card">
-      <header class="card-head">
-        <h2 class="card-title">安全验证</h2>
-        <span class="card-hint">运营商要求</span>
-      </header>
-
-      <template v-if="needSms">
-        <div class="field">
-          <label class="f-label">短信验证码</label>
-          <input
-            v-model.trim="smsCode"
-            class="f-input"
-            placeholder="请输入 6 位验证码"
-            type="digit"
-            maxlength="8"
-          />
-          <button class="f-send" :disabled="codeCountdown > 0 || sendingSms" @click="doSendSms">
-            {{ codeCountdown > 0 ? `${codeCountdown}s` : '获取验证码' }}
-          </button>
-        </div>
-        <p class="card-note">
-          <van-icon name="info-o" size="12" />验证码发送至 {{ form.receiver_phone || '（待填写手机号）' }}
-        </p>
-      </template>
-
-      <template v-if="needThree">
-        <div class="verify-row">
-          <div class="verify-info">
-            <b>三要素核验</b>
-            <span>校验姓名、身份证号与手机号是否一致</span>
-          </div>
-          <van-tag v-if="threePassed" type="success" round size="medium">已通过</van-tag>
-          <van-button v-else size="small" type="danger" round :loading="checkingThree" @click="doCheckThree">
-            立即核验
-          </van-button>
-        </div>
-      </template>
-    </section>
-
-    <!-- ============ 6. 费用 ============ -->
+    <!-- ============ 5. 费用与协议 ============ -->
     <section class="card">
       <header class="card-head">
-        <h2 class="card-title">费用明细</h2>
+        <h2 class="card-title">费用确认</h2>
+        <span class="card-hint">提交前请核对</span>
       </header>
       <div class="fee-row">
-        <span>月租</span>
-        <b>{{ monthlyText }}</b>
-      </div>
-      <div class="fee-row">
-        <span>{{ needsPay ? '商品金额（一次性）' : '商品金额' }}</span>
+        <span>{{ needsPay ? '本次需支付' : '商品金额' }}</span>
         <b :class="{ free: !needsPay }">{{ needsPay ? `¥${Number(p.sale_price).toFixed(2)}` : '免费' }}</b>
       </div>
       <div class="fee-row">
@@ -239,35 +255,21 @@
         <span>合约期</span>
         <b class="small">{{ p.contract_period || '无' }}</b>
       </div>
+
+      <label class="agree">
+        <van-checkbox v-model="agreed" icon-size="15" checked-color="#e8542a" />
+        <span>
+          我已阅读并同意<em @click.prevent="showPrivacy = true">《个人信息使用授权书》</em>，授权贵司在合法合规前提下收集与使用本人信息
+        </span>
+      </label>
     </section>
 
-    <!-- ============ 协议 ============ -->
-    <label class="agree">
-      <van-checkbox v-model="agreed" icon-size="15" checked-color="#e8542a" />
-      <span>
-        我已阅读并同意<em @click.prevent="showRules = true">《办理须知》</em>，承诺本人实名办理、不转售转借
-      </span>
-    </label>
-
-    <footer class="page-foot">
-      <p>提交后运营商将在 1 个工作日内审核，请保持电话畅通</p>
-    </footer>
-
-    <!-- ============ 底部结算条 ============ -->
+    <!-- ============ 底部提交 ============ -->
     <div class="bar">
-      <div class="bar-price">
-        <template v-if="needsPay">
-          <span class="bp-label">需支付</span>
-          <span class="bp-num">¥{{ Number(p.sale_price).toFixed(2) }}</span>
-        </template>
-        <template v-else>
-          <span class="bp-num free">免费申领</span>
-          <span class="bp-label">月租 {{ monthlyText }}</span>
-        </template>
-      </div>
       <van-button
         type="danger"
         round
+        block
         class="bar-btn"
         :loading="submitting"
         @click="submit"
@@ -287,37 +289,80 @@
       />
     </van-popup>
 
-    <!-- 办理须知 -->
-    <van-popup v-model:show="showRules" position="bottom" round :style="{ maxHeight: '76%' }">
+    <!-- 个人信息使用授权书 -->
+    <van-popup v-model:show="showPrivacy" position="bottom" round :style="{ maxHeight: '86%' }">
       <div class="sheet-head">
-        <span>办理须知</span>
-        <van-icon name="cross" size="16" @click="showRules = false" />
+        <span>个人信息使用授权书</span>
+        <van-icon name="cross" size="16" @click="showPrivacy = false" />
       </div>
-      <div class="rules-body">
+      <div class="privacy-body">
+        <p class="privacy-intro">
+          在贵司办理流量卡、套餐及增值业务时，本人已充分了解并同意：贵司可在合法合规的前提下，
+          收集并使用本人的客户信息。以下为本人对个人信息使用范围的确认与授权：
+        </p>
+
         <div class="rule">
-          <b>1. 实名要求</b>
-          <p>下单人、收件人、开卡人必须为同一人，需使用本人有效二代身份证。信息不一致将导致开卡失败。</p>
+          <b>一、个人信息收集范围</b>
+          <p>
+            本人授权同意贵司合法收集并使用本人信息，相关个人信息包括但不限于：本人姓名、身份证件号码、
+            手机号码、短信验证码、通信地址、收货信息，以及为完成实名认证、业务受理与风险控制所必需的
+            证件照片、人像信息等。
+          </p>
         </div>
+
         <div class="rule">
-          <b>2. 一证五号</b>
-          <p>同一身份证在同一运营商名下最多办理 5 张号卡，超限无法开卡。请确认名下号码未超限。</p>
+          <b>二、信息共享及使用目的</b>
+          <p>
+            为确保服务的连续性、准确性与高效性，本人同意贵司将上述个人信息提供给贵司的合作运营商
+            （包括但不限于中国移动、中国联通、中国电信、中国广电及其授权合作商），并用于套餐类业务办理、
+            通用流量包类业务办理、定向流量包类业务办理、权益+流量包办理、语音短信等业务的受理、审核、
+            开卡、配送、激活及售后处理。贵司及合作方不得将上述信息用于与本次业务无关的用途。
+          </p>
         </div>
+
         <div class="rule">
-          <b>3. 首充与在网</b>
-          <p>{{ p.first_charge_desc ? stripHtml(p.first_charge_desc) : '部分产品要求在激活后按规定档位首充，并在合约期内保持正常在网状态。' }}</p>
+          <b>三、用户权益保护确认</b>
+          <p>
+            本人理解并尊重贵司对用户隐私权和知情权的保护。在贵司收集和使用本人个人信息之前，本人已获得
+            关于信息使用目的、范围和方式的明确告知，并在此基础上给予同意。贵司应采取加密存储、访问控制
+            等安全措施保护本人信息，并在达到法定或约定保存期限后删除或匿名化处理。
+          </p>
         </div>
+
         <div class="rule">
-          <b>4. 禁发与拦截</b>
-          <p>新疆、西藏、云南等部分边境地区及涉诈高发地区可能无法发货；同一地址、同一手机号短期内重复下单会被风控拦截。</p>
+          <b>四、授权撤回与权利保障</b>
+          <p>
+            本人有权依法查询、复制、更正、补充或删除本人信息，也可撤回本授权。撤回授权不影响撤回前基于
+            授权已开展的信息处理活动的效力，但可能导致相关业务无法继续办理。如需行使上述权利，可通过
+            店铺客服与我们联系。
+          </p>
         </div>
-        <div class="rule">
-          <b>5. 售后说明</b>
-          <p>号卡激活后的资费、网络、销户等由运营商负责，本平台协助处理下单与物流问题。</p>
+
+        <p class="privacy-note">
+          通过点击下方「我同意」按钮，本人确认已阅读、理解并同意授权贵司按照以上内容合法使用本人的
+          个人信息。
+        </p>
+      </div>
+      <div class="privacy-footer">
+        <van-button type="danger" round block class="privacy-agree" @click="agreePrivacy">
+          我同意
+        </van-button>
+      </div>
+    </van-popup>
+
+    <!-- 联系客服 -->
+    <van-popup v-model:show="showService" position="bottom" round>
+      <div class="sheet-head">
+        <span>联系客服</span>
+        <van-icon name="cross" size="16" @click="showService = false" />
+      </div>
+      <div class="service-body">
+        <img v-if="siteCfg.site_service_qr" :src="siteCfg.site_service_qr" class="service-qr" alt="客服二维码" />
+        <div v-else class="service-placeholder">
+          <van-icon name="service-o" size="40" />
+          <p>客服二维码未配置</p>
         </div>
-        <div v-if="p.forbidden_text" class="rule">
-          <b>6. 该产品特别说明</b>
-          <p>{{ p.forbidden_text }}</p>
-        </div>
+        <p class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</p>
       </div>
     </van-popup>
   </div>
@@ -327,10 +372,10 @@
 <script lang="ts" setup>
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
-  import { showToast } from 'vant';
+  import { showToast, showImagePreview } from 'vant';
   import {
     getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree, fetchSiteConfig,
-    ProductDetail as Detail, OPERATOR_LABEL, OPERATOR_COLOR,
+    ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
   import { promoOf, promoFromLocation } from '../utils/promo';
@@ -353,7 +398,8 @@
   const submitting = ref(false);
   const agreed = ref(false);
   const showIdcard = ref(false);
-  const showRules = ref(false);
+  const showPrivacy = ref(false);
+  const showService = ref(false);
 
   const form = ref({
     receiver_name: '',
@@ -378,6 +424,9 @@
    */
   const photoDemo = ref({ front: '', back: '', hand: '', custom: '' });
 
+  /** 店铺配置（客服二维码 / 联系方式），右上角客服入口使用 */
+  const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
+
   const loadPhotoDemo = async () => {
     const cfg = window.__SITE_CONFIG__?.photo_demo;
     if (cfg?.front) {
@@ -385,41 +434,55 @@
       return;
     }
     const fresh = await fetchSiteConfig(promoFromLocation().user || undefined);
-    if (fresh?.photo_demo) photoDemo.value = { ...photoDemo.value, ...fresh.photo_demo };
+    if (fresh) {
+      siteCfg.value = fresh;
+      if (fresh.photo_demo) photoDemo.value = { ...photoDemo.value, ...fresh.photo_demo };
+    }
   };
 
   const monthlyText = computed(() => {
     const a = p.value;
-    if (!a) return '—';
+    if (!a) return '¥0';
     const fee = a.monthly_fee;
     if (fee !== null && fee !== undefined && fee !== '') {
       const n = Number(fee);
       return `¥${Number.isInteger(n) ? n : n.toFixed(2)}`;
     }
     const m = /(\d+(?:\.\d+)?)\s*元/.exec(`${a.subtitle || ''} ${a.title || ''}`);
-    return m ? `¥${m[1]}` : '—';
+    return m ? `¥${m[1]}` : '¥0';
   });
+
   /** 通用流量 / 通话：结构化字段缺失时从资费摘要解析（与列表、详情一致） */
   const flowText = computed(() => {
     const a = p.value;
-    if (!a) return '—';
+    if (!a) return '0G';
     if (a.data_general) return a.data_general;
     const m = /(\d+(?:\.\d+)?)\s*G/i.exec(`${a.subtitle || ''} ${a.title || ''}`);
-    return m ? `${m[1]}G` : '—';
+    return m ? `${m[1]}G` : '0G';
+  });
+
+  /** 定向流量：结构化字段优先，缺失时从资费摘要里抠「定向 30G」 */
+  const directionalText = computed(() => {
+    const a = p.value;
+    if (!a) return '0G';
+    if (a.data_directional) return a.data_directional;
+    const m = /定向\s*(\d+(?:\.\d+)?\s*[GT]B?)/i.exec(`${a.subtitle || ''} ${a.title || ''}`);
+    return m ? m[1].replace(/\s+/g, '') : '0G';
   });
   const bandwidthText = computed(() => {
     const a = p.value;
-    if (!a) return '—';
+    if (!a) return '0M';
     const m = /(\d+)\s*M(?![a-zA-Z]*B)/i.exec(`${a.title || ''} ${a.subtitle || ''}`);
-    return m ? `${m[1]}M` : '—';
+    return m ? `${m[1]}M` : '0M';
   });
 
   const voiceText = computed(() => {
     const a = p.value;
-    if (!a) return '';
-    if (a.voice_minutes) return a.voice_minutes;
+    if (!a) return '0分钟';
+    const raw = String(a.voice_minutes ?? '').trim();
+    if (raw) return /^\d+(?:\.\d+)?$/.test(raw) ? `${raw}分钟` : raw;
     const m = /(\d+)\s*分钟/.exec(a.subtitle || '');
-    return m ? m[1] : '';
+    return m ? `${m[1]}分钟` : '0分钟';
   });
   const isBroadband = computed(() => p.value?.product_type === 'broadband');
 
@@ -435,6 +498,19 @@
   function stripHtml(s: string) {
     return s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
   }
+
+  /** 主图点击放大（无封面时是运营商色块，不响应） */
+  const previewCover = () => {
+    const src = p.value?.cover_img;
+    if (!src) return;
+    showImagePreview({ images: [src], closeable: true });
+  };
+
+  /** 授权书内「我同意」：同时勾选协议并关闭弹层 */
+  const agreePrivacy = () => {
+    agreed.value = true;
+    showPrivacy.value = false;
+  };
 
   /* ---------------- 验证 ---------------- */
   const needSms = computed(() => [1, 3].includes(Number(p.value?.verify_mode ?? 0)));
@@ -660,7 +736,7 @@
     }
     if (needSms.value && !smsCode.value) return '请填写短信验证码';
     if (needThree.value && !threePassed.value) return '请先完成三要素核验';
-    if (!agreed.value) return '请先阅读并同意《办理须知》';
+    if (!agreed.value) return '请先阅读并同意《个人信息使用授权书》';
     return '';
   };
 
@@ -866,6 +942,15 @@
 /* ---------- 上传 ---------- */
 .mat-list { display: flex; flex-direction: column; }
 
+/* 宽屏：材料改成两列卡片，避免行内大片空白 */
+@media (min-width: 520px) {
+  .mat-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
 /* ---------- 验证 ---------- */
 .verify-row { display: flex; align-items: center; gap: 10px; padding: 4px 0 2px; }
 .verify-info { flex: 1; display: flex; flex-direction: column; }
@@ -889,8 +974,6 @@
   font-size: 11px; line-height: 16px; color: #8b94a5;
 }
 .agree em { font-style: normal; color: #2b5cff; }
-.page-foot { padding: 10px 24px 0; text-align: center; }
-.page-foot p { margin: 0; font-size: 10px; color: #b6bac2; }
 
 /* ---------- 底部结算 ---------- */
 .bar {
@@ -900,11 +983,6 @@
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 -1px 6px rgba(20, 32, 56, 0.07);
 }
-.bar-price { flex: 1; display: flex; flex-direction: column; }
-.bp-label { font-size: 10px; color: #969799; }
-.bp-num { font-size: 18px; font-weight: 700; color: #e8542a; line-height: 22px; }
-.bp-num.free { color: #12b76a; font-size: 15px; }
-.bar-btn { flex: 0 0 138px; height: 40px; font-size: 14px; font-weight: 600; border: 0; }
 
 /* ---------- 弹层 ---------- */
 .sheet-head {
@@ -918,4 +996,528 @@
 .rule b { font-size: 12.5px; font-weight: 600; color: #1a1a1a; }
 .rule p { margin: 4px 0 0; font-size: 11.5px; line-height: 18px; color: #7b828f; }
 .page-loading { padding: 100px 0; }
+</style>
+
+<style scoped>
+/* ==================== 统一视觉覆盖 ==================== */
+.order-page {
+  min-height: 100vh;
+  padding-bottom: calc(108px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+/* ---------- 产品回执（左主图 / 右标题 + 数据） ---------- */
+.recap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 10px var(--gutter) 0;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.recap-media {
+  position: relative;
+  display: block;
+  flex: 0 0 56px;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 9px;
+  background: #f3f5f9;
+  cursor: zoom-in;
+}
+
+.recap-cover {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.recap-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  height: 100%;
+  color: #fff;
+}
+
+.recap-fallback i {
+  font-style: normal;
+  font-size: 9px;
+  opacity: 0.85;
+}
+
+.recap-fallback b {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.recap-zoom {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(17, 24, 39, 0.55);
+  color: #fff;
+}
+
+.recap-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.recap-title {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.recap-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+
+.recap-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #f4f6f9;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.recap-chip b {
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.recap-chip.is-price {
+  background: var(--brand-soft);
+}
+
+.recap-chip.is-price b {
+  color: var(--brand);
+}
+
+/* 窄屏：主图小一点，给标题和标签留空间 */
+@media (max-width: 340px) {
+  .recap-media {
+    flex: 0 0 52px;
+    width: 52px;
+    height: 52px;
+  }
+
+  /* 四枚标签改成 2×2，避免出现“3+1”的落单行 */
+  .recap-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .recap-chip {
+    justify-content: center;
+  }
+}
+
+/* ---------- 导航栏客服 ---------- */
+.nav-service {
+  display: flex;
+  padding: 10px;
+  color: var(--ink);
+}
+
+/* ---------- 卡片 ---------- */
+.card {
+  margin: 12px var(--gutter) 0;
+  padding: 16px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.card-head {
+  margin-bottom: 8px;
+}
+
+.card-title {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.card-title::before {
+  width: 3px;
+  height: 15px;
+}
+
+.card-hint {
+  color: var(--faint);
+  font-size: 10.5px;
+}
+
+.card-note {
+  margin-top: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+/* 盾牌/提示图标与首行文字垂直居中对齐（icon 12px 对 16px 行高，补 2px） */
+.card-note > .van-icon {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  line-height: 1;
+}
+
+.card-note.ok {
+  color: #0b8b57;
+}
+
+.card-note.warn {
+  color: #a86500;
+}
+
+/* ---------- 表单 ---------- */
+.field {
+  gap: 10px;
+  min-height: 46px;
+  padding: 11px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.f-label {
+  flex: 0 0 70px;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.f-input {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.f-input::placeholder {
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+.f-value {
+  color: var(--ink);
+  font-size: 16px;
+}
+
+.f-value.placeholder {
+  color: var(--faint);
+  font-size: 12.5px;
+}
+
+.f-eye {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  margin-right: -4px;
+  color: var(--muted);
+}
+
+.f-send {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 15px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* ---------- 安全验证 ---------- */
+.verify-block {
+  margin-top: 14px;
+  padding-top: 13px;
+  border-top: 1px dashed var(--line);
+}
+
+.verify-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.verify-title span {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.verify-title em {
+  color: var(--faint);
+  font-size: 10px;
+  font-style: normal;
+}
+
+.verify-row {
+  padding: 10px 0 2px;
+}
+
+.verify-info b {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.verify-info span {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+/* ---------- 选号 ---------- */
+.num-tools {
+  margin-bottom: 11px;
+}
+
+.num-search {
+  height: 36px;
+  border-radius: 18px;
+}
+
+.num-search-input {
+  font-size: 14px;
+}
+
+.num-grid {
+  gap: 8px;
+}
+
+.num-item {
+  height: 38px;
+  border-color: var(--line);
+  border-radius: 9px;
+  background: #fafbfc;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.num-item.active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.num-refresh {
+  width: 36px;
+  height: 36px;
+}
+
+.num-empty {
+  padding: 24px 0;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+/* ---------- 费用与协议 ---------- */
+.fee-row {
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.fee-row b {
+  color: var(--ink);
+  font-size: 13.5px;
+}
+
+.fee-row b.free {
+  color: var(--green);
+}
+
+.fee-row b.small {
+  max-width: 64%;
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 400;
+  line-height: 17px;
+}
+
+.agree {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin-top: 11px;
+  padding: 12px 0 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+.agree > .van-checkbox {
+  flex: 0 0 auto;
+}
+
+.agree > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.agree em {
+  display: inline-block;
+  margin: -4px 0;
+  padding: 4px 2px;
+  color: var(--blue);
+  font-size: 11px;
+  font-style: normal;
+  line-height: 16px;
+}
+
+/* ---------- 底部提交（整条只有一个全宽按钮） ---------- */
+.bar {
+  padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 -4px 18px rgba(21, 33, 56, 0.06);
+  backdrop-filter: blur(12px);
+}
+
+.bar-btn {
+  flex: 1;
+  width: 100%;
+  height: 46px;
+  border: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
+}
+
+/* ---------- 弹层 ---------- */
+.sheet-head {
+  padding: 16px 18px;
+  border-bottom-color: var(--line);
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.rules-body {
+  max-height: 66vh;
+  padding: 4px 18px calc(24px + env(safe-area-inset-bottom));
+}
+
+.rule b {
+  color: var(--ink);
+  font-size: 12.5px;
+}
+
+.rule p {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+/* ---------- 个人信息授权书 ---------- */
+.privacy-body {
+  max-height: calc(86vh - 56px - 68px);
+  overflow-y: auto;
+  padding: 4px 18px 14px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.privacy-intro {
+  margin: 10px 0 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 19px;
+}
+
+.privacy-note {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f7f8fa;
+  color: var(--text);
+  font-size: 11.5px;
+  line-height: 19px;
+}
+
+.privacy-footer {
+  padding: 10px 18px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.privacy-agree {
+  height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ---------- 客服弹层 ---------- */
+.service-body {
+  padding: 20px 24px calc(28px + env(safe-area-inset-bottom));
+  text-align: center;
+}
+
+.service-qr {
+  width: 168px;
+  height: 168px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.service-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 0;
+  color: #c8c9cc;
+}
+
+.service-placeholder p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.service-contact {
+  margin: 14px 0 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.page-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+}
 </style>
