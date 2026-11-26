@@ -663,7 +663,24 @@
               </div>
             </a-tab-pane>
 
-            <!-- ============ 3. 履约与结算 ============ -->
+            <!-- ============ 3. 上游回调记录 ============ -->
+            <a-tab-pane key="callback" title="回调记录">
+              <div class="od-pane">
+                <div class="od-section-title">上游回调记录（{{ callbackLogs.length }} 条）</div>
+                <p class="od-hint">展示最近 30 条入站回调；请求参数已脱敏，仅用于排查上游状态为何未落库。</p>
+                <div v-for="log in callbackLogs" :key="log.id" class="callback-card">
+                  <div class="callback-head">
+                    <span class="cell-mono">{{ log.created_at }}</span>
+                    <a-tag size="small" color="arcoblue">{{ log.api_path }}</a-tag>
+                    <span class="cell-sub">IP {{ log.source_ip || '-' }}</span>
+                  </div>
+                  <pre class="callback-json">{{ prettyJson(log.request) }}</pre>
+                </div>
+                <a-empty v-if="!callbackLogs.length" description="暂无上游回调记录" />
+              </div>
+            </a-tab-pane>
+
+            <!-- ============ 4. 履约与结算 ============ -->
             <a-tab-pane key="fulfill" title="履约与结算">
               <div class="od-pane">
                 <div class="od-section-title">物流与激活</div>
@@ -745,7 +762,7 @@
               </div>
             </a-tab-pane>
 
-            <!-- ============ 4. 备注与时间线 ============ -->
+            <!-- ============ 5. 备注与时间线 ============ -->
             <a-tab-pane key="timeline" title="备注与时间线">
               <div class="od-pane">
                 <div class="od-section-title">内部备注</div>
@@ -1435,7 +1452,7 @@
     markOrderActivated, uploadOrderPhoto, resendOrderPhotos, updateOrder,
     checkOrderOnline, checkOrderExpress, refundOrder,
     queryOrderUpstream, confirmOrderUpstream, getOrderPhotoLink,
-    OrderRow, OrderDetail, OrderEvent, OrderPush, QueryPreview,
+    OrderRow, OrderDetail, OrderEvent, OrderPush, CallbackLog, QueryPreview,
   } from '@/api/order';
 
   const statusLabels: Record<string, string> = { 1: '待处理', 2: '处理中', 3: '已发货', 4: '已激活', 5: '异常', 6: '已取消' };
@@ -1682,6 +1699,7 @@
   const detail = ref<OrderDetail | null>(null);
   const events = ref<OrderEvent[]>([]);
   const pushes = ref<OrderPush[]>([]);
+  const callbackLogs = ref<CallbackLog[]>([]);
   const adminNote = ref('');
 
   /* ---- 事件明细 / 推送详情（只写不读的字段在这里补展示） ---- */
@@ -2272,6 +2290,7 @@
       detail.value = res.data.order;
       events.value = res.data.events ?? [];
       pushes.value = res.data.pushes ?? [];
+      callbackLogs.value = res.data.callbackLogs ?? [];
       adminNote.value = (detail.value?.admin_note as string) ?? '';
     } finally {
       detailLoading.value = false;
@@ -2590,6 +2609,7 @@
       detail.value = res.data.order;
       events.value = res.data.events ?? [];
       pushes.value = res.data.pushes ?? [];
+      callbackLogs.value = res.data.callbackLogs ?? [];
     } catch {
       /* 静默：下一次操作会重新拉取 */
     }
@@ -2626,6 +2646,7 @@
         detail.value = res.data.order;
         events.value = res.data.events ?? [];
         pushes.value = res.data.pushes ?? [];
+        callbackLogs.value = res.data.callbackLogs ?? [];
       } catch (e: any) {
         Message.error(e?.message || '订单详情加载失败');
         return;
@@ -3182,9 +3203,10 @@
     font-size: 12px;
   }
 
-  /* 事件明细：默认折叠，避免时间线被 JSON 撑爆 */
+  /* 事件明细 / 回调原文：默认折叠，避免时间线被 JSON 撑爆 */
   .event-content,
-  .push-code {
+  .push-code,
+  .callback-json {
     max-height: 320px;
     margin: 8px 0 0;
     padding: 10px 12px;
@@ -3197,6 +3219,25 @@
     word-break: break-all;
     background: var(--color-fill-1);
     border-radius: 6px;
+  }
+
+  .callback-card {
+    padding: 12px;
+    margin-bottom: 10px;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-2);
+    border-radius: 6px;
+  }
+
+  .callback-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .callback-card .callback-json {
+    background: var(--color-bg-2);
   }
 
   /* ===== 推送详情弹窗 ===== */

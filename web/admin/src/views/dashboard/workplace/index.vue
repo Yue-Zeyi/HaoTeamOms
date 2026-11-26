@@ -665,7 +665,7 @@
       {
         label: '预估佣金', value: `¥${money(p.commission)}`, cls: 'is-commission',
         full: `¥${moneyFull(p.commission)}`,
-        growth: cmp?.commission, growthLabel: cmpLabel, sub: '按订单佣金汇总',
+        growth: cmp?.commission, growthLabel: cmpLabel, sub: '已排除失败/异常订单',
       },
       { label: '已激活', value: p.active, cls: '', sub: `激活率 ${p.active_rate}%` },
       {
@@ -1005,7 +1005,7 @@
       { label: '已提交', value: s.submitted, cls: '', sub: '进入运营商生产' },
       { label: '已发货', value: s.shipped, cls: '', sub: '含已激活' },
       { label: '收款金额', value: `¥${money(s.amount)}`, cls: 'is-money', sub: '付费单实收' },
-      { label: '预估佣金', value: `¥${money(s.commission)}`, cls: 'is-comm', sub: '按订单佣金汇总' },
+      { label: '预估佣金', value: `¥${money(s.commission)}`, cls: 'is-comm', sub: '已排除失败/异常订单' },
     ];
   });
 

@@ -35,6 +35,16 @@ class OrderService
     /** 终态 */
     private const TERMINAL = [3, 4];
 
+    /** 佣金统计排除：订单失败(4) / 异常(5) 不应计入预估佣金 */
+    public const COMMISSION_EXCLUDE_STATUS = [4, 5];
+
+    /** SQL 聚合片段：只累加有效订单的佣金（用于 GROUP BY 查询） */
+    public static function commissionSumSql(string $column = 'commission'): string
+    {
+        return 'SUM(CASE WHEN status NOT IN (' . implode(',', self::COMMISSION_EXCLUDE_STATUS)
+            . ') THEN ' . $column . ' ELSE 0 END)';
+    }
+
     /** 上游 numberStatus 字典 */
     public const NUMBER_STATUS_LABELS = [1 => '未激活', 2 => '已激活', 3 => '激活且充值'];
 

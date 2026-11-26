@@ -698,13 +698,36 @@
 
     <!-- 上游导入弹窗 -->
     <a-modal v-model:visible="importVisible" width="1120px" title="从上游导入产品" unmount-on-close>
-      <a-space class="mb8" wrap>
-        <a-select v-model="importChannelId" style="width: 240px" placeholder="选择渠道">
-          <a-option v-for="c in importChannels" :key="c.id" :value="c.id">{{ c.name }}（{{ c.code }}）</a-option>
-        </a-select>
-        <a-button type="primary" :disabled="!importChannelId" @click="loadImport(1)">拉取在售产品</a-button>
-        <span v-if="importChannelId" class="hint">共 {{ importPagination.total }} 个在售产品</span>
-      </a-space>
+      <a-row class="mb8" :gutter="12" align="center">
+        <a-col :span="6">
+          <a-select v-model="importChannelId" style="width: 100%" placeholder="选择渠道">
+            <a-option v-for="c in importChannels" :key="c.id" :value="c.id">{{ c.name }}（{{ c.code }}）</a-option>
+          </a-select>
+        </a-col>
+        <a-col :span="9">
+          <a-input
+            v-model="importKeyword"
+            placeholder="搜索产品名称 / 上游产品编码"
+            allow-clear
+            @press-enter="searchImport"
+          />
+        </a-col>
+        <a-col :span="4">
+          <a-select v-model="importOperator" style="width: 100%" placeholder="运营商" allow-clear @change="searchImport">
+            <a-option value="">全部运营商</a-option>
+            <a-option value="mobile">移动</a-option>
+            <a-option value="unicom">联通</a-option>
+            <a-option value="telecom">电信</a-option>
+            <a-option value="broadcast">广电</a-option>
+          </a-select>
+        </a-col>
+        <a-col :span="5">
+          <a-button type="primary" :disabled="!importChannelId" :loading="importLoading" @click="searchImport">
+            查询在售产品
+          </a-button>
+          <span v-if="importChannelId" class="hint import-total">共 {{ importPagination.total }} 个</span>
+        </a-col>
+      </a-row>
       <a-alert v-if="!importChannels.length" type="warning">
         当前没有支持「产品拉取」的渠道账户，请先在「对接渠道」配置支持商品列表的适配器
       </a-alert>
@@ -1084,6 +1107,8 @@
   const importChannelId = ref<number>();
   const importList = ref<ImportDraft[]>([]);
   const importLoading = ref(false);
+  const importKeyword = ref('');
+  const importOperator = ref('');
   const importingCode = ref('');
   const batchImporting = ref(false);
   const importStatus = ref(0);
@@ -1120,7 +1145,12 @@
   const clearImportSelection = () => { importSelected.value = []; };
   const importStatusLabel = (v: number) => ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[v] ?? '草稿';
 
-  watch(importChannelId, () => { clearImportSelection(); });
+  watch(importChannelId, () => {
+    clearImportSelection();
+    // 不同上游的产品范围不同，切渠道时重置筛选，避免带着上一次条件看起来像“没有商品”
+    importKeyword.value = '';
+    importOperator.value = '';
+  });
 
   /**
    * 可发地区可读文本
@@ -1524,6 +1554,8 @@
   const openImport = async () => {
     importVisible.value = true;
     importSelected.value = [];
+    importKeyword.value = '';
+    importOperator.value = '';
     importStatus.value = 0;
     await loadChannels();
     if (importChannels.value.length === 1) {
@@ -1531,12 +1563,24 @@
     }
   };
 
+  const searchImport = () => {
+    if (!importChannelId.value) return;
+    clearImportSelection();
+    loadImport(1);
+  };
+
   const loadImport = async (page = 1) => {
     if (!importChannelId.value) return;
     importLoading.value = true;
     importPagination.current = page;
     try {
-      const res = await getImportList({ channelId: importChannelId.value, page });
+      const res = await getImportList({
+        channelId: importChannelId.value,
+        page,
+        pageSize: importPagination.pageSize,
+        keyword: importKeyword.value.trim(),
+        operator: importOperator.value,
+      });
       importList.value = res.data.list ?? [];
       importPagination.total = res.data.total ?? 0;
     } catch {
@@ -1850,6 +1894,11 @@
   .hint {
     color: var(--color-text-3);
     font-size: 12px;
+  }
+
+  .import-total {
+    margin-left: 10px;
+    white-space: nowrap;
   }
 
   .imp-cover {

@@ -179,6 +179,8 @@ class HaoyiChannel extends AbstractChannel
                 fn ($p) => (string) ($p['id'] ?? '') === $code
             ));
         }
+        // 导入弹窗的关键词/运营商筛选（本地全量过滤后再分页）
+        $all = self::filterProductRows($all, $filters, fn ($p) => $this->normalizeProduct($p));
 
         $total   = count($all);
         $page    = max(1, $page);

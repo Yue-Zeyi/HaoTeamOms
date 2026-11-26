@@ -43,13 +43,45 @@ class GantanhaoChannel extends AbstractChannel
     /** 提单接口（V2） */
     private const API_PURCHASE = '/api/plan-market/order/purchase/v2';
 
-    /** 订单回调状态（中文）→ 本地状态 */
+    /** 订单回调状态（中文，旧版）→ 本地状态 */
     private const CALLBACK_STATUS_MAP = [
-        '待发货'       => ['local' => 2, 'ship' => null],
-        '已发货'       => ['local' => 2, 'ship' => 2],
-        '开卡失败'     => ['local' => 4, 'ship' => null],
-        '身份证审核失败' => ['local' => 4, 'ship' => null],
-        '订单终止'     => ['local' => 4, 'ship' => null],
+        '待发货'       => ['local' => 2, 'ship' => null, 'label' => '待发货'],
+        '已发货'       => ['local' => 2, 'ship' => 2, 'label' => '已发货'],
+        '开卡失败'     => ['local' => 4, 'ship' => null, 'label' => '开卡失败'],
+        '身份证审核失败' => ['local' => 4, 'ship' => null, 'label' => '身份证审核失败'],
+        '订单终止'     => ['local' => 4, 'ship' => null, 'label' => '订单终止'],
+    ];
+
+    /**
+     * 订单回调状态（数字，敢探号实际推送）→ 本地状态
+     *
+     * 文档「订单状态码」：
+     * 0 订单终止；100 已支付；120 初步审核；122 订单欠费；125 敏感地区待审核；
+     * 140 等待填写身份信息；150 等待上传照片；200 待审核；450 待开卡；
+     * 460 已领取；470 开卡中；500 待发货；550 已发货；
+     * -100 待支付；-120 信息审核失败；-200 证件不合格待重传；-460 开卡失败。
+     *
+     * 只有真正终态失败（0 / -120 / -460）落本地 4；-200 证件不合格待重传落本地 5（异常，
+     * 可补传材料后继续处理）；其余仍在履约中落 2，并把中文状态写进 upstream_status_text。
+     */
+    private const CALLBACK_NUMERIC_MAP = [
+        '0'    => ['local' => 4, 'ship' => null, 'label' => '订单终止'],
+        '100'  => ['local' => 2, 'ship' => null, 'label' => '已支付'],
+        '120'  => ['local' => 2, 'ship' => null, 'label' => '初步审核'],
+        '122'  => ['local' => 2, 'ship' => null, 'label' => '订单欠费'],
+        '125'  => ['local' => 2, 'ship' => null, 'label' => '敏感地区待审核'],
+        '140'  => ['local' => 2, 'ship' => null, 'label' => '等待填写身份信息'],
+        '150'  => ['local' => 2, 'ship' => null, 'label' => '等待上传照片'],
+        '200'  => ['local' => 2, 'ship' => null, 'label' => '待审核'],
+        '450'  => ['local' => 2, 'ship' => null, 'label' => '待开卡'],
+        '460'  => ['local' => 2, 'ship' => null, 'label' => '已领取'],
+        '470'  => ['local' => 2, 'ship' => null, 'label' => '开卡中'],
+        '500'  => ['local' => 2, 'ship' => null, 'label' => '待发货'],
+        '550'  => ['local' => 2, 'ship' => 2, 'label' => '已发货'],
+        '-100' => ['local' => 2, 'ship' => null, 'label' => '待支付'],
+        '-120' => ['local' => 4, 'ship' => null, 'label' => '信息审核失败'],
+        '-200' => ['local' => 5, 'ship' => null, 'label' => '证件不合格待重传'],
+        '-460' => ['local' => 4, 'ship' => null, 'label' => '开卡失败'],
     ];
 
     public static function credentialsSchema(): array
@@ -265,16 +297,32 @@ class GantanhaoChannel extends AbstractChannel
             return null;
         }
 
-        $mapped = self::CALLBACK_STATUS_MAP[$status] ?? null;
+        $mapped = self::CALLBACK_STATUS_MAP[$status] ?? self::CALLBACK_NUMERIC_MAP[$status] ?? null;
         if ($mapped === null) {
-            return null; // 文档外的状态不处理
+            /**
+             * 未知数字状态：负数按上游审核失败处理；正数严格不猜测，
+             * 避免把「已发货 / 待开卡」等未知成功态误判成失败。
+             */
+            if (is_numeric($status) && (float) $status < 0) {
+                $mapped = ['local' => 4, 'ship' => null, 'label' => '上游审核失败'];
+            } else {
+                return null;
+            }
         }
 
         $activated = (string) ($params['is_activated'] ?? '') === '1';
         $recharged = (string) ($params['is_recharged'] ?? '') === '1';
-        $reason = (string) ($params['reason_tag'] ?? '')
-            ?: (string) ($params['reason'] ?? '')
-            ?: (string) ($params['upstream_reason'] ?? '');
+
+        // 三个字段都可能是异常原因：reason_tag（带标签）、upstream_reason（渠道原因）、reason（失败原因）
+        // 全部保留，去掉完全重复的值后用「；」合并，避免只取第一个丢掉渠道补充说明。
+        $reasonParts = [];
+        foreach (['reason_tag', 'upstream_reason', 'reason'] as $reasonKey) {
+            $v = trim((string) ($params[$reasonKey] ?? ''));
+            if ($v !== '' && !in_array($v, $reasonParts, true)) {
+                $reasonParts[] = $v;
+            }
+        }
+        $reason = implode('；', $reasonParts);
 
         $numberStatus = null;
         if ($recharged) {
@@ -283,12 +331,18 @@ class GantanhaoChannel extends AbstractChannel
             $numberStatus = 2;
         }
 
+        $statusName = (string) ($mapped['label'] ?? $status);
+        // 失败态没有 reason 时用状态名兜底，保证订单详情/列表能看到失败原因
+        if ((int) $mapped['local'] === 4 && $reason === '') {
+            $reason = $statusName;
+        }
+
         return [
             'api_order_id'          => $outerId,
             'channel_order_no'      => null,
             'status'                => $mapped['local'],
             'upstream_order_status' => $status,
-            'upstream_status_name'  => $status,
+            'upstream_status_name'  => $statusName,
             'number_status'         => $numberStatus,
             'financial_status'      => null,
             'financial_reason'      => null,

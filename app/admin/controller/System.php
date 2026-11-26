@@ -9,6 +9,8 @@ use app\service\system\AppInfo;
 use app\service\system\CronHealth;
 use app\service\system\EnvInfo;
 use app\service\system\ServerInfo;
+use app\service\system\UpdateService;
+use app\service\system\VersionService;
 use think\Request;
 
 /**
@@ -39,12 +41,16 @@ class System extends BaseController
 
         // ---- 版本 ----
         // name 是软件产品名（固定），不是 settings.site_name（站长可配的业务品牌）
+        $ver = VersionService::current();
+        $install = AppInfo::installMeta();
         $version = [
-            'version' => (string) config('app.app_version', '-'),
-            'release' => (string) config('app.app_release', '-'),
+            'version' => $ver['version'],
+            'release' => $ver['build'],
+            'channel' => $ver['channel'],
             'name'    => 'HaoTeam OMS',
             'timezone' => date_default_timezone_get(),
-            'installedAt' => AppInfo::installedAt(),
+            'installedAt' => $install['installedAt'],
+            'installedDays' => $install['installedDays'],
             'storage' => AppInfo::storageDriver(),
         ];
 
@@ -98,6 +104,92 @@ class System extends BaseController
             'cron'    => $cron,
             'cronHealthy' => CronHealth::healthy($cron),
         ]);
+    }
+
+    /**
+     * GET /admin/system/updateCheck 检查更新
+     *
+     * 网络失败不抛 HTTP 错误：关于系统页需要把「检查失败」显示成一条提示，
+     * 而不是让整个页面接口 500。
+     */
+    public function updateCheck(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'system.info')) {
+            return $deny;
+        }
+        try {
+            return json_ok(UpdateService::check());
+        } catch (\Throwable $e) {
+            return json_ok([
+                'current'           => VersionService::version(),
+                'source_configured' => UpdateService::sourceUrl() !== '',
+                'has_new'           => false,
+                'latest'            => null,
+                'history'           => [],
+                'backup'            => UpdateService::backupInfo(),
+                'message'           => '检查更新失败',
+                'error'             => $e->getMessage(),
+            ]);
+        }
+    }
+
+    /** GET /admin/system/updateChangelog 本地更新日志历史 */
+    public function updateChangelog(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'system.info')) {
+            return $deny;
+        }
+        return json_ok(['list' => UpdateService::changelogHistory()]);
+    }
+
+    /**
+     * POST /admin/system/updateUpgrade 一键升级
+     *
+     * 下载公开更新源的全量包 → 校验 → 备份代码/数据库 → 全量覆盖 → 执行 database/update_*.sql。
+     * 不允许 exec，整个流程由 PHP 完成。
+     */
+    public function updateUpgrade(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'system.update')) {
+            return $deny;
+        }
+        $from = VersionService::version();
+        try {
+            $result = UpdateService::upgrade();
+        } catch (\Throwable $e) {
+            \app\service\AuditLog::write($request, 'system.update_fail', '在线更新失败', [
+                'from'  => $from,
+                'error' => mb_substr($e->getMessage(), 0, 300),
+            ], ['category' => 'setting', 'target_type' => 'system', 'level' => 3]);
+            return json_fail(422, '升级失败：' . $e->getMessage());
+        }
+
+        \app\service\AuditLog::write($request, 'system.update_success', '在线更新成功', [
+            'from' => $from,
+            'to'   => (string) ($result['version'] ?? ''),
+            'sql_warnings' => count((array) ($result['sql_warnings'] ?? [])),
+        ], ['category' => 'setting', 'target_type' => 'system']);
+
+        return json_ok($result, '升级成功，当前版本 v' . ($result['version'] ?? '') . '，请刷新页面');
+    }
+
+    /** POST /admin/system/updateRollback 回滚到升级前备份 */
+    public function updateRollback(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'system.update')) {
+            return $deny;
+        }
+        $from = VersionService::version();
+        try {
+            $result = UpdateService::rollback();
+        } catch (\Throwable $e) {
+            return json_fail(422, '回滚失败：' . $e->getMessage());
+        }
+        \app\service\AuditLog::write($request, 'system.update_rollback', '回滚在线更新', [
+            'from' => $from,
+            'to'   => (string) ($result['rolled_back_to'] ?? ''),
+        ], ['category' => 'setting', 'target_type' => 'system', 'level' => 2]);
+        return json_ok($result, '已回滚到 v' . ($result['rolled_back_to'] ?? '') . '，请刷新页面');
     }
 
     /** 把 {total,used,percent} 补上可读文本 */

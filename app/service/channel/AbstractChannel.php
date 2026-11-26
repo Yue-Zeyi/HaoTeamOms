@@ -144,6 +144,66 @@ abstract class AbstractChannel implements ChannelInterface
     }
 
     /**
+     * 上游产品导入筛选（各适配器共用）
+     *
+     * keyword 匹配产品标题 / 副标题 / 上游编码；operator 匹配标准化运营商。
+     * 部分上游没有 operator 字段（如号氪云），从标题里的「移动/联通/电信/广电」兜底识别。
+     */
+    protected static function matchesProductFilters(array $product, array $filters): bool
+    {        $keyword = mb_strtolower(trim((string) ($filters['keyword'] ?? '')));
+        if ($keyword !== '') {
+            $haystack = mb_strtolower(implode(' ', array_filter([
+                (string) ($product['title'] ?? ''),
+                (string) ($product['subtitle'] ?? ''),
+                (string) ($product['channel_product_code'] ?? ''),
+                (string) ($product['location_desc'] ?? ''),
+            ], static fn ($v) => trim($v) !== '')));
+            if (!str_contains($haystack, $keyword)) {
+                return false;
+            }
+        }
+
+        $operator = strtolower(trim((string) ($filters['operator'] ?? '')));
+        if ($operator !== '') {
+            $actual = strtolower((string) ($product['operator'] ?? ''));
+            if ($actual !== $operator) {
+                if ($actual !== '') {
+                    return false;
+                }
+                $labels = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'];
+                $label = $labels[$operator] ?? '';
+                if ($label === '') {
+                    return false;
+                }
+                $text = (string) ($product['title'] ?? '') . ' ' . (string) ($product['subtitle'] ?? '');
+                if (!str_contains($text, $label)) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * 对上游原始商品列表应用 keyword/operator 筛选
+     *
+     * @param array<int,array> $rows      上游原始行
+     * @param array            $filters   包含 keyword/operator
+     * @param callable         $normalize 原始行 → 标准化字段（至少含 title/subtitle/channel_product_code/operator）
+     */
+    protected static function filterProductRows(array $rows, array $filters, callable $normalize): array
+    {
+        if (trim((string) ($filters['keyword'] ?? '')) === '' && trim((string) ($filters['operator'] ?? '')) === '') {
+            return $rows;
+        }
+        return array_values(array_filter(
+            $rows,
+            static fn ($raw) => is_array($raw) && self::matchesProductFilters((array) $normalize($raw), $filters)
+        ));
+    }
+
+    /**
      * 敏感字段脱敏（日志用）
      *
      * 渠道日志会被后台「系统日志 → 上游日志」展示，不能存明文身份证/手机号/凭证。

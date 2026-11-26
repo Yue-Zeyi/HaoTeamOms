@@ -110,8 +110,6 @@
           </a-table-column>
         </template>
       </a-table>
-
-      <a-empty v-if="!loading && !list.length" description="没有匹配的黑名单记录" class="mt16" />
     </a-card>
 
     <!-- 新增拉黑 -->

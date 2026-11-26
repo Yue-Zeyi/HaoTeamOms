@@ -5,6 +5,7 @@ namespace app\command;
 
 use app\service\notify\Manager;
 use app\service\notify\NotifyService;
+use app\service\OrderService;
 use think\console\Command;
 use think\console\Input;
 use think\console\input\Option;
@@ -71,7 +72,9 @@ class NotifyReport extends Command
         $active  = (int) $q()->where('ship_status', '>=', 2)->where('active_status', 2)->count();
 
         $payAmount  = round((float) $q()->where('pay_status', 1)->sum('pay_amount'), 2);
-        $commission = round((float) $q()->sum('commission'), 2);
+        $commission = round((float) $q()
+            ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+            ->sum('commission'), 2);
 
         $pending     = (int) Db::name('orders')->where('status', 1)->count();
         $pushFailed  = (int) $q()->where('push_status', 2)->count();

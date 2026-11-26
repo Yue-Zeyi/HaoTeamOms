@@ -72,20 +72,29 @@
       </div>
 
       <div class="filter-line">
-        <div class="op-tabs">
+        <div class="op-tabs" role="tablist" aria-label="运营商">
           <button
             v-for="op in operatorTabs"
             :key="op.code"
             class="op-tab"
             :class="{ active: operator === op.code }"
+            role="tab"
+            :aria-selected="operator === op.code"
             @click="switchOperator(op.code)"
           >
             {{ op.name }}
           </button>
         </div>
-        <button class="type-toggle" type="button" title="点击切换：全部 / 号卡 / 宽带" @click="cycleType">
-          <span class="ts-prefix">类型</span>{{ typeSwitchLabel }}
-          <van-icon name="swap" size="11" />
+
+        <button
+          class="type-toggle"
+          :class="{ active: productType !== '' }"
+          type="button"
+          title="点击切换：全部 / 号卡 / 宽带"
+          @click="cycleType"
+        >
+          <span>{{ typeSwitchLabel }}</span>
+          <van-icon name="exchange" size="14" />
         </button>
       </div>
 
@@ -542,7 +551,7 @@
 
   const operatorTabs = [{ code: '', name: '全部', color: '' }, ...OPERATOR_LIST];
 
-  /** 类型切换按钮文案：全部 → 号卡 → 宽带 循环 */
+  /** 类型按钮：只显示当前值，点右侧切换图标按 全部 → 号卡 → 宽带 循环 */
   const typeSwitchLabel = computed(() =>
     productType.value === 'sim' ? '号卡' : productType.value === 'broadband' ? '宽带' : '全部'
   );
@@ -1328,13 +1337,13 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 var(--gutter) 7px;
+  padding: 0 var(--gutter) 8px;
 }
 
 .op-tabs {
   display: flex;
   flex: 1;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -1346,51 +1355,103 @@
 
 .op-tab {
   flex: 0 0 auto;
-  height: 28px;
-  padding: 0 6px;
+  height: 34px;
+  padding: 0 10px;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: 6px;
   background: #eef1f6;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
 }
 
 .op-tab.active {
-  border-color: rgba(232, 84, 42, 0.24);
-  background: var(--brand-soft);
-  color: var(--brand);
+  border-color: rgba(43, 92, 255, 0.24);
+  background: var(--blue-soft);
+  color: var(--blue);
   font-weight: 600;
 }
 
+/**
+ * 类型切换
+ *
+ * 和运营商同高、同一条垂直中线，只显示当前值；
+ * 点右侧切换图标按「全部 → 号卡 → 宽带」循环，选中非「全部」时用品牌色强调。
+ */
 .type-toggle {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 3px;
-  height: 28px;
-  padding: 0 10px;
+  justify-content: center;
+  gap: 4px;
+  min-width: 64px;
+  height: 34px;
+  padding: 0 9px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 6px;
   background: var(--surface);
-  color: var(--navy);
-  font-size: 11.5px;
-  font-weight: 600;
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+}
+
+.type-toggle.active {
+  border-color: rgba(43, 92, 255, 0.24);
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-weight: 600;
 }
 
 .type-toggle .van-icon {
   color: var(--muted);
 }
 
-.ts-prefix {
-  margin-right: 1px;
-  color: var(--muted);
-  font-size: 10px;
-  font-weight: 400;
+.type-toggle.active .van-icon {
+  color: var(--blue);
+}
+
+/* 360 / 375 等窄屏：略收内边距，保证 5 个运营商完整可见 */
+@media (max-width: 380px) {
+  .filter-line {
+    gap: 6px;
+  }
+
+  .op-tabs {
+    gap: 4px;
+  }
+
+  .op-tab {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+
+  .type-toggle {
+    min-width: 62px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}
+
+/* 320 等超窄屏：进一步收紧，运营商和类型按钮都不裁切 */
+@media (max-width: 350px) {
+  .op-tabs {
+    gap: 3px;
+  }
+
+  .op-tab {
+    padding: 0 5px;
+    font-size: 11.5px;
+  }
+
+  .type-toggle {
+    min-width: 58px;
+    padding: 0 7px;
+    font-size: 11.5px;
+  }
 }
 
 .catalog-meta {

@@ -3,6 +3,19 @@
 // | 应用设置
 // +----------------------------------------------------------------------
 
+/**
+ * 版本信息唯一事实源：项目根目录 version.json
+ * 这里只做兼容映射，不再手工维护 app_version / app_release。
+ */
+$versionMeta = [];
+$versionFile = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'version.json';
+if (is_file($versionFile)) {
+    $decoded = json_decode((string) file_get_contents($versionFile), true);
+    if (is_array($decoded)) {
+        $versionMeta = $decoded;
+    }
+}
+
 return [
     // 应用的命名空间
     'app_namespace'    => '',
@@ -14,13 +27,11 @@ return [
     'default_timezone' => 'Asia/Shanghai',
 
     /**
-     * 系统版本（「系统设置 → 关于系统」展示）
-     *
-     * 手工维护：每次发版改这里。
-     * 刻意不读 git 信息——宝塔部署多为上传压缩包、没有 .git 目录，届时会显示不出来。
+     * 系统版本（兼容旧代码读取 config('app.app_version')）
+     * 真实来源：项目根目录 version.json
      */
-    'app_version'      => '1.0.0',
-    'app_release'      => '2026-11-23',
+    'app_version'      => (string) ($versionMeta['version'] ?? '1.0.0'),
+    'app_release'      => (string) ($versionMeta['build'] ?? ''),
 
     // 应用映射（自动多应用模式有效）
     'app_map'          => [],

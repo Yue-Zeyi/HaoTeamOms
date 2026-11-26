@@ -36,6 +36,7 @@ class Setting extends BaseController
         'sms_config',
         'login_protect',
         'storage_config',
+        'update_config',
     ];
 
     /** 敏感字段路径：返回前端时统一打码，保存时留空/保留掩码表示不修改 */
@@ -201,7 +202,7 @@ class Setting extends BaseController
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
             }
-            if (in_array($key, ['order_limit_rules', 'apizes_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'apizes_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config', 'update_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             // 敏感字段：空值或固定掩码「********」一律视为不修改
@@ -215,6 +216,20 @@ class Setting extends BaseController
             // 存储凭证：secret 字段传空表示「不修改」，用库里旧值合并
             if ($key === 'storage_config') {
                 $value = $this->mergeStorageSecrets($value);
+            }
+            // 在线更新源：公开静态目录地址，不允许携带账号密码
+            if ($key === 'update_config') {
+                $url = trim((string) ($value['source_url'] ?? ''));
+                if ($url !== '' && !preg_match('#^https?://[^\s/]+#i', $url)) {
+                    return json_fail(422, '更新源地址必须是 http/https URL');
+                }
+                if (preg_match('#^https?://[^/@]+@#i', $url)) {
+                    return json_fail(422, '更新源地址不能包含账号密码');
+                }
+                $value = [
+                    'source_url' => rtrim($url, '/'),
+                    'auto_check' => !empty($value['auto_check']),
+                ];
             }
             if ($key === 'apizes_config') {
                 if (!empty($value['enabled'])) {
@@ -308,6 +323,57 @@ class Setting extends BaseController
         } catch (\Throwable $e) {
             return json_ok(['ok' => false, 'msg' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * POST /admin/setting/secret 查看敏感配置明文
+     *
+     * 列表接口一律返回掩码，只有主动点「查看」时才按白名单路径换取明文。
+     * 必须同时校验设置写权限并写审计，避免密钥被静默读取。
+     *
+     * body: { key: 'apizes_config', path: ['secret_key'] }
+     */
+    public function secret(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'setting.write')) {
+            return $deny;
+        }
+
+        $key = trim((string) $request->post('key', ''));
+        $path = $request->post('path', []);
+        if (is_string($path)) {
+            $path = array_values(array_filter(explode('.', $path), static fn ($p) => $p !== ''));
+        }
+        if (!is_array($path) || $path === []) {
+            return json_fail(422, '缺少字段路径');
+        }
+        $path = array_map(static fn ($p) => (string) $p, $path);
+
+        if (!isset(self::SECRET_PATHS[$key])) {
+            return json_fail(422, '该配置项不支持查看密钥');
+        }
+        $allowed = false;
+        foreach (self::SECRET_PATHS[$key] as $candidate) {
+            if ($candidate === $path) {
+                $allowed = true;
+                break;
+            }
+        }
+        if (!$allowed) {
+            return json_fail(422, '该字段不支持查看');
+        }
+
+        $raw = Db::name('settings')->where('s_key', $key)->value('s_value');
+        $cfg = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
+        $value = $this->getPath($cfg, $path);
+        $value = is_string($value) ? $value : '';
+
+        \app\service\AuditLog::write($request, 'setting.secret_view', '查看敏感配置密钥', [
+            'key'  => $key,
+            'path' => implode('.', $path),
+        ], ['category' => 'setting', 'target_type' => 'setting', 'level' => 2]);
+
+        return json_ok(['value' => $value, 'set' => $value !== '']);
     }
 
     /**
@@ -702,6 +768,10 @@ class Setting extends BaseController
             'sms_config' => [
                 'provider' => 'apizes', 'sign_name' => '', 'template_code' => '',
                 'code_length' => 6, 'expire_seconds' => 300, 'daily_limit' => 5,
+            ],
+            'update_config' => [
+                'source_url' => '',
+                'auto_check' => true,
             ],
             default => '',
         };

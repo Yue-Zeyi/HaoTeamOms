@@ -173,6 +173,8 @@ class HaokeyunChannel extends AbstractChannel
         if ($code !== '') {
             $all = array_values(array_filter($all, fn ($g) => (string) ($g['goods_code'] ?? '') === $code));
         }
+        // 导入弹窗的关键词/运营商筛选（上游无 operator，标题兜底识别）
+        $all = self::filterProductRows($all, $filters, fn ($g) => $this->normalizeProduct($g));
         $total = count($all);
         $page = max(1, $page);
         $pageSize = max(1, min(100, $pageSize));

@@ -5,6 +5,7 @@ namespace app\service\channel\kaye;
 
 use app\service\channel\AbstractChannel;
 use app\service\http\ChannelHttpException;
+use think\facade\Cache;
 
 /**
  * 卡业联盟（gantanhao.com）适配器
@@ -67,11 +68,32 @@ class KayeChannel extends AbstractChannel
 
     public function queryProducts(int $page, int $pageSize = 20, array $filters = []): array
     {
+        // 导入弹窗的 keyword/operator 是本地筛选，不能传给上游
+        $hasLocalFilter = trim((string) ($filters['keyword'] ?? '')) !== ''
+            || trim((string) ($filters['operator'] ?? '')) !== '';
+
+        if ($hasLocalFilter) {
+            $all = $this->allProductsCached();
+            $all = self::filterProductRows($all, $filters, fn ($r) => $this->normalizeProduct($r));
+            $total = count($all);
+            $page = max(1, $page);
+            $pageSize = max(1, min(100, $pageSize));
+            return [
+                'list'  => array_slice($all, ($page - 1) * $pageSize, $pageSize),
+                'total' => $total,
+            ];
+        }
+
+        // 只把上游认识的参数透传，避免 keyword/operator 变成非法字段
+        $allowed = ['productNumber', 'isOnSale', 'rebateType', 'isProvince', 'isSelectNumber',
+            'measurementAddress', 'measurementAge', 'nowDayChecked', 'hideLikeProducts', 'isRecommend'];
+        $upstreamFilters = array_intersect_key($filters, array_flip($allowed));
+
         $payload = array_merge([
             'api_key'  => $this->cred('api_key'),
             'page'     => $page,
             'pageSize' => min($pageSize, 20), // 上游单次最大 20
-        ], $filters);
+        ], $upstreamFilters);
 
         $res = $this->post(self::API_SELECT_PRODUCT, $payload);
         $this->assertOk($res, '查询产品');
@@ -80,6 +102,44 @@ class KayeChannel extends AbstractChannel
             'list'  => (array) ($res['result']['data'] ?? []),
             'total' => (int) ($res['result']['total'] ?? 0),
         ];
+    }
+
+    /** 卡业产品列表（仅导入筛选用），缓存 5 分钟，避免每次搜索都翻页 */
+    private function allProductsCached(): array
+    {
+        $key = 'kaye:catalog:' . ($this->channelId > 0 ? $this->channelId : 'default');
+        $cached = Cache::store('file')->get($key);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $out = [];
+        $total = 0;
+        for ($p = 1; $p <= 50; $p++) {
+            $res = $this->post(self::API_SELECT_PRODUCT, [
+                'api_key'  => $this->cred('api_key'),
+                'page'     => $p,
+                'pageSize' => 20,
+                'isOnSale' => 1,
+            ]);
+            $this->assertOk($res, '查询产品');
+            $rows = (array) ($res['result']['data'] ?? []);
+            $total = (int) ($res['result']['total'] ?? $total);
+            if ($rows === []) {
+                break;
+            }
+            foreach ($rows as $row) {
+                if (is_array($row) && isset($row['codeNumber'])) {
+                    $out[(string) $row['codeNumber']] = $row;
+                }
+            }
+            if (count($out) >= $total) {
+                break;
+            }
+        }
+        $out = array_values($out);
+        Cache::store('file')->set($key, $out, 300);
+        return $out;
     }
 
     public function normalizeProduct(array $raw): array

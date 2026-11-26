@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\OrderService;
 use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
@@ -55,7 +56,9 @@ class Stats extends BaseController
             'product_total' => Db::name('products')->count(),
             'product_on_sale' => Db::name('products')->where('status', 1)->count(),
             'channel_total' => Db::name('channels')->where('status', 1)->count(),
-            'commission_total' => (float) Db::name('orders')->sum('commission'),
+            'commission_total' => (float) Db::name('orders')
+                ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+                ->sum('commission'),
             // 支付统计（只统计付费单：pay_amount > 0）
             'pay_amount_today' => (float) Db::name('orders')
                 ->where('pay_status', 1)->where('pay_amount', '>', 0)
@@ -101,7 +104,9 @@ class Stats extends BaseController
             'critical'  => $critical,
             // 金额
             'pay_amount' => round((float) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->sum('pay_amount'), 2),
-            'commission' => round((float) $q()->sum('commission'), 2),
+            'commission' => round((float) $q()
+                ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+                ->sum('commission'), 2),
             // 转化率（口径见 docs：推送成功率=推送成功/订单总数，发货率=发货/推送成功，激活率=激活/发货）
             'pay_rate'   => $orders > 0 ? round($paid / $orders * 100, 1) : 0,
             'push_rate'  => $orders > 0 ? round($pushed / $orders * 100, 1) : 0,
@@ -199,9 +204,13 @@ class Stats extends BaseController
             ->whereBetween('pay_time', [$yestStart, $yestEnd])->sum('pay_amount'), 2);
 
         $todayCommission = round((float) Db::name('orders')
-            ->where('created_at', '>=', $todayStart)->sum('commission'), 2);
+            ->where('created_at', '>=', $todayStart)
+            ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+            ->sum('commission'), 2);
         $yestCommission = round((float) Db::name('orders')
-            ->whereBetween('created_at', [$yestStart, $yestEnd])->sum('commission'), 2);
+            ->whereBetween('created_at', [$yestStart, $yestEnd])
+            ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+            ->sum('commission'), 2);
 
         // ---------- 订单状态分布（全量）----------
         $badges = Db::name('orders')->group('status')->column('COUNT(*) AS n', 'status');
@@ -222,7 +231,8 @@ class Stats extends BaseController
         $start12 = date('Y-m-01 00:00:00', strtotime('-11 months'));
         $monthRows = Db::name('orders')
             ->where('created_at', '>=', $start12)
-            ->field("DATE_FORMAT(created_at, '%Y-%m') AS m, COUNT(*) AS c, SUM(CASE WHEN pay_status=1 THEN pay_amount ELSE 0 END) AS amt, SUM(commission) AS comm, SUM(CASE WHEN ship_status>=2 THEN 1 ELSE 0 END) AS shp")
+            ->field("DATE_FORMAT(created_at, '%Y-%m') AS m, COUNT(*) AS c, SUM(CASE WHEN pay_status=1 THEN pay_amount ELSE 0 END) AS amt, "
+                . OrderService::commissionSumSql() . " AS comm, SUM(CASE WHEN ship_status>=2 THEN 1 ELSE 0 END) AS shp")
             ->group('m')->select()->toArray();
         $byMonth = array_column($monthRows, null, 'm');
         $monthly = [];
@@ -382,7 +392,7 @@ class Stats extends BaseController
                 . ' SUM(CASE WHEN ship_status >= 2 THEN 1 ELSE 0 END) AS shipped,'
                 . ' SUM(CASE WHEN ship_status >= 2 AND active_status = 2 THEN 1 ELSE 0 END) AS active,'
                 . ' SUM(CASE WHEN pay_status = 1 THEN pay_amount ELSE 0 END) AS amount,'
-                . ' SUM(commission) AS comm')
+                . ' ' . OrderService::commissionSumSql() . ' AS comm')
             ->group('product_id')
             ->order('cnt', 'desc')
             ->select()->toArray();
@@ -485,7 +495,9 @@ class Stats extends BaseController
             $active     = (int) $base()->where('ship_status', '>=', 2)->where('active_status', 2)->count();
             $failed     = (int) $base()->whereIn('status', [4, 5])->count();
             $amount     = round((float) $base()->where('pay_status', 1)->sum('pay_amount'), 2);
-            $commission = round((float) $base()->sum('commission'), 2);
+            $commission = round((float) $base()
+                ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+                ->sum('commission'), 2);
 
             // 该渠道当期调用的上游接口次数（排查对接是否正常）
             $calls = 0;

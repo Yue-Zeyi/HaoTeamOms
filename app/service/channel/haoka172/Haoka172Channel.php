@@ -209,6 +209,8 @@ class Haoka172Channel extends AbstractChannel
                 return (int) $row['flag'] === 1;
             }));
         }
+        // 导入弹窗的关键词/运营商筛选
+        $list = self::filterProductRows($list, $filters, fn ($r) => $this->normalizeProduct($r));
         // 上游返回全量，本地切片保持统一分页契约
         $total = count($list);
         $offset = max(0, ($page - 1) * $pageSize);

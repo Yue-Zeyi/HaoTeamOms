@@ -147,6 +147,9 @@ class JituanChannel extends AbstractChannel
             $list = array_values(array_filter($list, fn($r) => (string) ($r['id'] ?? '') === $code));
         }
 
+        // 导入弹窗的关键词/运营商筛选（上游不支持，本地过滤后再分页）
+        $list = self::filterProductRows($list, $filters, fn ($r) => $this->normalizeProduct($r));
+
         $total = count($list);
         $offset = max(0, ($page - 1) * $pageSize);
         $slice = array_slice($list, $offset, $pageSize);

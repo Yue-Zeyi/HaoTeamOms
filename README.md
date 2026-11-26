@@ -11,7 +11,7 @@
 - **支付**：支付宝 / 微信官方通道 + 易支付，多入口路由、签名、回调、退款
 - **风控**：下单限购规则引擎、黑名单、人机验证、短信防刷
 - **运营**：推广店铺 / 产品海报、销售渠道归因、AI 推广文案、访问统计、数据概览
-- **系统**：权限点、操作审计、上游日志、数据清理、AI 对话接口、安装向导
+- **系统**：权限点、操作审计、上游日志、数据清理、AI 对话接口、在线更新、安装向导
 
 ## 技术栈
 
@@ -35,7 +35,9 @@ public/              站点根目录（Nginx 指向这里）
   └── storage/       图片资源
 web/admin/           管理端源码
 web/h5/              C 端源码
+database/            在线更新 SQL（update_*.sql，必须幂等）
 install/HaoTeamOms.sql  建表 + 初始数据
+version.json         版本唯一事实源
 version/             部署包 / 更新包存放目录
 ```
 
@@ -100,6 +102,20 @@ cd web/h5 && npm install && npm run dev
    每张任务卡片都可直接复制包含站点路径与日志重定向的完整命令。
 
 > 部署包位于 `version/`，包含 `vendor`、前后台构建产物、`install/` 与安装向导；不包含 `.env`、`install.lock`、`runtime` 日志和用户传图片。
+
+## 在线更新
+
+后台「系统设置 → 关于系统 → 更新源设置」填写一个公开更新源目录（COS / OSS / CDN / Nginx 均可），程序读取 `manifest.json` 并下载全量更新包：
+
+1. 构建前后台
+2. 生成更新包与清单：
+   ```bash
+   php scripts/make-update-package.php 1.1.0 --build=20261201 --changelog="本次更新内容"
+   ```
+3. 把 `version/HaoTeamOMS_update_v1.1.0_20261201.zip` 与 `version/manifest.json` 一起上传到更新源目录
+4. 客户站「关于系统 → 立即更新」
+
+更新会先备份代码和数据库，再全量覆盖程序，并执行 `database/update_*.sql`。SQL 必须幂等（重复执行不报错），规范见 `database/README.md`。升级保留 `.env`、`install/install.lock`、`runtime` 和用户上传图片。
 
 ## 已支持上游
 

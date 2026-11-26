@@ -179,8 +179,6 @@
           </a-table-column>
         </template>
       </a-table>
-
-      <a-empty v-if="!loading && !filteredList.length" description="没有匹配的渠道账户" class="mt16" />
     </a-card>
 
     <a-modal v-model:visible="helpVisible" :width="820" :footer="false">

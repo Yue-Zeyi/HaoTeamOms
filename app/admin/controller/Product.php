@@ -456,7 +456,7 @@ class Product extends BaseController
 
     /**
      * GET /admin/product/import-list 上游产品列表（标准化后返回，标记已导入）
-     * 参数：channel_id, page, pageSize
+     * 参数：channel_id, page, pageSize, keyword, operator
      */
     public function importList(Request $request)
     {
@@ -476,8 +476,21 @@ class Product extends BaseController
         $page = max(1, (int) $request->get('page', 1));
         $pageSize = min(20, max(1, (int) $request->get('pageSize', 10))); // 上游单次最大20
 
+        $keyword = mb_substr(trim((string) $request->get('keyword', '')), 0, 50);
+        $operator = trim((string) $request->get('operator', ''));
+        if (!in_array($operator, ['', 'mobile', 'unicom', 'telecom', 'broadcast'], true)) {
+            $operator = '';
+        }
+        $filters = ['isOnSale' => 1];
+        if ($keyword !== '') {
+            $filters['keyword'] = $keyword;
+        }
+        if ($operator !== '') {
+            $filters['operator'] = $operator;
+        }
+
         try {
-            $res = $channel->queryProducts($page, $pageSize, ['isOnSale' => 1]);
+            $res = $channel->queryProducts($page, $pageSize, $filters);
         } catch (ChannelHttpException $e) {
             return json_fail(500, '上游拉取失败: ' . $e->getMessage());
         }

@@ -464,7 +464,37 @@ class Order extends BaseController
         $events = Db::name('order_events')->where('order_id', $id)->order('id', 'desc')->select();
         $pushes = Db::name('order_pushes')->where('order_id', $id)->order('id', 'desc')->select();
 
-        return json_ok(['order' => $row, 'events' => $events, 'pushes' => $pushes]);
+        /**
+         * 上游回调记录（channel_logs.direction=2）
+         *
+         * 回调日志没有 order_id 列，按请求 JSON 里的订单号搜索：
+         * 不同渠道字段名不同（outer_id / orderNo / customNo …），JSON_SEARCH
+         * 能统一匹配到任意字符串值，避免为每个适配器写一套查询。
+         * request 已经过 maskSensitive 脱敏，展示给运营是安全的。
+         */
+        $callbackLogs = Db::name('channel_logs')
+            ->where('direction', 2)
+            ->where('api_path', 'like', 'callback/%/order')
+            ->whereRaw("JSON_SEARCH(`request`, 'one', ?) IS NOT NULL", [(string) $row['order_no']])
+            ->order('id', 'desc')
+            ->limit(30)
+            ->select()
+            ->each(function (&$log) {
+                $log['request'] = is_string($log['request'] ?? null)
+                    ? (json_decode($log['request'], true) ?: $log['request'])
+                    : $log['request'];
+                $log['response'] = is_string($log['response'] ?? null)
+                    ? (json_decode($log['response'], true) ?: $log['response'])
+                    : $log['response'];
+                return $log;
+            });
+
+        return json_ok([
+            'order' => $row,
+            'events' => $events,
+            'pushes' => $pushes,
+            'callbackLogs' => $callbackLogs,
+        ]);
     }
 
     /**

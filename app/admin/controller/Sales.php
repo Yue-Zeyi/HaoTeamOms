@@ -5,6 +5,7 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\AuditLog;
+use app\service\OrderService;
 use app\service\Rbac;
 use app\service\DataScope;
 use think\facade\Db;
@@ -70,7 +71,8 @@ class Sales extends BaseController
         if ($ids) {
             $agg = Db::name('orders')
                 ->whereIn('promo_channel_id', $ids)
-                ->field('promo_channel_id AS cid, COUNT(*) AS cnt, SUM(commission) AS comm')
+                ->field('promo_channel_id AS cid, COUNT(*) AS cnt, '
+                    . OrderService::commissionSumSql() . ' AS comm')
                 ->group('cid')->select()->toArray();
             foreach ($agg as $a) {
                 $totalMap[(int) $a['cid']] = [
@@ -81,7 +83,8 @@ class Sales extends BaseController
             $aggM = Db::name('orders')
                 ->whereIn('promo_channel_id', $ids)
                 ->where('created_at', '>=', $monthStart)
-                ->field('promo_channel_id AS cid, COUNT(*) AS cnt, SUM(commission) AS comm')
+                ->field('promo_channel_id AS cid, COUNT(*) AS cnt, '
+                    . OrderService::commissionSumSql() . ' AS comm')
                 ->group('cid')->select()->toArray();
             foreach ($aggM as $a) {
                 $monthMap[(int) $a['cid']] = [
@@ -143,7 +146,10 @@ class Sales extends BaseController
             'total'          => (int) $statsBase()->count(),
             'enabled'        => (int) $statsBase()->where('status', 1)->count(),
             'month_orders'   => (int) $monthQuery($request, $all, $monthStart)->whereNotNull('promo_channel_id')->count(),
-            'month_commission' => round((float) $monthQuery($request, $all, $monthStart)->whereNotNull('promo_channel_id')->sum('commission'), 2),
+            'month_commission' => round((float) $monthQuery($request, $all, $monthStart)
+                ->whereNotNull('promo_channel_id')
+                ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+                ->sum('commission'), 2),
         ];
 
         return json_ok([

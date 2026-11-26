@@ -5,6 +5,7 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\AuditLog;
+use app\service\OrderService;
 use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
@@ -72,7 +73,8 @@ class Admin extends BaseController
         if ($ids) {
             $agg = Db::name('orders')
                 ->whereIn('promo_user_id', $ids)
-                ->field('promo_user_id AS uid, COUNT(*) AS cnt, SUM(commission) AS comm, '
+                ->field('promo_user_id AS uid, COUNT(*) AS cnt, '
+                    . OrderService::commissionSumSql() . ' AS comm, '
                     . 'COUNT(DISTINCT receiver_phone) AS cust')
                 ->group('uid')->select()->toArray();
             foreach ($agg as $a) {
@@ -85,7 +87,8 @@ class Admin extends BaseController
             $aggM = Db::name('orders')
                 ->whereIn('promo_user_id', $ids)
                 ->where('created_at', '>=', $monthStart)
-                ->field('promo_user_id AS uid, COUNT(*) AS cnt, SUM(commission) AS comm')
+                ->field('promo_user_id AS uid, COUNT(*) AS cnt, '
+                    . OrderService::commissionSumSql() . ' AS comm')
                 ->group('uid')->select()->toArray();
             foreach ($aggM as $a) {
                 $monthMap[(int) $a['uid']] = [
@@ -130,7 +133,10 @@ class Admin extends BaseController
             'month_orders'   => (int) Db::name('orders')
                 ->whereNotNull('promo_user_id')->where('created_at', '>=', $monthStart)->count(),
             'month_commission' => round((float) Db::name('orders')
-                ->whereNotNull('promo_user_id')->where('created_at', '>=', $monthStart)->sum('commission'), 2),
+                ->whereNotNull('promo_user_id')
+                ->where('created_at', '>=', $monthStart)
+                ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
+                ->sum('commission'), 2),
         ];
 
         return json_ok([

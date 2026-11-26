@@ -82,6 +82,7 @@ class Rbac
         'notify.view'           => ['group' => '系统设置', 'label' => '查看通知日志', 'high' => false],
         'notify.admin'          => ['group' => '系统设置', 'label' => '配置全局通知通道与默认订阅', 'high' => true],
         'system.info'           => ['group' => '系统设置', 'label' => '查看系统信息（版本/服务器/环境）', 'high' => true],
+        'system.update'         => ['group' => '系统设置', 'label' => '在线更新（检查/升级/回滚）', 'high' => true],
     ];
 
     /** 内存缓存：一次请求内只查一次 */

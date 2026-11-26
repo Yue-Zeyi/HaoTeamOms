@@ -168,10 +168,24 @@ export interface ImportDraft {
   [key: string]: any;
 }
 
-export function getImportList(params: { channelId: number; page: number; pageSize?: number }) {
+export function getImportList(params: {
+  channelId: number;
+  page: number;
+  pageSize?: number;
+  keyword?: string;
+  operator?: string;
+}) {
   return axios.get<{ list: ImportDraft[]; total: number; page: number }>(
     '/admin/product/importList',
-    { params: { channel_id: params.channelId, page: params.page, pageSize: params.pageSize } }
+    {
+      params: {
+        channel_id: params.channelId,
+        page: params.page,
+        pageSize: params.pageSize,
+        keyword: params.keyword || undefined,
+        operator: params.operator || undefined,
+      },
+    }
   );
 }
 

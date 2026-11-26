@@ -349,6 +349,8 @@ class GuangmengChannel extends AbstractChannel
         if ($code !== '') {
             $all = array_values(array_filter($all, fn ($g) => $this->goodsMatches($g, $code)));
         }
+        // 导入弹窗的关键词/运营商筛选（本地全量过滤后再分页）
+        $all = self::filterProductRows($all, $filters, fn ($g) => $this->normalizeProduct($g));
 
         $total    = count($all);
         $page     = max(1, $page);

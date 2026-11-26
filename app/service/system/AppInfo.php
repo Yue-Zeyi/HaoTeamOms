@@ -135,17 +135,65 @@ final class AppInfo
     }
 
     /**
-     * 安装时间：取最早的管理员创建时间（安装向导会建 admin）
+     * 安装信息
      *
-     * 用 order()->value() 而不是 min()——TP8 的 min() 对 datetime 只返回年份。
+     * 优先读 install/install.lock（安装向导写入 installed_at），
+     * 老站点没有 lock 时回退到最早管理员创建时间。
+     *
+     * installedDays 按 Asia/Shanghai 自然日计算，避免用秒数除法出现差一天。
+     *
+     * @return array{installedAt:string,installedDays:?int,source:string}
+     */
+    public static function installMeta(): array
+    {
+        $installedAt = '';
+        $source = 'none';
+
+        $lock = root_path() . 'install' . DIRECTORY_SEPARATOR . 'install.lock';
+        if (is_file($lock)) {
+            $raw = (string) @file_get_contents($lock);
+            if (preg_match('/^\s*installed_at\s*=\s*([0-9]{4}-[0-9]{2}-[0-9]{2}(?:\s+[0-9]{2}:[0-9]{2}:[0-9]{2})?)/mi', $raw, $m)) {
+                $installedAt = trim($m[1]);
+                $source = 'install.lock';
+            }
+        }
+
+        if ($installedAt === '') {
+            try {
+                $t = Db::name('admins')->order('created_at', 'asc')->value('created_at');
+                if ($t !== null && $t !== '') {
+                    $installedAt = (string) $t;
+                    $source = 'admin';
+                }
+            } catch (\Throwable) {
+                // 数据库不可用时保持未知，不阻塞关于系统页
+            }
+        }
+
+        $days = null;
+        if ($installedAt !== '') {
+            try {
+                $tz = new \DateTimeZone('Asia/Shanghai');
+                $from = new \DateTimeImmutable(substr($installedAt, 0, 10), $tz);
+                $today = new \DateTimeImmutable('today', $tz);
+                $days = max(0, (int) $from->diff($today)->format('%a'));
+            } catch (\Throwable) {
+                $days = null;
+            }
+        }
+
+        return [
+            'installedAt'   => $installedAt,
+            'installedDays' => $days,
+            'source'        => $source,
+        ];
+    }
+
+    /**
+     * 安装时间：兼容旧调用，内部改用 installMeta()
      */
     public static function installedAt(): string
     {
-        try {
-            $t = Db::name('admins')->order('created_at', 'asc')->value('created_at');
-            return $t !== null ? (string) $t : '';
-        } catch (\Throwable) {
-            return '';
-        }
+        return self::installMeta()['installedAt'];
     }
 }

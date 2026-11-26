@@ -77,7 +77,10 @@ class AdminRbac
 
         // 系统设置
         'setting/save'          => 'setting.write',
+        'setting/secret'        => 'setting.write',
         'setting/testapizes'    => 'setting.write',
+        'system/updateupgrade'  => 'system.update',
+        'system/updaterollback' => 'system.update',
         'storage/test'          => 'setting.write',
         'storage/orphans'       => 'setting.write',
         'cleanup/saveconfig'    => 'setting.write',

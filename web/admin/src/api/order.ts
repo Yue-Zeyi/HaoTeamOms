@@ -79,6 +79,17 @@ export interface OrderPush {
   pushed_at: string | null;
 }
 
+/** 上游回调日志（channel_logs.direction=2） */
+export interface CallbackLog {
+  id: number;
+  channel_id: number | null;
+  api_path: string;
+  request: Record<string, any> | string | null;
+  response: Record<string, any> | string | null;
+  source_ip: string | null;
+  created_at: string;
+}
+
 export interface QueryField {
   key: string;
   label: string;
@@ -146,7 +157,12 @@ export function getOrderList(params: Record<string, any>) {
 }
 
 export function getOrderDetail(id: number, reveal?: boolean) {
-  return axios.get<{ order: OrderDetail; events: OrderEvent[]; pushes: OrderPush[] }>(
+  return axios.get<{
+    order: OrderDetail;
+    events: OrderEvent[];
+    pushes: OrderPush[];
+    callbackLogs: CallbackLog[];
+  }>(
     '/admin/order/detail',
     { params: { id, reveal: reveal ? 1 : 0 } }
   );

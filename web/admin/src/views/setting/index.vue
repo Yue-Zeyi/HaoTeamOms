@@ -180,8 +180,23 @@
                   </a-form-item>
                 </a-col>
                 <a-col :span="6">
-                  <a-form-item label="密钥 secret_key" field="api.secret_key">
-                    <a-input-password v-model="api.secret_key" placeholder="签名密钥" allow-clear />
+                  <a-form-item label="密钥 secret_key" field="api.secret_key" extra="默认掩码显示；点「查看」载入明文，留空或保持掩码保存不会修改">
+                    <div class="secret-row">
+                      <a-input-password
+                        v-model="api.secret_key"
+                        :visibility="!apiSecretVisible"
+                        :invisible-button="true"
+                        placeholder="签名密钥"
+                        allow-clear
+                      />
+                      <a-button
+                        v-if="perm.has('setting.write')"
+                        :loading="apiSecretLoading"
+                        @click="toggleApiSecret"
+                      >
+                        {{ apiSecretVisible ? '隐藏' : '查看' }}
+                      </a-button>
+                    </div>
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -1482,16 +1497,62 @@
                     -->
                     {{ SYS_PRODUCT_NAME }}
                     <span class="sys-ver">v{{ sysInfo.version.version }}</span>
+                    <span v-if="updateInfo.has_new" class="sys-update-tag">
+                      发现新版本 v{{ updateInfo.latest?.version }}
+                    </span>
+                    <a-button
+                      v-if="updateInfo.has_new && perm.has('system.update')"
+                      size="mini"
+                      class="sys-update-btn"
+                      @click="openUpdate"
+                    >
+                      立即更新
+                    </a-button>
+                    <a-button
+                      v-else-if="updateInfo.source_configured && perm.has('system.update')"
+                      size="mini"
+                      class="sys-check-btn"
+                      :loading="updateChecking"
+                      @click="checkUpdate(true)"
+                    >
+                      检查更新
+                    </a-button>
+                    <a
+                      v-if="perm.has('system.update')"
+                      class="sys-changelog-link"
+                      @click="openUpdateConfig"
+                    >
+                      {{ updateInfo.source_configured ? '更新源设置' : '去配置更新源' }}
+                    </a>
                   </div>
                   <div class="sys-banner-meta">
-                    发布于 {{ sysInfo.version.release }}
-                    <span v-if="sysInfo.version.installedAt"> · 安装于 {{ sysInfo.version.installedAt }}</span>
+                    <template v-if="sysInfo.version.installedAt">
+                      安装于 {{ String(sysInfo.version.installedAt).slice(0, 10) }}
+                      <span v-if="installedDaysText"> · {{ installedDaysText }}</span>
+                    </template>
+                    <span v-else>安装时间未知</span>
+                    <a-button
+                      size="mini"
+                      class="sys-changelog-btn"
+                      @click="openChangelog"
+                    >
+                      更新日志
+                    </a-button>
+                    <span v-if="updateChecking" class="sys-update-hint"> · 检查更新中…</span>
+                    <span v-else-if="updateInfo.error" class="sys-update-hint">
+                      · 检查更新失败
+                      <a class="sys-error-link" @click="openUpdateError">查看错误</a>
+                    </span>
+                    <span
+                      v-else-if="updateInfo.source_configured && updateInfo.message && !updateInfo.latest"
+                      class="sys-update-hint"
+                    > · {{ updateInfo.message }}</span>
                   </div>
                 </div>
 
                 <div class="sys-banner-side">
                   <div class="sys-banner-item">
-                    <span class="sys-bi-label">运行时长</span>
+                    <span class="sys-bi-label" title="服务器开机时长，不代表系统安装时间">服务器运行时长</span>
                     <span class="sys-bi-value">{{ sysInfo.server.uptime || '-' }}</span>
                   </div>
                   <div class="sys-banner-item">
@@ -1718,6 +1779,139 @@
         </div>
       </a-spin>
     </a-card>
+
+    <!-- ==================== 更新错误 ==================== -->
+    <a-modal
+      v-model:visible="updateErrorVisible"
+      title="检查更新失败"
+      :width="640"
+      :footer="false"
+    >
+      <pre class="update-error-text">{{ updateInfo.error }}</pre>
+      <div class="update-actions">
+        <a-button @click="updateErrorVisible = false">关闭</a-button>
+      </div>
+    </a-modal>
+
+    <!-- ==================== 更新源设置 ==================== -->
+    <a-modal
+      v-model:visible="updateConfigVisible"
+      title="更新源设置"
+      :width="560"
+      :footer="false"
+      :mask-closable="!updateTesting"
+      :closable="!updateTesting"
+    >
+      <a-form :model="updateCfg" layout="vertical">
+        <a-form-item
+          label="更新源目录"
+          field="updateCfg.source_url"
+          extra="公开静态目录即可（COS / OSS / CDN / Nginx），程序读取 {目录}/manifest.json，不需要密钥"
+        >
+          <a-input
+            v-model="updateCfg.source_url"
+            placeholder="https://cdn.example.com/haoteam"
+            allow-clear
+          />
+        </a-form-item>
+        <a-form-item label="打开关于系统时自动检查">
+          <a-switch v-model="updateCfg.auto_check" />
+          <span class="inline-hint">关闭后仍可手动检查</span>
+        </a-form-item>
+        <a-alert
+          v-if="updateTestMsg"
+          class="mb16"
+          :type="updateTestOk ? 'success' : 'warning'"
+          :title="updateTestMsg"
+        >
+          <a v-if="updateInfo.error" class="sys-error-link" @click="openUpdateError">查看错误</a>
+        </a-alert>
+        <div class="update-actions">
+          <a-button :disabled="updateTesting" @click="updateConfigVisible = false">关闭</a-button>
+          <a-button type="primary" :loading="updateTesting" @click="testUpdateSource">
+            保存并检查
+          </a-button>
+        </div>
+      </a-form>
+    </a-modal>
+
+    <!-- ==================== 在线更新 ==================== -->
+    <a-modal
+      v-model:visible="updateModalVisible"
+      title="在线更新"
+      :width="680"
+      :footer="false"
+      :mask-closable="!updating"
+      :closable="!updating"
+    >
+      <div v-if="updateResult" class="update-result">
+        <a-result
+          status="success"
+          :title="`已升级到 v${updateResult.version}`"
+          :subtitle="`原版本 v${updateResult.previous}`"
+        />
+        <a-alert
+          v-if="updateResult.sql_warnings?.length"
+          type="warning"
+          class="mb16"
+          :title="`有 ${updateResult.sql_warnings.length} 个数据库脚本未执行成功，请检查`"
+        >
+          <div v-for="(w, i) in updateResult.sql_warnings" :key="i" class="update-warning">{{ w }}</div>
+        </a-alert>
+        <div class="update-actions">
+          <a-button type="primary" @click="refreshPage">刷新页面</a-button>
+          <a-button v-if="updateResult.backup" @click="confirmRollback">回滚到 v{{ updateResult.backup.version }}</a-button>
+        </div>
+      </div>
+
+      <div v-else-if="updateInfo.latest">
+        <div class="update-compare">
+          <span>v{{ updateInfo.current }}</span>
+          <span class="update-arrow">→</span>
+          <b>v{{ updateInfo.latest.version }}</b>
+          <a-tag v-if="updateInfo.latest.channel" size="small" color="arcoblue">{{ updateInfo.latest.channel }}</a-tag>
+        </div>
+        <div class="update-meta">
+          <span v-if="updateInfo.latest.released_at">发布：{{ updateInfo.latest.released_at }}</span>
+          <span v-if="updateInfo.latest.size">包大小：{{ fmtBytes(updateInfo.latest.size) }}</span>
+        </div>
+        <a-alert type="warning" class="mb16">
+          升级期间 C 端下单/支付接口会短暂维护。系统会先备份当前代码和数据库，
+          并执行更新包内 <code>database/update_*.sql</code>；失败时可在升级记录/备份中回滚。
+        </a-alert>
+        <div class="update-notes">
+          <div class="update-notes-title">更新内容</div>
+          <pre class="update-changelog">{{ updateInfo.latest.changelog || '本次更新未提供说明' }}</pre>
+        </div>
+        <div class="update-actions">
+          <a-button :disabled="updating" @click="updateModalVisible = false">取消</a-button>
+          <a-button type="primary" :loading="updating" @click="doUpgrade">
+            {{ updating ? '正在升级，请勿关闭页面…' : '立即更新' }}
+          </a-button>
+        </div>
+      </div>
+
+      <a-empty v-else description="暂无可更新的版本" />
+    </a-modal>
+
+    <a-modal
+      v-model:visible="changelogVisible"
+      title="更新日志"
+      :width="680"
+      :footer="false"
+    >
+      <div v-if="changelogList.length" class="changelog-list">
+        <div v-for="item in changelogList" :key="item.version" class="changelog-item">
+          <div class="changelog-head">
+            <b>v{{ item.version }}</b>
+            <span v-if="item.released_at">{{ item.released_at }}</span>
+            <a-tag v-if="item.version === updateInfo.current" size="small">当前版本</a-tag>
+          </div>
+          <pre class="changelog-text">{{ item.changelog || '暂无说明' }}</pre>
+        </div>
+      </div>
+      <a-empty v-else description="暂无更新日志" />
+    </a-modal>
   </div>
 </template>
 
@@ -1726,13 +1920,17 @@
   import { Message, Modal } from '@arco-design/web-vue';
   import axios from 'axios';
   import { getSettings, saveSettings } from '@/api/channel';
+  import usePermission from '@/hooks/permission';
   import { useBrandStore } from '@/store/modules/brand';
 
+  const perm = usePermission();
   const brandStore = useBrandStore();
   const tab = ref('site');
   const loading = ref(true);
   const saving = ref(false);
   const testing = ref(false);
+  const apiSecretVisible = ref(false);
+  const apiSecretLoading = ref(false);
 
   const form = reactive<Record<string, any>>({
     site_url: '', site_name: '', site_logo: '', site_contact: '',
@@ -1950,7 +2148,7 @@
   const SYS_PRODUCT_NAME = 'HaoTeam OMS';
 
   const sysInfo = reactive<Record<string, any>>({
-    version: { name: '', version: '', release: '', siteUrl: '', timezone: '', installedAt: '', storage: { code: '', label: '' } },
+    version: { name: '', version: '', release: '', channel: '', siteUrl: '', timezone: '', installedAt: '', installedDays: null, storage: { code: '', label: '' } },
     server: {
       osName: '', osRelease: '', osMachine: '', hostname: '', cpuCores: null,
       memory: null, disk: null, load: null, uptime: '',
@@ -1970,6 +2168,47 @@
 
   const sysLoading = ref(false);
 
+  /** 安装天数文案：0 天显示「今天安装」 */
+  const installedDaysText = computed(() => {
+    const d = sysInfo.version.installedDays;
+    if (d === null || d === undefined || d === '') return '';
+    return Number(d) === 0 ? '今天安装' : `已运行 ${Number(d)} 天`;
+  });
+
+  /** 在线更新 */
+  const updateCfg = reactive<Record<string, any>>({ source_url: '', auto_check: true });
+  const updateTesting = ref(false);
+  const updateTestMsg = ref('');
+  const updateTestOk = ref(false);
+  const updateInfo = reactive<Record<string, any>>({
+    current: '',
+    source_configured: false,
+    has_new: false,
+    latest: null,
+    history: [],
+    backup: null,
+    message: '',
+    error: '',
+  });
+  const updateChecking = ref(false);
+  const updateConfigVisible = ref(false);
+  const updateModalVisible = ref(false);
+  const updating = ref(false);
+  const updateResult = ref<Record<string, any> | null>(null);
+  const changelogVisible = ref(false);
+  const updateErrorVisible = ref(false);
+
+  const changelogList = computed(() => {
+    const list: Array<Record<string, any>> = [];
+    if (updateInfo.latest) list.push(updateInfo.latest);
+    for (const item of updateInfo.history || []) {
+      if (!list.some((x) => x.version === item.version)) list.push(item);
+    }
+    return list;
+  });
+
+  const refreshPage = () => window.location.reload();
+
   const loadSystem = async () => {
     sysLoading.value = true;
     try {
@@ -1978,6 +2217,130 @@
     } finally {
       sysLoading.value = false;
     }
+  };
+
+  /** 检查更新（失败只显示提示，不打断关于系统页） */
+  const checkUpdate = async (force = false) => {
+    if (updateChecking.value) return;
+    if (!force && updateCfg.auto_check === false) return;
+    updateChecking.value = true;
+    try {
+      const r = await axios.get<never, { code: number; data: any }>('/admin/system/updateCheck');
+      const d = r.data ?? {};
+      Object.assign(updateInfo, {
+        current: d.current ?? sysInfo.version.version ?? '',
+        source_configured: !!d.source_configured,
+        has_new: !!d.has_new,
+        latest: d.latest ?? null,
+        history: Array.isArray(d.history) ? d.history : [],
+        backup: d.backup ?? null,
+        message: d.message ?? '',
+        error: d.error ?? '',
+      });
+    } catch (e: any) {
+      updateInfo.message = '检查更新失败';
+      updateInfo.error = e?.msg || e?.message || '未知错误';
+      updateInfo.has_new = false;
+    } finally {
+      updateChecking.value = false;
+    }
+  };
+
+  const testUpdateSource = async () => {
+    updateTesting.value = true;
+    updateTestMsg.value = '';
+    try {
+      await saveSettings({ update_config: { ...updateCfg } });
+      await checkUpdate(true);
+      updateTestOk.value = !!updateInfo.latest && !updateInfo.error;
+      if (updateInfo.error) {
+        updateTestMsg.value = '检查更新失败';
+        Message.warning('更新源已保存，但检查失败');
+      } else {
+        updateTestMsg.value = updateInfo.latest
+          ? `更新源可用，最新版本 v${updateInfo.latest.version}${updateInfo.has_new ? '（有新版本）' : '（已是最新）'}`
+          : (updateInfo.message || '更新源没有可用版本');
+        Message.success('更新源已保存');
+      }
+    } catch (e: any) {
+      updateTestOk.value = false;
+      updateTestMsg.value = '检查更新失败';
+      updateInfo.error = e?.msg || e?.message || '未知错误';
+    } finally {
+      updateTesting.value = false;
+    }
+  };
+
+  const openUpdate = async () => {
+    updateResult.value = null;
+    if (!updateInfo.latest) await checkUpdate(true);
+    if (!updateInfo.latest) {
+      Message.warning(updateInfo.message || '暂无可更新的版本');
+      return;
+    }
+    updateModalVisible.value = true;
+  };
+
+  const openChangelog = async () => {
+    if (!updateInfo.latest && !updateInfo.history.length) await checkUpdate(true);
+    changelogVisible.value = true;
+  };
+
+  const openUpdateError = () => {
+    if (!updateInfo.error) return;
+    updateErrorVisible.value = true;
+  };
+
+  /** 关于系统页内的更新源设置弹窗 */
+  const openUpdateConfig = async () => {
+    updateTestMsg.value = '';
+    updateConfigVisible.value = true;
+    try {
+      const r = await getSettings();
+      const cfg = (r.data as any)?.update_config;
+      if (cfg) Object.assign(updateCfg, cfg);
+    } catch {
+      // 读取失败时保留当前表单，保存时仍会走后端校验
+    }
+  };
+
+  const doUpgrade = async () => {
+    if (updating.value) return;
+    updating.value = true;
+    try {
+      const r = await axios.post<never, { code: number; msg: string; data: any }>('/admin/system/updateUpgrade');
+      updateResult.value = r.data ?? {};
+      Message.success(r.msg || '升级成功');
+      await loadSystem();
+      await checkUpdate(true);
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '升级失败');
+    } finally {
+      updating.value = false;
+    }
+  };
+
+  const confirmRollback = () => {
+    const backup = updateInfo.backup || updateResult.value?.backup;
+    if (!backup) {
+      Message.warning('没有可用的升级前备份');
+      return;
+    }
+    Modal.confirm({
+      title: `回滚到 v${backup.version || '上一版本'}？`,
+      content: '将恢复升级前的代码和数据库备份。回滚期间请不要产生新订单。',
+      okText: '确认回滚',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          const r = await axios.post<never, { code: number; msg: string; data: any }>('/admin/system/updateRollback');
+          Message.success(r.msg || '回滚成功');
+          setTimeout(() => window.location.reload(), 800);
+        } catch (e: any) {
+          Message.error(e?.msg || e?.message || '回滚失败');
+        }
+      },
+    });
   };
 
   /**
@@ -2611,6 +2974,7 @@
 
   const load = async () => {
     loading.value = true;
+    apiSecretVisible.value = false;
     try {
       const res = await getSettings();
       const d = res.data ?? {};
@@ -2625,6 +2989,7 @@
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.ai_config) Object.assign(ai, d.ai_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
+      if (d.update_config) Object.assign(updateCfg, d.update_config);
       if (d.order_limit_rules) {
         // 后端已把旧扁平格式归一化成 {enabled, match, rules[]}，直接用
         const rl = d.order_limit_rules;
@@ -2729,15 +3094,44 @@
     return { abort: () => undefined };
   };
 
+  /**
+   * 查看 ApiZes 密钥
+   *
+   * 列表接口只返回固定掩码，避免密钥随手出现在屏幕/截图里。
+   * 点「查看」时单独向后端换取明文，后端校验设置写权限并记审计。
+   */
+  const toggleApiSecret = async () => {
+    if (apiSecretVisible.value) {
+      apiSecretVisible.value = false;
+      return;
+    }
+    if (api.secret_key === '********') {
+      apiSecretLoading.value = true;
+      try {
+        const res = await axios.post('/admin/setting/secret', {
+          key: 'apizes_config',
+          path: ['secret_key'],
+        });
+        api.secret_key = (res.data as any)?.value ?? '';
+      } finally {
+        apiSecretLoading.value = false;
+      }
+    }
+    apiSecretVisible.value = true;
+  };
+
   const testApiZes = async () => {
     testing.value = true;
     try {
       // 先保存再测，保证测试用的是最新配置
       await saveSettings({ apizes_config: { ...api } });
       const res = await axios.post('/admin/setting/testApizes');
-      const d = res.data.data;
+      // 拦截器已把 {code,msg,data} 信封返回，不能再取一层 .data
+      const d = res.data;
       if (d?.ok) Message.success(d.msg);
       else Message.error(d?.msg ?? '连接失败');
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '连接失败');
     } finally {
       testing.value = false;
     }
@@ -2896,8 +3290,14 @@
   });
 
   watch(tab, (v) => {
-    if (v === 'about' && !sysInfo.env.php.version) {
-      loadSystem();
+    // 离开接口服务页立即把密钥重新盖住，避免明文长期留在屏幕上
+    if (v !== 'api') apiSecretVisible.value = false;
+    if (v === 'about') {
+      if (!sysInfo.env.php.version) loadSystem();
+      // 先让关于系统的统计模块渲染，再后台检查更新；更新源失效时不能拖住页面
+      setTimeout(() => {
+        if (tab.value === 'about') checkUpdate();
+      }, 250);
     }
   });
 </script>
@@ -3063,6 +3463,19 @@
     margin-left: 10px;
     color: var(--color-text-3);
     font-size: 12px;
+  }
+
+  /** 密钥输入 + 查看按钮：输入框占满剩余宽度，避免窄列里按钮把输入框挤没 */
+  .secret-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+
+    :deep(.arco-input-wrapper) {
+      flex: 1;
+      min-width: 0;
+    }
   }
 
   /**
@@ -3880,6 +4293,7 @@
 
   .sys-banner-title {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
     font-weight: 600;
@@ -3897,6 +4311,68 @@
     line-height: 20px;
     background: rgba(255, 255, 255, 0.18);
     border-radius: 4px;
+  }
+
+  .sys-update-tag {
+    padding: 1px 8px;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 20px;
+    background: rgba(255, 255, 255, 0.2);
+    border: 1px solid rgba(255, 255, 255, 0.32);
+    border-radius: 4px;
+  }
+
+  .sys-update-btn,
+  .sys-check-btn {
+    height: 24px;
+    padding: 0 10px;
+    font-size: 12px;
+    border: 0;
+    border-radius: 4px;
+  }
+
+  .sys-update-btn {
+    color: #2b5cff;
+    background: #fff;
+  }
+
+  .sys-check-btn {
+    color: #fff;
+    background: rgba(255, 255, 255, 0.16);
+  }
+
+  .sys-changelog-link {
+    color: rgba(255, 255, 255, 0.82);
+    font-size: 12px;
+    font-weight: 400;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .sys-changelog-btn {
+    height: 24px;
+    margin-left: 10px;
+    padding: 0 9px;
+    color: #fff;
+    font-size: 12px;
+    line-height: 22px;
+    background: rgba(255, 255, 255, 0.14);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 4px;
+  }
+
+  .sys-error-link {
+    margin-left: 4px;
+    color: #fff;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .sys-update-hint {
+    color: rgba(255, 255, 255, 0.62);
+    font-size: 12px;
   }
 
   .sys-banner-meta {
@@ -4345,6 +4821,109 @@
   .cron-card-ago {
     color: var(--color-text-3);
     font-size: 11.5px;
+  }
+
+  /* ==================== 在线更新 ==================== */
+  .update-compare {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    color: var(--color-text-2);
+    font-size: 15px;
+
+    b {
+      color: var(--color-text-1);
+      font-size: 18px;
+    }
+  }
+
+  .update-arrow {
+    color: var(--color-text-3);
+  }
+
+  .update-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-bottom: 14px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .update-notes-title {
+    margin-bottom: 6px;
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .update-changelog,
+  .changelog-text,
+  .update-error-text {
+    max-height: 300px;
+    padding: 12px 14px;
+    margin: 0;
+    overflow: auto;
+    color: var(--color-text-2);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 21px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+  }
+
+  .update-error-text {
+    color: var(--color-text-1);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+
+  .update-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
+  }
+
+  .update-warning {
+    margin-top: 6px;
+    color: var(--color-text-2);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .changelog-list {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .changelog-item {
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--color-border-2);
+
+    &:last-child {
+      padding-bottom: 0;
+      border-bottom: 0;
+    }
+  }
+
+  .changelog-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    color: var(--color-text-3);
+    font-size: 12px;
+
+    b {
+      color: var(--color-text-1);
+      font-size: 14px;
+    }
   }
 
 </style>
