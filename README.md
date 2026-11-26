@@ -65,14 +65,21 @@ cd web/h5 && npm install && npm run dev
 ## 生产部署（宝塔）
 
 1. 上传完整部署包到站点目录并解压，运行目录设为 **`public/`**
-2. 配置伪静态：
+2. 配置伪静态（宝塔「ThinkPHP」模板；**本项目已按此规则验证**）：
    ```nginx
+   location ~* (runtime|application)/ {
+       return 403;
+   }
    location / {
-       try_files $uri $uri/ /index.php?$query_string;
+       if (!-e $request_filename) {
+           rewrite ^(.*)$ /index.php?s=$1 last;
+       }
    }
    ```
 
-   > **不要写成 `try_files ... /index.html`**：这会把 `/manage`、`/admin`、`/h5` 都回落到 C 端页面，登录时会报「响应格式异常」，管理端地址也会被错误改写成 `/site/manage/...`。
+   > 不要使用 `try_files $uri $uri/ /index.html`，否则 `/manage`、`/admin`、`/h5` 都会被回落到 C 端页面，登录报「响应格式异常」。
+   >
+   > 也不建议直接套用 `try_files $uri $uri/ /index.php?$query_string`：宝塔默认 PHP 配置没有 `fastcgi_split_path_info`，ThinkPHP 拿不到 PATH_INFO，`AdminSpa` 会把 API/管理端请求误判成根路径并返回 C 端 `index.html`。上面的 `?s=$1` 形式在宝塔环境实测正常。
 3. 赋予写权限：
    ```bash
    chmod -R 755 runtime public/storage
