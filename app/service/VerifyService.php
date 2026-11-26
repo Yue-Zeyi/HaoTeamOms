@@ -188,6 +188,26 @@ class VerifyService
     }
 
     /**
+     * 只消费匹配的那条验证码
+     *
+     * 查单验证和下单验证共用 type=1 记录；如果查单也调用 consumeSms()，
+     * 会把用户刚申请的下单验证码一起作废。这里按手机号 + code 精确定位。
+     */
+    public static function consumeSmsCode(string $mobile, string $code): void
+    {
+        $id = Db::name('verify_records')
+            ->where('type', self::TYPE_SMS)
+            ->where('mobile', $mobile)
+            ->where('code', $code)
+            ->whereNull('used_at')
+            ->order('id', 'desc')
+            ->value('id');
+        if ($id) {
+            Db::name('verify_records')->where('id', (int) $id)->update(['used_at' => date('Y-m-d H:i:s')]);
+        }
+    }
+
+    /**
      * 三要素核验
      * @return array{passed:bool, token:string, msg:string}
      */

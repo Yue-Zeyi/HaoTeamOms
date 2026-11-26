@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\DataScope;
 use app\service\OrderService;
 use app\service\Rbac;
 use think\facade\Db;
@@ -14,13 +15,30 @@ use think\Request;
  */
 class Stats extends BaseController
 {
+    /** 当前请求（用于数据范围），由各接口入口赋值 */
+    private ?Request $scopeReq = null;
+
+    /** 带数据范围的订单查询：没有 dashboard.view.all 只看自己推广的订单 */
+    private function orders()
+    {
+        $q = Db::name('orders');
+        if ($this->scopeReq !== null) {
+            DataScope::applyDashboard($q, $this->scopeReq);
+        }
+        return $q;
+    }
+
     /** GET /admin/stats/daily?days=7 近 N 天订单量趋势（按日补零） */
     public function daily(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'dashboard.view')) {
+            return $deny;
+        }
+        $this->scopeReq = $request;
         $days = min(30, max(7, (int) $request->get('days', 7)));
         $start = date('Y-m-d 00:00:00', strtotime('-' . ($days - 1) . ' days'));
 
-        $rows = Db::name('orders')
+        $rows = $this->orders()
             ->where('created_at', '>=', $start)
             ->field('DATE(created_at) AS d, COUNT(*) AS c')
             ->group('d')
@@ -44,29 +62,32 @@ class Stats extends BaseController
         if ($deny = Rbac::guard($request, 'dashboard.view')) {
             return $deny;
         }
+        $this->scopeReq = $request;
         $today = date('Y-m-d 00:00:00');
-        $badges = Db::name('orders')->group('status')->column('COUNT(*) AS n', 'status');
+        $badges = $this->orders()->group('status')->column('COUNT(*) AS n', 'status');
         $summary = [
-            'today'        => Db::name('orders')->where('created_at', '>=', $today)->count(),
+            'scope'        => DataScope::dashboardAll($request) ? 'all' : 'own',
+            'today'        => $this->orders()->where('created_at', '>=', $today)->count(),
             'badges'       => [
                 1 => $badges[1] ?? 0, 2 => $badges[2] ?? 0, 3 => $badges[3] ?? 0,
-                4 => $badges[4] ?? 0, 5 => $badges[5] ?? 0, 6 => $badges[6] ?? 0,
+                4 => $badges[4] ?? 0, 5 => $badges[5] ?? 0,
             ],
-            'total'        => Db::name('orders')->count(),
+            'total'        => $this->orders()->count(),
             'product_total' => Db::name('products')->count(),
             'product_on_sale' => Db::name('products')->where('status', 1)->count(),
             'channel_total' => Db::name('channels')->where('status', 1)->count(),
-            'commission_total' => (float) Db::name('orders')
+            'commission_total' => (float) $this->orders()
+                ->where('pay_status', 1)
                 ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
                 ->sum('commission'),
             // 支付统计（只统计付费单：pay_amount > 0）
-            'pay_amount_today' => (float) Db::name('orders')
+            'pay_amount_today' => (float) $this->orders()
                 ->where('pay_status', 1)->where('pay_amount', '>', 0)
                 ->where('pay_time', '>=', $today)->sum('pay_amount'),
-            'pay_amount_total' => (float) Db::name('orders')
+            'pay_amount_total' => (float) $this->orders()
                 ->where('pay_status', 1)->where('pay_amount', '>', 0)->sum('pay_amount'),
-            'pay_pending' => Db::name('orders')->where('pay_status', 0)->count(),
-            'paid_count'  => Db::name('orders')->where('pay_status', 1)->count(),
+            'pay_pending' => $this->orders()->where('pay_status', 0)->count(),
+            'paid_count'  => $this->orders()->where('pay_status', 1)->count(),
         ];
         return json_ok($summary);
     }
@@ -75,7 +96,7 @@ class Stats extends BaseController
     private function periodStats(?string $start, ?string $end): array
     {
         $q = function () use ($start, $end) {
-            $x = Db::name('orders');
+            $x = $this->orders();
             if ($start !== null) {
                 $x->where('created_at', '>=', $start);
             }
@@ -105,6 +126,7 @@ class Stats extends BaseController
             // 金额
             'pay_amount' => round((float) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->sum('pay_amount'), 2),
             'commission' => round((float) $q()
+                ->where('pay_status', 1)
                 ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
                 ->sum('commission'), 2),
             // 转化率（口径见 docs：推送成功率=推送成功/订单总数，发货率=发货/推送成功，激活率=激活/发货）
@@ -137,6 +159,7 @@ class Stats extends BaseController
         if ($deny = Rbac::guard($request, 'dashboard.view')) {
             return $deny;
         }
+        $this->scopeReq = $request;
         $now = time();
         $todayStart = date('Y-m-d 00:00:00');
 
@@ -176,44 +199,46 @@ class Stats extends BaseController
         ];
 
         // ---------- 今日 ----------
-        $todayOrders = (int) Db::name('orders')->where('created_at', '>=', $todayStart)->count();
+        $todayOrders = (int) $this->orders()->where('created_at', '>=', $todayStart)->count();
         $yestStart = date('Y-m-d 00:00:00', strtotime('-1 day'));
         $yestEnd   = date('Y-m-d 23:59:59', strtotime('-1 day'));
-        $yestOrders = (int) Db::name('orders')->whereBetween('created_at', [$yestStart, $yestEnd])->count();
+        $yestOrders = (int) $this->orders()->whereBetween('created_at', [$yestStart, $yestEnd])->count();
 
         // 今日 / 昨日「已提交」订单：只算真正进了运营商生产的
         //   status=2 已提交（履约中） / status=3 已完成  ← 这两个才是推上游成功的
         //   排除 1 待处理（未推）、4 订单失败（上游驳回）、5 异常（推送失败）
         // 用 submitted_at 判定「今天提交的」：昨天下单、今天推成功的也应计入今日
-        $todaySubmitted = (int) Db::name('orders')
+        $todaySubmitted = (int) $this->orders()
             ->where('submitted_at', '>=', $todayStart)
             ->whereIn('status', [2, 3])
             ->count();
-        $yestSubmitted = (int) Db::name('orders')
+        $yestSubmitted = (int) $this->orders()
             ->whereBetween('submitted_at', [$yestStart, $yestEnd])
             ->whereIn('status', [2, 3])
             ->count();
 
         // ---------- 今日 / 昨日 收款与预估佣金 ----------
         // 收款按支付时间（pay_time）判定，佣金按订单归属日（created_at）判定
-        $todayPay = round((float) Db::name('orders')
+        $todayPay = round((float) $this->orders()
             ->where('pay_status', 1)->where('pay_amount', '>', 0)
             ->where('pay_time', '>=', $todayStart)->sum('pay_amount'), 2);
-        $yestPay = round((float) Db::name('orders')
+        $yestPay = round((float) $this->orders()
             ->where('pay_status', 1)->where('pay_amount', '>', 0)
             ->whereBetween('pay_time', [$yestStart, $yestEnd])->sum('pay_amount'), 2);
 
-        $todayCommission = round((float) Db::name('orders')
+        $todayCommission = round((float) $this->orders()
+            ->where('pay_status', 1)
             ->where('created_at', '>=', $todayStart)
             ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
             ->sum('commission'), 2);
-        $yestCommission = round((float) Db::name('orders')
+        $yestCommission = round((float) $this->orders()
+            ->where('pay_status', 1)
             ->whereBetween('created_at', [$yestStart, $yestEnd])
             ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
             ->sum('commission'), 2);
 
         // ---------- 订单状态分布（全量）----------
-        $badges = Db::name('orders')->group('status')->column('COUNT(*) AS n', 'status');
+        $badges = $this->orders()->group('status')->column('COUNT(*) AS n', 'status');
         $byStatus = [];
         foreach ([1, 2, 3, 4, 5] as $st) {
             $byStatus[] = [
@@ -229,7 +254,7 @@ class Stats extends BaseController
 
         // ---------- 近 12 个月趋势 ----------
         $start12 = date('Y-m-01 00:00:00', strtotime('-11 months'));
-        $monthRows = Db::name('orders')
+        $monthRows = $this->orders()
             ->where('created_at', '>=', $start12)
             ->field("DATE_FORMAT(created_at, '%Y-%m') AS m, COUNT(*) AS c, SUM(CASE WHEN pay_status=1 THEN pay_amount ELSE 0 END) AS amt, "
                 . OrderService::commissionSumSql() . " AS comm, SUM(CASE WHEN ship_status>=2 THEN 1 ELSE 0 END) AS shp")
@@ -250,7 +275,7 @@ class Stats extends BaseController
 
         // ---------- 近 30 天趋势 ----------
         $start30 = date('Y-m-d 00:00:00', strtotime('-29 days'));
-        $dayRows = Db::name('orders')
+        $dayRows = $this->orders()
             ->where('created_at', '>=', $start30)
             ->field('DATE(created_at) AS d, COUNT(*) AS c, SUM(CASE WHEN ship_status>=2 THEN 1 ELSE 0 END) AS shp')
             ->group('d')->select()->toArray();
@@ -292,18 +317,20 @@ class Stats extends BaseController
             'channels'    => $channelCount,
             'channels_on' => $channelOnCount,
             'blacklist'   => (int) Db::name('blacklists')->where('status', 1)->count(),
-            'customers'   => (int) Db::name('orders')->distinct(true)->count('receiver_phone'),
+            'customers'   => (int) $this->orders()->distinct(true)->count('receiver_phone'),
         ];
 
         // ---------- 上游状态（全量）----------
         $upstream = [
-            'pushed'   => (int) Db::name('orders')->where('push_status', 1)->count(),
-            'failed'   => (int) Db::name('orders')->where('push_status', 2)->count(),
-            'pending'  => (int) Db::name('orders')->where('push_status', 0)->count(),
-            'critical' => (int) Db::name('orders')->where('status', 5)->count(),
+            'pushed'   => (int) $this->orders()->where('push_status', 1)->count(),
+            'failed'   => (int) $this->orders()->where('push_status', 2)->count(),
+            // 待推送 = 已支付但未推送；未支付订单不应进入推送队列
+            'pending'  => (int) $this->orders()->where('push_status', 0)->where('pay_status', 1)->count(),
+            'critical' => (int) $this->orders()->where('status', 5)->count(),
         ];
 
         return json_ok([
+            'scope'          => DataScope::dashboardAll($request) ? 'all' : 'own',
             'today'          => $todayOrders,
             'yesterday'      => $yestOrders,
             'todayRate'      => $this->growth((float) $todayOrders, (float) $yestOrders),
@@ -371,13 +398,14 @@ class Stats extends BaseController
         if ($deny = Rbac::guard($request, 'dashboard.view')) {
             return $deny;
         }
+        $this->scopeReq = $request;
         $key = (string) $request->get('period', 'month');
         if (!in_array($key, self::PERIODS, true)) {
             $key = 'month';
         }
         [$start, $end, $label] = $this->resolvePeriod($key);
 
-        $q = Db::name('orders');
+        $q = $this->orders();
         if ($start !== null) {
             $q->where('created_at', '>=', $start);
         }
@@ -463,6 +491,7 @@ class Stats extends BaseController
         if ($deny = Rbac::guard($request, 'dashboard.view')) {
             return $deny;
         }
+        $this->scopeReq = $request;
         $key = (string) $request->get('period', 'month');
         if (!in_array($key, self::PERIODS, true)) {
             $key = 'month';
@@ -478,7 +507,7 @@ class Stats extends BaseController
         foreach ($channels as $c) {
             $cid = (int) $c['id'];
             $base = function () use ($cid, $start, $end) {
-                $x = Db::name('orders')->where('channel_id', $cid);
+                $x = $this->orders()->where('channel_id', $cid);
                 if ($start !== null) {
                     $x->where('created_at', '>=', $start);
                 }
@@ -496,6 +525,7 @@ class Stats extends BaseController
             $failed     = (int) $base()->whereIn('status', [4, 5])->count();
             $amount     = round((float) $base()->where('pay_status', 1)->sum('pay_amount'), 2);
             $commission = round((float) $base()
+                ->where('pay_status', 1)
                 ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
                 ->sum('commission'), 2);
 

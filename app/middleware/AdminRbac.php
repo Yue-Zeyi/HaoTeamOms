@@ -81,6 +81,7 @@ class AdminRbac
         'setting/testapizes'    => 'setting.write',
         'system/updateupgrade'  => 'system.update',
         'system/updaterollback' => 'system.update',
+        'system/updateunlock'  => 'system.update',
         'storage/test'          => 'setting.write',
         'storage/orphans'       => 'setting.write',
         'cleanup/saveconfig'    => 'setting.write',

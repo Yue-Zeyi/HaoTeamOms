@@ -4,10 +4,15 @@ declare(strict_types=1);
 namespace app\h5\controller;
 
 use app\BaseController;
+use app\service\OrderAccess;
 use app\service\OrderService;
+use app\service\VerifyService;
+use app\service\captcha\Manager as CaptchaManager;
+use app\service\captcha\Ticket;
 use app\service\risk\RiskBlockedException;
 use app\service\RiskService;
 use RuntimeException;
+use think\facade\Cache;
 use think\facade\Db;
 use think\Request;
 
@@ -67,17 +72,134 @@ class Order extends BaseController
             }
         }
 
+        // 下单即签发「订单访问令牌」，支付页/结果页凭它访问，不再裸传订单号
+        $orderToken = OrderAccess::issueOrderToken((string) $order['order_no'], (string) $data['receiver_phone']);
+        // 查单凭证：开启查单验证时一并返回，前端存入 localStorage，后续查单免验证码
+        $queryToken = null;
+        if (OrderAccess::queryConfig()['enabled']) {
+            $queryToken = OrderAccess::issueQueryToken((string) $data['receiver_phone']);
+        }
+
         return json_ok([
             'order_no'   => $order['order_no'],
             'status'     => $order['status'],
             'statusText' => OrderService::STATUS_LABELS[$order['status']],
             'need_pay'   => $order['need_pay'],
             'pay_amount' => $order['pay_amount'],
+            'order_token' => $orderToken['token'],
+            'order_token_expires_at' => $orderToken['expires_at'],
+            'query_token' => $queryToken['token'] ?? '',
+            'query_token_expires_at' => $queryToken['expires_at'] ?? '',
             'msg'        => ($order['need_pay'] ? '订单已创建，请完成支付' : '下单成功，请耐心等待审核发货') . $pushMsg,
         ]);
     }
 
-    /** GET /h5/order/query?phone= 按手机号查全部订单（只查此手机号） */
+    /** POST /h5/order/sendQueryCode  {phone, captcha_token} 发送查单验证码 */
+    public function sendQueryCode(Request $request)
+    {
+        if (!OrderAccess::queryConfig()['enabled']) {
+            return json_fail(422, '当前站点未启用查单短信验证');
+        }
+        $phone = preg_replace('/\D/', '', (string) $request->post('phone', ''));
+        if (!preg_match('/^1[3-9]\d{9}$/', $phone)) {
+            return json_fail(422, '请输入正确的手机号');
+        }
+        if (!OrderAccess::smsAvailable()) {
+            return json_fail(503, '短信通道暂不可用，请联系店铺客服');
+        }
+
+        // 人机验证前置：与下单短信共用同一套票据机制
+        $protect = CaptchaManager::config();
+        if (($protect['enabled'] ?? true) && ($protect['captcha_provider'] ?? 'pow') !== 'none') {
+            $token = (string) $request->post('captcha_token', '');
+            if (!Ticket::consume($token)) {
+                return json_fail(428, '请先完成人机验证', ['need_captcha' => true]);
+            }
+        }
+
+        // 同 IP 每分钟 5 次
+        $ip = $request->ip();
+        $key = 'query_sms:' . $ip . ':' . intdiv(time(), 60);
+        $cnt = (int) Cache::store('file')->get($key, 0);
+        if ($cnt >= 5) {
+            return json_fail(429, '操作过于频繁，请稍后再试');
+        }
+        Cache::store('file')->set($key, $cnt + 1, 60);
+
+        try {
+            return json_ok(VerifyService::sendSms($phone, $ip));
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+    }
+
+    /** POST /h5/order/verifyQueryCode  {phone, code} → 查单凭证 */
+    public function verifyQueryCode(Request $request)
+    {
+        if (!OrderAccess::queryConfig()['enabled']) {
+            return json_fail(422, '当前站点未启用查单短信验证');
+        }
+        $phone = preg_replace('/\D/', '', (string) $request->post('phone', ''));
+        $code  = trim((string) $request->post('code', ''));
+        if (!preg_match('/^1[3-9]\d{9}$/', $phone)) {
+            return json_fail(422, '请输入正确的手机号');
+        }
+        if ($code === '') {
+            return json_fail(422, '请输入验证码');
+        }
+
+        // 防爆破：同手机号 10 分钟最多 8 次尝试
+        $tryKey = 'query_code_try:' . $phone . ':' . intdiv(time(), 600);
+        $tries = (int) Cache::store('file')->get($tryKey, 0);
+        if ($tries >= 8) {
+            return json_fail(429, '验证码错误次数过多，请稍后再试');
+        }
+        Cache::store('file')->set($tryKey, $tries + 1, 600);
+
+        if (!VerifyService::checkSms($phone, $code)) {
+            return json_fail(422, '验证码错误或已过期');
+        }
+        VerifyService::consumeSmsCode($phone, $code);
+        Cache::store('file')->delete($tryKey);
+
+        $token = OrderAccess::issueQueryToken($phone);
+        return json_ok([
+            'phone'      => $phone,
+            'token'      => $token['token'],
+            'expires_at' => $token['expires_at'],
+            'expires_in' => $token['expires_in'],
+        ]);
+    }
+
+    /** POST /h5/order/access  {order_no, phone, query_token} → 单订单访问凭证 */
+    public function access(Request $request)
+    {
+        $orderNo = trim((string) $request->post('order_no', ''));
+        $phone   = preg_replace('/\D/', '', (string) $request->post('phone', ''));
+        $token   = trim((string) $request->post('query_token', ''));
+        if ($orderNo === '' || !preg_match('/^1[3-9]\d{9}$/', $phone)) {
+            return json_fail(422, '参数不完整');
+        }
+        if (OrderAccess::queryConfig()['enabled'] && !OrderAccess::verifyQueryToken($token, $phone)) {
+            return json_fail(401, '请先验证手机号', ['need_sms' => true]);
+        }
+        $order = Db::name('orders')
+            ->where('order_no', $orderNo)
+            ->where('receiver_phone', $phone)
+            ->field('order_no, receiver_phone')
+            ->find();
+        if (!$order) {
+            return json_fail(404, '未找到该订单');
+        }
+        $issued = OrderAccess::issueOrderToken((string) $order['order_no'], $phone);
+        return json_ok([
+            'order_token' => $issued['token'],
+            'expires_at'  => $issued['expires_at'],
+            'expires_in'  => $issued['expires_in'],
+        ]);
+    }
+
+    /** GET /h5/order/query?phone=&token= 按手机号查全部订单（只查此手机号） */
     public function query(Request $request)
     {
         $phone = preg_replace('/\D/', '', (string) $request->get('phone', ''));
@@ -85,14 +207,21 @@ class Order extends BaseController
             return json_fail(422, '请输入正确的手机号');
         }
 
+        $queryCfg = OrderAccess::queryConfig();
+        if ($queryCfg['enabled'] && !OrderAccess::verifyQueryToken((string) $request->get('token', ''), $phone)) {
+            return json_fail(401, '请先验证手机号', ['need_sms' => true]);
+        }
+
         // 查单自身限频：同 IP 每分钟 10 次（防遍历手机号）
         $ip = $request->ip();
         $cacheKey = 'h5query:' . $ip . ':' . intdiv(time(), 60);
-        $count = (int) \think\facade\Cache::store('file')->get($cacheKey, 0);
+        $count = (int) Cache::store('file')->get($cacheKey, 0);
         if ($count >= 10) {
             return json_fail(429, '查询过于频繁，请稍后再试');
         }
-        \think\facade\Cache::store('file')->set($cacheKey, $count + 1, 60);
+        Cache::store('file')->set($cacheKey, $count + 1, 60);
+
+        $totalAll = (int) Db::name('orders')->where('receiver_phone', $phone)->count();
 
         $rows = Db::name('orders')
             ->where('receiver_phone', $phone)
@@ -116,30 +245,52 @@ class Order extends BaseController
                 $row['statusText']  = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
                 $row['numberText']  = $row['number_status'] !== null
                     ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';
+                $row['pay_expire_at'] = date('Y-m-d H:i:s', OrderAccess::payDeadline($row));
                 return $row;
             });
 
-        return json_ok(['list' => $rows, 'total' => count($rows)]);
+        return json_ok([
+            'list' => $rows,
+            'total' => $totalAll,
+            'shown' => count($rows),
+            'query_enabled' => $queryCfg['enabled'],
+        ]);
     }
 
-    /** GET /h5/order/progress?orderNo=&phone= 单笔订单进度（含时间线） */
+    /** GET /h5/order/progress?orderNo=&phone=&token= 单笔订单进度（含时间线） */
     public function progress(Request $request)
     {
         $orderNo = trim((string) $request->get('orderNo', ''));
         $phone   = preg_replace('/\D/', '', (string) $request->get('phone', ''));
-        if ($orderNo === '' || strlen($phone) !== 11) {
+        $token   = (string) $request->get('token', '');
+        if ($orderNo === '') {
             return json_fail(422, '参数不完整');
         }
 
-        $order = Db::name('orders')
-            ->where('order_no', $orderNo)
-            ->where('receiver_phone', $phone)
+        // 订单令牌可直接看这一单（结果页/支付页用）；否则用手机号 + 查单凭证
+        $orderTokenOk = OrderAccess::verifyOrderToken($token, $orderNo);
+        if (!$orderTokenOk) {
+            if (strlen($phone) !== 11) {
+                return json_fail(401, '请先验证手机号', ['need_sms' => true]);
+            }
+            if (OrderAccess::queryConfig()['enabled'] && !OrderAccess::verifyQueryToken($token, $phone)) {
+                return json_fail(401, '请先验证手机号', ['need_sms' => true]);
+            }
+        }
+
+        $query = Db::name('orders')->where('order_no', $orderNo);
+        if (!$orderTokenOk) {
+            $query->where('receiver_phone', $phone);
+        }
+        $order = $query
             ->field('order_no, status, select_number, receiver_phone, express_company, express_no, number_status, '
-                . 'activation_time, recharge_amount, reject_reason, created_at, submitted_at, completed_at, product_snapshot')
+                . 'activation_time, recharge_amount, reject_reason, created_at, submitted_at, completed_at, product_snapshot, '
+                . 'pay_status, pay_amount, pay_method, pay_time')
             ->find();
         if (!$order) {
             return json_fail(404, '未找到该订单');
         }
+        $order['pay_expire_at'] = date('Y-m-d H:i:s', OrderAccess::payDeadline($order));
 
         $snapshot = is_string($order['product_snapshot']) ? (json_decode($order['product_snapshot'], true) ?: []) : [];
         unset($order['product_snapshot']);

@@ -2,14 +2,49 @@
   <div>
     <van-nav-bar title="订单支付" left-arrow @click-left="onBack" />
     <div class="pay-page">
-      <div class="amount-box">
+      <div v-if="!authError" class="amount-box">
         <div class="amount-label">应付金额</div>
         <div class="amount-value"><span class="yuan">¥</span>{{ amountText }}</div>
         <div class="order-no">订单号 {{ orderNo }}</div>
+        <div v-if="!paid && !refunded && !expired && countdownText" class="pay-countdown">
+          剩余支付时间 {{ countdownText }}
+        </div>
+      </div>
+
+      <!-- 没有访问凭证：不暴露订单金额/支付状态 -->
+      <div v-if="authError" class="pay-empty">
+        <van-icon name="shield-o" size="38" />
+        <b>请先验证订单访问权限</b>
+        <p>为了保护订单信息，支付前需要验证下单手机号</p>
+        <div class="pay-empty-actions">
+          <van-button type="danger" round block @click="goQuery">去验证手机号</van-button>
+          <van-button plain round block @click="$router.push({ name: 'home' })">返回首页</van-button>
+        </div>
+      </div>
+
+      <!-- 已退款 -->
+      <div v-else-if="refunded" class="pay-empty">
+        <van-icon name="revoke" size="38" />
+        <b>订单已退款</b>
+        <p>该订单的支付已原路退回，无需再次支付</p>
+        <van-button type="danger" round block style="margin-top: 16px" @click="$router.replace({ name: 'result', params: { orderNo } })">
+          查看订单
+        </van-button>
+      </div>
+
+      <!-- 支付超时 -->
+      <div v-else-if="expired" class="pay-empty">
+        <van-icon name="clock-o" size="38" />
+        <b>支付已超时</b>
+        <p>订单已超过支付时限，请重新下单或联系店铺客服</p>
+        <div class="pay-empty-actions">
+          <van-button type="danger" round block @click="$router.push({ name: 'home' })">重新挑选</van-button>
+          <van-button plain round block @click="$router.push({ name: 'query' })">查询订单</van-button>
+        </div>
       </div>
 
       <!-- 已支付 -->
-      <div v-if="paid" class="paid-box">
+      <div v-else-if="paid" class="paid-box">
         <van-icon name="checked" color="#07c160" size="64" />
         <div class="paid-title">支付成功</div>
         <div class="paid-sub">订单已提交运营商审核</div>
@@ -18,6 +53,16 @@
             查看订单
           </van-button>
         </div>
+      </div>
+
+      <!-- 订单已终止/不可支付 -->
+      <div v-else-if="!canPay" class="pay-empty">
+        <van-icon name="close-circle-o" size="38" />
+        <b>订单当前不可支付</b>
+        <p>订单可能已终止或状态已变更，请联系店铺客服</p>
+        <van-button type="danger" round block style="margin-top: 16px" @click="$router.push({ name: 'query' })">
+          查询订单
+        </van-button>
       </div>
 
       <!-- 扫码支付 -->
@@ -94,7 +139,8 @@
   import { useRoute, useRouter } from 'vue-router';
   import { showToast, showLoadingToast, closeToast } from 'vant';
   import QRCode from 'qrcode';
-  import { payMethods, payCreate, payStatus, PayMethod } from '../api';
+  import { payMethods, payCreate, payStatus, getOrderAccess, PayMethod } from '../api';
+  import { getOrderToken, saveOrderToken, readQueryAuth } from '../utils/orderAuth';
 
   const route = useRoute();
   const router = useRouter();
@@ -107,14 +153,24 @@
   const method = ref('');
   const amount = ref(0);
   const paid = ref(false);
+  const refunded = ref(false);
   const paying = ref(false);
   const env = ref('mobile');
+  const token = ref(getOrderToken(orderNo));
+  const tokenReady = ref(!!token.value);
+  const authError = ref(false);
+  const expired = ref(false);
+  const canPay = ref(true);
+  const expireAt = ref('');
+  const countdownText = ref('');
+  const payTimeoutMinutes = ref(15);
 
   const qrContent = ref('');
   const qrChannel = ref('');
   const qrCanvas = ref<HTMLCanvasElement | null>(null);
 
   let pollTimer: number | undefined;
+  let countdownTimer: number | undefined;
 
   const amountText = computed(() => Number(amount.value || 0).toFixed(2));
   const qrChannelName = computed(() => (qrChannel.value === 'wxpay' ? '微信' : '支付宝'));
@@ -130,10 +186,18 @@
   const startPoll = () => {
     stopPoll();
     pollTimer = window.setInterval(async () => {
+      // 页面切到后台/已支付/已超时/没有支付方式时不轮询
+      if (document.hidden || paid.value || refunded.value || expired.value || !token.value || !methods.value.length) {
+        return;
+      }
       try {
-        const res = await payStatus(orderNo);
+        const res = await payStatus(orderNo, token.value);
         if (res.data.paid) {
           paid.value = true;
+          stopPoll();
+        }
+        if (res.data.pay_expired) {
+          expired.value = true;
           stopPoll();
         }
       } catch {
@@ -150,18 +214,69 @@
     return 'pc';
   };
 
-  const load = async () => {
+  const ensureToken = async (): Promise<boolean> => {
+    if (token.value) return true;
+    const auth = readQueryAuth();
+    let phone = auth?.phone || sessionStorage.getItem('lastOrderPhone') || '';
     try {
-      const res = await payMethods(orderNo, detectEnv());
-      methods.value = res.data.methods ?? [];
+      const res = await getOrderAccess(orderNo, phone, auth?.token || '');
+      token.value = res.data.order_token;
+      tokenReady.value = true;
+      saveOrderToken(orderNo, res.data.order_token, res.data.expires_at);
+      return true;
+    } catch {
+      authError.value = true;
+      return false;
+    }
+  };
+
+  const tick = () => {
+    if (!expireAt.value) {
+      countdownText.value = '';
+      return;
+    }
+    const end = new Date(expireAt.value.replace(/-/g, '/')).getTime();
+    const left = Math.max(0, Math.floor((end - Date.now()) / 1000));
+    if (left <= 0) {
+      expired.value = true;
+      countdownText.value = '';
+      stopPoll();
+      return;
+    }
+    const m = Math.floor(left / 60);
+    const sec = left % 60;
+    countdownText.value = `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+  };
+
+  const load = async () => {
+    if (!token.value) {
+      authError.value = true;
+      return;
+    }
+    try {
+      const res = await payMethods(orderNo, token.value, detectEnv());
       env.value = res.data.env ?? 'mobile';
       if (res.data.order) {
         amount.value = res.data.order.pay_amount;
         paid.value = res.data.order.pay_status === 1;
+        refunded.value = res.data.order.pay_status === 2;
+        expired.value = !!res.data.order.pay_expired;
+        canPay.value = res.data.order.pay_status !== 0
+          ? true
+          : res.data.order.can_pay !== false;
+        expireAt.value = res.data.order.pay_expire_at || '';
+        payTimeoutMinutes.value = Number(res.data.order.pay_timeout_minutes || 15);
       }
+      methods.value = res.data.methods ?? [];
       if (methods.value.length) method.value = methods.value[0].code;
+      tick();
+      if (!paid.value && !refunded.value && !expired.value && methods.value.length) startPoll();
     } catch (e: any) {
-      showToast(e.message || '加载失败');
+      if (e?.code === 401 || e?.data?.need_token) {
+        authError.value = true;
+      } else {
+        showToast(e.message || '加载失败');
+      }
     }
   };
 
@@ -179,7 +294,7 @@
     paying.value = true;
     showLoadingToast({ message: '正在创建支付…', forbidClick: true });
     try {
-      const res = await payCreate(orderNo, method.value, env.value);
+      const res = await payCreate(orderNo, method.value, token.value, env.value);
       closeToast();
       const d = res.data;
 
@@ -240,15 +355,25 @@
     }
   };
 
+  const goQuery = () => {
+    const auth = readQueryAuth();
+    router.push({ name: 'query', query: auth?.phone ? { phone: auth.phone } : {} });
+  };
+
   const onBack = () => router.back();
 
   onMounted(async () => {
     document.title = '订单支付';
+    const ok = await ensureToken();
+    if (!ok) return;
     await load();
-    startPoll();
+    countdownTimer = window.setInterval(tick, 1000);
   });
 
-  onBeforeUnmount(stopPoll);
+  onBeforeUnmount(() => {
+    stopPoll();
+    if (countdownTimer) window.clearInterval(countdownTimer);
+  });
 </script>
 
 <style scoped>
@@ -423,6 +548,18 @@
   border: 1px solid var(--line) !important;
   color: var(--muted) !important;
   font-weight: 500 !important;
+}
+
+.pay-countdown {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  background: rgba(232, 84, 42, 0.08);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ---------- 无支付通道 ---------- */

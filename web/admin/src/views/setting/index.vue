@@ -3,6 +3,9 @@
     <Breadcrumb :items="['menu.settings']" />
     <a-card class="general-card" :bordered="false">
       <a-spin :loading="loading" style="width: 100%">
+        <a-alert v-if="!perm.has('setting.write')" type="warning" class="readonly-alert">
+          当前账号为只读权限，可以查看配置但不能保存修改。
+        </a-alert>
         <a-tabs v-model:active-key="tab" type="line" size="large" class="setting-tabs">
           <!-- ================= Tab 1 基础信息 ================= -->
           <a-tab-pane key="site" title="基础信息">
@@ -209,7 +212,7 @@
                 </a-col>
                 <a-col :span="12">
                   <a-form-item label="连通性测试" extra="调用余额接口，免费不扣积分">
-                    <a-button :loading="testing" @click="testApiZes">
+                    <a-button :disabled="!perm.has('setting.write')" :loading="testing" @click="testApiZes">
                       <template #icon><icon-thunderbolt /></template>
                       测试连接
                     </a-button>
@@ -290,7 +293,7 @@
                   </a-col>
                   <a-col :span="8">
                     <a-form-item label="连通性测试" extra="发送一句极短测试，会消耗少量 token">
-                      <a-button :loading="aiTesting" @click="testAi">
+                      <a-button :disabled="!perm.has('setting.write')" :loading="aiTesting" @click="testAi">
                         <template #icon><icon-thunderbolt /></template>
                         测试连接
                       </a-button>
@@ -337,6 +340,22 @@
                 <a-alert v-if="!hasAnyGateway" type="warning">
                   两个入口都关闭时，C 端下单将无法支付（价格为 0 的免费产品除外）
                 </a-alert>
+              </section>
+
+              <!-- ===== 支付窗口 ===== -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">支付窗口</h3>
+                  <p class="section-desc">
+                    未支付订单超过该时长后，C 端不能再发起支付；建议同时配置
+                    <code>php think order:close</code> 定时任务自动关闭超时订单
+                  </p>
+                </header>
+                <a-form :model="pay" layout="vertical">
+                  <a-form-item label="未支付订单保留时长（分钟）">
+                    <a-input-number v-model="pay.order_timeout_minutes" :min="1" :max="1440" style="max-width: 240px" />
+                  </a-form-item>
+                </a-form>
               </section>
 
               <!-- ===== 通道凭证 ===== -->
@@ -730,6 +749,43 @@
 
           <a-tab-pane key="security" title="安全防护">
             <div class="pane-wrap">
+              <!-- 查单验证 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">C 端查单验证</h3>
+                  <p class="section-desc">
+                    开启后，客户查询订单需先完成手机号短信验证；验证通过一次会获得长期凭证，
+                    默认 30 天内再次查单无需重复获取验证码。短信复用「接口服务 → ApiZes」通道。
+                  </p>
+                </header>
+                <a-form :model="queryCfg" layout="vertical">
+                  <a-row :gutter="16">
+                    <a-col :span="8">
+                      <a-form-item label="启用短信验证查单">
+                        <a-switch v-model="queryCfg.enabled" />
+                        <span class="inline-hint">关闭后仍可按手机号直接查单</span>
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="8">
+                      <a-form-item label="查单凭证有效期（天）">
+                        <a-input-number v-model="queryCfg.token_days" :min="1" :max="365" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :span="8">
+                      <a-form-item label="短信通道状态">
+                        <a-tag :color="api.enabled ? 'green' : 'gray'">
+                          {{ api.enabled ? 'ApiZes 已启用' : 'ApiZes 未启用' }}
+                        </a-tag>
+                        <span class="inline-hint">未启用时无法发送验证码</span>
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                </a-form>
+                <a-alert v-if="queryCfg.enabled && !api.enabled" type="warning">
+                  ApiZes 未启用，客户获取查单验证码会失败；请先在「接口服务」配置并启用 ApiZes。
+                </a-alert>
+              </section>
+
               <!-- 登录防爆破 -->
               <section class="setting-section">
                 <header class="section-head">
@@ -938,7 +994,7 @@
                   </div>
 
                   <a-space class="mt16">
-                    <a-button :loading="testingStorage" @click="testStorage">测试连接</a-button>
+                    <a-button :disabled="!perm.has('setting.write')" :loading="testingStorage" @click="testStorage">测试连接</a-button>
                     <span class="hint-line" style="margin: 0">
                       测试使用「已保存」的配置，请先保存再测试
                     </span>
@@ -1012,7 +1068,7 @@
                       <a-switch v-model="w.enabled" size="small" />
                     </span>
                     <span class="nt-c-op">
-                      <a-button size="mini" class="cl-clean-btn" @click="testNotify('webhook', w.id)">测试</a-button>
+                      <a-button :disabled="!perm.has('setting.write')" size="mini" class="cl-clean-btn" @click="testNotify('webhook', w.id)">测试</a-button>
                       <a-button size="mini" class="cl-clean-btn is-danger" @click="removeWebhook(i)">删除</a-button>
                     </span>
                   </div>
@@ -1095,7 +1151,7 @@
                   </a-row>
 
                   <a-space>
-                    <a-button @click="testNotify('mail')">发送测试邮件</a-button>
+                    <a-button :disabled="!perm.has('setting.write')" @click="testNotify('mail')">发送测试邮件</a-button>
                     <span class="inline-hint">
                       测试会发到「你自己的通知邮箱」，使用「已保存」的配置，请先保存再测试
                     </span>
@@ -1169,11 +1225,11 @@
                 </div>
                 <div class="cl-toolbar-right">
                   <a-space :size="12">
-                    <a-button :loading="previewing" @click="doPreview">
+                    <a-button :disabled="!perm.has('setting.write')" :loading="previewing" @click="doPreview">
                       <template #icon><icon-search /></template>
                       预览清理量
                     </a-button>
-                    <a-button type="primary" status="danger" :loading="runningCleanup" @click="doRunAll">
+                    <a-button :disabled="!perm.has('setting.write')" type="primary" status="danger" :loading="runningCleanup" @click="doRunAll">
                       <template #icon><icon-delete /></template>
                       执行清理
                     </a-button>
@@ -1331,7 +1387,8 @@
                 <header class="section-head">
                   <h3 class="section-title">定时任务</h3>
                   <p class="section-desc">
-                    在宝塔「计划任务 → Shell 脚本」中粘贴下方命令。未开启自动执行时，定时任务只预览不删除
+                    推荐只配置一条统一调度任务（每分钟），data:clean 由它每天 3:00 执行；
+                    下方「预览」命令用于手动试跑。未开启自动执行时只预览不删除。
                   </p>
                 </header>
 
@@ -1472,9 +1529,16 @@
           </a-tab-pane>
 
           <!-- ==================== 关于系统（仪表盘） ==================== -->
-          <a-tab-pane key="about" title="关于系统">
+          <a-tab-pane v-if="perm.has('system.info')" key="about" title="关于系统">
             <a-spin :loading="sysLoading" style="width: 100%">
             <div class="pane-wrap dash-wrap">
+              <a-alert v-if="sysInfo.updateLock?.active" type="warning" class="update-lock-alert">
+                <template #title>系统处于维护模式</template>
+                更新进程可能异常中断，C 端下单/支付接口当前返回维护提示。
+                <a-button size="mini" status="danger" class="ml12" :loading="unlocking" @click="unlockMaintenance">
+                  解除维护模式
+                </a-button>
+              </a-alert>
               <!-- ===== 顶部：版本横幅 ===== -->
               <div class="sys-banner">
                 <!--
@@ -1757,7 +1821,8 @@
                 </div>
 
                 <p class="cron-help">
-                  宝塔「计划任务 → Shell 脚本」：周期按卡片上的 <code>cron</code> 设置，脚本粘贴「复制命令」的完整内容
+                  宝塔「计划任务 → Shell 脚本」：只需添加一条 <code>* * * * *</code> 任务，粘贴下方统一调度命令；
+                  具体任务由 <code>schedule:run</code> 按时间自动执行
                   （已包含 cd 站点目录与日志重定向）。
                 </p>
 
@@ -1774,7 +1839,7 @@
         <div class="setting-footer">
           <a-space>
             <a-button @click="load">重置</a-button>
-            <a-button type="primary" :loading="saving" @click="saveCurrent">保存当前页</a-button>
+            <a-button v-if="perm.has('setting.write')" type="primary" :loading="saving" @click="saveCurrent">保存当前页</a-button>
           </a-space>
         </div>
       </a-spin>
@@ -1952,6 +2017,12 @@
   const sms = reactive<Record<string, any>>({
     provider: 'apizes', sign_name: '', template_code: '',
     code_length: 6, expire_seconds: 300, daily_limit: 5,
+    ip_daily_limit: 20, daily_total_limit: 500,
+  });
+  /** 查单短信验证：开启后 C 端需先验证手机号，验证一次可长期免验证码 */
+  const queryCfg = reactive<Record<string, any>>({
+    enabled: false,
+    token_days: 30,
   });
   const ai = reactive<Record<string, any>>({
     enabled: false, base_url: '', api_key: '', model: '', format: 'chat', timeout: 30,
@@ -1983,6 +2054,8 @@
   };
 
   const pay = reactive<Record<string, any>>({
+    // 未支付订单的支付窗口（分钟）
+    order_timeout_minutes: 15,
     // 支付方式 → 网关：'' 关闭 / 'alipay'|'wxpay' 官方 / 'epay' 易支付
     gateways: { alipay: '', wxpay: '' },
     alipay: {
@@ -2177,6 +2250,7 @@
 
   /** 在线更新 */
   const updateCfg = reactive<Record<string, any>>({ source_url: '', auto_check: true });
+  const unlocking = ref(false);
   const updateTesting = ref(false);
   const updateTestMsg = ref('');
   const updateTestOk = ref(false);
@@ -2286,6 +2360,19 @@
     changelogVisible.value = true;
   };
 
+  const unlockMaintenance = async () => {
+    unlocking.value = true;
+    try {
+      const r = await axios.post<never, { code: number; msg: string; data: any }>('/admin/system/updateUnlock');
+      if (sysInfo.updateLock) Object.assign(sysInfo.updateLock, r.data?.lock ?? { active: false });
+      Message.success(r.msg || '维护模式已解除');
+    } catch (e: any) {
+      Message.error(e?.msg || '解除失败');
+    } finally {
+      unlocking.value = false;
+    }
+  };
+
   const openUpdateError = () => {
     if (!updateInfo.error) return;
     updateErrorVisible.value = true;
@@ -2334,8 +2421,13 @@
       onOk: async () => {
         try {
           const r = await axios.post<never, { code: number; msg: string; data: any }>('/admin/system/updateRollback');
-          Message.success(r.msg || '回滚成功');
-          setTimeout(() => window.location.reload(), 800);
+          const errs = Array.isArray(r.data?.db_errors) ? r.data.db_errors : [];
+          if (r.data?.db_restored === false || errs.length) {
+            Message.warning(`代码已回滚，但数据库恢复有 ${errs.length || '若干'} 条语句失败，请查看系统日志`);
+          } else {
+            Message.success(r.msg || '回滚成功');
+          }
+          setTimeout(() => window.location.reload(), 1200);
         } catch (e: any) {
           Message.error(e?.msg || e?.message || '回滚失败');
         }
@@ -2989,6 +3081,7 @@
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.ai_config) Object.assign(ai, d.ai_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
+      if (d.order_query_config) Object.assign(queryCfg, d.order_query_config);
       if (d.update_config) Object.assign(updateCfg, d.update_config);
       if (d.order_limit_rules) {
         // 后端已把旧扁平格式归一化成 {enabled, match, rules[]}，直接用
@@ -3019,6 +3112,7 @@
       }
       if (d.pay_config) {
         const pc = d.pay_config;
+        pay.order_timeout_minutes = Number(pc.order_timeout_minutes ?? 15);
         // 网关：'' 关闭 / 官方 / epay
         pay.gateways = {
           alipay: String(pc.gateways?.alipay ?? ''),
@@ -3203,6 +3297,7 @@
           (methodList as string[]).forEach((m) => { methods[m] = true; });
           return { ...rest, methods };
         };        payload.pay_config = {
+          order_timeout_minutes: Number(pay.order_timeout_minutes || 15),
           gateways: {
             alipay: gatewayOf('alipay'),
             wxpay: gatewayOf('wxpay'),
@@ -3230,6 +3325,10 @@
           providers,
         };
         payload.sms_config = { ...sms };
+        payload.order_query_config = {
+          enabled: !!queryCfg.enabled,
+          token_days: Number(queryCfg.token_days || 30),
+        };
       } else if (tab.value === 'storage') {
         const providers: Record<string, Record<string, any>> = {};
         Object.entries(storageCfg).forEach(([flatKey, v]) => {
@@ -3307,7 +3406,9 @@
 </script>
 
 <style scoped lang="less">
-  .setting-tabs {
+  .readonly-alert { margin: 0 0 12px; }
+.update-lock-alert { margin-bottom: 12px; }
+.setting-tabs {
     /**
      * Tab 顶部微调
      *

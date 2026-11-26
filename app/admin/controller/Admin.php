@@ -134,6 +134,7 @@ class Admin extends BaseController
                 ->whereNotNull('promo_user_id')->where('created_at', '>=', $monthStart)->count(),
             'month_commission' => round((float) Db::name('orders')
                 ->whereNotNull('promo_user_id')
+                ->where('pay_status', 1)
                 ->where('created_at', '>=', $monthStart)
                 ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
                 ->sum('commission'), 2),

@@ -50,13 +50,17 @@
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
-          <a-button type="primary" class="ml12" @click="openEdit()">
+          <a-button v-if="perm.has('channel.write')" type="primary" class="ml12" @click="openEdit()">
             <template #icon><icon-plus /></template>
             新增渠道账户
           </a-button>
         </div>
       </div>
 
+      <a-alert v-if="loadError" type="error" class="mb12">
+        {{ loadError }}
+        <a-button size="mini" type="text" @click="load">重新加载</a-button>
+      </a-alert>
       <a-table
         :data="filteredList"
         :loading="loading"
@@ -152,11 +156,15 @@
           <a-table-column title="启用" :width="80" align="center">
             <template #cell="{ record }">
               <a-switch
+                v-if="perm.has('channel.write')"
                 :model-value="record.status === 1"
                 :loading="statusChanging === record.id"
                 size="small"
                 @change="(v: any) => toggleStatus(record, v)"
               />
+              <a-tag v-else :color="record.status === 1 ? 'green' : 'gray'" size="small">
+                {{ record.status === 1 ? '启用' : '停用' }}
+              </a-tag>
             </template>
           </a-table-column>
 
@@ -165,13 +173,14 @@
             <template #cell="{ record }">
               <a-space :size="6">
                 <a-button
+                  v-if="perm.has('channel.test')"
                   size="mini"
                   class="op-btn op-green"
                   :loading="testingId === record.id"
                   @click="test(record)"
                 >测试</a-button>
-                <a-button size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
-                <a-popconfirm content="确认删除该渠道账户？" @ok="remove(record)">
+                <a-button v-if="perm.has('channel.write')" size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
+                <a-popconfirm v-if="perm.has('channel.del')" content="确认删除该渠道账户？" @ok="remove(record)">
                   <a-button size="mini" class="op-btn op-danger-btn">删除</a-button>
                 </a-popconfirm>
               </a-space>
@@ -268,6 +277,8 @@
     <a-modal
       v-model:visible="editVisible"
       :title="form.id ? `编辑账户 ${form.name}` : '新增渠道账户'"
+      :mask-closable="false"
+      :esc-to-close="false"
       @before-ok="submit"
       :width="620"
     >
@@ -359,6 +370,7 @@
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
   import { Message } from '@arco-design/web-vue';
+  import usePermission from '@/hooks/permission';
   import {
     IconApps, IconCheckCircle, IconCloseCircle, IconExclamationCircle,
     IconFile, IconStorage,
@@ -368,9 +380,12 @@
     ChannelRow, ChannelAdapter, CredentialField,
   } from '@/api/channel';
 
+  const perm = usePermission();
+
   const list = ref<ChannelRow[]>([]);
   const stats = ref<Record<string, number>>({});
   const loading = ref(true);
+  const loadError = ref('');
   const testingId = ref(0);
   const statusChanging = ref(0);
   const editVisible = ref(false);
@@ -526,11 +541,15 @@
 
   const load = async () => {
     loading.value = true;
+    loadError.value = '';
     try {
       const res = await getChannels();
       list.value = res.data.list ?? [];
       adapters.value = res.data.adapters ?? [];
       stats.value = (res.data as any).stats ?? {};
+    } catch (e: any) {
+      loadError.value = e?.message || '加载失败，请稍后重试';
+      list.value = [];
     } finally {
       loading.value = false;
     }

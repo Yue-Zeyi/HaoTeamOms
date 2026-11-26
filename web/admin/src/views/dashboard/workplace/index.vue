@@ -84,6 +84,7 @@
           <template #extra>
             <a-space :size="10" align="center">
               <span class="period-range">{{ periodRange }}</span>
+              <a-tag v-if="data.scope === 'own'" size="small" color="orange">我的数据</a-tag>
               <a-button v-if="canVisitStats" size="small" @click="visitVisible = true">
                 <template #icon><icon-bar-chart /></template>
                 访问统计
@@ -665,7 +666,7 @@
       {
         label: '预估佣金', value: `¥${money(p.commission)}`, cls: 'is-commission',
         full: `¥${moneyFull(p.commission)}`,
-        growth: cmp?.commission, growthLabel: cmpLabel, sub: '已排除失败/异常订单',
+        growth: cmp?.commission, growthLabel: cmpLabel, sub: '已支付，排除失败/异常',
       },
       { label: '已激活', value: p.active, cls: '', sub: `激活率 ${p.active_rate}%` },
       {
@@ -1005,7 +1006,7 @@
       { label: '已提交', value: s.submitted, cls: '', sub: '进入运营商生产' },
       { label: '已发货', value: s.shipped, cls: '', sub: '含已激活' },
       { label: '收款金额', value: `¥${money(s.amount)}`, cls: 'is-money', sub: '付费单实收' },
-      { label: '预估佣金', value: `¥${money(s.commission)}`, cls: 'is-comm', sub: '已排除失败/异常订单' },
+      { label: '预估佣金', value: `¥${money(s.commission)}`, cls: 'is-comm', sub: '已支付，排除失败/异常' },
     ];
   });
 

@@ -10,4 +10,6 @@ export const routes: RouteRecordRaw[] = [
   { path: '/pay/:orderNo', name: 'pay', component: () => import('./views/OrderPay.vue') },
   { path: '/result/:orderNo', name: 'result', component: () => import('./views/OrderResult.vue') },
   { path: '/photo/:token', name: 'orderPhoto', component: () => import('./views/OrderPhoto.vue') },
+  // 兜底：错误链接不能白屏
+  { path: '/:pathMatch(.*)*', name: 'notFound', component: () => import('./views/NotFound.vue') },
 ];

@@ -33,6 +33,7 @@ class Setting extends BaseController
         // 材料示例图：三照为系统统一配置；自定义照片配的是系统默认（产品可单独覆盖）
         'photo_demo',
         'order_limit_rules',
+        'order_query_config',
         'sms_config',
         'login_protect',
         'storage_config',
@@ -202,7 +203,7 @@ class Setting extends BaseController
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
             }
-            if (in_array($key, ['order_limit_rules', 'apizes_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config', 'update_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config', 'update_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             // 敏感字段：空值或固定掩码「********」一律视为不修改
@@ -271,7 +272,15 @@ class Setting extends BaseController
             if ($key === 'sms_config') {
                 $value = array_intersect_key($value, array_flip([
                     'provider', 'sign_name', 'template_code', 'code_length', 'expire_seconds', 'daily_limit',
+                    'ip_daily_limit', 'daily_total_limit',
                 ]));
+            }
+            if ($key === 'order_query_config') {
+                $days = (int) ($value['token_days'] ?? 30);
+                $value = [
+                    'enabled'    => !empty($value['enabled']),
+                    'token_days' => $days >= 1 && $days <= 365 ? $days : 30,
+                ];
             }
             $normalized[$key] = $value;
         }
@@ -417,7 +426,11 @@ class Setting extends BaseController
             }
             $gateways[$pm] = $g;
         }
-        $out = ['gateways' => $gateways];
+        $timeout = (int) ($in['order_timeout_minutes'] ?? 15);
+        $out = [
+            'gateways' => $gateways,
+            'order_timeout_minutes' => $timeout >= 1 && $timeout <= 1440 ? $timeout : 15,
+        ];
 
         // ---- 2. 各通道凭证 + 能力 ----
         foreach ($allowed as $provider => $keys) {
@@ -743,6 +756,8 @@ class Setting extends BaseController
                 'format' => 'chat', 'timeout' => 30,
             ],
             'pay_config' => [
+                // 未支付订单的支付窗口（分钟）
+                'order_timeout_minutes' => 15,
                 // 支付方式 → 网关（'' 关闭 / 官方通道 / epay）
                 'gateways' => ['alipay' => '', 'wxpay' => ''],
                 'alipay'  => [
@@ -765,8 +780,13 @@ class Setting extends BaseController
                     'sub_appid' => '',
                 ],
             ],
+            'order_query_config' => [
+                'enabled'    => \app\service\OrderAccess::smsAvailable(),
+                'token_days' => 30,
+            ],
             'sms_config' => [
-                'provider' => 'apizes', 'sign_name' => '', 'template_code' => '',
+                'provider' => 'apizes', 'sign_name' => '', 'template_code' => '', 'ip_daily_limit' => 20,
+                'daily_total_limit' => 500,
                 'code_length' => 6, 'expire_seconds' => 300, 'daily_limit' => 5,
             ],
             'update_config' => [

@@ -21,6 +21,8 @@ use think\facade\Db;
  */
 final class UpdateService
 {
+    /** 维护锁最长存活时间：超时视为进程异常退出，避免 C 端永久 503 */
+    public const LOCK_TTL = 1800;
     /** 代码备份/全量覆盖时排除的顶层目录 */
     private const SKIP_TOP = [
         'runtime', 'node_modules', '.git', 'web', 'docs', 'version',
@@ -325,6 +327,42 @@ final class UpdateService
         }
     }
 
+    /** 当前维护锁状态（过期锁视为不存在） */
+    public static function lockInfo(): array
+    {
+        $file = self::lockPath();
+        if (!is_file($file)) {
+            return ['active' => false, 'action' => '', 'at' => '', 'age' => 0];
+        }
+        $raw = trim((string) @file_get_contents($file));
+        $parts = explode('|', $raw, 2);
+        $action = $parts[0] ?? '';
+        $at = $parts[1] ?? '';
+        $ts = $at !== '' ? strtotime($at) : (int) @filemtime($file);
+        $age = $ts ? max(0, time() - $ts) : 0;
+        $active = $age <= self::LOCK_TTL;
+        if (!$active) {
+            // 过期锁是异常退出的残留：直接清掉，避免维护态永远不结束
+            @unlink($file);
+        }
+        return ['active' => $active, 'action' => $action, 'at' => $at, 'age' => $active ? $age : 0];
+    }
+
+    public static function isLocked(): bool
+    {
+        return (bool) (self::lockInfo()['active'] ?? false);
+    }
+
+    /** 后台手动解除维护模式（升级过程中请勿调用） */
+    public static function clearLock(): void
+    {
+        $file = self::lockPath();
+        if (is_file($file)) {
+            @unlink($file);
+            self::log('维护锁已被手动解除');
+        }
+    }
+
     private static function writeLock(string $action): void
     {
         $file = self::lockPath();
@@ -517,23 +555,44 @@ final class UpdateService
             fwrite($fh, '-- HaoTeam OMS update backup ' . date('Y-m-d H:i:s') . "\n");
             fwrite($fh, "SET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n");
             $tables = $pdo->query('SHOW TABLES')->fetchAll(\PDO::FETCH_NUM);
+            $names = [];
             foreach ($tables as $row) {
-                $table = (string) ($row[0] ?? '');
-                if ($table === '') {
-                    continue;
+                $name = (string) ($row[0] ?? '');
+                if ($name !== '') {
+                    $names[] = $name;
                 }
-                $q = '`' . str_replace('`', '``', $table) . '`';
-                $create = $pdo->query('SHOW CREATE TABLE ' . $q)->fetch(\PDO::FETCH_ASSOC);
-                $ddl = (string) ($create['Create Table'] ?? '');
-                fwrite($fh, "DROP TABLE IF EXISTS {$q};\n{$ddl};\n");
-                $rows = $pdo->query('SELECT * FROM ' . $q);
-                while ($r = $rows->fetch(\PDO::FETCH_ASSOC)) {
-                    $cols = array_keys($r);
-                    $vals = [];
-                    foreach ($r as $v) {
-                        $vals[] = $v === null ? 'NULL' : $pdo->quote((string) $v);
+            }
+            // 读锁保证备份期间没有写入，避免「备份到一半表结构/数据变了」
+            $locked = false;
+            try {
+                if ($names !== []) {
+                    try {
+                        $locks = array_map(static fn ($n) => '`' . str_replace('`', '``', $n) . '` READ', $names);
+                        $pdo->exec('LOCK TABLES ' . implode(', ', $locks));
+                        $locked = true;
+                    } catch (\Throwable $e) {
+                        // 部分虚拟主机数据库账号没有 LOCK TABLES 权限：退回无锁备份，不阻断升级
+                        self::log('数据库备份无法加读锁，改为无锁备份: ' . $e->getMessage());
                     }
-                    fwrite($fh, 'INSERT INTO ' . $q . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', $vals) . ");\n");
+                }
+                foreach ($names as $table) {
+                    $q = '`' . str_replace('`', '``', $table) . '`';
+                    $create = $pdo->query('SHOW CREATE TABLE ' . $q)->fetch(\PDO::FETCH_ASSOC);
+                    $ddl = (string) ($create['Create Table'] ?? '');
+                    fwrite($fh, "DROP TABLE IF EXISTS {$q};\n{$ddl};\n");
+                    $rows = $pdo->query('SELECT * FROM ' . $q);
+                    while ($r = $rows->fetch(\PDO::FETCH_ASSOC)) {
+                        $cols = array_keys($r);
+                        $vals = [];
+                        foreach ($r as $v) {
+                            $vals[] = $v === null ? 'NULL' : $pdo->quote((string) $v);
+                        }
+                        fwrite($fh, 'INSERT INTO ' . $q . ' (`' . implode('`,`', $cols) . '`) VALUES (' . implode(',', $vals) . ");\n");
+                    }
+                }
+            } finally {
+                if ($locked) {
+                    $pdo->exec('UNLOCK TABLES');
                 }
             }
             fwrite($fh, "SET FOREIGN_KEY_CHECKS=1;\n");
@@ -790,6 +849,7 @@ final class UpdateService
             $za->close();
 
             $dbRestored = false;
+            $dbErrors = [];
             if (is_file($dir . '/db.sql')) {
                 try {
                     $pdo = self::pdo();
@@ -802,12 +862,17 @@ final class UpdateService
                         try {
                             $pdo->exec($st);
                             $ok++;
-                        } catch (\Throwable) {
-                            // 单条失败不阻断整体回滚
+                        } catch (\Throwable $e) {
+                            // 单条失败不阻断整体回滚，但必须记录，不能静默
+                            if (count($dbErrors) < 20) {
+                                $dbErrors[] = mb_substr($e->getMessage(), 0, 200);
+                            }
+                            self::log('数据库回滚语句失败: ' . $e->getMessage());
                         }
                     }
                     $dbRestored = $ok > 0;
                 } catch (\Throwable $e) {
+                    $dbErrors[] = mb_substr($e->getMessage(), 0, 200);
                     self::log('数据库回滚失败: ' . $e->getMessage());
                 }
             }
@@ -817,7 +882,7 @@ final class UpdateService
             $version = VersionService::version();
             @unlink(self::lockPath());
             self::log('已回滚到 ' . $version);
-            return ['rolled_back_to' => $version, 'db_restored' => $dbRestored];
+            return ['rolled_back_to' => $version, 'db_restored' => $dbRestored, 'db_errors' => $dbErrors];
         } catch (\Throwable $e) {
             @unlink(self::lockPath());
             throw new \RuntimeException($e->getMessage(), 0, $e);

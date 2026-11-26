@@ -136,6 +136,12 @@
       </div>
     </van-popup>
   </div>
+  <div v-else-if="loadError" class="page-error">
+    <van-icon name="warning-o" size="38" />
+    <b>产品不存在或已下架</b>
+    <p>{{ loadError }}</p>
+    <van-button type="danger" round @click="$router.replace({ name: 'home' })">回首页看看</van-button>
+  </div>
   <van-loading v-else class="page-loading" vertical>加载中</van-loading>
 </template>
 
@@ -154,6 +160,7 @@
   const route = useRoute();
   const router = useRouter();
   const p = ref<Detail | null>(null);
+  const loadError = ref('');
   const cfg = ref<SiteConfig>({});
 
   /** 推广渠道标识（?c=），随转透传到下单页 */
@@ -263,6 +270,7 @@
       items.push({ value: hasSpecValue(bandwidthText.value) ? bandwidthText.value : '0M', label: '宽带速率' });
       items.push({ value: hasSpecValue(pv.delivery_method) ? String(pv.delivery_method) : '—', label: '安装方式' });
     } else {
+      // C 端详情固定显示四项，无定向/无语音时用 0 值占位，保持视觉整齐
       items.push({ value: hasSpecValue(flowText.value) ? flowText.value : '0G', label: '通用流量' });
       items.push({ value: hasSpecValue(directionalText.value) ? directionalText.value : '0G', label: '定向流量' });
       items.push({ value: hasSpecValue(voiceText.value) ? voiceText.value : '0分钟', label: '通话时长' });
@@ -336,8 +344,7 @@
       // 有详情图文时默认展示详情，切到资料由用户主动点
       activeDetailTab.value = 'detail';
     } catch (e: any) {
-      showToast(e.message || '产品不存在或已下架');
-      router.replace({ name: 'home' });
+      loadError.value = e.message || '产品不存在或已下架';
       return;
     }
     cfg.value = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
@@ -807,6 +814,21 @@
   font-size: 15px;
   font-weight: 600;
 }
+
+.page-error {
+  display: flex;
+  min-height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 30px;
+  color: var(--muted);
+  text-align: center;
+}
+.page-error b { color: var(--ink); font-size: 16px; }
+.page-error p { margin: 0 0 10px; font-size: 12px; }
+.page-error .van-button { width: 180px; height: 40px; font-size: 13px; }
 
 .page-loading {
   display: flex;

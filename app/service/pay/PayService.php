@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace app\service\pay;
 
+use app\service\OrderAccess;
 use app\service\SettingService;
 use RuntimeException;
 use think\facade\Db;
@@ -95,8 +96,16 @@ class PayService
         if (!$order) {
             throw new RuntimeException('订单不存在');
         }
-        if ((int) $order['pay_status'] === 1) {
-            throw new RuntimeException('订单已支付，无需重复支付');
+        if ((int) $order['pay_status'] !== 0) {
+            throw new RuntimeException((int) $order['pay_status'] === 1
+                ? '订单已支付，无需重复支付'
+                : '订单已退款，不能再次支付');
+        }
+        if (in_array((int) $order['status'], [4], true)) {
+            throw new RuntimeException('订单已终止，不能支付');
+        }
+        if (OrderAccess::isPayExpired($order)) {
+            throw new RuntimeException('支付已超时，请重新下单');
         }
         $amount = (float) $order['pay_amount'];
         if ($amount <= 0) {
@@ -186,15 +195,25 @@ class PayService
             return ['ok' => false, 'msg' => '支付金额与订单不一致', 'pushed' => false];
         }
 
+        // 已全额退款的订单又收到支付：不能再改状态，但要留下凭证供人工退款
+        if ((int) $order['pay_status'] === 2) {
+            \app\service\OrderService::addEvent((int) $order['id'], 'pay_duplicate', '退款订单收到重复支付，请人工处理', [
+                'method' => self::METHOD_LABELS[$payMethod] ?? $payMethod,
+                'amount' => $amount,
+                'transaction_id' => $transactionId,
+            ], 'pay');
+            return ['ok' => true, 'msg' => '订单已退款，重复支付需人工处理', 'pushed' => false];
+        }
+
         $now = date('Y-m-d H:i:s');
         $affected = Db::name('orders')
             ->where('id', (int) $order['id'])
-            ->where('pay_status', 0)
+            ->whereIn('pay_status', [0, 3])
             ->update([
                 'pay_status'         => 1,
                 'pay_time'           => $now,
                 'pay_method'         => $payMethod,
-                // 支付平台交易号（out_trade_no 就是我方 order_no，无需再存一份）
+                // 支付平台交易号（out_trade_no 就是我方的 order_no，无需再存一份）
                 'pay_transaction_id' => $transactionId,
                 'updated_at'         => $now,
             ]);
@@ -209,6 +228,18 @@ class PayService
             'transaction_id' => $transactionId,
             'raw'            => $raw,
         ], 'pay');
+
+        // 订单已终止（置为订单失败）后收到晚到支付：
+        // 必须保留支付记录，但不能推上游，交由后台人工退款
+        $statusNow = (int) Db::name('orders')->where('id', (int) $order['id'])->value('status');
+        if ($statusNow === 4) {
+            \app\service\OrderService::addEvent((int) $order['id'], 'pay_late', '订单已终止后收到支付，请人工退款', [
+                'method' => self::METHOD_LABELS[$payMethod] ?? $payMethod,
+                'amount' => $amount,
+                'transaction_id' => $transactionId,
+            ], 'pay');
+            return ['ok' => true, 'msg' => '订单已终止，请人工退款', 'pushed' => false];
+        }
 
         // 支付成功 → 推上游
         $pushed = false;

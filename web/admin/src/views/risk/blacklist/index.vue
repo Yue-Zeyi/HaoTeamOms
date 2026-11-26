@@ -31,7 +31,7 @@
       <a-row class="toolbar" align="center">
         <a-col :span="12">
           <a-space>
-            <a-button type="primary" @click="openAdd">
+            <a-button v-if="perm.has('risk.write')" type="primary" @click="openAdd">
               <template #icon><icon-plus /></template>
               新增拉黑
             </a-button>
@@ -49,6 +49,10 @@
         </a-col>
       </a-row>
 
+      <a-alert v-if="loadError" type="error" class="mb12">
+        {{ loadError }}
+        <a-button size="mini" type="text" @click="load">重新加载</a-button>
+      </a-alert>
       <a-table
         :data="list"
         :loading="loading"
@@ -84,11 +88,15 @@
           <a-table-column title="生效" :width="80" align="center">
             <template #cell="{ record }">
               <a-switch
+                v-if="perm.has('risk.write')"
                 :model-value="record.status === 1"
                 :loading="statusChanging === record.id"
                 size="small"
                 @change="(v: any) => toggleStatus(record, v)"
               />
+              <a-tag v-else :color="record.status === 1 ? 'red' : 'gray'" size="small">
+                {{ record.status === 1 ? '拦截中' : '已解除' }}
+              </a-tag>
             </template>
           </a-table-column>
           <a-table-column title="状态" :width="100" align="center">
@@ -103,8 +111,8 @@
             <template #cell="{ record }">
               <!-- 启用/解除由「生效」列的开关控制，这里只保留编辑与删除 -->
               <a-space :size="6">
-                <a-button size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
-                <a-button size="mini" class="op-btn op-danger-btn" @click="confirmRemove(record)">删除</a-button>
+                <a-button v-if="perm.has('risk.write')" size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
+                <a-button v-if="perm.has('risk.write')" size="mini" class="op-btn op-danger-btn" @click="confirmRemove(record)">删除</a-button>
               </a-space>
             </template>
           </a-table-column>
@@ -116,6 +124,8 @@
     <a-modal
       v-model:visible="addVisible"
       :title="form.id ? '编辑黑名单' : '新增拉黑'"
+      :mask-closable="false"
+      :esc-to-close="false"
       @before-ok="submitForm"
       :width="520"
     >
@@ -159,6 +169,7 @@
   const list = ref<BlacklistRow[]>([]);
   const stats = ref<Record<string, number>>({});
   const loading = ref(true);
+  const loadError = ref('');
   const statusChanging = ref(0);
   const router = useRouter();
   const perm = usePermission();
@@ -215,6 +226,7 @@
 
   const load = async () => {
     loading.value = true;
+    loadError.value = '';
     try {
       const res = await getBlacklist({
         page: pagination.current,
@@ -226,6 +238,10 @@
       list.value = res.data.list ?? [];
       pagination.total = res.data.total ?? 0;
       stats.value = (res.data as any).stats ?? {};
+    } catch (e: any) {
+      loadError.value = e?.message || '加载失败，请稍后重试';
+      list.value = [];
+      pagination.total = 0;
     } finally {
       loading.value = false;
     }

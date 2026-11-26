@@ -83,6 +83,8 @@ export interface ProductStats {
 }
 
 export interface OverviewData {
+  /** all=全站数据 / own=仅自己推广的数据 */
+  scope?: 'all' | 'own';
   today: number;
   yesterday: number;
   todayRate: Growth;

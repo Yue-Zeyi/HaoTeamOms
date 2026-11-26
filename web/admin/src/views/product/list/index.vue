@@ -12,11 +12,11 @@
       <a-row style="margin-bottom: 12px">
         <a-col :span="12">
           <a-space>
-            <a-button type="primary" @click="openEdit()">
+            <a-button v-if="perm.has('product.write')" type="primary" @click="openEdit()">
               <template #icon><icon-plus /></template>
               新建产品
             </a-button>
-            <a-button @click="openImport">
+            <a-button v-if="perm.has('product.import')" @click="openImport">
               <template #icon><icon-cloud-download /></template>
               从上游导入
             </a-button>
@@ -24,23 +24,25 @@
         </a-col>
         <a-col :span="12" style="display: flex; align-items: center; justify-content: end">
           <a-space :size="12">
-            <span v-if="selectedIds.length" class="sel-count">已选 {{ selectedIds.length }}</span>
-            <a-checkbox
-              :model-value="allSelected"
-              :indeterminate="someSelected"
-              @change="toggleSelectAll"
-            >
-              全选当页
-            </a-checkbox>
-            <a-dropdown :disabled="!selectedIds.length" @select="onBatchAction">
+            <template v-if="canBatch">
+              <span v-if="selectedIds.length" class="sel-count">已选 {{ selectedIds.length }}</span>
+              <a-checkbox
+                :model-value="allSelected"
+                :indeterminate="someSelected"
+                @change="toggleSelectAll"
+              >
+                全选当页
+              </a-checkbox>
+            </template>
+            <a-dropdown v-if="canBatch" :disabled="!selectedIds.length" @select="onBatchAction">
               <a-button :disabled="!selectedIds.length">
                 批量操作
                 <icon-down style="margin-left: 4px" />
               </a-button>
               <template #content>
-                <a-doption value="online">批量上架</a-doption>
-                <a-doption value="offline">批量下架</a-doption>
-                <a-doption value="delete" class="batch-danger">批量删除</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="online">批量上架</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="offline">批量下架</a-doption>
+                <a-doption v-if="perm.has('product.del')" value="delete" class="batch-danger">批量删除</a-doption>
               </template>
             </a-dropdown>
             <a-tooltip content="刷新">
@@ -50,6 +52,10 @@
         </a-col>
       </a-row>
       <!-- ===== 卡片网格布局 ===== -->
+      <a-alert v-if="loadError" type="error" class="mb12">
+        {{ loadError }}
+        <a-button size="mini" type="text" @click="load">重新加载</a-button>
+      </a-alert>
       <a-spin :loading="loading" style="width: 100%">
         <div class="product-grid">
           <div
@@ -61,7 +67,7 @@
             @click="openDetail(p)"
           >
             <!-- 多选：卡片左上角，点击不打开详情 -->
-            <div class="card-select" @click.stop>
+            <div v-if="canBatch" class="card-select" @click.stop>
               <a-checkbox
                 :model-value="isSelected(p.id)"
                 @change="(v) => toggleSelect(p.id, v)"
@@ -75,7 +81,7 @@
                 右第三行：月返/秒返 · 照片需求 · 验证要求
             -->
             <!-- 上下架开关：卡片右上角，与标题行同高 -->
-            <a-tooltip :content="p.status === 1 ? '已上架，点击下架' : '已下架，点击上架'" mini>
+            <a-tooltip v-if="perm.has('product.write')" :content="p.status === 1 ? '已上架，点击下架' : '已下架，点击上架'" mini>
               <a-switch
                 :model-value="p.status === 1"
                 size="small"
@@ -85,6 +91,9 @@
                 @change="(v: string | number | boolean) => toggleStatus(p, !!v)"
               />
             </a-tooltip>
+            <a-tag v-else class="card-status-switch" :color="p.status === 1 ? 'green' : 'gray'" size="small">
+              {{ p.status === 1 ? '已上架' : '已下架' }}
+            </a-tag>
 
             <div class="card-head">
               <div class="card-cover">
@@ -197,14 +206,14 @@
 
               <!-- 详情已改为点击整张卡片触发，这里只保留动作按钮 -->
               <div class="foot-actions" @click.stop>
-                <a-button size="mini" class="op-btn" @click="openEdit(p)">编辑</a-button>
+                <a-button v-if="perm.has('product.write')" size="mini" class="op-btn" @click="openEdit(p)">编辑</a-button>
                 <a-button size="mini" class="op-btn op-green" @click="openShare(p)">推广</a-button>
-                <a-button size="mini" class="op-btn op-danger-btn" @click="confirmRemove(p)">删除</a-button>
+                <a-button v-if="perm.has('product.del')" size="mini" class="op-btn op-danger-btn" @click="confirmRemove(p)">删除</a-button>
               </div>
             </div>
           </div>
         </div>
-        <div v-if="!list.length && !loading" class="page-empty">暂无产品，点击「新建产品」或「从上游导入」</div>
+        <div v-if="!list.length && !loading && !loadError" class="page-empty">暂无产品，点击「新建产品」或「从上游导入」</div>
       </a-spin>
 
       <!-- 分页 -->
@@ -232,6 +241,7 @@
       :width="1080"
       :title="form.id ? `编辑产品 #${form.id}` : '新建产品'"
       :mask-closable="false"
+      :esc-to-close="false"
     >
       <a-tabs v-model:active-key="formTab" type="line" size="large">
         <!-- ========== Tab1 基础信息 ========== -->
@@ -374,6 +384,23 @@
                 </a-button>
               </div>
             </a-form-item>
+
+            <a-divider orientation="left">说明文案</a-divider>
+            <a-form-item
+              label="首充说明"
+              field="first_charge_desc"
+              extra="一句话即可，C 端详情页「首充说明」区块直接展示"
+            >
+              <a-input
+                v-model="form.first_charge_desc"
+                :max-length="200"
+                show-word-limit
+                placeholder="如：快递员处充值 100 元即可享受优惠"
+              />
+            </a-form-item>
+            <a-form-item label="激活说明" field="activation_desc" extra="C 端详情页「激活说明」区块">
+              <RichEditor v-model="form.activation_desc" :height="260" />
+            </a-form-item>
           </a-form>
         </a-tab-pane>
 
@@ -479,23 +506,6 @@
             </a-form-item>
             <a-form-item label="渠道备注（内部使用）" field="channel_note">
               <a-input v-model="form.channel_note" :max-length="255" show-word-limit placeholder="如：仅工作日发货、需提前报备" />
-            </a-form-item>
-
-            <!--
-              首充说明：通常就一句话（如「快递员处充值 100 元享受优惠」），
-              用普通输入框即可，不必上富文本
-            -->
-            <a-form-item
-              label="首充说明"
-              field="first_charge_desc"
-              extra="一句话即可，C 端详情页「首充说明」区块直接展示"
-            >
-              <a-input
-                v-model="form.first_charge_desc"
-                :max-length="200"
-                show-word-limit
-                placeholder="如：快递员处充值 100 元即可享受优惠"
-              />
             </a-form-item>
           </a-form>
         </a-tab-pane>
@@ -666,16 +676,7 @@
           </a-form>
         </a-tab-pane>
 
-        <!-- ========== Tab5 激活说明（富文本撑满） ========== -->
-        <a-tab-pane key="guide" title="激活说明">
-          <a-form :model="form" layout="vertical" class="form-block is-fill">
-            <a-form-item label="激活说明" field="activation_desc" extra="C 端详情页「激活说明」区块">
-              <RichEditor v-model="form.activation_desc" :height="editorFillHeight" />
-            </a-form-item>
-          </a-form>
-        </a-tab-pane>
-
-        <!-- ========== Tab6 详情图文 ========== -->
+        <!-- ========== Tab4 详情图文（只保留详情正文） ========== -->
         <a-tab-pane key="detail" title="详情图文">
           <a-form :model="form" layout="vertical" class="form-block">
             <a-form-item label="详情正文" field="detail_content"
@@ -730,6 +731,9 @@
       </a-row>
       <a-alert v-if="!importChannels.length" type="warning">
         当前没有支持「产品拉取」的渠道账户，请先在「对接渠道」配置支持商品列表的适配器
+      </a-alert>
+      <a-alert v-else-if="importLoading" type="info">
+        正在拉取上游在售商品，卡业联盟首次拉全量可能需要几秒，请稍候…
       </a-alert>
 
       <a-row class="import-bar" align="center">
@@ -898,6 +902,7 @@
   import { getShareConfig, getShareProduct, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
   import { moneyShort } from '@/utils';
   import { Message, Modal } from '@arco-design/web-vue';
+  import usePermission from '@/hooks/permission';
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus,
     batchProductStatus, batchDeleteProducts,
@@ -906,6 +911,9 @@
   import RegionTreeSelect from './RegionTreeSelect.vue';
   import ProductDetail from '@/components/product-detail/index.vue';
   import { serviceRegionsText, loadRegions } from '@/utils/region';
+
+  const perm = usePermission();
+  const canBatch = computed(() => perm.hasAny(['product.write', 'product.del']));
 
   const list = ref<ProductRow[]>([]);
   const channels = ref<ChannelRow[]>([]);
@@ -935,6 +943,7 @@
     form.value.channel_product_code = '';
   };
   const loading = ref(true);
+  const loadError = ref('');
 
   // ===== 卡片多选（仅当前页） =====
   const selectedIds = ref<number[]>([]);
@@ -1199,6 +1208,7 @@
 
   const load = async () => {
     loading.value = true;
+    loadError.value = '';
     selectedIds.value = [];
     try {
       // 创建时间区间：[start, end]
@@ -1237,6 +1247,10 @@
       });
       list.value = res.data.list ?? [];
       pagination.total = res.data.total ?? 0;
+    } catch (e: any) {
+      loadError.value = e?.message || '加载失败，请稍后重试';
+      list.value = [];
+      pagination.total = 0;
     } finally {
       loading.value = false;
     }
@@ -1304,16 +1318,39 @@
     return (div.textContent ?? '').trim();
   };
 
+  /** 接口的 decimal 字段是字符串，InputNumber 必须收到 number 才能回显 */
+  const formNum = (v: unknown): number | null => {
+    if (v === null || v === undefined || v === '') return null;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : null;
+  };
+
   const openEdit = async (row?: ProductRow) => {
     if (row) {
       const res = await getProductDetail(row.id);
       const d = res.data;
+      const rebateType = formNum(d.rebate_type);
+      const channelId = formNum(d.channel_id);
       form.value = {
         ...blankForm(),
         ...d,
         selling_points: Array.isArray(d.selling_points) ? d.selling_points : [],
         service_regions: d.service_regions && typeof d.service_regions === 'object' ? d.service_regions : null,
-        upstream_commission: d.upstream_commission,
+        // 所有数字字段统一归一化；只给 InputNumber 传 number
+        sort: formNum(d.sort) ?? 0,
+        monthly_fee: formNum(d.monthly_fee),
+        sale_price: formNum(d.sale_price),
+        upstream_commission: formNum(d.upstream_commission),
+        age_min: formNum(d.age_min),
+        age_max: formNum(d.age_max),
+        rebate_type: rebateType && rebateType > 0 ? rebateType : null,
+        verify_mode: formNum(d.verify_mode) ?? 0,
+        status: formNum(d.status) ?? 0,
+        channel_id: channelId && channelId > 0 ? channelId : null,
+        need_select_number: formNum(d.need_select_number) === 1 ? 1 : 0,
+        need_idcard_photos: formNum(d.need_idcard_photos) === 1 ? 1 : 0,
+        need_photo4: formNum(d.need_photo4) === 1 ? 1 : 0,
+        take_down_time: d.take_down_time ?? '',
         // 首充说明已改为纯文本输入；历史数据可能存的是富文本，这里剥掉标签
         first_charge_desc: stripHtml(d.first_charge_desc),
       };

@@ -303,8 +303,10 @@ class Order extends BaseController
                 return $row;
             });
 
-        // 各状态角标
-        $badges = Db::name('orders')->group('status')->column('COUNT(*) AS n', 'status');
+        // 各状态角标（与列表同数据范围，避免角标数字与列表对不上）
+        $badgeQuery = Db::name('orders');
+        DataScope::applyOrder($badgeQuery, $request);
+        $badges = $badgeQuery->group('status')->column('COUNT(*) AS n', 'status');
 
         return json_ok([
             'list'     => $list,
@@ -313,7 +315,7 @@ class Order extends BaseController
             'pageSize' => $pageSize,
             'badges'   => [
                 1 => $badges[1] ?? 0, 2 => $badges[2] ?? 0, 3 => $badges[3] ?? 0,
-                4 => $badges[4] ?? 0, 5 => $badges[5] ?? 0, 6 => $badges[6] ?? 0,
+                4 => $badges[4] ?? 0, 5 => $badges[5] ?? 0,
             ],
         ]);
     }
@@ -575,8 +577,8 @@ class Order extends BaseController
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
-        if (in_array((int) $order['status'], [4, 6], true)) {
-            return json_fail(422, '已激活 / 已取消的订单不可重提');
+        if ((int) $order['status'] === 4) {
+            return json_fail(422, '订单已失败，不可重提');
         }
 
         $newProductId = (int) $request->post('productId', 0);
@@ -1264,7 +1266,7 @@ class Order extends BaseController
         return json_ok();
     }
 
-    /** POST /admin/order/cancel 取消订单（待处理/处理中/异常可取消） */
+    /** POST /admin/order/cancel 置为订单失败（待处理/已提交/异常可操作） */
     public function cancel(Request $request)
     {
         // 数据范围：无 order.view.all 时只能操作自己推广的订单
@@ -1277,8 +1279,8 @@ class Order extends BaseController
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
-        if (in_array((int) $order['status'], [3, 4, 6], true)) {
-            return json_fail(422, '已发货 / 已激活 / 已取消的订单不可操作');
+        if (in_array((int) $order['status'], [3, 4], true)) {
+            return json_fail(422, '已发货 / 已失败的订单不可置为失败');
         }
         Db::name('orders')->where('id', $id)->update([
             'status'      => 4,

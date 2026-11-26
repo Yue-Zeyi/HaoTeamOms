@@ -26,7 +26,7 @@
       <a-row class="toolbar" align="center">
         <a-col :span="12">
           <a-space>
-            <a-button type="primary" @click="openCreate">
+            <a-button v-if="perm.has('sales.write')" type="primary" @click="openCreate">
               <template #icon><icon-plus /></template>
               新增渠道
             </a-button>
@@ -40,6 +40,10 @@
         </a-col>
       </a-row>
 
+      <a-alert v-if="loadError" type="error" class="mb12">
+        {{ loadError }}
+        <a-button size="mini" type="text" @click="load">重新加载</a-button>
+      </a-alert>
       <a-table
         :data="list"
         :loading="loading"
@@ -110,18 +114,22 @@
           <a-table-column title="启用" :width="80" align="center">
             <template #cell="{ record }">
               <a-switch
+                v-if="perm.has('sales.write')"
                 :model-value="record.status === 1"
                 size="small"
                 @change="(v: string | number | boolean) => toggleStatus(record, Boolean(v))"
               />
+              <a-tag v-else :color="record.status === 1 ? 'green' : 'gray'" size="small">
+                {{ record.status === 1 ? '启用' : '停用' }}
+              </a-tag>
             </template>
           </a-table-column>
 
           <a-table-column title="操作" :width="150" fixed="right" align="center">
             <template #cell="{ record }">
               <a-space :size="6">
-                <button class="op-btn" @click="openEdit(record)">编辑</button>
-                <button class="op-btn op-danger-btn" @click="removeChannel(record)">删除</button>
+                <button v-if="perm.has('sales.write')" class="op-btn" @click="openEdit(record)">编辑</button>
+                <button v-if="perm.has('sales.del')" class="op-btn op-danger-btn" @click="removeChannel(record)">删除</button>
               </a-space>
             </template>
           </a-table-column>
@@ -130,7 +138,7 @@
     </a-card>
 
     <!-- ============ 新建/编辑抽屉 ============ -->
-    <a-drawer v-model:visible="drawerVisible" :width="520" :title="form.id ? '编辑销售渠道' : '新增销售渠道'" unmount-on-close @cancel="drawerVisible = false">
+    <a-drawer v-model:visible="drawerVisible" :width="520" :title="form.id ? '编辑销售渠道' : '新增销售渠道'" :mask-closable="false" :esc-to-close="false" unmount-on-close @cancel="drawerVisible = false">
       <a-form :model="form" layout="vertical">
         <a-form-item label="渠道名称" field="name" required extra="如「小红书-官方号」「抖音-达人A」">
           <a-input v-model="form.name" placeholder="请输入渠道名称" :max-length="50" show-word-limit />
@@ -212,6 +220,7 @@
 <script lang="ts" setup>
   import { computed, onMounted, reactive, ref } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
+  import usePermission from '@/hooks/permission';
   import {
     IconPlus, IconRefresh, IconShareAlt, IconCopy, IconApps, IconUserGroup, IconThunderbolt,
   } from '@arco-design/web-vue/es/icon';
@@ -222,7 +231,10 @@
   import { moneyShort } from '@/utils';
 
   /* ---------------- 列表 ---------------- */
+  const perm = usePermission();
+
   const loading = ref(false);
+  const loadError = ref('');
   const list = ref<SalesChannel[]>([]);
   const total = ref(0);
   const page = ref(1);
@@ -283,6 +295,7 @@
 
   const load = async () => {
     loading.value = true;
+    loadError.value = '';
     try {
       const res = await getSalesList({
         keyword: queryForm.keyword || undefined,
@@ -298,6 +311,10 @@
       if (res.data.list.length) {
         siteBase.value = res.data.list[0].full_url.split('/site/')[0];
       }
+    } catch (e: any) {
+      loadError.value = e?.message || '加载失败，请稍后重试';
+      list.value = [];
+      total.value = 0;
     } finally {
       loading.value = false;
     }

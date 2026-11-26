@@ -13,7 +13,10 @@ http.interceptors.response.use(
   (resp) => {
     const res = resp.data as HttpResponse;
     if (res.code !== 0) {
-      return Promise.reject(new Error(res.msg || '请求失败'));
+      const err = new Error(res.msg || '请求失败') as Error & { code?: number; data?: any };
+      err.code = res.code;
+      err.data = res.data;
+      return Promise.reject(err);
     }
     return res;
   },
@@ -36,6 +39,14 @@ export interface SiteConfig {
   site_icp?: string;
   /** 在售产品数（后端真实统计） */
   product_count?: number;
+  /** 查单验证配置（enabled=true 时查单需短信验证） */
+  order_query?: {
+    enabled: boolean;
+    token_days: number;
+    sms_available: boolean;
+  };
+  /** 未支付订单支付窗口（分钟） */
+  pay_timeout_minutes?: number;
   /** 店铺主人名字（?u= 解析出的推广员） */
   shop_owner_name?: string;
   /** 店铺标识码 */
@@ -261,6 +272,12 @@ export interface SubmitResult {
   statusText: string;
   need_pay: boolean;
   pay_amount: number;
+  /** 单订单访问令牌：支付接口凭它访问 */
+  order_token?: string;
+  order_token_expires_at?: string;
+  /** 查单凭证：开启查单验证时返回，前端存 localStorage */
+  query_token?: string;
+  query_token_expires_at?: string;
   msg: string;
 }
 
@@ -330,39 +347,82 @@ export interface PayCreateResult {
   transaction_id?: string;
 }
 
-export function payMethods(orderNo: string, env?: string) {
-  return http.get<
-    never,
-    HttpResponse<{ env: string; methods: PayMethod[]; order: PayOrderBrief | null }>
-  >('/h5/pay/methods', { params: { orderNo, env } });
+export interface PayOrderState extends PayOrderBrief {
+  status: number;
+  can_pay: boolean;
+  pay_expired: boolean;
+  pay_expire_at: string;
+  pay_timeout_minutes: number;
 }
 
-export function payCreate(orderNo: string, method: string, env?: string, extra?: Record<string, any>) {
+export function payMethods(orderNo: string, token: string, env?: string) {
+  return http.get<
+    never,
+    HttpResponse<{ env: string; methods: PayMethod[]; order: PayOrderState | null }>
+  >('/h5/pay/methods', { params: { orderNo, token, env } });
+}
+
+export function payCreate(
+  orderNo: string,
+  method: string,
+  token: string,
+  env?: string,
+  extra?: Record<string, any>,
+) {
   return http.post<never, HttpResponse<PayCreateResult>>('/h5/pay/create', {
     orderNo,
     method,
+    token,
     env,
     ...(extra ?? {}),
   });
 }
 
-export function payStatus(orderNo: string) {
+export function payStatus(orderNo: string, token: string) {
   return http.get<
     never,
     HttpResponse<{
       order_no: string; pay_status: number; pay_text: string; pay_amount: number;
       pay_method: string; pay_time: string | null; status: number; paid: boolean;
+      pay_expired: boolean;
     }>
-  >('/h5/pay/status', { params: { orderNo } });
+  >('/h5/pay/status', { params: { orderNo, token } });
 }
 
-export function queryOrders(phone: string) {
-  return http.get<never, HttpResponse<{ list: any[] }>>('/h5/order/query', { params: { phone } });
+/** 发送查单验证码（需人机验证票据） */
+export function sendQueryCode(phone: string, captchaToken = '') {
+  return http.post<never, HttpResponse<{ ok: boolean; ttl: number; msg: string }>>(
+    '/h5/order/sendQueryCode',
+    { phone, captcha_token: captchaToken },
+  );
 }
 
-export function orderProgress(orderNo: string, phone: string) {
-  return http.get<never, HttpResponse<{ order: any; events: any[] }>>('/h5/order/progress', {
-    params: { orderNo, phone },
+/** 校验查单验证码，返回长期查单凭证 */
+export function verifyQueryCode(phone: string, code: string) {
+  return http.post<
+    never,
+    HttpResponse<{ phone: string; token: string; expires_at: string; expires_in: number }>
+  >('/h5/order/verifyQueryCode', { phone, code });
+}
+
+/** 用查单凭证换取单订单访问令牌 */
+export function getOrderAccess(orderNo: string, phone: string, queryToken: string) {
+  return http.post<
+    never,
+    HttpResponse<{ order_token: string; expires_at: string; expires_in: number }>
+  >('/h5/order/access', { order_no: orderNo, phone, query_token: queryToken });
+}
+
+export function queryOrders(phone: string, token = '') {
+  return http.get<
+    never,
+    HttpResponse<{ list: any[]; total: number; shown: number; query_enabled: boolean }>
+  >('/h5/order/query', { params: { phone, token: token || undefined } });
+}
+
+export function orderProgress(orderNo: string, phone: string, token = '') {
+  return http.get<never, HttpResponse<{ order: any }>>('/h5/order/progress', {
+    params: { orderNo, phone, token: token || undefined },
   });
 }
 

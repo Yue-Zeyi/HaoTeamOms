@@ -103,6 +103,7 @@ class System extends BaseController
             'app'     => $app,
             'cron'    => $cron,
             'cronHealthy' => CronHealth::healthy($cron),
+            'updateLock' => UpdateService::lockInfo(),
         ]);
     }
 
@@ -190,6 +191,20 @@ class System extends BaseController
             'to'   => (string) ($result['rolled_back_to'] ?? ''),
         ], ['category' => 'setting', 'target_type' => 'system', 'level' => 2]);
         return json_ok($result, '已回滚到 v' . ($result['rolled_back_to'] ?? '') . '，请刷新页面');
+    }
+
+    /** POST /admin/system/updateUnlock 解除维护模式（异常中断后使用） */
+    public function updateUnlock(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'system.update')) {
+            return $deny;
+        }
+        $before = UpdateService::lockInfo();
+        UpdateService::clearLock();
+        \app\service\AuditLog::write($request, 'system.update_unlock', '手动解除更新维护模式', [
+            'lock' => $before,
+        ], ['category' => 'setting', 'target_type' => 'system', 'level' => 2]);
+        return json_ok(['lock' => UpdateService::lockInfo()], '维护模式已解除');
     }
 
     /** 把 {total,used,percent} 补上可读文本 */

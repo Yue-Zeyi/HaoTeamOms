@@ -8,7 +8,7 @@
 
     <header class="q-head">
       <h1>查询我的订单</h1>
-      <p>输入下单时填写的手机号，查看办理进度与物流信息</p>
+      <p>{{ smsEnabled ? '输入下单手机号并完成短信验证，查看办理进度与物流信息' : '输入下单时填写的手机号，查看办理进度与物流信息' }}</p>
     </header>
     <section class="q-card">
       <div class="q-input-wrap">
@@ -27,8 +27,34 @@
           <van-icon name="cross" size="12" />
         </button>
       </div>
+      <div v-if="smsEnabled && needSms" class="q-code-wrap">
+        <div class="q-code">
+          <van-icon name="shield-o" size="16" color="#969799" />
+          <input
+            v-model.trim="code"
+            class="q-code-input"
+            type="digit"
+            inputmode="numeric"
+            maxlength="8"
+            placeholder="请输入短信验证码"
+            @keyup.enter="query"
+          />
+          <button
+            type="button"
+            class="q-code-send"
+            :disabled="codeCountdown > 0 || sendingCode"
+            @click="sendCode"
+          >
+            {{ codeCountdown > 0 ? `${codeCountdown}s` : (sendingCode ? '发送中' : '获取验证码') }}
+          </button>
+        </div>
+        <p class="q-code-hint">
+          <van-icon name="info-o" size="11" />
+          验证通过后，{{ tokenDays }} 天内再次查单无需验证码
+        </p>
+      </div>
       <van-button type="danger" round block :loading="loading" class="q-btn" @click="query">
-        查询订单
+        {{ queryBtnText }}
       </van-button>
     </section>
 
@@ -71,7 +97,8 @@
     <!-- 查询结果 -->
     <div v-if="searched" class="q-result">
       <div class="q-count">
-        共 <b>{{ list.length }}</b> 条办理记录
+        共 <b>{{ total }}</b> 条办理记录
+        <span v-if="total > list.length" class="q-count-more">（展示最近 {{ list.length }} 条）</span>
       </div>
 
       <article v-for="o in list" :key="o.order_no" class="o-card" @click="openProgress(o)">
@@ -201,13 +228,25 @@
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showImagePreview, showToast } from 'vant';
-  import { queryOrders, orderProgress, fetchSiteConfig, SiteConfig } from '../api';
+  import { queryOrders, orderProgress, fetchSiteConfig, SiteConfig, sendQueryCode, verifyQueryCode, getOrderAccess } from '../api';
+  import { getCaptchaToken } from '../utils/captcha';
+  import {
+    getQueryToken, saveQueryAuth, readQueryAuth, getOrderToken, saveOrderToken,
+  } from '../utils/orderAuth';
 
   const route = useRoute();
   const router = useRouter();
   const phone = ref('');
+  const code = ref('');
   const list = ref<any[]>([]);
+  const total = ref(0);
   const loading = ref(false);
+  const needSms = ref(false);
+  const smsEnabled = ref(false);
+  const tokenDays = ref(30);
+  const sendingCode = ref(false);
+  const codeCountdown = ref(0);
+  let codeTimer: number | undefined;
   const searched = ref(false);
   const showProgress = ref(false);
   const showService = ref(false);
@@ -241,25 +280,24 @@
     return '';
   };
 
-  /* -------- 待支付：15 分钟内可继续支付，前端每秒刷新倒计时 -------- */
-  const PAY_MINUTES = 15;
+  /* -------- 待支付：以后端下发的支付截止时间为准 -------- */
   const now = ref(Date.now());
   let clockTimer: number | undefined;
 
-  const isUnpaid = (o: any) => Number(o.pay_status) === 0 && Number(o.pay_amount) > 0;
+  const isUnpaid = (o: any) => Number(o.pay_status) === 0
+    && Number(o.pay_amount) > 0
+    && Number(o.status) !== 4;
 
   const remainSeconds = (o: any): number | null => {
     if (!isUnpaid(o)) return null;
-    // Safari 对 "YYYY-MM-DD HH:mm:ss" 解析不稳定，替换成斜杠
-    const start = new Date(String(o.created_at ?? '').replace(/-/g, '/')).getTime();
-    if (!Number.isFinite(start)) return null;
-    const end = start + PAY_MINUTES * 60 * 1000;
+    const end = new Date(String(o.pay_expire_at ?? '').replace(/-/g, '/')).getTime();
+    if (!Number.isFinite(end)) return null;
     return Math.max(0, Math.floor((end - now.value) / 1000));
   };
 
   const canPay = (o: any) => {
     const s = remainSeconds(o);
-    return s !== null && s > 0;
+    return s !== null && s > 0 && Number(o.status) !== 4;
   };
 
   const fmtSeconds = (s: number) => {
@@ -269,23 +307,43 @@
   };
 
   const payTag = (o: any) => {
+    if (Number(o.pay_status) === 2) return '已退款';
     if (!isUnpaid(o)) return o.statusText || '';
     return canPay(o) ? '待付款' : '支付超时';
   };
 
   const tagClass = (o: any) => {
+    if (Number(o.pay_status) === 2) return 'bad';
     if (isUnpaid(o)) return canPay(o) ? 'pay' : 'bad';
     return statusClass(o.status);
   };
 
   const payHint = (o: any) => {
+    if (Number(o.pay_status) === 2) return '该订单已退款';
     const s = remainSeconds(o);
     if (s === null) return statusHint(o);
     if (s <= 0) return '支付已超时，请重新下单';
     return `待支付 ¥${Number(o.pay_amount).toFixed(2)} · 剩余 ${fmtSeconds(s)}`;
   };
 
-  const goPay = (o: any) => {
+  const goPay = async (o: any) => {
+    let token = getOrderToken(o.order_no);
+    if (!token) {
+      const auth = readQueryAuth();
+      if (!auth || auth.phone !== phone.value) {
+        needSms.value = smsEnabled.value;
+        showToast('请先验证手机号后再支付');
+        return;
+      }
+      try {
+        const r = await getOrderAccess(o.order_no, phone.value, auth.token);
+        saveOrderToken(o.order_no, r.data.order_token, r.data.expires_at);
+        token = r.data.order_token;
+      } catch (e: any) {
+        showToast(e.message || '获取支付权限失败');
+        return;
+      }
+    }
     router.push({ name: 'pay', params: { orderNo: o.order_no } });
   };
 
@@ -319,18 +377,75 @@
     showImagePreview({ images: [siteCfg.value.site_service_qr], closeable: true });
   };
 
+  const queryBtnText = computed(() => (smsEnabled.value && needSms.value ? '验证并查询' : '查询订单'));
+
+  const sendCode = async () => {
+    if (!/^1[3-9]\d{9}$/.test(phone.value)) {
+      showToast('请输入正确的手机号');
+      return;
+    }
+    sendingCode.value = true;
+    try {
+      const captchaToken = await getCaptchaToken();
+      const res = await sendQueryCode(phone.value, captchaToken);
+      showToast(res.data.msg || '验证码已发送');
+      codeCountdown.value = 60;
+      if (codeTimer) window.clearInterval(codeTimer);
+      codeTimer = window.setInterval(() => {
+        codeCountdown.value -= 1;
+        if (codeCountdown.value <= 0 && codeTimer) {
+          window.clearInterval(codeTimer);
+          codeTimer = undefined;
+        }
+      }, 1000);
+    } catch (e: any) {
+      showToast(e.message || '验证码发送失败');
+    } finally {
+      sendingCode.value = false;
+    }
+  };
+
   const query = async () => {
     if (!/^1[3-9]\d{9}$/.test(phone.value)) {
       showToast('请输入正确的手机号');
       return;
     }
+    let token = getQueryToken(phone.value);
+    if (smsEnabled.value && !token && !needSms.value) {
+      needSms.value = true;
+    }
+    if (smsEnabled.value && needSms.value) {
+      if (!code.value) {
+        showToast('请输入短信验证码');
+        return;
+      }
+      loading.value = true;
+      try {
+        const v = await verifyQueryCode(phone.value, code.value);
+        saveQueryAuth(v.data.phone, v.data.token, v.data.expires_at);
+        token = v.data.token;
+        code.value = '';
+        needSms.value = false;
+      } catch (e: any) {
+        showToast(e.message || '验证失败');
+        loading.value = false;
+        return;
+      }
+    }
     loading.value = true;
     try {
-      const res = await queryOrders(phone.value);
-      list.value = res.data.list;
+      const res = await queryOrders(phone.value, token);
+      list.value = res.data.list ?? [];
+      total.value = Number(res.data.total ?? list.value.length);
       searched.value = true;
+      needSms.value = false;
     } catch (e: any) {
-      showToast(e.message || '查询失败');
+      if (e?.code === 401 || e?.data?.need_sms) {
+        needSms.value = smsEnabled.value;
+        showToast('请先获取短信验证码');
+      } else {
+        showToast(e.message || '查询失败');
+      }
     } finally {
       loading.value = false;
     }
@@ -338,11 +453,16 @@
 
   const openProgress = async (o: any) => {
     try {
-      const res = await orderProgress(o.order_no, phone.value);
+      const res = await orderProgress(o.order_no, phone.value, getQueryToken(phone.value));
       progress.value = res.data;
       showProgress.value = true;
     } catch (e: any) {
-      showToast(e.message || '查询失败');
+      if (e?.code === 401 || e?.data?.need_sms) {
+        needSms.value = smsEnabled.value;
+        showToast('验证已过期，请重新获取验证码');
+      } else {
+        showToast(e.message || '查询失败');
+      }
     }
   };
 
@@ -386,23 +506,32 @@
     clockTimer = window.setInterval(() => {
       now.value = Date.now();
     }, 1000);
+    try {
+      const cfg = await fetchSiteConfig();
+      if (cfg) {
+        siteCfg.value = cfg;
+        smsEnabled.value = !!cfg.order_query?.enabled;
+        tokenDays.value = Number(cfg.order_query?.token_days ?? 30);
+      }
+    } catch {
+      /* 静默：客服信息拿不到不影响查单 */
+    }
     const initial = route.query.phone
       ? String(route.query.phone)
       : (sessionStorage.getItem('lastOrderPhone') ?? '');
     if (initial) {
       phone.value = initial;
-      query();
-    }
-    try {
-      const cfg = await fetchSiteConfig();
-      if (cfg) siteCfg.value = cfg;
-    } catch {
-      /* 静默：客服信息拿不到不影响查单 */
+      if (smsEnabled.value && !getQueryToken(initial)) {
+        needSms.value = true;
+      } else {
+        query();
+      }
     }
   });
 
   onBeforeUnmount(() => {
     if (clockTimer) window.clearInterval(clockTimer);
+    if (codeTimer) window.clearInterval(codeTimer);
   });
 </script>
 
@@ -507,6 +636,50 @@
   border: 0;
   font-size: 14px;
   font-weight: 600;
+}
+
+.q-code-wrap { margin-top: 10px; }
+.q-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 13px;
+  border-radius: 10px;
+  background: #f7f8fa;
+}
+.q-code-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 16px;
+  letter-spacing: 2px;
+}
+.q-code-input::placeholder {
+  color: var(--faint);
+  font-size: 12.5px;
+  letter-spacing: 0;
+}
+.q-code-send {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.q-code-send:disabled { color: var(--faint); }
+.q-code-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 2px 0;
+  color: var(--faint);
+  font-size: 10.5px;
 }
 
 /* ---------- 快捷服务 ---------- */
@@ -655,6 +828,10 @@
 .q-count b {
   color: var(--ink);
   font-weight: 600;
+}
+.q-count-more {
+  color: var(--faint);
+  font-size: 10.5px;
 }
 
 .o-card {

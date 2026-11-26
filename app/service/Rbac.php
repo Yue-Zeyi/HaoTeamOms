@@ -27,7 +27,8 @@ class Rbac
      */
     public const PERMISSIONS = [
         // 数据概览
-        'dashboard.view'        => ['group' => '数据概览', 'label' => '查看数据概览', 'high' => false],
+        'dashboard.view'        => ['group' => '数据概览', 'label' => '查看数据概览（仅自己推广的数据）', 'high' => false],
+        'dashboard.view.all'    => ['group' => '数据概览', 'label' => '查看全站数据概览', 'high' => true],
         'visit.view'            => ['group' => '数据概览', 'label' => '查看访问统计（仅自己店铺）', 'high' => false],
         'visit.view.all'        => ['group' => '数据概览', 'label' => '查看全站访问统计', 'high' => true],
 

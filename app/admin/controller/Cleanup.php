@@ -97,10 +97,11 @@ class Cleanup extends BaseController
         $root = rtrim(root_path(), '/');
         $php = PHP_BINARY ?: 'php';
         return [
-            'command'   => "cd {$root} && {$php} think data:clean >> runtime/clean.log 2>&1",
+            // 推荐只配置这一条统一调度；data:clean 由 schedule:run 在每天 3:00 自动执行
+            'command'   => "cd {$root} && {$php} think schedule:run >> runtime/schedule.log 2>&1",
             'preview'   => "cd {$root} && {$php} think data:clean --dry-run",
-            'schedule'  => '0 3 * * *',
-            'frequency' => '每天凌晨 3 点',
+            'schedule'  => '* * * * *',
+            'frequency' => '每分钟（统一调度）',
         ];
     }
 }

@@ -79,6 +79,10 @@ class Config extends BaseController
         // 办理材料示例图（系统级统一配置，三照在全站一致）
         $config['photo_demo'] = \app\service\PhotoDemo::forClient();
 
+        // 查单验证与支付窗口：C 端据此决定是否显示验证码、倒计时
+        $config['order_query'] = \app\service\OrderAccess::queryConfig();
+        $config['pay_timeout_minutes'] = \app\service\OrderAccess::payTimeoutMinutes();
+
         return json_ok($config);
     }
 }

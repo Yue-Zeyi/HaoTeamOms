@@ -6,6 +6,7 @@ namespace app\middleware;
 use Closure;
 use think\Request;
 use think\Response;
+use app\service\system\UpdateService;
 
 /**
  * 在线更新维护锁
@@ -17,8 +18,7 @@ class UpdateGate
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $lock = root_path() . 'runtime' . DIRECTORY_SEPARATOR . 'update.lock';
-        if (!is_file($lock)) {
+        if (!UpdateService::isLocked()) {
             return $next($request);
         }
 

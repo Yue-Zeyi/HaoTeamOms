@@ -4,10 +4,10 @@
 
     <section class="hero">
       <div class="hero-icon">
-        <van-icon name="passed" size="34" />
+        <van-icon :name="heroIcon" size="34" />
       </div>
-      <h1 class="hero-title">申请提交成功</h1>
-      <p class="hero-sub">{{ detail?.order?.status === 5 ? '订单已提交，待客服协助处理' : '订单将尽快审核，审核通过后为您快马加鞭发出' }}</p>
+      <h1 class="hero-title">{{ heroTitle }}</h1>
+      <p class="hero-sub">{{ heroSub }}</p>
 
       <div class="hero-no">
         <span class="no-label">订单号</span>
@@ -16,7 +16,13 @@
       </div>
     </section>
 
-    <section class="next-card">
+    <section v-if="missingAuth" class="next-card auth-card">
+      <h2 class="next-title">验证后查看订单详情</h2>
+      <p class="auth-text">为了保护订单信息，请使用下单手机号完成验证后查看进度。</p>
+      <van-button type="danger" round block @click="$router.push({ name: 'query' })">去验证手机号</van-button>
+    </section>
+
+    <section v-if="showNext" class="next-card">
       <h2 class="next-title">接下来</h2>
       <div class="next-list">
         <div v-for="(s, i) in nextSteps" :key="s.title" class="next-item">
@@ -70,7 +76,13 @@
     </section>
 
     <div class="actions">
-      <van-button type="danger" round block class="act-main" @click="$router.push({ name: 'query' })">
+      <van-button v-if="unpaid && !payExpired" type="danger" round block class="act-main" @click="goPay">
+        立即支付 ¥{{ Number(detail?.order?.pay_amount || 0).toFixed(2) }}
+      </van-button>
+      <van-button v-else-if="payExpired" type="danger" round block class="act-main" @click="$router.push({ name: 'home' })">
+        重新挑选号卡
+      </van-button>
+      <van-button v-else type="danger" round block class="act-main" @click="$router.push({ name: 'query', query: phone ? { phone } : {} })">
         查看办理进度
       </van-button>
       <van-button plain round block class="act-ghost" @click="$router.push({ name: 'home' })">
@@ -87,15 +99,72 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
-  import { useRoute } from 'vue-router';
+  import { useRoute, useRouter } from 'vue-router';
   import { showImagePreview, showToast } from 'vant';
-  import { orderProgress, fetchSiteConfig, SiteConfig } from '../api';
+  import { orderProgress, fetchSiteConfig, SiteConfig, getOrderAccess } from '../api';
+  import { getOrderToken, getQueryToken, readQueryAuth, saveOrderToken } from '../utils/orderAuth';
 
   const route = useRoute();
+  const router = useRouter();
   const orderNo = route.params.orderNo as string;
   const detail = ref<any>(null);
   const phone = ref('');
+  const missingAuth = ref(false);
   const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
+
+  const unpaid = computed(() => {
+    const o = detail.value?.order;
+    return !!o && Number(o.pay_status) === 0 && Number(o.pay_amount) > 0 && Number(o.status) !== 4;
+  });
+
+  const payExpired = computed(() => {
+    const o = detail.value?.order;
+    if (!unpaid.value || !o?.pay_expire_at) return false;
+    const end = new Date(String(o.pay_expire_at).replace(/-/g, '/')).getTime();
+    return Number.isFinite(end) && end <= Date.now();
+  });
+
+  const heroIcon = computed(() => {
+    if (missingAuth.value) return 'clock-o';
+    const o = detail.value?.order;
+    if (!o) return 'passed';
+    if (Number(o.status) === 4) return 'close';
+    if (Number(o.pay_status) === 2) return 'revoke';
+    if (payExpired.value || unpaid.value) return 'clock-o';
+    return 'passed';
+  });
+
+  const heroTitle = computed(() => {
+    if (missingAuth.value) return '订单已创建';
+    const o = detail.value?.order;
+    if (!o) return '订单已创建';
+    if (Number(o.status) === 4) return '订单未通过';
+    if (Number(o.pay_status) === 2) return '订单已退款';
+    if (payExpired.value) return '支付已超时';
+    if (unpaid.value) return '订单待支付';
+    if (Number(o.status) === 5) return '订单处理中';
+    if (Number(o.status) === 3) return '订单已完成';
+    return '申请提交成功';
+  });
+
+  const showNext = computed(() => {
+    if (missingAuth.value || unpaid.value) return false;
+    const o = detail.value?.order;
+    return !o || (Number(o.status) !== 4 && Number(o.pay_status) !== 2);
+  });
+
+  const heroSub = computed(() => {
+    const o = detail.value?.order;
+    if (missingAuth.value) return '请验证下单手机号后查看完整订单信息';
+    if (!o) return '订单已创建，请妥善保存订单号';
+    if (Number(o.status) === 4) return '订单未通过审核，请联系店铺客服协助处理';
+    if (Number(o.pay_status) === 2) return '支付款项已退回，如有疑问请联系店铺客服';
+    if (payExpired.value) return '订单已超过支付时限，请重新下单或联系店铺客服';
+    if (unpaid.value) return '订单尚未支付，请尽快完成支付';
+    if (Number(o.status) === 5) return '订单已提交，待客服协助处理';
+    if (Number(o.status) === 3) return '订单已完成，感谢您的信任';
+    return '订单将尽快审核，审核通过后为您快马加鞭发出';
+  });
 
   const maskedPhone = computed(() => (phone.value ? `${phone.value.slice(0, 3)}****${phone.value.slice(-4)}` : '—'));
 
@@ -119,14 +188,49 @@
     showImagePreview({ images: [siteCfg.value.site_service_qr], closeable: true });
   };
 
+  const goPay = async () => {
+    let token = getOrderToken(orderNo);
+    if (!token) {
+      const auth = readQueryAuth();
+      const p = auth?.phone || phone.value;
+      if (!p) {
+        missingAuth.value = true;
+        showToast('请先验证下单手机号');
+        return;
+      }
+      try {
+        const r = await getOrderAccess(orderNo, p, auth?.token || '');
+        saveOrderToken(orderNo, r.data.order_token, r.data.expires_at);
+        token = r.data.order_token;
+      } catch {
+        missingAuth.value = true;
+        showToast('请先验证下单手机号');
+        return;
+      }
+    }
+    if (token) {
+      // 支付页从 sessionStorage 读取订单令牌
+    }
+    router.push({ name: 'pay', params: { orderNo } });
+  };
+
   onMounted(async () => {
-    document.title = '提交成功';
-    // 结果页轻提示：尝试取一次进度（手机号未知时静默失败）
+    document.title = '提交结果';
+    phone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
     try {
-      phone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
-      if (phone.value) detail.value = (await orderProgress(orderNo, phone.value)).data;
-    } catch {
-      /* 静默 */
+      const orderToken = getOrderToken(orderNo);
+      if (orderToken) {
+        detail.value = (await orderProgress(orderNo, '', orderToken)).data;
+      } else if (phone.value) {
+        // 查单验证关闭时允许只凭手机号；开启但无凭证时后端返回 401，再引导去验证
+        detail.value = (await orderProgress(orderNo, phone.value, getQueryToken(phone.value))).data;
+      } else {
+        missingAuth.value = true;
+      }
+    } catch (e: any) {
+      if (e?.code === 401 || e?.data?.need_sms) {
+        missingAuth.value = true;
+      }
     }
     try {
       const cfg = await fetchSiteConfig();
@@ -164,6 +268,13 @@
 .no-label { color: rgba(255, 255, 255, 0.72); }
 .no-value { font-weight: 600; letter-spacing: 0.5px; font-variant-numeric: tabular-nums; }
 
+.auth-card { text-align: center; }
+.auth-text {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 17px;
+}
 .next-card, .info-card {
   margin: 10px 12px 0;
   padding: 14px;

@@ -115,6 +115,25 @@
               </div>
               <div v-else class="pd-empty-line">未设置卖点</div>
             </div>
+
+            <!-- 首充 / 激活说明放在基础信息，内容 Tab 只保留详情图文 -->
+            <div v-if="data.first_charge_desc || data.activation_desc || data.delivery_desc" class="pd-block">
+              <div class="pd-block-title">说明文案</div>
+              <div class="pd-richtext">
+                <template v-if="data.first_charge_desc">
+                  <div class="pd-rt-label">首充说明</div>
+                  <div class="pd-rt-body" v-html="data.first_charge_desc" />
+                </template>
+                <template v-if="data.activation_desc">
+                  <div class="pd-rt-label">激活说明</div>
+                  <div class="pd-rt-body" v-html="data.activation_desc" />
+                </template>
+                <template v-if="data.delivery_desc">
+                  <div class="pd-rt-label">发货/安装说明</div>
+                  <div class="pd-rt-body" v-html="data.delivery_desc" />
+                </template>
+              </div>
+            </div>
           </div>
         </a-tab-pane>
 
@@ -163,35 +182,13 @@
           </div>
         </a-tab-pane>
 
-        <!-- ============ Tab3 内容 ============ -->
-        <a-tab-pane key="content" title="内容">
+        <!-- ============ Tab3 详情图文 ============ -->
+        <a-tab-pane key="content" title="详情图文">
           <div class="pd-pane">
-            <template v-if="hasDesc(data)">
-              <div class="pd-block-title">说明文案</div>
-              <div class="pd-richtext">
-                <template v-if="data.activation_desc">
-                  <div class="pd-rt-label">激活说明</div>
-                  <div class="pd-rt-body" v-html="data.activation_desc" />
-                </template>
-                <template v-if="data.first_charge_desc">
-                  <div class="pd-rt-label">首充说明</div>
-                  <div class="pd-rt-body" v-html="data.first_charge_desc" />
-                </template>
-                <template v-if="data.delivery_desc">
-                  <div class="pd-rt-label">发货/安装说明</div>
-                  <div class="pd-rt-body" v-html="data.delivery_desc" />
-                </template>
-              </div>
-            </template>
-
             <template v-if="data.detail_content">
-              <div class="pd-block-title mt">详情图文</div>
               <div class="pd-rt-body" v-html="data.detail_content" />
             </template>
-
-            <div v-if="!hasDesc(data) && !data.detail_content" class="pd-empty-line">
-              该产品未配置说明文案与详情图文
-            </div>
+            <div v-else class="pd-empty-line">该产品未配置详情图文</div>
           </div>
         </a-tab-pane>
       </a-tabs>
@@ -372,9 +369,6 @@
     return `已限制 ${Object.keys(r).length} 个省份（详见产品编辑页）`;
   };
 
-  const hasDesc = (p: Record<string, any>) =>
-    !!(p.activation_desc || p.first_charge_desc || p.delivery_desc);
-
   const hasUpstreamRaw = (p: Record<string, any>) => {
     const raw = p.upstream_raw;
     if (!raw) return false;
@@ -433,6 +427,14 @@
     min-height: 320px;
     padding-right: 4px;
     overflow-y: auto;
+  }
+
+  /*
+   * 关键：内容超出 max-height 时只能滚动，不能压缩子项。
+   * 否则 .pd-grid 作为 flex 子项会被压扁，单元格文字被遮挡。
+   */
+  .pd-pane > * {
+    flex: 0 0 auto;
   }
 
   /* ===== 头部 ===== */
@@ -585,7 +587,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1px;
-    overflow: hidden;
+    overflow: visible;
     background: var(--color-bg-2);
     border: 1px solid var(--color-border-1);
     border-radius: 6px;
@@ -603,6 +605,8 @@
 
   .pd-cell {
     display: flex;
+    min-width: 0;
+    min-height: 58px;
     flex-direction: column;
     gap: 3px;
     padding: 9px 12px;
@@ -627,15 +631,14 @@
   }
 
   .pd-cell-value {
-    overflow: hidden;
+    min-height: 20px;
     color: var(--color-text-1);
     font-size: 13px;
     line-height: 20px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    white-space: normal;
+    word-break: break-word;
 
     &.is-wrap {
-      white-space: normal;
       word-break: break-all;
     }
   }

@@ -11,7 +11,7 @@
       <a-divider style="margin: 4px 0 12px 0" />
       <a-row style="margin-bottom: 12px">
         <a-col :span="24" style="display: flex; align-items: center; justify-content: end">
-          <a-button :loading="exporting" @click="exportCsv">
+          <a-button v-if="perm.has('order.export')" :loading="exporting" @click="exportCsv">
             <template #icon><icon-download /></template>
             导出 CSV
           </a-button>
@@ -21,6 +21,10 @@
         </a-col>
       </a-row>
 
+      <a-alert v-if="loadError" type="error" class="mb12">
+        {{ loadError }}
+        <a-button size="mini" type="text" @click="load">重新加载</a-button>
+      </a-alert>
       <a-table
         :data="list"
         :loading="loading"
@@ -276,7 +280,7 @@
                   <span class="cell-label">支付金额</span>
                   <span class="nowrap price">¥{{ moneyText(record.pay_amount) }}</span>
                   <a-button
-                    v-if="record.pay_status === 1 && Number(record.pay_amount) > 0"
+                    v-if="record.pay_status === 1 && Number(record.pay_amount) > 0 && perm.has('order.refund')"
                     size="mini"
                     class="op-btn op-danger-btn refund-btn"
                     @click="openRefund(record)"
@@ -335,9 +339,9 @@
             <template #cell="{ record }">
               <div class="op-vertical">
                 <a-button size="mini" long class="op-btn op-green" @click="openDetail(record)">查看详情</a-button>
-                <a-button size="mini" long class="op-btn" @click="openEdit(record)">编辑订单</a-button>
-                <a-button size="mini" long class="op-btn op-orange" @click="openRepush(record)">重新提交</a-button>
-                <a-button size="mini" long class="op-btn op-gray" @click="openNote(record)">添加备注</a-button>
+                <a-button v-if="perm.has('order.edit')" size="mini" long class="op-btn" @click="openEdit(record)">编辑订单</a-button>
+                <a-button v-if="perm.has('order.push')" size="mini" long class="op-btn op-orange" @click="openRepush(record)">重新提交</a-button>
+                <a-button v-if="perm.has('order.note')" size="mini" long class="op-btn op-gray" @click="openNote(record)">添加备注</a-button>
               </div>
             </template>
           </a-table-column>
@@ -509,8 +513,8 @@
                   <div class="od-section-head">
                     <div class="od-section-title">材料照片</div>
                     <a-space :size="8">
-                      <a-button size="small" type="primary" @click="openPhotoEditor">修改照片</a-button>
-                      <a-button size="small" @click="copyPhotoLink">复制上传链接</a-button>
+                      <a-button v-if="perm.has('order.resend_photo')" size="small" type="primary" @click="openPhotoEditor">修改照片</a-button>
+                      <a-button v-if="perm.has('order.resend_photo')" size="small" @click="copyPhotoLink">复制上传链接</a-button>
                     </a-space>
                   </div>
                   <div class="photo-grid">
@@ -652,7 +656,7 @@
                       <a-table-column title="操作" :width="130">
                         <template #cell="{ record }">
                           <a-space :size="10">
-                            <a-link v-if="detail?.channelCapabilities?.query" @click="openPushQuery(record)">查单</a-link>
+                            <a-link v-if="detail?.channelCapabilities?.query && perm.has('order.push')" @click="openPushQuery(record)">查单</a-link>
                             <a-link @click="openPushDetail(record)">详情</a-link>
                           </a-space>
                         </template>
@@ -673,8 +677,13 @@
                     <span class="cell-mono">{{ log.created_at }}</span>
                     <a-tag size="small" color="arcoblue">{{ log.api_path }}</a-tag>
                     <span class="cell-sub">IP {{ log.source_ip || '-' }}</span>
+                    <a-button size="mini" type="text" @click="copyText(prettyJson(log.request), '回调请求')">复制请求</a-button>
                   </div>
                   <pre class="callback-json">{{ prettyJson(log.request) }}</pre>
+                  <div v-if="log.response" class="callback-response">
+                    <span class="od-section-title">上游应答</span>
+                    <pre class="callback-json">{{ prettyJson(log.response) }}</pre>
+                  </div>
                 </div>
                 <a-empty v-if="!callbackLogs.length" description="暂无上游回调记录" />
               </div>
@@ -756,7 +765,7 @@
                 </div>
 
                 <div v-if="detail.pay_status === 1 && Number(detail.pay_amount) > 0" class="od-refund">
-                  <a-button status="danger" size="small" @click="openRefund(detail)">发起退款</a-button>
+                  <a-button v-if="perm.has('order.refund')" status="danger" size="small" @click="openRefund(detail)">发起退款</a-button>
                   <span class="od-hint">原路退回客户支付账户；全额退款后支付状态变为「已退款」</span>
                 </div>
               </div>
@@ -770,9 +779,10 @@
                   v-model="adminNote"
                   :auto-size="{ minRows: 3, maxRows: 6 }"
                   :style="{ minHeight: '76px' }"
+                  :disabled="!perm.has('order.note')"
                   placeholder="仅后台可见，如客户特殊要求、沟通记录等"
                 />
-                <div>
+                <div v-if="perm.has('order.note')">
                   <a-button size="small" class="mt8" type="primary" @click="saveNote">保存备注</a-button>
                 </div>
 
@@ -805,15 +815,15 @@
 
           <!-- 操作按钮区（固定在底部） -->
           <div class="detail-actions">
-            <a-button v-if="[1, 5].includes(detail.status)" type="primary" @click="pushCurrent">
+            <a-button v-if="[1, 5].includes(detail.status) && perm.has('order.push')" type="primary" @click="pushCurrent">
               {{ detail.push_count > 0 ? '重推上游' : '推送上游' }}
             </a-button>
-            <a-button v-if="[2, 3].includes(detail.status)" @click="openExpressCurrent">填物流</a-button>
-            <a-button v-if="[2, 3].includes(detail.status)" @click="markActivatedCurrent">标记已激活</a-button>
-            <a-popconfirm v-if="[1, 2, 5].includes(detail.status)" content="确认取消该订单？" @ok="cancelCurrent">
-              <a-button status="danger">取消订单</a-button>
+            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.express')" @click="openExpressCurrent">填物流</a-button>
+            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.activate')" @click="markActivatedCurrent">标记已激活</a-button>
+            <a-popconfirm v-if="[1, 2, 5].includes(detail.status) && perm.has('order.cancel')" content="确认将该订单置为失败？置为失败后不可恢复。" @ok="cancelCurrent">
+              <a-button status="danger">置为订单失败</a-button>
             </a-popconfirm>
-            <a-dropdown trigger="click">
+            <a-dropdown v-if="perm.has('order.blacklist')" trigger="click">
               <a-button status="warning">拉黑客户</a-button>
               <template #content>
                 <a-doption @click="blacklistCurrent('phone')">拉黑手机号</a-doption>
@@ -897,6 +907,7 @@
           <div class="query-actions">
             <a-button @click="queryVisible = false">取消</a-button>
             <a-button
+              v-if="perm.has('order.push')"
               type="primary"
               :loading="querySaving"
               :disabled="queryResult.changed_count === 0"
@@ -977,163 +988,250 @@
       </a-table>
     </a-modal>
 
-    <!-- 编辑订单弹窗（全字段） -->
-    <a-modal v-model:visible="editVisible" width="720px" :title="`编辑订单 ${editForm.order_no || ''}`">
-      <a-alert class="mb12">身份证留空表示不修改；已推送订单修改后需点「重提」同步上游</a-alert>
-      <a-form :model="editForm" layout="vertical">
-        <a-divider orientation="left">收件信息</a-divider>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="收件人姓名">
-              <a-input v-model="editForm.receiver_name" :max-length="50" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="手机号">
-              <a-input v-model="editForm.receiver_phone" maxlength="11" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="身份证号（留空不改）">
-              <a-input v-model="editForm.receiver_idcard" maxlength="18" placeholder="18 位" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-form-item label="省 / 市 / 区">
-          <a-cascader
-            v-model="editRegionPath"
-            :options="regionOptions"
-            path-mode
-            allow-clear
-            allow-search
-            placeholder="选择省 / 市 / 区"
-            style="width: 100%"
-            @change="onEditRegionChange"
-          />
-          <div class="region-code-hint">
-            国标编码：{{ editForm.receiver_province_code || '—' }} /
-            {{ editForm.receiver_city_code || '—' }} /
-            {{ editForm.receiver_district_code || '—' }}
-          </div>
-        </a-form-item>
-        <a-form-item label="详细地址">
-          <a-input v-model="editForm.receiver_address" :max-length="255" />
-        </a-form-item>
-        <a-form-item label="选号">
-          <a-input v-model="editForm.select_number" placeholder="留空表示不选号" />
-        </a-form-item>
+    <!-- 编辑订单弹窗（Tab 分组，全字段） -->
+    <a-modal
+      v-model:visible="editVisible"
+      width="860px"
+      :title="`编辑订单 ${editForm.order_no || ''}`"
+      :mask-closable="false"
+      :esc-to-close="false"
+      class="order-edit-modal"
+    >
+      <div class="edit-modal-body">
+        <a-tabs v-model:active-key="editTab" type="line" class="edit-tabs">
+          <!-- 收件信息 -->
+          <a-tab-pane key="receiver" title="收件信息">
+            <a-form :model="editForm" layout="vertical">
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <a-form-item label="收件人姓名">
+                    <a-input v-model="editForm.receiver_name" :max-length="50" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="手机号">
+                    <a-input v-model="editForm.receiver_phone" maxlength="11" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="身份证号（留空不改）">
+                    <a-input v-model="editForm.receiver_idcard" maxlength="18" placeholder="18 位" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
 
-        <a-divider orientation="left">订单字段</a-divider>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="主状态">
-              <a-select v-model="editForm.status" allow-clear>
-                <a-option :value="1">待处理</a-option>
-                <a-option :value="2">已提交</a-option>
-                <a-option :value="3">已完成</a-option>
-                <a-option :value="4">订单失败</a-option>
-                <a-option :value="5">异常</a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="号码状态">
-              <a-select v-model="editForm.number_status" allow-clear>
-                <a-option :value="1">未激活</a-option>
-                <a-option :value="2">已激活</a-option>
-                <a-option :value="3">激活且充值</a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="财务状态">
-              <a-select v-model="editForm.financial_status" allow-clear>
-                <a-option :value="1">待结算</a-option>
-                <a-option :value="2">已结算</a-option>
-                <a-option :value="3">数据修正</a-option>
-                <a-option :value="4">拒绝结算</a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="物流公司"><a-input v-model="editForm.express_company" /></a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="物流单号"><a-input v-model="editForm.express_no" /></a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="ICCID"><a-input v-model="editForm.iccid" /></a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="佣金（元）">
-              <a-input-number v-model="editForm.commission" :precision="2" :min="0" style="width: 100%" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="首充金额（元）">
-              <a-input-number v-model="editForm.recharge_amount" :precision="2" :min="0" style="width: 100%" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="订单来源">
-              <a-select v-model="editForm.promo_channel_id" placeholder="选择销售渠道" allow-clear>
-                <a-option v-for="sc in salesOptions" :key="sc.value" :value="sc.value">{{ sc.label }}</a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-form-item label="异常原因">
-          <a-input v-model="editForm.reject_reason" :max-length="255" />
-        </a-form-item>
-        <a-form-item label="内部备注">
-          <a-textarea v-model="editForm.admin_note" :auto-size="{ minRows: 2, maxRows: 4 }" />
-        </a-form-item>
+              <a-row :gutter="16">
+                <a-col :span="15">
+                  <a-form-item label="省 / 市 / 区">
+                    <a-cascader
+                      v-model="editRegionPath"
+                      :options="regionOptions"
+                      path-mode
+                      allow-clear
+                      allow-search
+                      placeholder="选择省 / 市 / 区"
+                      style="width: 100%"
+                      @change="onEditRegionChange"
+                    />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="9">
+                  <a-form-item label="国标编码">
+                    <div class="region-code-box">
+                      <span>省 {{ editForm.receiver_province_code || '—' }}</span>
+                      <span>市 {{ editForm.receiver_city_code || '—' }}</span>
+                      <span>区 {{ editForm.receiver_district_code || '—' }}</span>
+                    </div>
+                  </a-form-item>
+                </a-col>
+              </a-row>
 
-        <a-divider orientation="left">支付信息</a-divider>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item label="支付状态">
-              <a-select v-model="editForm.pay_status" allow-clear>
-                <a-option :value="0">待支付</a-option>
-                <a-option :value="1">已支付</a-option>
-                <a-option :value="2">已退款</a-option>
-                <a-option :value="3">支付失败</a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="支付金额（元）">
-              <a-input-number v-model="editForm.pay_amount" :precision="2" :min="0" style="width: 100%" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item label="支付方式">
-              <a-select v-model="editForm.pay_method" allow-clear placeholder="免费单选「免费」">
-                <a-option value="free">免费</a-option>
-                <a-option value="epay">易支付</a-option>
-                <a-option value="alipay">支付宝</a-option>
-                <a-option value="wxpay">微信支付</a-option>
-              </a-select>
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item label="支付单号" extra="支付平台返回的交易号，线下收款可手工补录">
-              <a-input v-model="editForm.pay_transaction_id" :max-length="64" placeholder="支付宝/微信/易支付交易号" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="支付时间">
-              <a-input :model-value="editForm.pay_time || ''" disabled placeholder="支付成功时自动写入" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-      </a-form>
+              <a-row :gutter="16">
+                <a-col :span="16">
+                  <a-form-item label="详细地址">
+                    <a-input v-model="editForm.receiver_address" :max-length="255" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="选号">
+                    <a-input v-model="editForm.select_number" placeholder="留空表示不选号" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+            </a-form>
+          </a-tab-pane>
+
+          <!-- 订单与结算 -->
+          <a-tab-pane key="order" title="订单与结算">
+            <a-form :model="editForm" layout="vertical">
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <a-form-item label="主状态">
+                    <a-select v-model="editForm.status" allow-clear>
+                      <a-option :value="1">待处理</a-option>
+                      <a-option :value="2">已提交</a-option>
+                      <a-option :value="3">已完成</a-option>
+                      <a-option :value="4">订单失败</a-option>
+                      <a-option :value="5">异常</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="号码状态">
+                    <a-select v-model="editForm.number_status" allow-clear>
+                      <a-option :value="1">未激活</a-option>
+                      <a-option :value="2">已激活</a-option>
+                      <a-option :value="3">激活且充值</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="财务状态">
+                    <a-select v-model="editForm.financial_status" allow-clear>
+                      <a-option :value="1">待结算</a-option>
+                      <a-option :value="2">已结算</a-option>
+                      <a-option :value="3">数据修正</a-option>
+                      <a-option :value="4">拒绝结算</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <a-form-item label="佣金（元）">
+                    <a-input-number v-model="editForm.commission" :precision="2" :min="0" style="width: 100%" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="首充金额（元）">
+                    <a-input-number v-model="editForm.recharge_amount" :precision="2" :min="0" style="width: 100%" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="销售渠道">
+                    <a-select v-model="editForm.promo_channel_id" placeholder="选择销售渠道" allow-clear>
+                      <a-option v-for="sc in salesOptions" :key="sc.value" :value="sc.value">{{ sc.label }}</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <a-form-item label="推广来源标识" extra="推广链接里的 ?c= 原始值，用于排查归因">
+                <a-input v-model="editForm.source" placeholder="如 xhs001，可为空" allow-clear />
+              </a-form-item>
+
+              <a-form-item label="异常原因">
+                <a-input v-model="editForm.reject_reason" :max-length="255" placeholder="上游驳回/失败/异常原因" />
+              </a-form-item>
+              <a-form-item label="内部备注">
+                <a-textarea v-model="editForm.admin_note" :auto-size="{ minRows: 3, maxRows: 5 }" placeholder="仅后台可见" />
+              </a-form-item>
+            </a-form>
+          </a-tab-pane>
+
+          <!-- 物流与履约 -->
+          <a-tab-pane key="fulfill" title="物流与履约">
+            <a-form :model="editForm" layout="vertical">
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <a-form-item label="物流公司">
+                    <a-input v-model="editForm.express_company" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="物流单号">
+                    <a-input v-model="editForm.express_no" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="ICCID">
+                    <a-input v-model="editForm.iccid" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <a-form-item label="发货状态">
+                    <a-select v-model="editForm.ship_status" allow-clear>
+                      <a-option :value="1">未发货</a-option>
+                      <a-option :value="2">已发货</a-option>
+                      <a-option :value="3">已签收</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="激活状态">
+                    <a-select v-model="editForm.active_status" allow-clear>
+                      <a-option :value="1">未激活</a-option>
+                      <a-option :value="2">已激活</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="充值状态">
+                    <a-select v-model="editForm.charge_status" allow-clear>
+                      <a-option :value="1">未充值</a-option>
+                      <a-option :value="2">已充值</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <a-alert type="info">
+                发货状态改为「已发货」会记录首次发货时间；发货 + 激活同时完成时，主状态自动推进为「已完成」。
+              </a-alert>
+            </a-form>
+          </a-tab-pane>
+
+          <!-- 支付信息 -->
+          <a-tab-pane key="payment" title="支付信息">
+            <a-form :model="editForm" layout="vertical">
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <a-form-item label="支付状态">
+                    <a-select v-model="editForm.pay_status" allow-clear>
+                      <a-option :value="0">待支付</a-option>
+                      <a-option :value="1">已支付</a-option>
+                      <a-option :value="2">已退款</a-option>
+                      <a-option :value="3">支付失败</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="支付金额（元）">
+                    <a-input-number v-model="editForm.pay_amount" :precision="2" :min="0" style="width: 100%" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="支付方式">
+                    <a-select v-model="editForm.pay_method" allow-clear placeholder="免费单选「免费」">
+                      <a-option value="free">免费</a-option>
+                      <a-option value="epay">易支付</a-option>
+                      <a-option value="alipay">支付宝</a-option>
+                      <a-option value="wxpay">微信支付</a-option>
+                    </a-select>
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <a-row :gutter="16">
+                <a-col :span="16">
+                  <a-form-item label="支付单号" extra="支付平台返回的交易号，线下收款可手工补录">
+                    <a-input v-model="editForm.pay_transaction_id" :max-length="64" placeholder="支付宝/微信/易支付交易号" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="支付时间">
+                    <a-input :model-value="editForm.pay_time || ''" disabled placeholder="支付成功时自动写入" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+            </a-form>
+          </a-tab-pane>
+        </a-tabs>
+      </div>
       <template #footer>
         <a-space>
           <a-button @click="editVisible = false">取消</a-button>
@@ -1148,6 +1246,7 @@
       title="重新提交上游"
       :width="680"
       :mask-closable="false"
+      :esc-to-close="false"
       :body-style="{ maxHeight: 'calc(100vh - 210px)', overflowY: 'auto' }"
     >
       <a-alert class="mb12">
@@ -1439,6 +1538,7 @@
   import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
   import { Message, Modal } from '@arco-design/web-vue';
+  import usePermission from '@/hooks/permission';
   import type { RequestOption, UploadRequest } from '@arco-design/web-vue';
   import type { HttpResponse } from '@/api/interceptor';
   import { getProductList, getProductDetail, getChannels } from '@/api/channel';
@@ -1455,7 +1555,8 @@
     OrderRow, OrderDetail, OrderEvent, OrderPush, CallbackLog, QueryPreview,
   } from '@/api/order';
 
-  const statusLabels: Record<string, string> = { 1: '待处理', 2: '处理中', 3: '已发货', 4: '已激活', 5: '异常', 6: '已取消' };
+  const perm = usePermission();
+
   const photoLabels: Record<string, string> = {
     idcard_front: '身份证人像面', idcard_back: '身份证国徽面', idcard_hand: '手持身份证', photo4: '第四照',
   };
@@ -1585,6 +1686,7 @@
   const badges = ref<Record<string, number>>({});
   const total = ref(0);
   const loading = ref(true);
+  const loadError = ref('');
   const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
   // 响应式表格最小宽度：窄屏减小，避免列被压得太窄
   // 列宽合计：290+330+330+300+290+240+240+130 = 2150
@@ -1618,6 +1720,7 @@
 
   const editVisible = ref(false);
   const editSaving = ref(false);
+  const editTab = ref('receiver');
   const editForm = ref<Record<string, any>>({});
 
   // ---- 省 / 市 / 区三级联动 ----
@@ -2069,6 +2172,7 @@
 
   const load = async () => {
     loading.value = true;
+    loadError.value = '';
     try {
       const res = await getOrderList({
         page: pagination.current,
@@ -2108,6 +2212,11 @@
       badges.value = res.data.badges ?? {};
       total.value = res.data.total ?? 0;
       pagination.total = res.data.total ?? 0;
+    } catch (e: any) {
+      loadError.value = e?.message || '加载失败，请稍后重试';
+      list.value = [];
+      total.value = 0;
+      pagination.total = 0;
     } finally {
       loading.value = false;
     }
@@ -2196,8 +2305,16 @@
   };
 
   // 编辑订单（打开编辑抽屉）
+  /** 列表接口的金额字段是字符串，InputNumber 需要 number 才能回显 */
+  const editNum = (v: unknown): number | undefined => {
+    if (v === undefined || v === null || v === '') return undefined;
+    const n = Number(v);
+    return Number.isFinite(n) ? n : undefined;
+  };
+
   const openEdit = async (record: OrderRow) => {
     await ensureRegionTree();
+    editTab.value = 'receiver';
     editForm.value = {
       id: record.id,
       order_no: record.order_no,
@@ -2215,17 +2332,20 @@
       status: record.status,
       number_status: (record as any).number_status ?? undefined,
       financial_status: (record as any).financial_status ?? undefined,
+      ship_status: (record as any).ship_status ?? undefined,
+      active_status: (record as any).active_status ?? undefined,
+      charge_status: (record as any).charge_status ?? undefined,
       express_company: (record as any).express_company ?? '',
       express_no: (record as any).express_no ?? '',
       iccid: (record as any).iccid ?? '',
-      commission: (record as any).commission ?? null,
-      recharge_amount: (record as any).recharge_amount ?? null,
+      commission: editNum((record as any).commission),
+      recharge_amount: editNum((record as any).recharge_amount),
       source: (record as any).source ?? '',
-    promo_channel_id: (record as any).promoChannelId ?? undefined,
+      promo_channel_id: (record as any).promoChannelId ?? undefined,
       reject_reason: (record as any).reject_reason ?? '',
       admin_note: record.admin_note ?? '',
       pay_status: record.pay_status ?? undefined,
-      pay_amount: record.pay_amount ?? 0,
+      pay_amount: editNum(record.pay_amount) ?? 0,
       pay_method: record.pay_method ?? undefined,
       pay_transaction_id: record.pay_transaction_id ?? '',
       pay_time: record.pay_time ?? '',
@@ -2244,8 +2364,8 @@
   };
   const confirmCancel = (record: OrderRow) => {
     Modal.confirm({
-      title: '取消订单',
-      content: `确认取消订单 ${record.order_no}？取消后不可恢复。`,
+      title: '置为订单失败',
+      content: `确认将订单 ${record.order_no} 置为失败？置为失败后不可恢复。`,
       okButtonProps: { status: 'danger' },
       onOk: () => cancel(record),
     });
@@ -2361,8 +2481,8 @@
 
   // 重提（可选产品重新提交上游）
   const openRepush = async (record: OrderRow) => {
-    if ([4, 6].includes(record.status)) {
-      Message.warning('已激活 / 已取消的订单不可重提');
+    if (record.status === 4) {
+      Message.warning('订单已失败，不可重提');
       return;
     }
     const [, detailRes] = await Promise.all([
@@ -2522,7 +2642,7 @@
        'express_company', 'express_no', 'iccid', 'source', 'promo_channel_id', 'reject_reason'].forEach((k) => {
         payload[k] = editForm.value[k] ?? '';
       });
-      ['status', 'number_status', 'financial_status'].forEach((k) => {
+      ['status', 'number_status', 'financial_status', 'ship_status', 'active_status', 'charge_status'].forEach((k) => {
         if (editForm.value[k] !== undefined && editForm.value[k] !== null) {
           payload[k] = editForm.value[k];
         }
@@ -2569,12 +2689,12 @@
   const cancel = async (row: OrderRow) => {
     try {
       await cancelOrder(row.id);
-      afterAction('订单已取消');
+      afterAction('订单已置为失败');
     } catch {
       /* 提示 */
     }
   };
-  const cancelCurrent = () => cancelOrder(currentId.value).then(() => afterAction('订单已取消'));
+  const cancelCurrent = () => cancelOrder(currentId.value).then(() => afterAction('订单已置为失败'));
 
   const markActivated = async (row: OrderRow) => {
     await markOrderActivated(row.id);
@@ -3240,6 +3360,10 @@
     background: var(--color-bg-2);
   }
 
+  .callback-response {
+    margin-top: 8px;
+  }
+
   /* ===== 推送详情弹窗 ===== */
   .push-meta {
     display: flex;
@@ -3693,11 +3817,44 @@
     font-size: 12px;
   }
 
-  .region-code-hint {
-    margin-top: 6px;
-    color: var(--color-text-3);
-    font-size: 12px;
+  .edit-modal-body {
+    max-height: calc(100vh - 240px);
+    padding-right: 4px;
+    overflow-y: auto;
+  }
+
+  .edit-tabs :deep(.arco-tabs-content) {
+    min-height: 360px;
+    padding-top: 18px;
+  }
+
+  .edit-tabs :deep(.arco-tabs-tab) {
+    padding: 8px 0;
+  }
+
+  /* 第一个 Tab 与表单左边界对齐（Arco 默认给每个 Tab 16px 左右外边距） */
+  .edit-tabs :deep(.arco-tabs-tab:first-child) {
+    margin-left: 0;
+  }
+
+  .region-code-box {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 32px;
+    padding: 0 10px;
+    overflow-x: auto;
+    white-space: nowrap;
+    border-radius: 4px;
+    background: var(--color-fill-1);
+    color: var(--color-text-2);
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    line-height: 32px;
+  }
+
+  .region-code-box span {
+    flex: 0 0 auto;
   }
 
   .note-ellipsis {

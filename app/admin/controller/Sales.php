@@ -148,6 +148,7 @@ class Sales extends BaseController
             'month_orders'   => (int) $monthQuery($request, $all, $monthStart)->whereNotNull('promo_channel_id')->count(),
             'month_commission' => round((float) $monthQuery($request, $all, $monthStart)
                 ->whereNotNull('promo_channel_id')
+                ->where('pay_status', 1)
                 ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
                 ->sum('commission'), 2),
         ];

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\h5\controller;
 
 use app\BaseController;
+use app\service\OrderAccess;
 use app\service\pay\PayService;
 use RuntimeException;
 use think\facade\Db;
@@ -29,20 +30,35 @@ class Pay extends BaseController
         if ($env === '' || !in_array($env, ['wechat', 'mobile', 'pc', 'app'], true)) {
             $env = $this->detectEnv((string) $request->header('user-agent', ''));
         }
+        if (!OrderAccess::verifyOrderToken((string) $request->get('token', ''), $orderNo)) {
+            return json_fail(401, '请先验证订单访问权限', ['need_token' => true]);
+        }
 
-        $order = $orderNo !== '' ? Db::name('orders')->where('order_no', $orderNo)
-            ->field('order_no, pay_status, pay_amount, pay_method, pay_time')->find() : null;
+        $order = Db::name('orders')->where('order_no', $orderNo)
+            ->field('order_no, status, pay_status, pay_amount, pay_method, pay_time, created_at')->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+        $expired = OrderAccess::isPayExpired($order);
+        $canPay = (int) $order['pay_status'] === 0
+            && !$expired
+            && !in_array((int) $order['status'], [4], true);
 
         return json_ok([
             'env'     => $env,
-            'methods' => PayService::availableMethods($env),
-            'order'   => $order ? [
+            'methods' => $canPay ? PayService::availableMethods($env) : [],
+            'order'   => [
                 'order_no'   => $order['order_no'],
+                'status'     => (int) $order['status'],
                 'pay_status' => (int) $order['pay_status'],
                 'pay_amount' => (float) $order['pay_amount'],
                 'pay_method' => PayService::methodLabel((string) $order['pay_method']),
                 'pay_time'   => $order['pay_time'],
-            ] : null,
+                'can_pay'    => $canPay,
+                'pay_expired' => $expired,
+                'pay_expire_at' => date('Y-m-d H:i:s', OrderAccess::payDeadline($order)),
+                'pay_timeout_minutes' => OrderAccess::payTimeoutMinutes(),
+            ],
         ]);
     }
 
@@ -55,14 +71,23 @@ class Pay extends BaseController
     {
         $orderNo = trim((string) $request->post('orderNo', ''));
         $method  = trim((string) $request->post('method', ''));
+        if (!OrderAccess::verifyOrderToken((string) $request->post('token', ''), $orderNo)) {
+            return json_fail(401, '请先验证订单访问权限', ['need_token' => true]);
+        }
 
         $order = Db::name('orders')->where('order_no', $orderNo)
-            ->field('id, order_no, pay_status, pay_amount')->find();
+            ->field('id, order_no, status, pay_status, pay_amount, created_at')->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
-        if ((int) $order['pay_status'] === 1) {
-            return json_fail(422, '订单已支付');
+        if ((int) $order['pay_status'] !== 0) {
+            return json_fail(422, (int) $order['pay_status'] === 1 ? '订单已支付' : '订单已退款，不能再次支付');
+        }
+        if (in_array((int) $order['status'], [4], true)) {
+            return json_fail(422, '订单已终止，不能支付');
+        }
+        if (OrderAccess::isPayExpired($order)) {
+            return json_fail(422, '支付已超时，请重新下单');
         }
 
         // 只接受两个对外支付方式；兼容旧的 channel:scene 写法取其 channel 部分
@@ -98,8 +123,11 @@ class Pay extends BaseController
     public function status(Request $request)
     {
         $orderNo = trim((string) $request->get('orderNo', ''));
+        if (!OrderAccess::verifyOrderToken((string) $request->get('token', ''), $orderNo)) {
+            return json_fail(401, '请先验证订单访问权限', ['need_token' => true]);
+        }
         $order = Db::name('orders')->where('order_no', $orderNo)
-            ->field('order_no, pay_status, pay_amount, pay_method, pay_time, status')->find();
+            ->field('order_no, pay_status, pay_amount, pay_method, pay_time, status, created_at')->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
@@ -112,6 +140,7 @@ class Pay extends BaseController
             'pay_time'   => $order['pay_time'],
             'status'     => (int) $order['status'],
             'paid'       => (int) $order['pay_status'] === 1,
+            'pay_expired' => OrderAccess::isPayExpired($order),
         ]);
     }
 

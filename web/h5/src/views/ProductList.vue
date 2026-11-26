@@ -169,10 +169,10 @@
               <div v-if="hasSpecValue(flowOf(p))" class="spec">
                 <b>{{ flowOf(p) }}</b><span>通用流量</span>
               </div>
-              <div v-if="hasSpecValue(p.data_directional)" class="spec">
-                <b>{{ p.data_directional }}</b><span>定向流量</span>
+              <div class="spec">
+                <b>{{ directionalOf(p) }}</b><span>定向流量</span>
               </div>
-              <div v-if="hasSpecValue(voiceOf(p))" class="spec">
+              <div class="spec">
                 <b>{{ voiceOf(p) }}</b><span>通话时长</span>
               </div>
             </template>
@@ -896,13 +896,17 @@
     if (isBroadband(p)) {
       return hasSpecValue(bandwidthOf(p)) || hasSpecValue(p.contract_period) || hasSpecValue(p.delivery_method);
     }
-    return hasSpecValue(flowOf(p)) || hasSpecValue(p.data_directional) || hasSpecValue(voiceOf(p));
+    // 定向流量固定展示（无值显示 0G），所以普通号卡始终有规格行
+    return true;
   };
+
+  const directionalOf = (p: ProductCard) =>
+    hasSpecValue(p.data_directional) ? String(p.data_directional) : '0G';
 
   const voiceOf = (p: ProductCard) => {
     if (p.voice_minutes) return p.voice_minutes;
     const m = /(\d+)\s*分钟/.exec(p.subtitle || '');
-    return m ? m[1] : '—';
+    return m ? m[1] : '0分钟';
   };
   const monthlyOf = (p: ProductCard) => {
     if (p.monthly_fee !== null && p.monthly_fee !== undefined && p.monthly_fee !== '') {

@@ -30,6 +30,13 @@ class DataScope
             || Rbac::can((int) $request->adminId, 'order.view.all');
     }
 
+    /** 数据概览是否可看全站 */
+    public static function dashboardAll(Request $request): bool
+    {
+        return !empty($request->isSuper)
+            || Rbac::can((int) $request->adminId, 'dashboard.view.all');
+    }
+
     /** 销售渠道是否可看全部 */
     public static function salesAll(Request $request): bool
     {
@@ -44,6 +51,15 @@ class DataScope
     public static function applyOrder($query, Request $request): void
     {
         if (self::orderAll($request)) {
+            return;
+        }
+        $query->where('promo_user_id', (int) $request->adminId);
+    }
+
+    /** 给数据概览的订单查询加范围（与订单列表同口径，超管/看全部权限不限） */
+    public static function applyDashboard($query, Request $request): void
+    {
+        if (self::dashboardAll($request)) {
             return;
         }
         $query->where('promo_user_id', (int) $request->adminId);

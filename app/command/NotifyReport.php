@@ -28,6 +28,7 @@ class NotifyReport extends Command
     {
         $this->setName('notify:report')
             ->addOption('date', null, Option::VALUE_OPTIONAL, '统计日期 YYYY-MM-DD，默认昨天', '')
+            ->addOption('type', null, Option::VALUE_OPTIONAL, '兼容旧版参数，忽略', 'daily')
             ->setDescription('生成经营日报并推送');
     }
 
@@ -73,6 +74,7 @@ class NotifyReport extends Command
 
         $payAmount  = round((float) $q()->where('pay_status', 1)->sum('pay_amount'), 2);
         $commission = round((float) $q()
+            ->where('pay_status', 1)
             ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
             ->sum('commission'), 2);
 

@@ -15,7 +15,7 @@ use think\facade\Db;
 
 /**
  * 订单服务：C 端下单 / 推送上游 / 回调与对账驱动状态流转
- * 状态机（定稿）：1待处理 2处理中 3已发货 4已激活 5异常 6已取消
+ * 状态机（定稿）：1待处理 2已提交 3已完成 4订单失败 5异常
  */
 class OrderService
 {
@@ -38,11 +38,16 @@ class OrderService
     /** 佣金统计排除：订单失败(4) / 异常(5) 不应计入预估佣金 */
     public const COMMISSION_EXCLUDE_STATUS = [4, 5];
 
-    /** SQL 聚合片段：只累加有效订单的佣金（用于 GROUP BY 查询） */
+    /**
+     * SQL 聚合片段：只累加有效订单的佣金（用于 GROUP BY 查询）
+     *
+     * 有效 = 已支付 + 非失败/异常。未支付订单只是意向，退款订单已无佣金，
+     * 两者都不能计入预估佣金。
+     */
     public static function commissionSumSql(string $column = 'commission'): string
     {
         return 'SUM(CASE WHEN status NOT IN (' . implode(',', self::COMMISSION_EXCLUDE_STATUS)
-            . ') THEN ' . $column . ' ELSE 0 END)';
+            . ') AND pay_status = 1 THEN ' . $column . ' ELSE 0 END)';
     }
 
     /** 上游 numberStatus 字典 */
@@ -329,8 +334,8 @@ class OrderService
         if (!$order) {
             return ['ok' => false, 'msg' => '订单不存在'];
         }
-        if (in_array((int) $order['status'], [4, 6], true)) {
-            return ['ok' => false, 'msg' => '已激活/已取消的订单不可重提'];
+        if ((int) $order['status'] === 4) {
+            return ['ok' => false, 'msg' => '订单已失败，不可重提'];
         }
         if (empty($order['channel_id'])) {
             return ['ok' => false, 'msg' => '该订单为纯本地产品，无上游渠道'];
@@ -704,7 +709,7 @@ class OrderService
         }
 
         // ---- 单向守卫：回调重放/乱序不允许状态回退 ----
-        // 主状态只进不退；5 异常 仅可来自 1/2/3；6 取消 仅人工
+        // 主状态只进不退；5 异常 仅可来自 1/2
         if (isset($update['status'])) {
             $cur = (int) $order['status'];
             $new = (int) $update['status'];

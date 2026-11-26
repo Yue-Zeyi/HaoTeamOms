@@ -7,6 +7,8 @@ return [
     'commands' => [
         'data:clean' => \app\command\DataClean::class,
         'notify:dispatch' => \app\command\NotifyDispatch::class,
+        'order:close' => \app\command\OrderClose::class,
+        'schedule:run' => \app\command\ScheduleRun::class,
         'notify:report' => \app\command\NotifyReport::class,
         'product:offline' => \app\command\ProductOffline::class,
         'product:sync' => \app\command\ProductSync::class,

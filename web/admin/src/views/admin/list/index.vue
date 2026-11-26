@@ -26,7 +26,7 @@
       <a-row class="toolbar" align="center">
         <a-col :span="12">
           <a-space>
-            <a-button type="primary" @click="openCreate">
+            <a-button v-if="perm.has('admin.write')" type="primary" @click="openCreate">
               <template #icon><icon-plus /></template>
               新增用户
             </a-button>
@@ -40,6 +40,10 @@
         </a-col>
       </a-row>
 
+      <a-alert v-if="loadError" type="error" class="mb12">
+        {{ loadError }}
+        <a-button size="mini" type="text" @click="load">重新加载</a-button>
+      </a-alert>
       <a-table
         :data="list"
         :loading="loading"
@@ -118,11 +122,15 @@
           <a-table-column title="状态" :width="70" align="center">
             <template #cell="{ record }">
               <a-switch
+                v-if="perm.has('admin.write')"
                 :model-value="record.status === 1"
                 :disabled="record.id === myId"
                 size="small"
                 @change="(v: string | number | boolean) => toggleStatus(record, Boolean(v))"
               />
+              <a-tag v-else :color="record.status === 1 ? 'green' : 'gray'" size="small">
+                {{ record.status === 1 ? '启用' : '停用' }}
+              </a-tag>
             </template>
           </a-table-column>
 
@@ -139,9 +147,10 @@
           <a-table-column title="操作" :width="210" fixed="right" align="center">
             <template #cell="{ record }">
               <a-space :size="6">
-                <button class="op-btn" @click="openEdit(record)">编辑</button>
-                <button class="op-btn op-gray" @click="openReset(record)">改密</button>
+                <button v-if="perm.has('admin.write')" class="op-btn" @click="openEdit(record)">编辑</button>
+                <button v-if="perm.has('admin.write')" class="op-btn op-gray" @click="openReset(record)">改密</button>
                 <button
+                  v-if="perm.has('admin.write')"
                   class="op-btn op-danger-btn"
                   :disabled="record.id === myId"
                   @click="removeUser(record)"
@@ -156,7 +165,7 @@
     </a-card>
 
     <!-- ============ 新建/编辑抽屉 ============ -->
-    <a-drawer v-model:visible="drawerVisible" :width="680" :title="form.id ? '编辑用户' : '新增用户'" unmount-on-close @cancel="drawerVisible = false">
+    <a-drawer v-model:visible="drawerVisible" :width="680" :title="form.id ? '编辑用户' : '新增用户'" :mask-closable="false" :esc-to-close="false" unmount-on-close @cancel="drawerVisible = false">
       <a-spin :loading="detailLoading" style="width: 100%">
         <a-form :model="form" layout="vertical">
           <section class="form-section">
@@ -396,6 +405,7 @@
 <script lang="ts" setup>
   import { computed, onMounted, reactive, ref } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
+  import usePermission from '@/hooks/permission';
   import {
     IconPlus, IconRefresh, IconCopy,
     IconUserGroup, IconThunderbolt, IconShareAlt, IconBarChart,
@@ -413,7 +423,10 @@
   const myId = computed(() => Number((userStore as any).accountId ?? 0));
 
   /* ---------------- 列表 ---------------- */
+  const perm = usePermission();
+
   const loading = ref(false);
+  const loadError = ref('');
   const list = ref<AdminUser[]>([]);
   const total = ref(0);
   const page = ref(1);
@@ -503,6 +516,7 @@
   /* ---------------- 加载 ---------------- */
   const load = async () => {
     loading.value = true;
+    loadError.value = '';
     try {
       const res = await getAdminList({
         keyword: queryForm.keyword || undefined,
@@ -515,6 +529,10 @@
       total.value = res.data.total;
       groups.value = res.data.groups;
       if (res.data.stats) stats.value = res.data.stats;
+    } catch (e: any) {
+      loadError.value = e?.message || '加载失败，请稍后重试';
+      list.value = [];
+      total.value = 0;
     } finally {
       loading.value = false;
     }

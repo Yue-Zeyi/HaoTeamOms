@@ -41,7 +41,7 @@
         <h2 class="card-title">实名信息</h2>
         <span class="card-hint">需与身份证一致</span>
       </header>
-      <div class="field">
+      <div class="field" :class="{ 'has-error': errors.receiver_name }" data-field="receiver_name">
         <label class="f-label">姓名</label>
         <input
           v-model.trim="form.receiver_name"
@@ -51,7 +51,8 @@
           autocomplete="name"
         />
       </div>
-      <div class="field">
+      <p v-if="errors.receiver_name" class="f-err">{{ errors.receiver_name }}</p>
+      <div class="field" :class="{ 'has-error': errors.receiver_idcard }" data-field="receiver_idcard">
         <label class="f-label">身份证号</label>
         <input
           v-model.trim="form.receiver_idcard"
@@ -65,7 +66,8 @@
           <van-icon :name="showIdcard ? 'eye-o' : 'closed-eye'" size="17" />
         </button>
       </div>
-      <div class="field">
+      <p v-if="errors.receiver_idcard" class="f-err">{{ errors.receiver_idcard }}</p>
+      <div class="field" :class="{ 'has-error': errors.receiver_phone }" data-field="receiver_phone">
         <label class="f-label">手机号</label>
         <input
           v-model.trim="form.receiver_phone"
@@ -77,6 +79,15 @@
           maxlength="11"
         />
       </div>
+      <p v-if="errors.receiver_phone" class="f-err">{{ errors.receiver_phone }}</p>
+      <button
+        v-if="lastPhone && lastPhone !== form.receiver_phone"
+        type="button"
+        class="f-last"
+        @click="form.receiver_phone = lastPhone"
+      >
+        上次使用 {{ maskedLastPhone }} · 点击填入
+      </button>
       <p class="card-note">
         <van-icon name="shield-o" size="12" />
         信息经加密传输，仅用于运营商实名开卡，不作他用
@@ -129,14 +140,15 @@
         <h2 class="card-title">{{ isBroadband ? '安装地址' : '收货信息' }}</h2>
         <span class="card-hint">{{ regionHint }}</span>
       </header>
-      <button class="field field-btn" @click="showArea = true">
+      <button class="field field-btn" :class="{ 'has-error': errors.region }" data-field="region" @click="showArea = true">
         <label class="f-label">{{ isBroadband ? '安装地区' : '收货地区' }}</label>
         <span class="f-value" :class="{ placeholder: !regionDisplay }">
           {{ regionDisplay || '请选择省 / 市 / 区' }}
         </span>
         <van-icon name="arrow" size="14" color="#c8c9cc" />
       </button>
-      <div class="field">
+      <p v-if="errors.region" class="f-err">{{ errors.region }}</p>
+      <div class="field" :class="{ 'has-error': errors.receiver_address }" data-field="receiver_address">
         <label class="f-label">详细地址</label>
         <input
           v-model.trim="form.receiver_address"
@@ -146,6 +158,7 @@
           autocomplete="street-address"
         />
       </div>
+      <p v-if="errors.receiver_address" class="f-err">{{ errors.receiver_address }}</p>
       <p v-if="allowed" class="card-note warn">
         <van-icon name="info-o" size="12" />仅可配送至 {{ allowedProvincesText }}，其他地区无法下单
       </p>
@@ -371,8 +384,8 @@
 
 <script lang="ts" setup>
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-  import { useRoute, useRouter } from 'vue-router';
-  import { showToast, showImagePreview } from 'vant';
+  import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
+  import { showConfirmDialog, showToast, showImagePreview } from 'vant';
   import {
     getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree, fetchSiteConfig,
     ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
@@ -380,6 +393,7 @@
   import MyUploader from './components/MyUploader.vue';
   import { promoOf, promoFromLocation } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
+  import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
 
   /**
    * 省市区数据：读 public/storage/regions.json
@@ -414,6 +428,14 @@
   const photoTokens = ref<Record<string, string>>({
     idcard_front: '', idcard_back: '', idcard_hand: '', photo4: '',
   });
+  /** 字段级错误：提交时滚动到第一个错误，不再只弹一条 toast */
+  const errors = ref<Record<string, string>>({});
+  /** 上次下单手机号（只展示按钮，不自动填入，避免帮别人下单时误用） */
+  const lastPhone = ref('');
+  const maskedLastPhone = computed(() =>
+    lastPhone.value ? `${lastPhone.value.slice(0, 3)}****${lastPhone.value.slice(-4)}` : '',
+  );
+  let submitted = false;
 
   /**
    * 三照示例图（系统统一配置，由 /h5/config 下发）
@@ -715,29 +737,73 @@
 
   const validate = (): string => {
     const f = form.value;
-    if (!f.receiver_name) return '请填写姓名';
-    if (!f.receiver_phone) return '请填写手机号';
-    if (!/^1[3-9]\d{9}$/.test(f.receiver_phone)) return '手机号格式不正确';
-    if (!f.receiver_idcard) return '请填写身份证号';
-    if (!isValidIdcard(f.receiver_idcard)) return '身份证号格式或校验位不正确';
-    if (!f.receiver_province || !f.receiver_city) return '请选择收货地区';
-    if (!f.receiver_address) return '请填写详细地址';
+    const e: Record<string, string> = {};
+    if (!f.receiver_name) e.receiver_name = '请填写姓名';
+    if (!f.receiver_phone) e.receiver_phone = '请填写手机号';
+    else if (!/^1[3-9]\d{9}$/.test(f.receiver_phone)) e.receiver_phone = '手机号格式不正确';
+    if (!f.receiver_idcard) e.receiver_idcard = '请填写身份证号';
+    else if (!isValidIdcard(f.receiver_idcard)) e.receiver_idcard = '身份证号格式或校验位不正确';
+    if (!f.receiver_province || !f.receiver_city) e.region = '请选择收货地区';
+    if (!f.receiver_address) e.receiver_address = '请填写详细地址';
 
-    if (p.value?.need_select_number === 1 && !f.select_number) return '请选择一个号码';
+    if (p.value?.need_select_number === 1 && !f.select_number) e.select_number = '请选择一个号码';
 
     if (p.value?.need_idcard_photos === 1) {
       const t = photoTokens.value;
-      if (!t.idcard_front) return '请上传身份证人像面';
-      if (!t.idcard_back) return '请上传身份证国徽面';
-      if (!t.idcard_hand) return '请上传手持身份证照片';
+      if (!t.idcard_front) e.photo = '请上传身份证人像面';
+      else if (!t.idcard_back) e.photo = '请上传身份证国徽面';
+      else if (!t.idcard_hand) e.photo = '请上传手持身份证照片';
     }
-    if (p.value?.need_photo4 === 1 && !photoTokens.value.photo4) {
-      return `请上传${p.value.photo4_title || '证件照片'}`;
+    if (!e.photo && p.value?.need_photo4 === 1 && !photoTokens.value.photo4) {
+      e.photo = `请上传${p.value.photo4_title || '证件照片'}`;
     }
-    if (needSms.value && !smsCode.value) return '请填写短信验证码';
-    if (needThree.value && !threePassed.value) return '请先完成三要素核验';
-    if (!agreed.value) return '请先阅读并同意《个人信息使用授权书》';
-    return '';
+    if (needSms.value && !smsCode.value) e.sms_code = '请填写短信验证码';
+    if (needThree.value && !threePassed.value) e.three = '请先完成三要素核验';
+    if (!agreed.value) e.agreed = '请先阅读并同意《个人信息使用授权书》';
+
+    errors.value = e;
+    return Object.values(e)[0] ?? '';
+  };
+
+  const focusFirstError = () => {
+    const first = Object.keys(errors.value)[0];
+    if (!first) return;
+    const el = document.querySelector(`[data-field="${first}"]`);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+
+  /* ---------------- 本地草稿（不缓存身份证/照片，避免敏感信息留在浏览器） ---------------- */
+  const draftKey = () => `hz_order_draft_${String(route.params.id || '')}`;
+  const saveDraft = () => {
+    try {
+      const f = form.value;
+      sessionStorage.setItem(draftKey(), JSON.stringify({
+        receiver_name: f.receiver_name,
+        receiver_phone: f.receiver_phone,
+        receiver_province: f.receiver_province,
+        receiver_city: f.receiver_city,
+        receiver_district: f.receiver_district,
+        receiver_address: f.receiver_address,
+        select_number: f.select_number,
+      }));
+    } catch {
+      /* 隐私模式忽略 */
+    }
+  };
+  const restoreDraft = () => {
+    try {
+      const raw = sessionStorage.getItem(draftKey());
+      if (!raw) return;
+      const d = JSON.parse(raw) as Record<string, string>;
+      ['receiver_name', 'receiver_phone', 'receiver_province', 'receiver_city',
+        'receiver_district', 'receiver_address', 'select_number'].forEach((k) => {
+        if (d[k] && !form.value[k as keyof typeof form.value]) {
+          (form.value as Record<string, string>)[k] = d[k];
+        }
+      });
+    } catch {
+      /* 忽略损坏草稿 */
+    }
   };
 
   /**
@@ -753,6 +819,7 @@
   const submit = async () => {
     const err = validate();
     if (err) {
+      focusFirstError();
       showToast(err);
       return;
     }
@@ -778,6 +845,20 @@
         verify_token: needThree.value ? verifyToken.value : undefined,
       });
       sessionStorage.setItem('lastOrderPhone', form.value.receiver_phone);
+      saveOrderToken(
+        res.data.order_no,
+        res.data.order_token || '',
+        res.data.order_token_expires_at || '',
+      );
+      if (res.data.query_token) {
+        saveQueryAuth(
+          form.value.receiver_phone,
+          res.data.query_token,
+          res.data.query_token_expires_at || '',
+        );
+      }
+      sessionStorage.removeItem(draftKey());
+      submitted = true;
       if (res.data.need_pay) {
         router.replace({ name: 'pay', params: { orderNo: res.data.order_no } });
       } else {
@@ -798,12 +879,35 @@
       const res = await getProductDetail(route.params.id as string);
       p.value = res.data;
       document.title = `办理 ${p.value.title}`;
-      // 上次填写过的手机号便于复填
-      const last = sessionStorage.getItem('lastOrderPhone');
-      if (last) form.value.receiver_phone = last;
+      // 上次手机号只作为可点击提示，不自动填入（避免帮别人下单时误用）
+      lastPhone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
+      restoreDraft();
     } catch (e: any) {
       showToast(e.message || '产品不存在或已下架');
       router.replace({ name: 'home' });
+    }
+  });
+
+  watch(form, saveDraft, { deep: true });
+
+  onBeforeRouteLeave(async () => {
+    if (submitted) return true;
+    const dirty = !!(
+      form.value.receiver_name || form.value.receiver_phone || form.value.receiver_idcard
+      || form.value.receiver_address || form.value.select_number
+      || Object.values(photoTokens.value).some(Boolean)
+    );
+    if (!dirty) return true;
+    try {
+      await showConfirmDialog({
+        title: '离开当前页面？',
+        message: '已填写的信息会保留在本机草稿中（身份证与照片不会缓存）。',
+        confirmButtonText: '离开',
+        cancelButtonText: '继续填写',
+      });
+      return true;
+    } catch {
+      return false;
     }
   });
 
@@ -1230,6 +1334,27 @@
 .f-input::placeholder {
   color: var(--faint);
   font-size: 12.5px;
+}
+
+.field.has-error {
+  border-bottom-color: rgba(238, 10, 36, 0.45);
+}
+
+.f-err {
+  margin: -3px 0 8px;
+  padding-left: 70px;
+  color: #ee0a24;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.f-last {
+  margin: 6px 0 0 70px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: 11px;
 }
 
 .f-value {

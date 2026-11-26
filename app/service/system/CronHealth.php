@@ -11,9 +11,8 @@ use think\facade\Db;
  * 部署时最容易漏配 crontab，导致对账、清理、通知全都不跑，
  * 而且不会有任何报错——表现是「订单状态不同步」「通知收不到」这类难查的问题。
  *
- * 检测方式：从各命令的「副作用」反推最后执行时间，不依赖额外的状态表。
- *   已有记录 → 判断距今是否超过建议间隔的 N 倍
- *   没有记录 → 状态 unknown（可能是还没到该跑的时候，不误报）
+ * 现在只配置一条 `schedule:run`，它每分钟执行并写心跳；
+ * 子任务命令仍保留，便于手动排障。
  */
 final class CronHealth
 {
@@ -24,50 +23,14 @@ final class CronHealth
      * tolerance  容差倍数：超过 interval * tolerance 才告警
      */
     public const TASKS = [
-        'product:offline' => [
-            'label'     => '定时下架',
-            'command'   => 'php think product:offline',
+        'schedule:run' => [
+            'label'     => '统一调度',
+            'command'   => 'php think schedule:run',
             'cron'      => '* * * * *',
-            'log'       => 'product_offline.log',
-            'desc'      => '把到达 take_down_time 的已上架产品自动下架',
+            'log'       => 'schedule.log',
+            'desc'      => '每分钟调度：定时下架、通知分发、超时关单；每天 3/4/9 点执行清理、商品同步、经营日报',
             'interval'  => 60,
             'tolerance' => 5,
-        ],
-        'product:sync' => [
-            'label'     => '商品同步',
-            'command'   => 'php think product:sync',
-            'cron'      => '0 4 * * *',
-            'log'       => 'product_sync.log',
-            'desc'      => '无下架回调的渠道，主动同步上游在售状态',
-            'interval'  => 86400,
-            'tolerance' => 3,
-        ],
-        'data:clean' => [
-            'label'     => '数据清理',
-            'command'   => 'php think data:clean',
-            'cron'      => '0 3 * * *',
-            'log'       => 'clean.log',
-            'desc'      => '按保留策略清理日志、材料照片、孤儿文件',
-            'interval'  => 86400,
-            'tolerance' => 3,
-        ],
-        'notify:dispatch' => [
-            'label'     => '通知分发',
-            'command'   => 'php think notify:dispatch',
-            'cron'      => '* * * * *',
-            'log'       => 'notify.log',
-            'desc'      => '补发未发送的通知 + 重试失败的投递',
-            'interval'  => 60,
-            'tolerance' => 5,
-        ],
-        'notify:report' => [
-            'label'     => '经营日报',
-            'command'   => 'php think notify:report --type=daily',
-            'cron'      => '0 9 * * *',
-            'log'       => 'notify.log',
-            'desc'      => '汇总前一日经营数据并推送',
-            'interval'  => 86400,
-            'tolerance' => 3,
         ],
     ];
 
@@ -152,7 +115,8 @@ final class CronHealth
     {
         try {
             return match ($task) {
-                'product:offline', 'product:sync' => CronHeartbeat::lastRun($task),
+                'schedule:run' => CronHeartbeat::lastRun($task),
+                'product:offline', 'product:sync', 'order:close' => CronHeartbeat::lastRun($task),
                 'data:clean' => self::val(
                     Db::name('cleanup_logs')->order('created_at', 'desc')->value('created_at')
                 ),

@@ -33,8 +33,8 @@ class Photo extends BaseController
         if (OrderPhotoService::isLinkExpired($order)) {
             return json_fail(410, '上传链接已过期，请联系客服重新获取');
         }
-        if ((int) ($order['status'] ?? 0) === 6) {
-            return json_fail(410, '订单已取消，无需再上传材料');
+        if ((int) ($order['status'] ?? 0) === 4) {
+            return json_fail(410, '订单已终止，无需再上传材料');
         }
 
         $requirements = OrderPhotoService::requirements($order);
@@ -74,8 +74,8 @@ class Photo extends BaseController
         if (OrderPhotoService::isLinkExpired($order)) {
             return json_fail(410, '上传链接已过期，请联系客服重新获取');
         }
-        if ((int) ($order['status'] ?? 0) === 6) {
-            return json_fail(410, '订单已取消，无需再上传材料');
+        if ((int) ($order['status'] ?? 0) === 4) {
+            return json_fail(410, '订单已终止，无需再上传材料');
         }
         if (OrderPhotoService::requirements($order) === []) {
             return json_fail(410, '该订单无需补充材料');
@@ -112,8 +112,8 @@ class Photo extends BaseController
         if (OrderPhotoService::isLinkExpired($order)) {
             return json_fail(410, '上传链接已过期，请联系客服重新获取');
         }
-        if ((int) ($order['status'] ?? 0) === 6) {
-            return json_fail(410, '订单已取消，无需再上传材料');
+        if ((int) ($order['status'] ?? 0) === 4) {
+            return json_fail(410, '订单已终止，无需再上传材料');
         }
         if (OrderPhotoService::requirements($order) === []) {
             return json_fail(410, '该订单无需补充材料');

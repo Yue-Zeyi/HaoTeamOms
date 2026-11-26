@@ -1,8 +1,8 @@
 {
-  "version": "1.0.2",
-  "build": "20261126",
-  "channel": "stable",
-  "product": "HaoTeamOMS",
-  "applied_at": "",
-  "applied_method": "package"
+    "version": "1.0.3",
+    "build": "20261126",
+    "channel": "stable",
+    "product": "HaoTeamOMS",
+    "applied_at": "",
+    "applied_method": "package"
 }
