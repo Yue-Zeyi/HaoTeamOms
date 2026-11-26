@@ -46,3 +46,8 @@ Thumbs.db
 /public/storage/photos/*
 /public/storage/photos_tmp/*
 !/public/storage/*/.gitkeep
+
+# ===== 内部设计与协作文档（仅本地保留，不推送） =====
+/docs/
+/AGENTS.md
+/.zcode/
