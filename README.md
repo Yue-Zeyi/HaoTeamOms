@@ -71,6 +71,8 @@ cd web/h5 && npm install && npm run dev
        try_files $uri $uri/ /index.php?$query_string;
    }
    ```
+
+   > **不要写成 `try_files ... /index.html`**：这会把 `/manage`、`/admin`、`/h5` 都回落到 C 端页面，登录时会报「响应格式异常」，管理端地址也会被错误改写成 `/site/manage/...`。
 3. 赋予写权限：
    ```bash
    chmod -R 755 runtime public/storage
