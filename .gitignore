@@ -51,3 +51,6 @@ Thumbs.db
 /docs/
 /AGENTS.md
 /.zcode/
+
+# ===== 本机发布包存放目录（不推送 GitHub） =====
+/version/
