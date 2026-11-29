@@ -19,17 +19,27 @@ $args = array_slice($argv ?? [], 1);
 $version = '';
 $build = date('Ymd');
 $changelog = '';
+$changelogFile = '';
 foreach ($args as $arg) {
     if (str_starts_with($arg, '--build=')) {
         $build = preg_replace('/[^0-9]/', '', substr($arg, 8)) ?: date('Ymd');
+    } elseif (str_starts_with($arg, '--changelog-file=')) {
+        $changelogFile = substr($arg, 17);
     } elseif (str_starts_with($arg, '--changelog=')) {
         $changelog = substr($arg, 12);
     } elseif ($version === '' && !str_starts_with($arg, '--')) {
         $version = ltrim(trim($arg), 'vV');
     }
 }
+if ($changelogFile !== '') {
+    if (!is_file($changelogFile)) {
+        fwrite(STDERR, "更新日志文件不存在: {$changelogFile}\n");
+        exit(1);
+    }
+    $changelog = trim((string) file_get_contents($changelogFile));
+}
 if (!preg_match('/^\d+\.\d+\.\d+$/', $version)) {
-    fwrite(STDERR, "用法: php scripts/make-update-package.php <x.y.z> [--build=YYYYMMDD] [--changelog=\"...\"]\n");
+    fwrite(STDERR, "用法: php scripts/make-update-package.php <x.y.z> [--build=YYYYMMDD] [--changelog=\"...\"] [--changelog-file=path]\n");
     exit(1);
 }
 $changelog = $changelog !== '' ? $changelog : "版本 {$version} 更新";

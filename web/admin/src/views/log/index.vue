@@ -527,7 +527,7 @@
         { value: 'order.shipped', label: '已发货' },
         { value: 'order.activated', label: '已激活' },
         { value: 'order.problem', label: '订单异常' },
-        { value: 'product.offline', label: '产品下架' },
+        { value: 'order.refund_request', label: '新退款申请' },
         { value: 'system.channel_down', label: '渠道故障' },
         { value: 'report.daily', label: '经营日报' },
       ],

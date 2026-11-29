@@ -426,6 +426,39 @@ export function orderProgress(orderNo: string, phone: string, token = '') {
   });
 }
 
+/** 物流轨迹：订阅缓存优先，无缓存后端回退 ApiZes */
+export function orderLogistics(orderNo: string, phone: string, token = '') {
+  return http.get<never, HttpResponse<{
+    express_no: string;
+    company: string;
+    logo?: string;
+    traces: Array<Record<string, any>>;
+    source: 'subscription' | 'apizes';
+    updated_at?: string;
+    statusText?: string;
+    statusColor?: string;
+  }>>('/h5/order/logistics', {
+    params: { orderNo, phone, token: token || undefined },
+  });
+}
+
+/** 申请退款（全额，一单一申请） */
+export function applyRefund(orderToken: string, reasonCode: string, reasonText: string) {
+  return http.post<never, HttpResponse<{
+    status: string;
+    statusText: string;
+    amount: number;
+    reasonText: string;
+    rejectReason: string;
+    canApply: boolean;
+    applyHint: string;
+  }>>('/h5/refund/apply', {
+    order_token: orderToken,
+    reason_code: reasonCode,
+    reason_text: reasonText,
+  });
+}
+
 export const OPERATOR_LIST = [
   { code: 'mobile', name: '移动', color: '#2f7ce0' },
   { code: 'unicom', name: '联通', color: '#e04a3f' },

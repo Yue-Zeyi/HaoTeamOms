@@ -258,6 +258,36 @@ CREATE TABLE `order_events` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单事件时间线';
 
 -- ------------------------------------------------------------------
+-- 5.1 refund_requests 退款申请（C 端申请，后台审核；一单一申请）
+-- ------------------------------------------------------------------
+CREATE TABLE `refund_requests` (
+  `id`                    BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id`              BIGINT UNSIGNED NOT NULL,
+  `order_no`              VARCHAR(32)     NOT NULL               COMMENT '订单号快照',
+  `amount`                DECIMAL(10,2)   NOT NULL DEFAULT 0     COMMENT '申请退款金额（全额）',
+  `reason_code`           VARCHAR(32)     NOT NULL DEFAULT ''    COMMENT '原因分类',
+  `reason_text`           VARCHAR(500)    NOT NULL DEFAULT ''    COMMENT '客户补充说明',
+  `status`                TINYINT         NOT NULL DEFAULT 1     COMMENT '1待审核 2退款中 3已退款 4已拒绝 5退款失败',
+  `reject_reason`         VARCHAR(255)    NULL                   COMMENT '客户可见拒绝原因',
+  `admin_note`            VARCHAR(500)    NULL                   COMMENT '内部备注',
+  `review_admin_id`       BIGINT UNSIGNED NULL,
+  `review_admin_name`     VARCHAR(50)     NULL,
+  `reviewed_at`           DATETIME        NULL,
+  `refunded_at`           DATETIME        NULL,
+  `refund_no`             VARCHAR(64)     NULL                   COMMENT '退款单号，重试复用',
+  `gateway`               VARCHAR(20)     NULL                   COMMENT 'alipay/wxpay/epay',
+  `gateway_msg`           VARCHAR(500)    NULL                   COMMENT '网关返回信息',
+  `refund_transaction_id` VARCHAR(64)     NULL                   COMMENT '网关退款流水号',
+  `apply_ip`              VARCHAR(45)     NULL,
+  `created_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order` (`order_id`),
+  UNIQUE KEY `uk_refund_no` (`refund_no`),
+  KEY `idx_status_created` (`status`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '退款申请';
+
+-- ------------------------------------------------------------------
 -- 6. blacklists 黑名单
 -- ------------------------------------------------------------------
 CREATE TABLE `blacklists` (
@@ -454,6 +484,36 @@ CREATE TABLE `notification_deliveries` (
   KEY `idx_admin_read` (`admin_id`, `is_read`, `created_at`),
   KEY `idx_created` (`created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '通知投递明细';
+
+-- ------------------------------------------------------------------
+-- 8.11 logistics_subscriptions 物流轨迹订阅（聚美智数）
+-- ------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS `logistics_subscriptions` (
+  `id`                    BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `express_no`            VARCHAR(50)     NOT NULL               COMMENT '运单号',
+  `express_code`          VARCHAR(20)     NULL                   COMMENT '快递公司编码，如 JD/YTO',
+  `express_company`       VARCHAR(50)     NULL                   COMMENT '快递公司名称',
+  `logo`                  VARCHAR(255)    NULL                   COMMENT '快递公司 logo（手动查询缓存）',
+  `task_no`               VARCHAR(64)     NULL                   COMMENT '聚美订阅任务号',
+  `status`                TINYINT         NOT NULL DEFAULT 0     COMMENT '0待订阅 1已订阅 2订阅失败 3已签收/终态 4仅收到回调',
+  `mobile_masked`         VARCHAR(20)     NULL                   COMMENT '订阅手机号（打码）',
+  `logistics_status`      VARCHAR(30)     NULL                   COMMENT '物流主状态',
+  `logistics_status_desc` VARCHAR(100)    NULL                   COMMENT '物流状态描述',
+  `sub_status`            VARCHAR(30)     NULL                   COMMENT '物流子状态',
+  `details`               JSON            NULL                   COMMENT '完整物流轨迹（时间/描述/状态）',
+  `callback_count`        INT UNSIGNED    NOT NULL DEFAULT 0     COMMENT '回调次数',
+  `subscribed_at`         DATETIME        NULL,
+  `last_callback_at`      DATETIME        NULL,
+  `last_event_at`         DATETIME        NULL,
+  `error_msg`             VARCHAR(255)    NULL,
+  `first_order_id`        BIGINT UNSIGNED NULL                   COMMENT '首次触发的订单 ID',
+  `created_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_express_no` (`express_no`),
+  KEY `idx_status` (`status`),
+  KEY `idx_last_callback` (`last_callback_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '物流轨迹订阅';
 
 -- ------------------------------------------------------------------
 -- 9. verify_records 验证记录（短信验证码 / 三要素核验）

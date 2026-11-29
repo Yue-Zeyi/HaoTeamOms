@@ -10,6 +10,9 @@ Route::post('channel/:token/product', 'Channel/product');
 Route::get('channel/:token/order', 'Channel/order');
 Route::get('channel/:token/product', 'Channel/product');
 
+// 聚美智数物流轨迹订阅回调
+Route::post('logistics/jumdata', 'Logistics/jumdata');
+
 // 支付回调
 Route::any('pay/epayNotify', 'Pay/epayNotify');
 Route::post('pay/alipayNotify', 'Pay/alipayNotify');

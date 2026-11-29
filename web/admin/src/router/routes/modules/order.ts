@@ -33,6 +33,19 @@ const ORDER: AppRouteRecordRaw = {
         hideInMenu: true,
       },
     },
+    {
+      path: 'refunds',
+      name: 'RefundList',
+      component: () => import('@/views/order/refund/index.vue'),
+      meta: {
+        activeMenu: 'orders',
+        ignoreCache: true,
+        locale: 'menu.orders',
+        requiresAuth: true,
+        permission: 'order.refund',
+        hideInMenu: true,
+      },
+    },
   ],
 };
 

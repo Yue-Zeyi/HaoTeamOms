@@ -228,10 +228,19 @@ class Order extends BaseController
             ->order('id', 'desc')
             ->limit(20)
             ->field('id, order_no, product_snapshot, select_number, status, express_company, express_no, '
+                . 'receiver_name, receiver_phone, '
                 . 'number_status, activation_time, reject_reason, pay_status, pay_amount, pay_method, '
                 . 'created_at, submitted_at, completed_at')
-            ->select()
-            ->each(function (&$row) {
+            ->select();
+
+        $orderIds = $rows->column('id');
+        $refundMap = \app\service\refund\RefundRequestService::mapByOrderIds($orderIds);
+        $priorRefundMap = \app\service\refund\RefundRequestService::orderIdsWithPriorRefund($orderIds);
+        $logisticsMap = \app\service\logistics\ExpressSubscribeService::mapByExpressNos(
+            array_map(static fn ($v) => (string) $v, $rows->column('express_no'))
+        );
+
+        $rows->each(function (&$row) use ($refundMap, $priorRefundMap, $logisticsMap) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title'] = (string) ($snapshot['title'] ?? '');
                 // 卡片展示用的产品快照字段（历史单不受产品改价/换图影响）
@@ -245,7 +254,21 @@ class Order extends BaseController
                 $row['statusText']  = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
                 $row['numberText']  = $row['number_status'] !== null
                     ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';
+                $row['receiver_phone_masked'] = mask_phone((string) ($row['receiver_phone'] ?? ''));
+                unset($row['receiver_phone']);
                 $row['pay_expire_at'] = date('Y-m-d H:i:s', OrderAccess::payDeadline($row));
+                $row['refund'] = \app\service\refund\RefundRequestService::viewForOrder(
+                    $row,
+                    $refundMap[(int) $row['id']] ?? null,
+                    isset($priorRefundMap[(int) $row['id']])
+                );
+                $sub = $logisticsMap[(string) ($row['express_no'] ?? '')] ?? null;
+                $row['logisticsStatusText'] = '';
+                $row['logisticsStatusColor'] = '';
+                if ($sub && (!empty($sub['logistics_status']) || !empty($sub['sub_status']))) {
+                    $row['logisticsStatusText'] = (string) ($sub['statusText'] ?? '');
+                    $row['logisticsStatusColor'] = (string) ($sub['statusColor'] ?? '');
+                }
                 return $row;
             });
 
@@ -283,7 +306,7 @@ class Order extends BaseController
             $query->where('receiver_phone', $phone);
         }
         $order = $query
-            ->field('order_no, status, select_number, receiver_phone, express_company, express_no, number_status, '
+            ->field('id, order_no, status, select_number, receiver_name, receiver_phone, express_company, express_no, number_status, '
                 . 'activation_time, recharge_amount, reject_reason, created_at, submitted_at, completed_at, product_snapshot, '
                 . 'pay_status, pay_amount, pay_method, pay_time')
             ->find();
@@ -298,9 +321,113 @@ class Order extends BaseController
         $order['statusText']    = OrderService::STATUS_LABELS[(int) $order['status']] ?? '';
         $order['numberText']    = $order['number_status'] !== null
             ? (OrderService::NUMBER_STATUS_LABELS[(int) $order['number_status']] ?? '') : '';
+        $order['receiver_phone_masked'] = mask_phone((string) ($order['receiver_phone'] ?? ''));
+        $order['refund'] = \app\service\refund\RefundRequestService::viewForOrder(
+            $order,
+            \app\service\refund\RefundRequestService::latestByOrder((int) $order['id']),
+            \app\service\refund\RefundRequestService::hasPriorRefund((int) $order['id'])
+        );
+        $order['logisticsStatusText'] = '';
+        $order['logisticsStatusColor'] = '';
+        if (!empty($order['express_no'])) {
+            $map = \app\service\logistics\ExpressSubscribeService::mapByExpressNos([(string) $order['express_no']]);
+            $sub = $map[(string) $order['express_no']] ?? null;
+            if ($sub && (!empty($sub['logistics_status']) || !empty($sub['sub_status']))) {
+                $order['logisticsStatusText'] = (string) ($sub['statusText'] ?? '');
+                $order['logisticsStatusColor'] = (string) ($sub['statusColor'] ?? '');
+            }
+        }
 
         // 注意：order_events 含推送上游、内部备注等运营信息，绝不能透给 C 端。
         // 客户只需要状态时间线，由订单字段推导。
         return json_ok(['order' => $order]);
+    }
+
+    /** GET /h5/order/logistics?orderNo=&phone=&token= 物流轨迹（订阅缓存优先，无缓存回退 ApiZes） */
+    public function logistics(Request $request)
+    {
+        $orderNo = trim((string) $request->get('orderNo', ''));
+        $phone   = preg_replace('/\D/', '', (string) $request->get('phone', ''));
+        $token   = (string) $request->get('token', '');
+        if ($orderNo === '') {
+            return json_fail(422, '参数不完整');
+        }
+
+        $orderTokenOk = OrderAccess::verifyOrderToken($token, $orderNo);
+        if (!$orderTokenOk) {
+            if (strlen($phone) !== 11) {
+                return json_fail(401, '请先验证手机号', ['need_sms' => true]);
+            }
+            if (OrderAccess::queryConfig()['enabled'] && !OrderAccess::verifyQueryToken($token, $phone)) {
+                return json_fail(401, '请先验证手机号', ['need_sms' => true]);
+            }
+        }
+
+        $query = Db::name('orders')->where('order_no', $orderNo);
+        if (!$orderTokenOk) {
+            $query->where('receiver_phone', $phone);
+        }
+        $order = $query->field('id, order_no, express_no, express_company, receiver_phone, status')->find();
+        if (!$order) {
+            return json_fail(404, '未找到该订单');
+        }
+        $no = trim((string) ($order['express_no'] ?? ''));
+        if ($no === '') {
+            return json_fail(422, '该订单还没有物流单号');
+        }
+
+        // 防刷：同一订单 + IP 每小时最多 20 次，避免无缓存时反复消耗 ApiZes
+        $key = 'h5logistics:' . $no . ':' . $request->ip() . ':' . intdiv(time(), 3600);
+        $count = (int) Cache::store('file')->get($key, 0);
+        if ($count >= 20) {
+            return json_fail(429, '查询过于频繁，请稍后再试');
+        }
+        Cache::store('file')->set($key, $count + 1, 3600);
+
+        // 1) 物流订阅已有推送轨迹 → 直接读最后一次推送，不再调用接口
+        $sub = \app\service\logistics\ExpressSubscribeService::findByExpressNo($no);
+        if ($sub) {
+            $sub = \app\service\logistics\ExpressSubscribeService::decorate($sub);
+            if (!empty($sub['details'])) {
+                return json_ok([
+                    'express_no'  => $no,
+                    'company'     => (string) ($sub['express_company'] ?: $order['express_company']),
+                    'logo'        => (string) ($sub['logo'] ?? ''),
+                    'traces'      => $sub['details'],
+                    'source'      => 'subscription',
+                    'updated_at'  => (string) ($sub['updatedAt'] ?? ''),
+                    'statusText'  => (string) ($sub['statusText'] ?? ''),
+                    'statusColor' => (string) ($sub['statusColor'] ?? ''),
+                ]);
+            }
+        }
+
+        // 2) 没有订阅轨迹 → 回退 ApiZes 实时查询
+        try {
+            $client = \app\service\SettingService::apiZes('order_query', (int) $order['id'], 'h5');
+            $res = $client->express($no, 'auto', (string) ($order['receiver_phone'] ?? ''));
+            $raw = $res['raw'];
+            $detect = is_array($raw['detect_result'] ?? null) ? $raw['detect_result'] : [];
+            $data = is_array($detect['data'] ?? null)
+                ? $detect['data']
+                : (is_array($raw['data'] ?? null) ? $raw['data'] : []);
+            $traces = $data['list'] ?? $data['traces']
+                ?? $detect['logisticsList'] ?? $raw['logisticsList'] ?? [];
+            if (!is_array($traces)) {
+                $traces = [];
+            }
+            $result = [
+                'express_no' => (string) ($detect['number'] ?? $no),
+                'company'    => (string) ($detect['expressName'] ?? $data['company'] ?? $order['express_company']),
+                'logo'       => (string) ($detect['logo'] ?? ''),
+                'traces'     => array_values($traces),
+                'source'     => 'apizes',
+                'updated_at' => date('Y-m-d H:i:s'),
+            ];
+            \app\service\logistics\ExpressSubscribeService::cacheManualQuery($order, $result);
+            return json_ok($result);
+        } catch (\Throwable $e) {
+            return json_fail(422, $e->getMessage());
+        }
     }
 }

@@ -7,8 +7,7 @@ namespace app\service\notify;
  * 通知事件目录
  *
  * 只有 6 个事件，刻意从简：
- *   订单 3：已发货 / 已激活 / 订单异常
- *   产品 1：被上游下架
+ *   订单 4：已发货 / 已激活 / 订单异常 / 新退款申请
  *   渠道 1：推送故障
  *   报表 1：经营日报
  *
@@ -20,16 +19,17 @@ namespace app\service\notify;
  *   - 支付成功：与新订单重复，免费单本身直接已支付
  *   - 推送成功：流程中间步骤，成功是常态
  *   - 已完成：恒等于「已发货且已激活」，由激活触发，再发一条是重复
- *   - 退款：只能后台人工操作，操作人自己知道
+ *   - 后台直接退款：操作人自己知道；客户申请退款单独用 order.refund_request
  *   - 风控拦截：已有独立命中记录页与统计，再推一遍是重复信息
  *   - 回调账户不匹配：改为渠道层统一告警（channel_down 已覆盖异常）
+ *   - 产品被上游下架：回调/同步任务已自动下架，不需要再人工操作
  *   - 产品上架：运营自己操作的结果，只有上游「下架」才是意外信号
  *
  * 事件常量是唯一事实来源：前端勾选框由 /admin/notify/meta 动态渲染。
  */
 final class Event
 {
-    /** 事件目录：code => [label, group, defaultOn, level, hint] */
+    /** 事件目录：code => [label, group, defaultOn, level, channels?, hint] */
     public const CATALOG = [
         'order.shipped' => [
             'label'     => '已发货',
@@ -52,12 +52,13 @@ final class Event
             'level'     => 2,
             'hint'      => '推送上游失败 / 订单失败 / 订单异常，需要人工处理',
         ],
-        'product.offline' => [
-            'label'     => '产品被上游下架',
-            'group'     => '产品',
+        'order.refund_request' => [
+            'label'     => '新退款申请',
+            'group'     => '订单',
             'defaultOn' => true,
             'level'     => 2,
-            'hint'      => '上游回调把产品标记为下架，建议及时下架避免产生异常单',
+            'channels'  => ['site'],
+            'hint'      => '客户在 C 端提交退款申请，需要后台审核',
         ],
         'system.channel_down' => [
             'label'     => '渠道推送故障',
@@ -132,7 +133,7 @@ final class Event
         foreach (self::CATALOG as $code => $meta) {
             $out[$code] = [
                 'enabled'  => $meta['defaultOn'],
-                'channels' => [],
+                'channels' => (array) ($meta['channels'] ?? []),
                 'level'    => $meta['level'],
             ];
         }

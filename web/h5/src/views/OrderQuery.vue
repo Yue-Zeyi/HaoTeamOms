@@ -112,21 +112,48 @@
               <h3 class="o-title">{{ o.product_title || '号卡办理' }}</h3>
               <span class="o-tag" :class="tagClass(o)">{{ payTag(o) }}</span>
             </div>
-            <p class="o-spec">{{ specText(o) }}</p>
-            <div class="o-no">
-              <span>{{ o.order_no }}</span>
-              <button type="button" class="o-copy" @click.stop="copyNo(o.order_no)">复制</button>
+            <div v-if="o.receiver_name || o.receiver_phone_masked" class="o-person">
+              办理人：{{ o.receiver_name || '—' }} · {{ o.receiver_phone_masked || '—' }}
+            </div>
+            <div class="o-order-line">
+              <span class="o-no">订单号：{{ o.order_no }}</span>
+              <span class="o-time">{{ o.created_at }}</span>
             </div>
           </div>
         </div>
 
-        <div class="o-meta">
-          <span>下单时间 {{ o.created_at }}</span>
-          <span v-if="o.express_no" class="o-express">{{ o.express_company || '快递' }} {{ o.express_no }}</span>
+        <div
+          v-if="o.express_no"
+          class="o-logistics"
+          @click.stop="openLogistics(o)"
+        >
+          <div class="o-logistics-main">
+            <span class="o-logistics-icon"><van-icon name="logistics" size="15" /></span>
+            <span class="o-logistics-company">{{ o.express_company || '快递' }}</span>
+            <span class="o-logistics-no">{{ o.express_no }}</span>
+            <span
+              v-if="o.logisticsStatusText"
+              class="o-logistics-status"
+              :class="logisticsStatusClass(o)"
+            >{{ o.logisticsStatusText }}</span>
+          </div>
+          <span class="o-logistics-more">查看物流 <van-icon name="arrow" size="10" /></span>
         </div>
 
-        <div v-if="o.status === 4 || o.status === 5" class="o-error">
+        <div v-if="o.reject_reason" class="o-error">
+          <b>异常原因：</b>{{ o.reject_reason }}
+        </div>
+        <div v-else-if="o.status === 4 || o.status === 5" class="o-error">
           订单未通过或处理异常，请联系店铺客服协助处理
+        </div>
+
+        <div v-if="o.refund && o.refund.statusText" class="o-refund" :class="`is-${o.refund.status}`">
+          <div class="o-refund-head">
+            <span>退款申请</span>
+            <b>{{ o.refund.statusText }}</b>
+          </div>
+          <p v-if="o.refund.rejectReason" class="o-refund-reason">拒绝原因：{{ o.refund.rejectReason }}</p>
+          <p v-else-if="o.refund.reasonText" class="o-refund-reason">{{ o.refund.reasonText }}</p>
         </div>
 
         <div class="o-foot">
@@ -139,6 +166,14 @@
               @click.stop="goPay(o)"
             >
               立即支付
+            </button>
+            <button
+              v-if="o.refund && o.refund.canApply"
+              type="button"
+              class="o-refund-btn"
+              @click.stop="openRefund(o)"
+            >
+              申请退款
             </button>
             <span class="o-detail">查看进度 <van-icon name="arrow" size="11" /></span>
           </div>
@@ -173,6 +208,9 @@
             <span>{{ progress.order.order_no }}</span>
             <button type="button" class="p-copy" @click="copyNo(progress.order.order_no)">复制</button>
           </div>
+          <div v-if="progress.order.receiver_name || progress.order.receiver_phone_masked" class="p-person">
+            办理人：{{ progress.order.receiver_name || '—' }} · {{ progress.order.receiver_phone_masked || '—' }}
+          </div>
           <span class="p-status" :class="statusClass(progress.order.status)">
             {{ progress.order.statusText }}
           </span>
@@ -188,11 +226,54 @@
           </div>
         </div>
 
-        <div v-if="progress.order.status === 4 || progress.order.status === 5" class="p-alert">
+        <div v-if="progress.order.reject_reason" class="p-alert">
+          <b>异常原因：</b>{{ progress.order.reject_reason }}
+        </div>
+        <div v-else-if="progress.order.status === 4 || progress.order.status === 5" class="p-alert">
           订单未通过或处理异常，请保持电话畅通，或联系店铺客服协助处理。
         </div>
 
+        <div
+          v-if="progress.order.refund && progress.order.refund.statusText"
+          class="o-refund p-refund"
+          :class="`is-${progress.order.refund.status}`"
+        >
+          <div class="o-refund-head">
+            <span>退款申请</span>
+            <b>{{ progress.order.refund.statusText }}</b>
+          </div>
+          <p v-if="progress.order.refund.rejectReason" class="o-refund-reason">
+            拒绝原因：{{ progress.order.refund.rejectReason }}
+          </p>
+          <p v-else-if="progress.order.refund.reasonText" class="o-refund-reason">
+            {{ progress.order.refund.reasonText }}
+          </p>
+          <p v-if="progress.order.refund.appliedAt" class="o-refund-reason">
+            申请时间：{{ progress.order.refund.appliedAt }}
+          </p>
+        </div>
+
         <div class="p-actions">
+          <van-button
+            v-if="progress.order.refund && progress.order.refund.canApply"
+            round
+            block
+            type="primary"
+            class="p-refund-btn"
+            @click="openRefund(progress.order)"
+          >
+            申请退款
+          </van-button>
+          <van-button
+            v-if="progress.order.express_no"
+            plain
+            round
+            block
+            class="p-service-btn p-logistics-btn"
+            @click="openLogistics(progress.order)"
+          >
+            查看物流轨迹<span v-if="progress.order.logisticsStatusText"> · {{ progress.order.logisticsStatusText }}</span>
+          </van-button>
           <van-button plain round block class="p-service-btn" @click="openServiceFromProgress">
             联系客服
           </van-button>
@@ -221,14 +302,135 @@
         <p class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</p>
       </div>
     </van-popup>
+
+    <!-- 物流轨迹 -->
+    <van-popup v-model:show="showLogistics" position="bottom" round :style="{ maxHeight: '84%' }">
+      <div class="sheet-head">
+        <span>物流轨迹</span>
+        <van-icon name="cross" size="16" @click="showLogistics = false" />
+      </div>
+
+      <div class="lg-body">
+        <div v-if="logisticsLoading" class="lg-loading">
+          <van-loading size="22" vertical>正在查询物流…</van-loading>
+        </div>
+
+        <template v-else-if="logisticsData">
+          <div class="lg-summary">
+            <div class="lg-head">
+              <div class="lg-logo">
+                <img
+                  v-if="logisticsData.logo"
+                  :src="logisticsData.logo"
+                  alt=""
+                  @error="onLogisticsLogoError"
+                />
+                <span v-else>{{ (logisticsData.company || '快').slice(0, 1) }}</span>
+              </div>
+              <div class="lg-company">{{ logisticsData.company || '快递查询' }}</div>
+              <button
+                type="button"
+                class="lg-copy"
+                @click="copyNo(logisticsData.express_no)"
+              >复制单号</button>
+            </div>
+            <div class="lg-no">{{ logisticsData.express_no }}</div>
+            <div class="lg-meta">
+              <span v-if="logisticsData.statusText" class="lg-status">{{ logisticsData.statusText }}</span>
+              <span class="lg-source">
+                {{ logisticsData.source === 'subscription' ? '物流订阅推送' : '实时查询' }}
+              </span>
+              <span v-if="logisticsData.updated_at" class="lg-time">{{ logisticsData.updated_at }}</span>
+            </div>
+          </div>
+
+          <div v-if="logisticsData.traces && logisticsData.traces.length" class="lg-traces">
+            <div
+              v-for="(t, i) in logisticsData.traces"
+              :key="i"
+              class="lg-trace"
+              :class="{ 'is-latest': i === 0 }"
+            >
+              <div class="lg-axis"><span /></div>
+              <div class="lg-content">
+                <div class="lg-trace-head">
+                  <b>{{ traceTime(t) }}</b>
+                  <span v-if="i === 0">最新</span>
+                </div>
+                <p>{{ traceText(t) }}</p>
+              </div>
+            </div>
+          </div>
+          <van-empty v-else description="暂无物流轨迹" />
+        </template>
+
+        <van-empty v-else :description="logisticsError || '暂无物流信息'" />
+      </div>
+    </van-popup>
+
+    <!-- 申请退款 -->
+    <van-popup v-model:show="showRefund" position="bottom" round :style="{ maxHeight: '88%' }">
+      <div class="sheet-head">
+        <span>申请退款</span>
+        <van-icon name="cross" size="16" @click="showRefund = false" />
+      </div>
+      <div v-if="refundOrder" class="refund-body">
+        <div class="refund-summary">
+          <div class="refund-product">{{ refundOrder.product_title || refundOrder.title || '订单退款' }}</div>
+          <div class="refund-amount">
+            退款金额
+            <b>¥{{ Number(refundOrder.refund?.amount ?? refundOrder.pay_amount ?? 0).toFixed(2) }}</b>
+          </div>
+          <p>审核通过后原路退回；退款成功后订单可能终止，请确认后再提交。</p>
+        </div>
+
+        <div class="refund-label">退款原因</div>
+        <van-radio-group v-model="refundForm.reasonCode">
+          <van-cell-group inset>
+            <van-cell
+              v-for="r in refundReasons"
+              :key="r.code"
+              :title="r.label"
+              clickable
+              @click="refundForm.reasonCode = r.code"
+            >
+              <template #right-icon>
+                <van-radio :name="r.code" />
+              </template>
+            </van-cell>
+          </van-cell-group>
+        </van-radio-group>
+
+        <div class="refund-label">补充说明</div>
+        <div class="refund-field">
+          <van-field
+            v-model="refundForm.reasonText"
+            type="textarea"
+            rows="3"
+            maxlength="500"
+            show-word-limit
+            :placeholder="refundForm.reasonCode === 'other' ? '请填写退款说明（必填）' : '选填，最多 500 字'"
+          />
+        </div>
+
+        <div class="refund-actions">
+          <van-button round block type="primary" :loading="refundSubmitting" @click="submitRefund">
+            提交退款申请
+          </van-button>
+        </div>
+      </div>
+    </van-popup>
   </div>
 </template>
 
 <script lang="ts" setup>
-  import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showImagePreview, showToast } from 'vant';
-  import { queryOrders, orderProgress, fetchSiteConfig, SiteConfig, sendQueryCode, verifyQueryCode, getOrderAccess } from '../api';
+  import {
+    queryOrders, orderProgress, fetchSiteConfig, SiteConfig, sendQueryCode, verifyQueryCode,
+    getOrderAccess, applyRefund, orderLogistics,
+  } from '../api';
   import { getCaptchaToken } from '../utils/captcha';
   import {
     getQueryToken, saveQueryAuth, readQueryAuth, getOrderToken, saveOrderToken,
@@ -251,6 +453,23 @@
   const showProgress = ref(false);
   const showService = ref(false);
   const progress = ref<any>(null);
+  const showRefund = ref(false);
+  const refundOrder = ref<any>(null);
+  const refundSubmitting = ref(false);
+  const refundForm = reactive({ reasonCode: '', reasonText: '' });
+  const showLogistics = ref(false);
+  const logisticsLoading = ref(false);
+  const logisticsData = ref<any>(null);
+  const logisticsError = ref('');
+  const refundReasons = [
+    { code: 'not_wanted', label: '不想要了' },
+    { code: 'info_error', label: '信息填写错误' },
+    { code: 'long_wait', label: '长时间未发货' },
+    { code: 'audit_failed', label: '运营商审核不通过' },
+    { code: 'duplicate', label: '重复下单' },
+    { code: 'agreed', label: '客服协商一致' },
+    { code: 'other', label: '其他' },
+  ];
   const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
 
   /** 全国移动电话卡「一证通查」（中国信通院） */
@@ -307,18 +526,30 @@
   };
 
   const payTag = (o: any) => {
+    const rs = o.refund?.status;
+    if (rs === 'pending') return '退款审核中';
+    if (rs === 'processing' || rs === 'failed') return '退款中';
+    if (rs === 'rejected') return '退款被拒';
     if (Number(o.pay_status) === 2) return '已退款';
     if (!isUnpaid(o)) return o.statusText || '';
     return canPay(o) ? '待付款' : '支付超时';
   };
 
   const tagClass = (o: any) => {
+    const rs = o.refund?.status;
+    if (rs === 'rejected') return 'bad';
+    if (rs === 'pending' || rs === 'processing' || rs === 'failed') return 'ing';
     if (Number(o.pay_status) === 2) return 'bad';
     if (isUnpaid(o)) return canPay(o) ? 'pay' : 'bad';
     return statusClass(o.status);
   };
 
   const payHint = (o: any) => {
+    const rs = o.refund?.status;
+    if (rs === 'pending') return '退款申请审核中';
+    if (rs === 'processing') return '退款处理中，请耐心等待';
+    if (rs === 'failed') return '退款处理失败，请联系客服';
+    if (rs === 'rejected') return '退款申请未通过';
     if (Number(o.pay_status) === 2) return '该订单已退款';
     const s = remainSeconds(o);
     if (s === null) return statusHint(o);
@@ -347,20 +578,90 @@
     router.push({ name: 'pay', params: { orderNo: o.order_no } });
   };
 
-  const feeText = (o: any) => {
-    const fee = Number(o.monthly_fee ?? 0);
-    if (!(fee > 0)) return '免费';
-    return `¥${Number.isInteger(fee) ? fee : fee.toFixed(2)}/月`;
+  /** 获取单订单访问令牌（支付/退款共用） */
+  const ensureOrderToken = async (o: any): Promise<string> => {
+    let token = getOrderToken(o.order_no);
+    if (token) return token;
+    const auth = readQueryAuth();
+    if (!auth || auth.phone !== phone.value) {
+      needSms.value = smsEnabled.value;
+      showToast('请先验证手机号');
+      return '';
+    }
+    try {
+      const r = await getOrderAccess(o.order_no, phone.value, auth.token);
+      saveOrderToken(o.order_no, r.data.order_token, r.data.expires_at);
+      return r.data.order_token;
+    } catch (e: any) {
+      showToast(e.message || '获取订单权限失败');
+      return '';
+    }
   };
 
-  /** 卡片上的规格摘要：月租 · 通用 · 定向 · 通话 · 选号 */
-  const specText = (o: any) => {
-    const items = [feeText(o)];
-    if (o.data_general) items.push(`${o.data_general}通用`);
-    if (o.data_directional && parseFloat(o.data_directional) > 0) items.push(`${o.data_directional}定向`);
-    if (o.voice_minutes) items.push(`${o.voice_minutes}通话`);
-    if (o.select_number) items.push(`选号 ${o.select_number}`);
-    return items.join(' · ');
+  const openRefund = (o: any) => {
+    refundOrder.value = o;
+    refundForm.reasonCode = '';
+    refundForm.reasonText = '';
+    showRefund.value = true;
+  };
+
+  const submitRefund = async () => {
+    if (!refundOrder.value) return;
+    if (!refundForm.reasonCode) {
+      showToast('请选择退款原因');
+      return;
+    }
+    if (refundForm.reasonCode === 'other' && !refundForm.reasonText.trim()) {
+      showToast('请填写退款说明');
+      return;
+    }
+    const order = refundOrder.value;
+    refundSubmitting.value = true;
+    try {
+      const token = await ensureOrderToken(order);
+      if (!token) return;
+      await applyRefund(token, refundForm.reasonCode, refundForm.reasonText.trim());
+      showToast('退款申请已提交，请等待审核');
+      showRefund.value = false;
+      await query();
+      if (showProgress.value && progress.value?.order?.order_no === order.order_no) {
+        const r = await orderProgress(order.order_no, phone.value, getQueryToken(phone.value));
+        progress.value = r.data;
+      }
+    } catch (e: any) {
+      showToast(e.message || '提交失败，请稍后再试');
+    } finally {
+      refundSubmitting.value = false;
+    }
+  };
+
+  const openLogistics = async (o: any) => {
+    showLogistics.value = true;
+    logisticsLoading.value = true;
+    logisticsData.value = null;
+    logisticsError.value = '';
+    try {
+      const token = getOrderToken(o.order_no) || getQueryToken(phone.value);
+      const res = await orderLogistics(o.order_no, phone.value, token);
+      logisticsData.value = res.data;
+    } catch (e: any) {
+      logisticsError.value = e.message || '物流查询失败，请稍后再试';
+    } finally {
+      logisticsLoading.value = false;
+    }
+  };
+
+  const traceTime = (t: any) => String(t?.time || t?.ftime || t?.datetime || t?.date || '');
+  const traceText = (t: any) => String(t?.context || t?.desc || t?.status || t?.remark || '');
+  const onLogisticsLogoError = () => {
+    if (logisticsData.value) logisticsData.value.logo = '';
+  };
+
+  const logisticsStatusClass = (o: any) => {
+    const s = String(o?.logisticsStatusText || '');
+    if (/问题|退回|拒收|异常|失败|破损|滞留/.test(s)) return 'is-bad';
+    if (/签收|取件/.test(s)) return 'is-ok';
+    return '';
   };
 
   const copyNo = async (no: string) => {
@@ -486,7 +787,7 @@
 
     const active = o.activation_time || Number(o.number_status) >= 2
       ? { state: 'done', desc: o.activation_time || o.numberText || '已激活' }
-      : { state: 'wait', desc: '签收后按随卡说明激活' };
+      : { state: 'wait', desc: '签收后激活使用，如有问题请及时点击下方联系客服咨询' };
 
     return [
       { title: '提交申请', state: 'done', desc: o.created_at },
@@ -907,50 +1208,112 @@
 .o-tag.bad { color: #d33; background: rgba(221, 51, 51, 0.09); }
 .o-tag.pay { color: #c0392b; background: #fff1eb; }
 
-.o-spec {
-  margin: 3px 0 0;
-  overflow: hidden;
+.o-person {
+  margin-top: 4px;
   color: var(--muted);
-  font-size: 10.5px;
-  line-height: 15px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-size: 11px;
+  line-height: 16px;
 }
 
-.o-no {
+.o-order-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 3px;
-  margin-top: 4px;
+  gap: 3px 8px;
+  margin-top: 3px;
   color: var(--faint);
   font-size: 10px;
   line-height: 14px;
   font-variant-numeric: tabular-nums;
 }
 
-.o-copy {
-  padding: 0 2px;
-  border: 0;
-  background: none;
-  color: var(--muted);
-  font-size: 10px;
-  line-height: 14px;
+.o-time {
+  white-space: nowrap;
 }
 
-.o-meta {
+.o-time::before {
+  margin-right: 3px;
+  content: '·';
+}
+
+.o-no {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.o-logistics {
   display: flex;
-  flex-wrap: wrap;
-  gap: 5px 12px;
-  margin-top: 10px;
-  padding-top: 9px;
-  border-top: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 10.5px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 9px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(37, 99, 235, 0.06), rgba(37, 99, 235, 0.02));
+  cursor: pointer;
+}
+
+.o-logistics-main {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.o-logistics-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  color: var(--brand);
+}
+
+.o-logistics-company {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.o-logistics-no {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.o-logistics-status {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.09);
+  color: var(--brand);
+  font-size: 9.5px;
   line-height: 15px;
 }
 
-.o-express {
-  color: var(--text);
+.o-logistics-status.is-ok {
+  background: rgba(18, 183, 106, 0.1);
+  color: #0f9462;
+}
+
+.o-logistics-status.is-bad {
+  background: rgba(221, 51, 51, 0.09);
+  color: #d33;
+}
+
+.o-logistics-more {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  color: var(--brand);
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .o-error {
@@ -961,6 +1324,120 @@
   color: #c0392b;
   font-size: 10.5px;
   line-height: 15px;
+}
+
+.o-refund {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(255, 153, 0, 0.08);
+  color: #a86600;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.o-refund.is-rejected,
+.o-refund.is-failed {
+  background: rgba(221, 51, 51, 0.06);
+  color: #c0392b;
+}
+
+.o-refund.is-refunded {
+  background: rgba(39, 174, 96, 0.08);
+  color: #1f8a4c;
+}
+
+.o-refund-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.o-refund-reason {
+  margin: 3px 0 0;
+  color: inherit;
+  font-size: 10.5px;
+  line-height: 15px;
+  word-break: break-word;
+}
+
+.o-refund-btn {
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid rgba(221, 51, 51, 0.35);
+  border-radius: 13px;
+  background: rgba(221, 51, 51, 0.04);
+  color: #c0392b;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.p-refund {
+  margin-top: 14px;
+}
+
+.p-refund-btn {
+  height: 42px;
+  margin-bottom: 10px;
+}
+
+.refund-body {
+  max-height: 74vh;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+
+.refund-summary {
+  margin: 14px 16px 4px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--surface-2, #f6f7f9);
+}
+
+.refund-product {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+}
+
+.refund-amount {
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.refund-amount b {
+  margin-left: 4px;
+  color: #dd3333;
+  font-size: 20px;
+  letter-spacing: -0.3px;
+}
+
+.refund-summary p {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.refund-label {
+  margin: 18px 20px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.refund-field {
+  margin: 8px 16px 0;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.refund-actions {
+  margin: 20px 16px 0;
 }
 
 .o-foot {
@@ -1086,6 +1563,13 @@
   font-size: 10.5px;
 }
 
+.p-person {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+
 .p-copy {
   padding: 0 2px;
   border: 0;
@@ -1202,6 +1686,199 @@
   border-color: var(--line);
   color: var(--text);
   font-size: 13px;
+}
+
+.p-logistics-btn {
+  margin-bottom: 10px;
+}
+
+/* ---------- 物流轨迹弹层 ---------- */
+.lg-body {
+  max-height: 74vh;
+  overflow-y: auto;
+  padding-bottom: 24px;
+}
+
+.lg-loading {
+  padding: 54px 0;
+  text-align: center;
+}
+
+.lg-summary {
+  margin: 14px 16px 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--surface-2, #f6f7f9);
+}
+
+.lg-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.lg-logo {
+  display: flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.lg-logo img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+}
+
+.lg-company {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.lg-copy {
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.lg-no {
+  margin-top: 8px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 17px;
+  word-break: break-all;
+}
+
+.lg-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.lg-status {
+  padding: 2px 8px;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.lg-source {
+  color: var(--muted);
+}
+
+.lg-time {
+  margin-left: auto;
+}
+
+.lg-traces {
+  margin: 18px 16px 0;
+}
+
+.lg-trace {
+  display: flex;
+  gap: 10px;
+  padding-bottom: 16px;
+}
+
+.lg-trace:last-child {
+  padding-bottom: 0;
+}
+
+.lg-axis {
+  position: relative;
+  display: flex;
+  flex: 0 0 12px;
+  justify-content: center;
+}
+
+.lg-axis::before {
+  position: absolute;
+  top: 10px;
+  bottom: -10px;
+  width: 1px;
+  background: var(--line);
+  content: '';
+}
+
+.lg-trace:last-child .lg-axis::before {
+  display: none;
+}
+
+.lg-axis span {
+  position: relative;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: #c8c9cc;
+}
+
+.lg-trace.is-latest .lg-axis span {
+  background: var(--brand);
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.12);
+}
+
+.lg-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.lg-trace-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.lg-trace-head b {
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.lg-trace-head span {
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(39, 174, 96, 0.1);
+  color: #1f8a4c;
+  font-size: 9.5px;
+}
+
+.lg-content p {
+  margin: 4px 0 0;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 18px;
+  word-break: break-word;
+}
+
+.lg-trace.is-latest .lg-content p {
+  color: var(--ink);
+  font-weight: 500;
 }
 
 /* ---------- 客服弹层 ---------- */

@@ -39,6 +39,7 @@ final class RecipientResolver
 
         $isOrderEvent = $refType === 'order';
         $isSystemEvent = str_starts_with($event, 'system.');
+        $isRefundRequest = $event === 'order.refund_request';
 
         foreach ($admins as $admin) {
             $adminId = (int) $admin['id'];
@@ -46,6 +47,10 @@ final class RecipientResolver
 
             // ---- 数据隔离（最关键的一段）----
             if ($isOrderEvent && !$isSuper) {
+                if ($isRefundRequest && !Rbac::can($adminId, 'order.refund')) {
+                    // 退款申请只通知有审核权限的人
+                    continue;
+                }
                 // 没有全量权限，且这单不是他推广的 → 跳过
                 if (!Rbac::can($adminId, 'order.view.all') && (int) $ownerId !== $adminId) {
                     continue;

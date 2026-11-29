@@ -250,6 +250,59 @@
 
             <section class="setting-section">
               <header class="section-head">
+                <h3 class="section-title">物流轨迹订阅（聚美智数）</h3>
+                <p class="section-desc">
+                  填写物流单号后自动向聚美订阅轨迹，物流状态变化会回调更新；手动查询仍使用上方 ApiZes。
+                </p>
+              </header>
+              <a-form :model="expressSub" layout="vertical">
+                <a-form-item label="启用物流轨迹订阅">
+                  <a-switch v-model="expressSub.enabled" />
+                  <span class="inline-hint">关闭只停止新订阅，已订阅回调仍会接收</span>
+                </a-form-item>
+                <a-row :gutter="16">
+                  <a-col :span="12">
+                    <a-form-item label="appId">
+                      <a-input v-model="expressSub.app_id" placeholder="聚美智数分配的 appId" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="12">
+                    <a-form-item label="appSecret" extra="留空或保持掩码保存表示不修改">
+                      <a-input-password v-model="expressSub.app_secret" placeholder="聚美智数分配的 appSecret" />
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+                <a-row :gutter="16">
+                  <a-col :span="12">
+                    <a-form-item label="接口地址" extra="一般无需修改">
+                      <a-input v-model="expressSub.base_url" placeholder="https://api.jumdata.com" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="12">
+                    <a-form-item label="手机号传参">
+                      <a-select v-model="expressSub.mobile_mode" style="width: 100%">
+                        <a-option value="last4">传后四位（推荐）</a-option>
+                        <a-option value="full">传完整手机号</a-option>
+                      </a-select>
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+                <a-form-item label="回调地址" extra="必须是公网可访问地址；本地 127.0.0.1 无法接收回调，不会自动订阅">
+                  <div class="secret-row">
+                    <a-input :model-value="expressCallbackUrl" readonly />
+                    <a-button @click="copyText(expressCallbackUrl)">复制</a-button>
+                  </div>
+                </a-form-item>
+                <div class="inline-hint">
+                  开启前已有物流单号的历史订单不会自动补订阅（按运单计费）。可先执行
+                  <code>php think logistics:subscribe --dry-run</code> 预估，再执行
+                  <code>php think logistics:subscribe --limit=200</code> 分批补订阅。
+                </div>
+              </a-form>
+            </section>
+
+            <section class="setting-section">
+              <header class="section-head">
                 <h3 class="section-title">AI 对话接口</h3>
                 <p class="section-desc">OpenAI 兼容接口，用于产品管理 / 推广海报里的「AI 推广文案生成」</p>
               </header>
@@ -2024,8 +2077,20 @@
     enabled: false,
     token_days: 30,
   });
+  /** 聚美智数物流轨迹订阅 */
+  const expressSub = reactive<Record<string, any>>({
+    enabled: false,
+    app_id: '',
+    app_secret: '',
+    base_url: 'https://api.jumdata.com',
+    mobile_mode: 'last4',
+  });
   const ai = reactive<Record<string, any>>({
     enabled: false, base_url: '', api_key: '', model: '', format: 'chat', timeout: 30,
+  });
+  const expressCallbackUrl = computed(() => {
+    const base = String(form.site_url || window.location.origin).replace(/\/+$/, '');
+    return `${base}/callback/logistics/jumdata`;
   });
   const aiTesting = ref(false);
   // 支付配置：methodList 是 checkbox 绑定数组，提交时转成 {scene: bool} 对象
@@ -3081,6 +3146,7 @@
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.ai_config) Object.assign(ai, d.ai_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
+      if (d.express_subscribe_config) Object.assign(expressSub, d.express_subscribe_config);
       if (d.order_query_config) Object.assign(queryCfg, d.order_query_config);
       if (d.update_config) Object.assign(updateCfg, d.update_config);
       if (d.order_limit_rules) {
@@ -3289,6 +3355,7 @@
         payload.apizes_config = { ...api };
         payload.ai_config = { ...ai };
         payload.sms_config = { ...sms };
+        payload.express_subscribe_config = { ...expressSub };
       } else if (tab.value === 'pay') {
         // methodList 数组 → methods 对象；gateways 直接提交
         const build = (ch: string) => {

@@ -7,7 +7,6 @@ use app\service\AuditLog;
 use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
-use app\service\notify\NotifyService;
 use app\service\system\CronHeartbeat;
 use think\console\Command;
 use think\console\Input;
@@ -140,16 +139,6 @@ class ProductSync extends Command
                 }
                 $downCodes[] = (string) $product['channel_product_code'];
                 $totalDown++;
-
-                // 通知「被上游下架」：重新取完整产品行，保证模板字段完整
-                try {
-                    $fresh = Db::name('products')->where('id', (int) $product['id'])->find();
-                    if ($fresh) {
-                        NotifyService::productEvent($fresh, 'product.offline');
-                    }
-                } catch (\Throwable $e) {
-                    \think\facade\Log::error('[notify] 商品下架通知失败: ' . $e->getMessage());
-                }
 
                 $output->writeln("  #{$product['id']} {$product['title']} → 已下架");
             }

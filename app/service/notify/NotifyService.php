@@ -47,34 +47,6 @@ final class NotifyService
         self::record($event, $push, 'order', $orderId, $order, $vars);
     }
 
-    /** 产品事件 */
-    public static function productEvent(array $product, string $event, array $extra = []): void
-    {
-        if (!Event::exists($event) || !Manager::enabled()) {
-            return;
-        }
-        $pid = (int) ($product['id'] ?? 0);
-        if ($pid <= 0) {
-            return;
-        }
-        if (self::recentlyNotified($event, 'product', $pid)) {
-            return;
-        }
-
-        $vars = [
-            'product_name'         => (string) ($product['title'] ?? ''),
-            'channel_product_code' => (string) ($product['channel_product_code'] ?? ''),
-            'channel_name'         => self::channelName((int) ($product['channel_id'] ?? 0)),
-            'local_status'         => match ((int) ($product['status'] ?? 0)) {
-                1 => '已上架', 2 => '已下架', default => '草稿'
-            },
-        ];
-        $vars = array_merge($vars, $extra);
-
-        $push = Template::render($event, $vars);
-        self::record($event, $push, 'product', $pid, [], $vars);
-    }
-
     /** 渠道故障事件 */
     public static function channelDown(int $channelId, array $health): void
     {
@@ -222,12 +194,4 @@ final class NotifyService
         ], $extra);
     }
 
-    private static function channelName(int $channelId): string
-    {
-        if ($channelId <= 0) {
-            return '本地';
-        }
-        $name = Db::name('channels')->where('id', $channelId)->value('name');
-        return $name !== null ? (string) $name : "渠道 #{$channelId}";
-    }
 }

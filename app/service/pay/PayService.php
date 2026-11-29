@@ -262,10 +262,16 @@ class PayService
     /**
      * 发起退款
      *
-     * @return array{ok:bool, msg:string}
+     * @param string|null $refundNo 外部指定退款单号（客户退款申请重试时复用，避免重复退款）
+     * @return array{ok:bool, msg:string, refund_no?:string, refund_id?:string, provider?:string}
      */
-    public static function refund(int $orderId, float $amount, string $reason, string $operator): array
-    {
+    public static function refund(
+        int $orderId,
+        float $amount,
+        string $reason,
+        string $operator,
+        ?string $refundNo = null
+    ): array {
         $order = Db::name('orders')->where('id', $orderId)->find();
         if (!$order) {
             return ['ok' => false, 'msg' => '订单不存在'];
@@ -302,7 +308,7 @@ class PayService
             return ['ok' => false, 'msg' => $e->getMessage()];
         }
 
-        $refundNo = 'R' . $order['order_no'] . substr((string) time(), -6);
+        $refundNo = $refundNo ?: 'R' . $order['order_no'] . substr((string) time(), -6);
         try {
             $res = $client->refund([
                 'order_no'       => (string) $order['order_no'],
@@ -313,14 +319,19 @@ class PayService
                 'refund_no'      => $refundNo,
             ]);
         } catch (\Throwable $e) {
-            return ['ok' => false, 'msg' => '退款失败：' . $e->getMessage()];
+            return ['ok' => false, 'msg' => '退款失败：' . $e->getMessage(), 'refund_no' => $refundNo, 'provider' => $route['provider']];
         }
 
         if (!$res['ok']) {
             \app\service\OrderService::addEvent($orderId, 'refund_fail', '退款失败', [
                 'amount' => $amount, 'reason' => $reason, 'msg' => $res['msg'] ?? '', 'raw' => $res['raw'] ?? [],
             ], $operator);
-            return ['ok' => false, 'msg' => (string) ($res['msg'] ?? '退款失败')];
+            return [
+                'ok' => false,
+                'msg' => (string) ($res['msg'] ?? '退款失败'),
+                'refund_no' => $refundNo,
+                'provider' => $route['provider'],
+            ];
         }
 
         // 全额退款 → 标记已退款；部分退款保持已支付
@@ -339,7 +350,13 @@ class PayService
             'refund_id' => $res['refund_id'] ?? '',
         ], $operator);
 
-        return ['ok' => true, 'msg' => (string) ($res['msg'] ?? '退款成功')];
+        return [
+            'ok' => true,
+            'msg' => (string) ($res['msg'] ?? '退款成功'),
+            'refund_no' => $refundNo,
+            'refund_id' => (string) ($res['refund_id'] ?? ''),
+            'provider' => $route['provider'],
+        ];
     }
 
     /** 支付方式展示名 */

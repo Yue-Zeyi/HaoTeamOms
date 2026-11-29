@@ -35,13 +35,14 @@ final class Template
                        . "客户：{receiver_name} {receiver_phone}\n"
                        . "来源：{promoter}",
         ],
-        'product.offline' => [
-            'title'   => '产品被上游下架：{product_name}',
-            'content' => "产品：{product_name}\n"
-                       . "上游编码：{channel_product_code}\n"
-                       . "渠道：{channel_name}\n"
-                       . "本地状态：{local_status}\n"
-                       . "\n建议尽快下架该产品，避免产生无法推送的异常单。",
+        'order.refund_request' => [
+            'title'   => '新退款申请：订单 {order_no}',
+            'content' => "退款金额：¥{refund_amount}\n"
+                       . "退款原因：{refund_reason}\n"
+                       . "产品：{product_name}\n"
+                       . "客户：{receiver_name} {receiver_phone}\n"
+                       . "来源：{promoter}\n"
+                       . "\n请到「订单管理 → 退款申请」审核。",
         ],
         'system.channel_down' => [
             'title'   => '渠道推送故障：{channel_name}',

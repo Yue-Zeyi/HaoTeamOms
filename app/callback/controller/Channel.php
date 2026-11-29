@@ -146,16 +146,11 @@ class Channel extends BaseController
                         'status'     => 2,
                         'updated_at' => date('Y-m-d H:i:s'),
                     ]);
-
-                    // 只在「上架 → 下架」时通知：本来就已经下架的不再打扰
-                    if ((int) $product['status'] === 1) {
-                        \app\service\notify\NotifyService::productEvent($product, 'product.offline');
-                    }
                 }
             }
         } catch (\Throwable $e) {
-            // 通知失败不能影响回调应答（上游会重试，重复更新无害）
-            \think\facade\Log::error('[notify] 产品状态回调处理失败: ' . $e->getMessage());
+            // 处理异常不能影响回调应答（上游会重试，重复更新无害）
+            \think\facade\Log::error('[product_callback] 产品状态回调处理失败: ' . $e->getMessage());
             return $this->replyFail($channel);
         }
         return $this->replyOk($channel);

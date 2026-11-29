@@ -591,7 +591,7 @@ class OrderService
      * @param array $normalized 适配器 parseOrderCallback/queryOrders 的标准化结构
      * @param string $source callback | reconcile | manual
      */
-    public static function applyUpstreamState(array $normalized, string $source): bool
+    public static function applyUpstreamState(array $normalized, string $source, string $operator = 'system'): bool
     {
         $apiOrderId = trim((string) ($normalized['api_order_id'] ?? ''));
         if ($apiOrderId === '') {
@@ -798,10 +798,19 @@ class OrderService
             default     => '上游回调',
         };
         $title = $sourceLabel . '：' . (implode('；', array_filter($parts)) ?: '数据同步');
-        self::addEvent((int) $order['id'], $source, $title, ['normalized' => $normalized], 'system');
+        self::addEvent((int) $order['id'], $source, $title, ['normalized' => $normalized], $operator);
 
         // 发货 / 激活不在 addEvent 的 type 里，需要按字段单独判断
         self::notifyShipAndActive($order, $update);
+
+        // 上游带回新的物流单号：触发物流订阅（异常不影响回调处理）
+        if (isset($update['express_no']) && trim((string) $update['express_no']) !== '') {
+            try {
+                \app\service\logistics\ExpressSubscribeService::ensureForOrder((int) $order['id']);
+            } catch (\Throwable $e) {
+                \think\facade\Log::error('[logistics_subscribe] order#' . $order['id'] . ': ' . $e->getMessage());
+            }
+        }
 
         // 状态变为失败/异常 → 订单异常通知（callback/reconcile 走这里，addEvent 不映射）
         $problemEvent = \app\service\notify\EventMap::byStatus((int) ($update['status'] ?? 0));
@@ -869,6 +878,7 @@ class OrderService
     /** 追加订单事件 */
     public static function addEvent(int $orderId, string $type, string $title, ?array $content = null, string $operator = 'system'): void
     {
+        $operator = self::resolveOperator($operator);
         Db::name('order_events')->insert([
             'order_id'   => $orderId,
             'type'       => $type,
@@ -880,6 +890,38 @@ class OrderService
 
         // 事件 → 通知（内部自行判断是否需要发、发给谁；任何异常都不影响主流程）
         self::dispatchNotify($orderId, $type, $title);
+    }
+
+    /**
+     * 操作人展示名：后台人工操作写成「显示名（登录名 #ID）」
+     *
+     * order_events.operator 列只有 50 字符；旧事件仍是登录名，前端会做兼容展示。
+     * 系统/回调/客户类标识保持不变。
+     */
+    private static function resolveOperator(string $operator): string
+    {
+        $operator = trim($operator);
+        if ($operator === '') {
+            return 'system';
+        }
+        if (in_array(strtolower($operator), ['system', 'auto', 'h5', 'pay', 'callback', 'cron'], true)) {
+            return $operator;
+        }
+        try {
+            $request = request();
+            $login = (string) ($request->adminName ?? '');
+            if ($login !== '' && $login === $operator) {
+                $real = trim((string) ($request->adminRealName ?? ''));
+                $id = (int) ($request->adminId ?? 0);
+                $suffix = $id > 0 ? ' #' . $id : '';
+                $operator = $real !== '' && $real !== $operator
+                    ? $real . '（' . $operator . $suffix . '）'
+                    : $operator . $suffix;
+            }
+        } catch (\Throwable) {
+            // 无请求上下文（CLI/队列）时保持原值
+        }
+        return mb_substr($operator, 0, 50);
     }
 
     /**

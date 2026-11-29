@@ -119,6 +119,18 @@ class Order extends BaseController
         if ($request->get('payStatus', '') !== '') {
             $query->where('pay_status', (int) $request->get('payStatus'));
         }
+        // 支付口径：把「真实支付」和「免费单」拆开（免费单也是 pay_status=1）
+        $payKind = trim((string) $request->get('payKind', ''));
+        if ($payKind !== '') {
+            match ($payKind) {
+                'unpaid'   => $query->where('pay_status', 0),
+                'paid'     => $query->where('pay_status', 1)->where('pay_amount', '>', 0),
+                'free'     => $query->where('pay_status', 1)->where('pay_amount', '<=', 0),
+                'refunded' => $query->where('pay_status', 2),
+                'failed'   => $query->where('pay_status', 3),
+                default    => null,
+            };
+        }
         if ($request->get('productId', '') !== '') {
             $query->where('product_id', (int) $request->get('productId'));
         }
@@ -243,7 +255,12 @@ class Order extends BaseController
             $hashCounts = $cq->group('receiver_idcard_hash')->column('COUNT(*) AS n', 'receiver_idcard_hash');
         }
 
-        $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts) {
+        // 物流订阅状态：整页按运单号批量查，避免逐行 N+1
+        $logisticsMap = \app\service\logistics\ExpressSubscribeService::mapByExpressNos(
+            array_map(static fn ($r) => (string) ($r['express_no'] ?? ''), $rows->toArray())
+        );
+
+        $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts, $logisticsMap) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title']   = (string) ($snapshot['title'] ?? '');
                 // 产品类型：快照优先（历史订单可能没有，回查产品表）
@@ -299,6 +316,13 @@ class Order extends BaseController
                 // 支付信息（免费单：已支付 + 0 + 免费）
                 $row['payText']     = \app\service\pay\PayService::STATUS_LABELS[(int) ($row['pay_status'] ?? 0)] ?? '';
                 $row['payMethodText'] = \app\service\pay\PayService::methodLabel((string) ($row['pay_method'] ?? ''));
+                $sub = $logisticsMap[(string) ($row['express_no'] ?? '')] ?? null;
+                $row['logisticsStatus']      = (string) ($sub['logistics_status'] ?? '');
+                $row['logisticsSubStatus']   = (string) ($sub['sub_status'] ?? '');
+                $row['logisticsStatusText']  = (string) ($sub['statusText'] ?? '');
+                $row['logisticsStatusColor'] = (string) ($sub['statusColor'] ?? '');
+                $row['logisticsUpdatedAt']   = (string) ($sub['updatedAt'] ?? '');
+                $row['logisticsSubscribed']  = $sub !== null && (int) ($sub['status'] ?? 0) === 1;
                 unset($row['product_snapshot']);
                 return $row;
             });
@@ -463,7 +487,9 @@ class Order extends BaseController
             && strtotime((string) $row['photo_link_expires_at']) > time();
         unset($row['photo_link_token']);
 
-        $events = Db::name('order_events')->where('order_id', $id)->order('id', 'desc')->select();
+        $events = Db::name('order_events')->where('order_id', $id)->order('id', 'desc')->select()->toArray();
+        // 历史「编辑订单」事件没有存明细：从同次请求的审计日志补齐「改了什么」
+        $events = $this->enrichLegacyEditEvents($events, $id);
         $pushes = Db::name('order_pushes')->where('order_id', $id)->order('id', 'desc')->select();
 
         /**
@@ -491,11 +517,19 @@ class Order extends BaseController
                 return $log;
             });
 
+        $logistics = [];
+        $expressNo = trim((string) ($row['express_no'] ?? ''));
+        if ($expressNo !== '') {
+            $map = \app\service\logistics\ExpressSubscribeService::mapByExpressNos([$expressNo]);
+            $logistics = $map[$expressNo] ?? [];
+        }
+
         return json_ok([
             'order' => $row,
             'events' => $events,
             'pushes' => $pushes,
             'callbackLogs' => $callbackLogs,
+            'logistics' => $logistics,
         ]);
     }
 
@@ -914,7 +948,7 @@ class Order extends BaseController
         }
 
         try {
-            $ok = OrderService::applyUpstreamState($cached['normalized'], 'manual');
+            $ok = OrderService::applyUpstreamState($cached['normalized'], 'manual', (string) $request->adminName);
         } catch (\Throwable $e) {
             return json_fail(500, '更新失败: ' . $e->getMessage());
         }
@@ -1169,7 +1203,11 @@ class Order extends BaseController
         if (array_key_exists('commission', $request->post())) {
             $v = $request->post('commission');
             $v = ($v === '' || $v === null) ? null : round((float) $v, 2);
-            if ((string) $order['commission'] !== (string) $v) {
+            // 金额按数值比较：DB 是 decimal 字符串（"11.00"），表单回传 11，
+            // 用字符串比会每次编辑都误判「佣金变了」
+            $old = ($order['commission'] === null || $order['commission'] === '')
+                ? null : round((float) $order['commission'], 2);
+            if ($old === null ? $v !== null : ($v === null || abs($old - $v) > 0.001)) {
                 $update['commission'] = $v;
                 $changed[] = '佣金';
             }
@@ -1177,7 +1215,9 @@ class Order extends BaseController
         if (array_key_exists('recharge_amount', $request->post())) {
             $v = $request->post('recharge_amount');
             $v = ($v === '' || $v === null) ? null : round((float) $v, 2);
-            if ((string) $order['recharge_amount'] !== (string) $v) {
+            $old = ($order['recharge_amount'] === null || $order['recharge_amount'] === '')
+                ? null : round((float) $order['recharge_amount'], 2);
+            if ($old === null ? $v !== null : ($v === null || abs($old - $v) > 0.001)) {
                 $update['recharge_amount'] = $v;
                 $changed[] = '首充金额';
             }
@@ -1232,7 +1272,29 @@ class Order extends BaseController
         if ((int) $order['push_status'] === 1) {
             $msg .= '（已推送上游，资料变更后需重新推送）';
         }
-        OrderService::addEvent($id, 'manual', $msg, null, (string) $request->adminName);
+        // 时间线明细：记录每个字段的「旧值 → 新值」，身份证只写「已更新」不落明文/密文
+        $fieldLabels = $this->changeFieldLabels();
+        $readable = fn(string $field, mixed $value): string => $this->readableFieldValue($field, $value);
+        $changes = [];
+        if (isset($update['receiver_idcard_cipher']) || isset($update['receiver_idcard_hash'])) {
+            $changes[] = ['field' => '身份证', 'old' => '', 'new' => '已更新'];
+        }
+        foreach ($update as $field => $newValue) {
+            if (in_array($field, ['updated_at', 'completed_at', 'receiver_idcard_cipher', 'receiver_idcard_hash'], true)) {
+                continue;
+            }
+            $label = $fieldLabels[$field] ?? $field;
+            $oldValue = $order[$field] ?? null;
+            if ($readable($field, $oldValue) === $readable($field, $newValue)) {
+                continue;
+            }
+            $changes[] = [
+                'field' => $label,
+                'old'   => $readable($field, $oldValue),
+                'new'   => $readable($field, $newValue),
+            ];
+        }
+        OrderService::addEvent($id, 'manual', $msg, ['changes' => $changes], (string) $request->adminName);
         \app\service\AuditLog::write($request, 'order.update', '编辑订单', [
             'fields'  => $changed,
             'changes' => array_intersect_key($update, array_flip(array_keys($update))),
@@ -1243,7 +1305,164 @@ class Order extends BaseController
             'order_no'    => (string) ($order['order_no'] ?? ''),
         ]);
 
+        // 物流单号新增/变更：触发聚美物流订阅（失败不影响订单编辑）
+        if (array_key_exists('express_no', $update) && trim((string) $update['express_no']) !== '') {
+            $this->ensureLogisticsSubscription($id);
+        }
+
         return json_ok(['changed' => count($changed), 'fields' => $changed]);
+    }
+
+    /** 订单可编辑字段的中文名（时间线明细与历史审计共用） */
+    private function changeFieldLabels(): array
+    {
+        return [
+            'receiver_name' => '收件人姓名', 'receiver_phone' => '手机号',
+            'receiver_province' => '省份', 'receiver_city' => '城市', 'receiver_district' => '区县',
+            'receiver_address' => '详细地址',
+            'receiver_province_code' => '省份编码', 'receiver_city_code' => '城市编码',
+            'receiver_district_code' => '区县编码',
+            'select_number' => '选号', 'admin_note' => '内部备注', 'source' => '推广来源',
+            'express_company' => '物流公司', 'express_no' => '物流单号', 'iccid' => 'ICCID',
+            'reject_reason' => '异常原因', 'status' => '主状态', 'number_status' => '号码状态',
+            'financial_status' => '财务状态', 'ship_status' => '发货状态',
+            'active_status' => '激活状态', 'charge_status' => '充值状态',
+            'commission' => '佣金', 'recharge_amount' => '首充金额',
+            'pay_status' => '支付状态', 'pay_amount' => '支付金额',
+            'pay_transaction_id' => '支付交易号', 'pay_method' => '支付方式',
+            'completed_at' => '发货时间',
+        ];
+    }
+
+    /** 字段值转成时间线可读文本 */
+    private function readableFieldValue(string $field, mixed $value): string
+    {
+        if ($value === null || $value === '') {
+            return '';
+        }
+        $text = match ($field) {
+            'status'           => OrderService::STATUS_LABELS[(int) $value] ?? (string) $value,
+            'number_status'    => OrderService::NUMBER_STATUS_LABELS[(int) $value] ?? (string) $value,
+            'financial_status' => OrderService::FINANCIAL_STATUS_LABELS[(int) $value] ?? (string) $value,
+            'ship_status'      => [1 => '未发货', 2 => '已发货', 3 => '已签收'][(int) $value] ?? (string) $value,
+            'active_status'    => [1 => '未激活', 2 => '已激活'][(int) $value] ?? (string) $value,
+            'charge_status'    => [1 => '未充值', 2 => '已充值'][(int) $value] ?? (string) $value,
+            'pay_status'       => \app\service\pay\PayService::STATUS_LABELS[(int) $value] ?? (string) $value,
+            'pay_method'       => \app\service\pay\PayService::methodLabel((string) $value) ?: (string) $value,
+            'commission', 'pay_amount', 'recharge_amount' => '¥' . number_format((float) $value, 2, '.', ''),
+            default            => (string) $value,
+        };
+        return mb_substr($text, 0, 500);
+    }
+
+    /**
+     * 历史「编辑订单」事件没有存字段明细，但同一次请求写了 audit_logs。
+     * 这里按订单 + 操作时间回查审计记录，补出一份只含新值的 changes，供时间线展示。
+     */
+    private function enrichLegacyEditEvents(array $events, int $orderId): array
+    {
+        $need = [];
+        foreach ($events as $idx => $ev) {
+            if (($ev['type'] ?? '') !== 'manual') {
+                continue;
+            }
+            if (!str_starts_with((string) ($ev['title'] ?? ''), '编辑订单')) {
+                continue;
+            }
+            if (trim((string) ($ev['content'] ?? '')) !== '') {
+                continue;
+            }
+            $need[$idx] = (string) ($ev['created_at'] ?? '');
+        }
+        if ($need === []) {
+            return $events;
+        }
+
+        $audits = Db::name('audit_logs')
+            ->where('action', 'order.update')
+            ->where('title', '编辑订单')
+            ->where('target_type', 'order')
+            ->where('target_id', $orderId)
+            ->field('id,detail,created_at')
+            ->order('id', 'asc')
+            ->limit(1000)
+            ->select()
+            ->toArray();
+
+        $labels = $this->changeFieldLabels();
+        $known = [];
+        $byTime = [];
+        foreach ($audits as $a) {
+            $detail = is_array($a['detail'] ?? null)
+                ? $a['detail']
+                : (json_decode((string) ($a['detail'] ?? ''), true) ?: []);
+            $changes = is_array($detail['changes'] ?? null) ? $detail['changes'] : [];
+            if ($changes === []) {
+                continue;
+            }
+            $built = [];
+            if (isset($changes['receiver_idcard_cipher']) || isset($changes['receiver_idcard_hash'])) {
+                $built[] = ['field' => '身份证', 'old' => null, 'new' => '已更新'];
+            }
+            foreach ($changes as $field => $newValue) {
+                if (in_array($field, ['updated_at', 'receiver_idcard_cipher', 'receiver_idcard_hash'], true)) {
+                    continue;
+                }
+                $readable = $this->readableFieldValue((string) $field, $newValue);
+                $hasKnown = array_key_exists($field, $known);
+                // 表单每次提交所有字段，字符串比较会把 11 和 11.00 误判为变化；
+                // 用已知值比对，相同则跳过（老数据里的假变化也一并过滤）
+                if ($hasKnown && $known[$field] === $readable) {
+                    continue;
+                }
+                $built[] = [
+                    'field' => $labels[$field] ?? $field,
+                    // 第一次编辑没有更早的审计值，old=null 前端显示「改为 xxx」
+                    'old'   => $hasKnown ? $known[$field] : null,
+                    'new'   => $readable,
+                ];
+                $known[$field] = $readable;
+            }
+            if ($built !== []) {
+                $byTime[(string) $a['created_at']] = $built;
+            }
+        }
+
+        foreach ($need as $idx => $time) {
+            // 时间跨秒时允许 ±2 秒匹配
+            $matched = null;
+            for ($offset = 0; $offset <= 2 && $matched === null; $offset++) {
+                foreach ([$offset, -$offset] as $delta) {
+                    if ($delta === 0 && $offset > 0) {
+                        continue;
+                    }
+                    $key = date('Y-m-d H:i:s', strtotime($time) + $delta);
+                    if (!empty($byTime[$key])) {
+                        $matched = $byTime[$key];
+                        break;
+                    }
+                }
+            }
+            if ($matched !== null) {
+                $events[$idx]['content'] = json_encode(['changes' => $matched], JSON_UNESCAPED_UNICODE);
+                // 老事件标题里可能带着被误判的字段（如佣金），按实际变化重写标题
+                $fields = array_values(array_unique(array_column($matched, 'field')));
+                if ($fields !== []) {
+                    $events[$idx]['title'] = mb_substr('编辑订单：' . implode('、', $fields), 0, 100);
+                }
+            }
+        }
+        return $events;
+    }
+
+    /** 触发物流订阅，任何异常都不阻断主流程 */
+    private function ensureLogisticsSubscription(int $orderId): void
+    {
+        try {
+            \app\service\logistics\ExpressSubscribeService::ensureForOrder($orderId);
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[logistics_subscribe] order#' . $orderId . ': ' . $e->getMessage());
+        }
     }
 
     /** POST /admin/order/note 备注 */
@@ -1332,6 +1551,7 @@ class Order extends BaseController
             'target_id'   => $id,
             'order_no'    => (string) ($order['order_no'] ?? ''),
         ]);
+        $this->ensureLogisticsSubscription($id);
         return json_ok();
     }
 
@@ -1361,7 +1581,11 @@ class Order extends BaseController
         try {
             $client = SettingService::apiZes('order_query', $id, (string) $request->adminName);
             $res    = $client->realOnline($mobile);
-            OrderService::addEvent($id, 'query', '查询实时在网：' . $mobile, $res, (string) $request->adminName);
+            OrderService::addEvent($id, 'query', '查询实时在网：' . $mobile, [
+                'status'  => $res['status'],
+                'carrier' => $res['carrier'],
+                'area'    => $res['area'],
+            ], (string) $request->adminName);
             return json_ok([
                 'mobile'  => $mobile,
                 'status'  => $res['status'],
@@ -1371,6 +1595,9 @@ class Order extends BaseController
                 'raw'     => $res['raw'],
             ]);
         } catch (\Throwable $e) {
+            OrderService::addEvent($id, 'query', '查询实时在网失败：' . $mobile, [
+                'error' => $e->getMessage(),
+            ], (string) $request->adminName);
             return json_fail(422, $e->getMessage());
         }
     }
@@ -1404,6 +1631,17 @@ class Order extends BaseController
         $reason = trim((string) $request->post('reason', ''));
 
         $res = \app\service\pay\PayService::refund($id, $amount, $reason, (string) $request->adminName);
+        if ($res['ok'] && abs($amount - (float) $order['pay_amount']) < 0.01) {
+            // 后台全额退款后，同步关闭客户已提交的退款申请；部分退款不视为申请已处理
+            \app\service\refund\RefundRequestService::markRefundedByOrder(
+                $id,
+                (string) ($res['refund_no'] ?? ''),
+                (string) ($res['msg'] ?? '后台直接退款'),
+                (string) ($res['refund_id'] ?? ''),
+                (int) $request->adminId,
+                (string) $request->adminName
+            );
+        }
         \app\service\AuditLog::write($request, 'order.refund', $res['ok'] ? '订单退款成功' : '订单退款失败', [
             'order_no' => (string) $order['order_no'],
             'amount'   => $amount,
@@ -1442,6 +1680,27 @@ class Order extends BaseController
             return json_fail(422, '该订单还没有物流单号');
         }
 
+        // 物流订阅已有缓存时直接返回，避免每次打开弹窗都消耗 ApiZes 查询次数
+        $refresh = (bool) $request->post('refresh', false);
+        if (!$refresh) {
+            $sub = \app\service\logistics\ExpressSubscribeService::findByExpressNo($no);
+            if ($sub) {
+                $sub = \app\service\logistics\ExpressSubscribeService::decorate($sub);
+                if (!empty($sub['details'])) {
+                    return json_ok([
+                        'express_no' => $no,
+                        'company'    => (string) ($sub['express_company'] ?: $order['express_company']),
+                        'logo'       => (string) ($sub['logo'] ?? ''),
+                        'traces'     => $sub['details'],
+                        'source'     => 'subscription',
+                        'updated_at' => (string) ($sub['updatedAt'] ?? ''),
+                        'statusText' => (string) ($sub['statusText'] ?? ''),
+                        'statusColor' => (string) ($sub['statusColor'] ?? ''),
+                    ]);
+                }
+            }
+        }
+
         try {
             $client = SettingService::apiZes('order_query', $id, (string) $request->adminName);
             $res    = $client->express(
@@ -1450,16 +1709,46 @@ class Order extends BaseController
                 (string) $order['receiver_phone'],
             );
             $raw = $res['raw'];
-            // ApiZes 常见结构：detect_result.data.{company,number,list[{time,status}]}
-            $data = $raw['detect_result']['data'] ?? $raw['data'] ?? [];
-            $traces = $data['list'] ?? $data['traces'] ?? [];
-            return json_ok([
-                'express_no' => $no,
-                'company'    => $data['company'] ?? $order['express_company'],
-                'traces'     => $traces,
+            /**
+             * ApiZes 物流接口存在两种结构：
+             *   1) detect_result.data.list / traces
+             *   2) detect_result.logisticsList（京东等）
+             * 且快递公司名在 detect_result.expressName。
+             */
+            $detect = is_array($raw['detect_result'] ?? null) ? $raw['detect_result'] : [];
+            $data = is_array($detect['data'] ?? null)
+                ? $detect['data']
+                : (is_array($raw['data'] ?? null) ? $raw['data'] : []);
+            $traces = $data['list'] ?? $data['traces']
+                ?? $detect['logisticsList'] ?? $raw['logisticsList'] ?? [];
+            if (!is_array($traces)) {
+                $traces = [];
+            }
+            $result = [
+                'express_no' => (string) ($detect['number'] ?? $no),
+                // 公司名与 logo 以 ApiZes 返回为准，失败再回退订单里手填的快递公司
+                'company'    => (string) ($detect['expressName'] ?? $data['company'] ?? $order['express_company']),
+                'logo'       => (string) ($detect['logo'] ?? ''),
+                'traces'     => array_values($traces),
+                'source'     => 'apizes',
+                'updated_at' => date('Y-m-d H:i:s'),
                 'raw'        => $raw,
-            ]);
+            ];
+            // 如果该运单已订阅，顺手把实时查询结果写入订阅缓存，回调丢失时也能看到
+            \app\service\logistics\ExpressSubscribeService::cacheManualQuery($order, $result);
+            $latest = $result['traces'][0] ?? [];
+            OrderService::addEvent($id, 'query', '查询物流轨迹：' . $no, [
+                'express_no'  => $no,
+                'company'     => (string) $result['company'],
+                'trace_count' => count($result['traces']),
+                'latest_time' => (string) ($latest['time'] ?? $latest['ftime'] ?? ''),
+                'latest_text' => (string) ($latest['context'] ?? $latest['desc'] ?? $latest['status'] ?? ''),
+            ], (string) $request->adminName);
+            return json_ok($result);
         } catch (\Throwable $e) {
+            OrderService::addEvent($id, 'query', '查询物流轨迹失败：' . $no, [
+                'error' => $e->getMessage(),
+            ], (string) $request->adminName);
             return json_fail(422, $e->getMessage());
         }
     }
@@ -1647,6 +1936,17 @@ class Order extends BaseController
             if ($val !== '' && $val !== null) {
                 $query->where($field, (int) $val);
             }
+        }
+        $payKind = trim((string) $request->get('payKind', ''));
+        if ($payKind !== '') {
+            match ($payKind) {
+                'unpaid'   => $query->where('pay_status', 0),
+                'paid'     => $query->where('pay_status', 1)->where('pay_amount', '>', 0),
+                'free'     => $query->where('pay_status', 1)->where('pay_amount', '<=', 0),
+                'refunded' => $query->where('pay_status', 2),
+                'failed'   => $query->where('pay_status', 3),
+                default    => null,
+            };
         }
         $hasReject = (string) $request->get('hasReject', '');
         if ($hasReject === '1') {

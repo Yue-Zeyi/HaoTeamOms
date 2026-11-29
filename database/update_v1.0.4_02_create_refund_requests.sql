@@ -1,0 +1,27 @@
+-- 退款申请（C 端申请，后台审核；一单一申请）——幂等建表
+CREATE TABLE IF NOT EXISTS `refund_requests` (
+  `id`                    BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id`              BIGINT UNSIGNED NOT NULL,
+  `order_no`              VARCHAR(32)     NOT NULL               COMMENT '订单号快照',
+  `amount`                DECIMAL(10,2)   NOT NULL DEFAULT 0     COMMENT '申请退款金额（全额）',
+  `reason_code`           VARCHAR(32)     NOT NULL DEFAULT ''    COMMENT '原因分类',
+  `reason_text`           VARCHAR(500)    NOT NULL DEFAULT ''    COMMENT '客户补充说明',
+  `status`                TINYINT         NOT NULL DEFAULT 1     COMMENT '1待审核 2退款中 3已退款 4已拒绝 5退款失败',
+  `reject_reason`         VARCHAR(255)    NULL                   COMMENT '客户可见拒绝原因',
+  `admin_note`            VARCHAR(500)    NULL                   COMMENT '内部备注',
+  `review_admin_id`       BIGINT UNSIGNED NULL,
+  `review_admin_name`     VARCHAR(50)     NULL,
+  `reviewed_at`           DATETIME        NULL,
+  `refunded_at`           DATETIME        NULL,
+  `refund_no`             VARCHAR(64)     NULL                   COMMENT '退款单号，重试复用',
+  `gateway`               VARCHAR(20)     NULL                   COMMENT 'alipay/wxpay/epay',
+  `gateway_msg`           VARCHAR(500)    NULL                   COMMENT '网关返回信息',
+  `refund_transaction_id` VARCHAR(64)     NULL                   COMMENT '网关退款流水号',
+  `apply_ip`              VARCHAR(45)     NULL,
+  `created_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`            DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order` (`order_id`),
+  UNIQUE KEY `uk_refund_no` (`refund_no`),
+  KEY `idx_status_created` (`status`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '退款申请';

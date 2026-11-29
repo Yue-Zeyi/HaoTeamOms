@@ -1,6 +1,13 @@
 import axios from 'axios';
 
 export interface OrderRow {
+  // ---- 物流订阅（按运单号回填）----
+  logisticsStatus?: string;
+  logisticsSubStatus?: string;
+  logisticsStatusText?: string;
+  logisticsStatusColor?: string;
+  logisticsUpdatedAt?: string;
+  logisticsSubscribed?: boolean;
   id: number;
   order_no: string;
   product_id: number;
@@ -162,6 +169,14 @@ export function getOrderDetail(id: number, reveal?: boolean) {
     events: OrderEvent[];
     pushes: OrderPush[];
     callbackLogs: CallbackLog[];
+    logistics?: {
+      logistics_status?: string;
+      sub_status?: string;
+      statusText?: string;
+      statusColor?: string;
+      updatedAt?: string;
+      details?: Array<Record<string, any>>;
+    };
   }>(
     '/admin/order/detail',
     { params: { id, reveal: reveal ? 1 : 0 } }
@@ -274,14 +289,19 @@ export function checkOrderOnline(id: number) {
   }>('/admin/order/checkOnline', { id });
 }
 
-/** 物流轨迹查询（ApiZes） */
-export function checkOrderExpress(id: number, expressCode = 'auto') {
+/** 物流轨迹查询：默认优先取订阅缓存，refresh=true 强制实时查询（ApiZes） */
+export function checkOrderExpress(id: number, expressCode = 'auto', refresh = false) {
   return axios.post<{
     express_no: string;
     company: string;
+    logo?: string;
     traces: Array<Record<string, any>>;
-    raw: any;
-  }>('/admin/order/checkExpress', { id, expressCode });
+    source?: 'subscription' | 'apizes';
+    updated_at?: string;
+    statusText?: string;
+    statusColor?: string;
+    raw?: any;
+  }>('/admin/order/checkExpress', { id, expressCode, refresh });
 }
 
 /** 发起退款（amount 留空 = 全额） */

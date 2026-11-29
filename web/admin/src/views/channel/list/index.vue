@@ -1021,6 +1021,10 @@
     padding-right: 4px;
   }
 
+  .help-adapters > * {
+    flex: 0 0 auto;
+  }
+
   .help-adapter {
     padding: 10px 12px;
     background: var(--color-fill-1);

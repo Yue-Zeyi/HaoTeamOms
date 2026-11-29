@@ -56,6 +56,8 @@ class AdminRbac
         'order/refund'          => 'order.refund',
         'order/export'          => 'order.export',
         'order/blacklist'       => 'order.blacklist',
+        'refund/approve'        => 'order.refund',
+        'refund/reject'         => 'order.refund',
 
         // 销售渠道
         'sales/save'            => 'sales.write',

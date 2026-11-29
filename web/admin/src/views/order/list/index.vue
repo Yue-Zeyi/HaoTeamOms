@@ -11,6 +11,10 @@
       <a-divider style="margin: 4px 0 12px 0" />
       <a-row style="margin-bottom: 12px">
         <a-col :span="24" style="display: flex; align-items: center; justify-content: end">
+          <a-button v-if="perm.has('order.refund')" style="margin-right: 8px" @click="$router.push('/orders/refunds')">
+            <template #icon><icon-file /></template>
+            退款申请
+          </a-button>
           <a-button v-if="perm.has('order.export')" :loading="exporting" @click="exportCsv">
             <template #icon><icon-download /></template>
             导出 CSV
@@ -220,8 +224,19 @@
                 <div class="cell-row">
                   <span class="cell-label">物流单号</span>
                   <span class="cell-mono copyable" @click="copyText(record.express_no, '物流单号')">{{ record.express_no || '--' }}</span>
+                  <a-tooltip
+                    v-if="record.logisticsStatus || record.logisticsSubStatus || record.logisticsStatusText === '订阅失败'"
+                    content="点击查看完整物流轨迹"
+                  >
+                    <a-tag
+                      size="small"
+                      :color="record.logisticsStatusColor || 'arcoblue'"
+                      class="logistics-tag"
+                      @click="checkExpress(record)"
+                    >{{ record.logisticsStatusText }}</a-tag>
+                  </a-tooltip>
                   <a-button
-                    v-if="record.express_no"
+                    v-else-if="record.express_no"
                     size="mini"
                     class="op-btn op-query"
                     @click="checkExpress(record)"
@@ -707,6 +722,29 @@
                     >{{ detail.express_no || '—' }}</span>
                   </div>
                   <div class="od-cell">
+                    <span class="od-label">物流轨迹</span>
+                    <span class="od-value">
+                      <a-tooltip
+                        v-if="logisticsDetail?.logistics_status || logisticsDetail?.sub_status || logisticsDetail?.statusText === '订阅失败'"
+                        content="点击查看完整物流轨迹"
+                      >
+                        <a-tag
+                          size="small"
+                          :color="logisticsDetail?.statusColor || 'arcoblue'"
+                          class="logistics-tag"
+                          @click="checkExpressFromDetail"
+                        >{{ logisticsDetail?.statusText }}</a-tag>
+                      </a-tooltip>
+                      <a-button
+                        v-else-if="detail.express_no"
+                        size="mini"
+                        class="op-btn op-query"
+                        @click="checkExpressFromDetail"
+                      >查询轨迹</a-button>
+                      <span v-else>—</span>
+                    </span>
+                  </div>
+                  <div class="od-cell">
                     <span class="od-label">ICCID</span>
                     <span
                       class="od-value mono"
@@ -789,14 +827,30 @@
                 <div class="od-section-title">操作时间线（{{ events.length }} 条）</div>
                 <a-timeline class="event-timeline">
                   <a-timeline-item v-for="ev in events" :key="ev.id" :dot-color="eventDotColor(ev.type)">
-                    <div class="event-title">
-                      {{ ev.title }}
-                      <a-link v-if="ev.content" class="event-detail-link" @click="toggleEvent(ev.id)">
-                        {{ expandedEvents.has(ev.id) ? '收起明细' : '查看明细' }}
-                      </a-link>
+                    <div class="event-head">
+                      <div class="event-title">{{ ev.title }}</div>
+                      <a-tag size="small" :color="eventTypeColor(ev.type)">{{ eventTypeLabel(ev.type) }}</a-tag>
+                      <span class="event-time">{{ ev.created_at }}</span>
                     </div>
-                    <div class="cell-sub">{{ ev.created_at }} · {{ ev.operator }}</div>
-                    <pre v-if="expandedEvents.has(ev.id) && ev.content" class="event-content">{{ prettyJson(ev.content) }}</pre>
+                    <div class="event-meta">
+                      <span class="event-operator">
+                        <span class="event-avatar" :class="{ 'is-system': isSystemOperator(ev.operator) }">
+                          {{ operatorInitial(ev.operator) }}
+                        </span>
+                        操作人：{{ operatorLabel(ev.operator) }}
+                      </span>
+                    </div>
+                    <div v-if="eventDetails(ev).length" class="event-detail">
+                      <div
+                        v-for="(d, di) in eventDetails(ev)"
+                        :key="di"
+                        class="event-detail-row"
+                        :class="{ 'is-block': d.block }"
+                      >
+                        <span class="event-detail-label">{{ d.label }}：</span>
+                        <span class="event-detail-value" :class="d.tone ? `is-${d.tone}` : ''">{{ d.value }}</span>
+                      </div>
+                    </div>
                   </a-timeline-item>
                 </a-timeline>
                 <a-empty v-if="!events.length" description="暂无事件记录" />
@@ -1046,18 +1100,9 @@
                 </a-col>
               </a-row>
 
-              <a-row :gutter="16">
-                <a-col :span="16">
-                  <a-form-item label="详细地址">
-                    <a-input v-model="editForm.receiver_address" :max-length="255" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="8">
-                  <a-form-item label="选号">
-                    <a-input v-model="editForm.select_number" placeholder="留空表示不选号" />
-                  </a-form-item>
-                </a-col>
-              </a-row>
+              <a-form-item label="详细地址">
+                <a-input v-model="editForm.receiver_address" :max-length="255" />
+              </a-form-item>
             </a-form>
           </a-tab-pane>
 
@@ -1130,26 +1175,16 @@
             </a-form>
           </a-tab-pane>
 
-          <!-- 物流与履约 -->
-          <a-tab-pane key="fulfill" title="物流与履约">
+          <!-- 生成发货 -->
+          <a-tab-pane key="fulfill" title="生成发货">
             <a-form :model="editForm" layout="vertical">
-              <a-row :gutter="16">
-                <a-col :span="8">
-                  <a-form-item label="物流公司">
-                    <a-input v-model="editForm.express_company" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="8">
-                  <a-form-item label="物流单号">
-                    <a-input v-model="editForm.express_no" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="8">
-                  <a-form-item label="ICCID">
-                    <a-input v-model="editForm.iccid" />
-                  </a-form-item>
-                </a-col>
-              </a-row>
+              <a-form-item label="生产号码">
+                <a-input v-model="editForm.select_number" placeholder="生产号码 / 选号，留空表示不选号" />
+              </a-form-item>
+
+              <a-form-item label="ICCID">
+                <a-input v-model="editForm.iccid" />
+              </a-form-item>
 
               <a-row :gutter="16">
                 <a-col :span="8">
@@ -1162,6 +1197,19 @@
                   </a-form-item>
                 </a-col>
                 <a-col :span="8">
+                  <a-form-item label="物流公司">
+                    <a-input v-model="editForm.express_company" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="物流单号">
+                    <a-input v-model="editForm.express_no" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+
+              <a-row :gutter="16">
+                <a-col :span="12">
                   <a-form-item label="激活状态">
                     <a-select v-model="editForm.active_status" allow-clear>
                       <a-option :value="1">未激活</a-option>
@@ -1169,7 +1217,7 @@
                     </a-select>
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col :span="12">
                   <a-form-item label="充值状态">
                     <a-select v-model="editForm.charge_status" allow-clear>
                       <a-option :value="1">未充值</a-option>
@@ -1440,20 +1488,105 @@
     </a-modal>
 
     <!-- 物流轨迹查询结果 -->
-    <a-modal v-model:visible="expressQueryVisible" title="物流轨迹" :footer="false" :width="520">
+    <a-modal
+      v-model:visible="expressQueryVisible"
+      :footer="false"
+      :width="680"
+      :body-style="{ maxHeight: '78vh', overflowY: 'auto' }"
+      class="express-modal"
+    >
+      <template #title>
+        <div class="express-modal-title">
+          <span>物流轨迹</span>
+          <a-tag
+            v-if="expressQueryResult?.statusText"
+            size="small"
+            :color="expressQueryResult.statusColor || 'arcoblue'"
+          >{{ expressQueryResult.statusText }}</a-tag>
+          <a-button size="mini" type="text" :loading="expressQueryLoading" @click="refreshExpressQuery">
+            <template #icon><icon-refresh /></template>
+            重新查询
+          </a-button>
+        </div>
+      </template>
+
       <a-spin :loading="expressQueryLoading" style="width: 100%">
-        <div v-if="expressQueryResult">
-          <a-descriptions :column="2" size="small" class="mb16">
-            <a-descriptions-item label="运单号">{{ expressQueryResult.express_no }}</a-descriptions-item>
-            <a-descriptions-item label="快递公司">{{ expressQueryResult.company || '--' }}</a-descriptions-item>
-          </a-descriptions>
-          <a-timeline v-if="expressQueryResult.traces?.length">
-            <a-timeline-item v-for="(t, i) in expressQueryResult.traces" :key="i">
-              <div class="trace-text">{{ t.status || t.context || t.desc || JSON.stringify(t) }}</div>
-              <div class="trace-time">{{ t.time || t.ftime || t.datetime || '' }}</div>
-            </a-timeline-item>
-          </a-timeline>
+        <div v-if="expressQueryResult" class="express-panel">
+          <!-- 运单摘要 -->
+          <div class="express-summary">
+            <div class="express-summary-main">
+              <div class="express-logo-box">
+                <img
+                  v-if="expressQueryResult.logo"
+                  :src="expressQueryResult.logo"
+                  class="express-logo"
+                  alt=""
+                  @error="onExpressLogoError"
+                />
+                <span v-else class="express-logo-fallback">
+                  {{ (expressQueryResult.company || '快').slice(0, 1) }}
+                </span>
+              </div>
+              <div class="express-summary-info">
+                <div class="express-company-name">{{ expressQueryResult.company || '快递查询' }}</div>
+                <div class="express-number-row">
+                  <span class="express-number">{{ expressQueryResult.express_no }}</span>
+                  <button type="button" class="express-copy" @click="copyText(expressQueryResult.express_no, '运单号')">
+                    <icon-copy /> 复制
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="express-summary-side">
+              <div class="express-count">
+                <b>{{ expressQueryResult.traces?.length || 0 }}</b>
+                <span>条轨迹</span>
+              </div>
+              <span class="express-update">
+                {{ expressQueryResult.traces?.[0]?.time || expressQueryResult.traces?.[0]?.ftime || '暂无更新' }}
+              </span>
+            </div>
+          </div>
+
+          <!-- 轨迹时间线 -->
+          <div class="express-section-head">
+            <span class="express-section-title">物流轨迹</span>
+            <span class="express-section-sub">按时间倒序</span>
+          </div>
+
+          <div v-if="expressQueryResult.traces?.length" class="express-traces">
+            <div
+              v-for="(t, i) in expressQueryResult.traces"
+              :key="i"
+              class="express-trace"
+              :class="{ 'is-latest': i === 0 }"
+            >
+              <div class="express-trace-axis"><span class="express-trace-dot" /></div>
+              <div class="express-trace-body">
+                <div class="express-trace-meta">
+                  <span class="express-trace-time">{{ t.time || t.ftime || t.datetime || '' }}</span>
+                  <a-tag v-if="i === 0" size="small" color="green">最新</a-tag>
+                </div>
+                <div class="express-trace-text">{{ t.context || t.desc || t.status || JSON.stringify(t) }}</div>
+              </div>
+            </div>
+          </div>
           <a-empty v-else description="暂无物流轨迹" />
+
+          <div class="express-source">
+            <template v-if="expressQueryResult.source === 'subscription'">
+              <icon-cloud class="express-source-icon" />
+              来自本地物流缓存
+              <span v-if="expressQueryResult.updated_at">· 更新于 {{ expressQueryResult.updated_at }}</span>
+              <span class="express-source-hint">点「重新查询」可实时拉取一次</span>
+            </template>
+            <template v-else>
+              <icon-api class="express-source-icon" />
+              ApiZes 实时查询
+              <span v-if="expressQueryResult.updated_at">· {{ expressQueryResult.updated_at }}</span>
+            </template>
+          </div>
         </div>
       </a-spin>
     </a-modal>
@@ -1578,7 +1711,7 @@
     chargeStatus: undefined,
     numberStatus: undefined,
     financialStatus: undefined,
-    payStatus: undefined,
+    payKind: undefined,
     productId: undefined,
     operator: undefined,
     channelId: undefined,
@@ -1645,10 +1778,13 @@
       ],
     },
     {
-      field: 'payStatus', label: '支付状态', type: 'select' as const,
+      field: 'payKind', label: '支付状态', type: 'select' as const,
       options: [
-        { label: '待支付', value: 0 }, { label: '已支付', value: 1 },
-        { label: '已退款', value: 2 }, { label: '支付失败', value: 3 },
+        { label: '未支付', value: 'unpaid' },
+        { label: '已支付（真实支付）', value: 'paid' },
+        { label: '已支付（免费单）', value: 'free' },
+        { label: '已退款', value: 'refunded' },
+        { label: '支付失败', value: 'failed' },
       ],
     },
     {
@@ -1803,16 +1939,10 @@
   const events = ref<OrderEvent[]>([]);
   const pushes = ref<OrderPush[]>([]);
   const callbackLogs = ref<CallbackLog[]>([]);
+  const logisticsDetail = ref<Record<string, any> | null>(null);
   const adminNote = ref('');
 
-  /* ---- 事件明细 / 推送详情（只写不读的字段在这里补展示） ---- */
-  const expandedEvents = ref<Set<number>>(new Set());
-  const toggleEvent = (id: number) => {
-    const next = new Set(expandedEvents.value);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    expandedEvents.value = next;
-  };
+  /* ---- 推送详情（只写不读的字段在这里补展示） ---- */
 
   const pushDetailVisible = ref(false);
   const pushDetail = ref<OrderPush | null>(null);
@@ -1941,19 +2071,36 @@
   const expressQueryVisible = ref(false);
   const expressQueryLoading = ref(false);
   const expressQueryResult = ref<Record<string, any> | null>(null);
+  const expressQueryRow = ref<OrderRow | null>(null);
 
-  const checkExpress = async (row: OrderRow) => {
+  const onExpressLogoError = (e: Event) => {
+    const img = e.target as HTMLImageElement | null;
+    if (img) img.style.display = 'none';
+    // 图片失败后切到首字母占位，不显示破图
+    if (expressQueryResult.value) expressQueryResult.value.logo = '';
+  };
+
+  const checkExpress = async (row: OrderRow, refresh = false) => {
+    expressQueryRow.value = row;
     expressQueryVisible.value = true;
     expressQueryLoading.value = true;
-    expressQueryResult.value = null;
+    if (!refresh) expressQueryResult.value = null;
     try {
-      const res = await checkOrderExpress(row.id);
+      const res = await checkOrderExpress(row.id, 'auto', refresh);
       expressQueryResult.value = res.data;
     } catch {
-      expressQueryVisible.value = false;
+      if (!refresh) expressQueryVisible.value = false;
     } finally {
       expressQueryLoading.value = false;
     }
+  };
+
+  const refreshExpressQuery = () => {
+    if (expressQueryRow.value) checkExpress(expressQueryRow.value, true);
+  };
+
+  const checkExpressFromDetail = () => {
+    if (currentId.value) checkExpress({ id: currentId.value } as OrderRow);
   };
 
   // ---- 导出 CSV ----
@@ -1967,7 +2114,7 @@
       });
       if (queryForm.status !== undefined) params.append('status', queryForm.status);
       if (queryForm.pushStatus !== undefined) params.append('pushStatus', queryForm.pushStatus);
-      if (queryForm.payStatus !== undefined) params.append('payStatus', queryForm.payStatus);
+      if (queryForm.payKind !== undefined) params.append('payKind', queryForm.payKind);
       if (queryForm.shipStatus !== undefined) params.append('shipStatus', queryForm.shipStatus);
       if (queryForm.activeStatus !== undefined) params.append('activeStatus', queryForm.activeStatus);
       if (queryForm.chargeStatus !== undefined) params.append('chargeStatus', queryForm.chargeStatus);
@@ -2167,8 +2314,194 @@
     ({
       push: 'arcoblue', push_fail: 'red', pay_success: 'green', refund: 'orange',
       refund_fail: 'red', callback: 'arcoblue', callback_reject: 'orangered',
-      h5_create: 'gray', manual: 'gray',
+      h5_create: 'gray', manual: 'gray', query: 'cyan', photo_resend: 'orange',
+      pay_duplicate: 'orangered', pay_late: 'red', order_close: 'gray', express: 'cyan',
+      refund_request: 'orange', refund_review: 'red',
     } as Record<string, string>)[type] ?? 'gray';
+
+  const eventTypeLabel = (type: string) =>
+    ({
+      h5_create: '客户下单', push: '推送上游', push_fail: '推送失败',
+      callback: '上游回调', callback_reject: '回调拦截', manual: '人工操作',
+      query: '实时查询', photo_resend: '补传照片', pay_success: '支付成功',
+      refund: '退款', refund_fail: '退款失败', pay_duplicate: '重复支付',
+      pay_late: '晚到支付', order_close: '超时关单', express: '物流更新',
+      refund_request: '客户退款申请', refund_review: '退款审核',
+    } as Record<string, string>)[type] ?? type;
+
+  const eventTypeColor = (type: string) =>
+    ({
+      h5_create: 'gray', push: 'arcoblue', push_fail: 'red',
+      callback: 'purple', callback_reject: 'orangered', manual: 'green',
+      query: 'cyan', photo_resend: 'orange', pay_success: 'green',
+      refund: 'orange', refund_fail: 'red', pay_duplicate: 'orangered',
+      pay_late: 'red', order_close: 'gray', express: 'cyan',
+      refund_request: 'orange', refund_review: 'red',
+    } as Record<string, string>)[type] ?? 'gray';
+
+  /**
+   * 操作人展示
+   *
+   * order_events.operator 存的是登录名（唯一）；系统/回调类用固定标识。
+   * 时间线明确标成「操作人：管理员 xxx」，避免只看到一行灰色小字。
+   */
+  const SYSTEM_OPERATOR_LABELS: Record<string, string> = {
+    system: '系统', auto: '系统自动', h5: '客户（H5 下单）',
+    pay: '支付回调', callback: '上游回调', cron: '定时任务',
+    logistics: '物流订阅',
+    '客户自助上传': '客户（自助上传）',
+  };
+  const isSystemOperator = (operator: string) =>
+    !!SYSTEM_OPERATOR_LABELS[String(operator || '').trim()]
+      || !!SYSTEM_OPERATOR_LABELS[String(operator || '').toLowerCase()];
+  const operatorLabel = (operator: string) => {
+    const raw = String(operator || '').trim();
+    if (!raw) return '系统';
+    if (SYSTEM_OPERATOR_LABELS[raw]) return SYSTEM_OPERATOR_LABELS[raw];
+    if (SYSTEM_OPERATOR_LABELS[raw.toLowerCase()]) return SYSTEM_OPERATOR_LABELS[raw.toLowerCase()];
+    // 新事件已存成「显示名（登录名 #ID）」，直接展示，不再加前缀
+    if (/[（(].+[）)]$/.test(raw)) return raw;
+    return `管理员 ${raw}`;
+  };
+  const operatorInitial = (operator: string) =>
+    operatorLabel(operator).replace(/^管理员\s*/, '').slice(0, 1) || '系';
+
+  /**
+   * 时间线明细：把事件 content 里的结构化结果展开成「字段：值」
+   *
+   * 之前只拼一行文本，查询类事件（实时在网/物流轨迹）的结果完全看不到；
+   * 现在按事件类型取可读字段，忽略上游原始报文（raw 可能几十 KB）。
+   */
+  type TimelineDetail = { label: string; value: string; tone?: 'ok' | 'danger'; block?: boolean };
+
+  const MAIN_STATUS_TEXT: Record<number, string> = {
+    1: '待处理', 2: '已提交', 3: '已完成', 4: '订单失败', 5: '异常',
+  };
+  const NUMBER_STATUS_TEXT: Record<number, string> = {
+    1: '未激活', 2: '已激活', 3: '激活且充值',
+  };
+  const FINANCIAL_STATUS_TEXT: Record<number, string> = {
+    1: '待结算', 2: '已结算', 3: '数据修正', 4: '拒绝结算',
+  };
+  const CHARGE_STATUS_TEXT: Record<number, string> = { 1: '未充值', 2: '已充值' };
+  const LOGISTICS_STATUS_TEXT: Record<string, string> = {
+    WAIT_ACCEPT: '待揽收', ACCEPT: '已揽收', TRANSPORT: '运输中', DELIVERING: '派件中',
+    AGENT_SIGN: '已代签收', SIGN: '已签收', FAILED: '包裹异常',
+    ISSUE: '问题件', RETURN: '退回件', RETURN_SIGN: '退回签收', REFUSE_SIGN: '拒收',
+    DELIVER_ABNORMAL: '派件异常', CONTACT_FAIL: '无法联系', OVER_AREA: '超区',
+    RETENTION: '滞留件', DAMAGE: '破损', STA_INBOUND: '已入柜/驿站',
+  };
+
+  const onlineStatusText = (v: any): { text: string; tone?: 'ok' | 'danger' } => {
+    const s = String(v ?? '').trim();
+    if (['1', '正常', '在网', 'normal', 'online'].includes(s)) return { text: '在网', tone: 'ok' };
+    if (['0', '2', '空号', '停机', '不在网', 'offline'].includes(s)) return { text: '不在网', tone: 'danger' };
+    return { text: s || '未知' };
+  };
+
+  const eventDetails = (ev: OrderEvent): TimelineDetail[] => {
+    let raw: any = ev.content;
+    if (!raw) return [];
+    if (typeof raw === 'string') {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        return [{ label: '内容', value: String(raw), block: true }];
+      }
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+
+    const out: TimelineDetail[] = [];
+    const add = (label: string, value: any, tone?: 'ok' | 'danger', block = false) => {
+      if (value === undefined || value === null) return;
+      const text = String(value).trim();
+      if (text === '') return;
+      out.push({ label, value: text, tone, block });
+    };
+    const money = (v: any) => `¥${Number(v).toFixed(2)}`;
+
+    // ---- 实时在网查询结果 ----
+    const isOnlineQuery = raw.carrier !== undefined || raw.area !== undefined;
+    if (isOnlineQuery) {
+      const online = onlineStatusText(raw.status);
+      add('在网状态', online.text, online.tone);
+      add('运营商', raw.carrier);
+      add('归属地', raw.area);
+    }
+
+    // ---- 通用字段 ----
+    add('备注', raw.note, undefined, true);
+    // ---- 后台编辑：旧值 → 新值 ----
+    if (Array.isArray(raw.changes)) {
+      raw.changes.forEach((c: any) => {
+        if (!c || typeof c !== 'object' || !c.field) return;
+        const hasOld = c.old !== null && c.old !== undefined;
+        const oldText = hasOld ? (String(c.old).trim() || '空') : '';
+        const newText = String(c.new ?? '').trim() || '空';
+        const text = hasOld ? `${oldText} → ${newText}` : `改为 ${newText}`;
+        add(String(c.field), text, undefined, text.length > 40);
+      });
+    }
+    add('产品', raw.product);
+    if (raw.sale_price !== undefined && raw.sale_price !== null) add('售价', money(raw.sale_price));
+    add('选号', raw.select_number);
+    if (Array.isArray(raw.keys) && raw.keys.length) {
+      add('照片', raw.keys.map((k: string) => photoLabels[k] ?? k).join('、'), undefined, true);
+    }
+    if (raw.amount !== undefined && raw.amount !== null) add('金额', money(raw.amount));
+    add('支付方式', raw.method);
+    add('支付通道', raw.provider);
+    add('交易号', raw.transaction_id);
+    add('退款单号', raw.refund_no);
+    add('退款流水', raw.refund_id);
+    add('原因', raw.reason, undefined, true);
+    add('退款说明', raw.reason_text, undefined, true);
+    add('错误', raw.error, 'danger', true);
+    add('上游返回', raw.msg, 'danger', true);
+    if (raw.minutes !== undefined) add('支付窗口', `${raw.minutes} 分钟`);
+    add('回调账户', raw.callback_channel_id !== undefined ? `#${raw.callback_channel_id}` : '');
+    add('订单账户', raw.order_channel_id !== undefined ? `#${raw.order_channel_id}` : '');
+
+    // ---- 物流轨迹查询 ----
+    add('运单号', raw.express_no);
+    add('快递公司', raw.company);
+    if (raw.trace_count !== undefined) add('轨迹条数', `${raw.trace_count} 条`);
+    add('最新轨迹时间', raw.latest_time);
+    add('最新轨迹', raw.latest_text, undefined, true);
+
+    // ---- 物流订阅回调 ----
+    if (raw.sub_status || raw.logistics_status || (raw.status && !isOnlineQuery)) {
+      const code = String(raw.sub_status || raw.logistics_status || raw.status).toUpperCase();
+      add('物流状态', LOGISTICS_STATUS_TEXT[code] ?? code);
+    }
+    add('状态说明', raw.desc, undefined, true);
+    add('轨迹时间', raw.time);
+
+    // ---- 上游回调 / 手动查单：normalized 里挑业务字段 ----
+    const n = raw.normalized;
+    if (n && typeof n === 'object' && !Array.isArray(n)) {
+      if (n.status !== undefined && n.status !== null) {
+        add('主状态', MAIN_STATUS_TEXT[Number(n.status)] ?? String(n.status));
+      }
+      add('上游状态', n.upstream_status_name || n.upstream_order_status);
+      if (n.express_no) {
+        add('物流', [n.express, n.express_no].filter(Boolean).join(' '), undefined, true);
+      }
+      add('上游单号', n.channel_order_no);
+      add('选号', n.select_number);
+      add('ICCID', n.iccid);
+      if (n.number_status !== undefined) add('号码状态', NUMBER_STATUS_TEXT[Number(n.number_status)] ?? n.number_status);
+      if (n.ship_status !== undefined) add('发货状态', SHIP_TEXT[Number(n.ship_status)] ?? n.ship_status);
+      if (n.active_status !== undefined) add('激活状态', ACTIVE_TEXT[Number(n.active_status)] ?? n.active_status);
+      if (n.charge_status !== undefined) add('充值状态', CHARGE_STATUS_TEXT[Number(n.charge_status)] ?? n.charge_status);
+      if (n.financial_status !== undefined) add('财务状态', FINANCIAL_STATUS_TEXT[Number(n.financial_status)] ?? n.financial_status);
+      if (n.recharge_amount !== undefined && n.recharge_amount !== null) add('首充金额', money(n.recharge_amount));
+      add('激活时间', n.activation_time);
+      add('失败原因', n.reject_reason || n.remark, 'danger', true);
+    }
+
+    return out;
+  };
 
   const load = async () => {
     loading.value = true;
@@ -2184,7 +2517,7 @@
         chargeStatus: queryForm.chargeStatus,
         numberStatus: queryForm.numberStatus,
         financialStatus: queryForm.financialStatus,
-        payStatus: queryForm.payStatus,
+        payKind: queryForm.payKind,
         orderNo: queryForm.orderNo || undefined,
         channelOrderNo: queryForm.channelOrderNo || undefined,
         receiverPhone: queryForm.receiverPhone || undefined,
@@ -2240,7 +2573,7 @@
       selectNumber: '', iccid: '', expressNo: '',
       status: undefined, pushStatus: undefined, shipStatus: undefined,
       activeStatus: undefined, chargeStatus: undefined, numberStatus: undefined,
-      financialStatus: undefined, payStatus: undefined, productId: undefined, operator: undefined,
+      financialStatus: undefined, payKind: undefined, productId: undefined, operator: undefined,
       channelId: undefined, channelProductCode: '', channelNote: '', payTxnId: '', noteKeyword: '',
       source: '', productType: undefined, promoChannelId: undefined, promoUserId: undefined, hasReject: undefined, dateRange: [],
     });
@@ -2411,6 +2744,7 @@
       events.value = res.data.events ?? [];
       pushes.value = res.data.pushes ?? [];
       callbackLogs.value = res.data.callbackLogs ?? [];
+      logisticsDetail.value = res.data.logistics ?? null;
       adminNote.value = (detail.value?.admin_note as string) ?? '';
     } finally {
       detailLoading.value = false;
@@ -3021,7 +3355,7 @@
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 1px;
-    overflow: hidden;
+    overflow: visible;
     background: var(--color-bg-2);
     border: 1px solid var(--color-border-1);
     border-radius: 6px;
@@ -3037,9 +3371,10 @@
 
   .od-cell {
     display: flex;
+    min-width: 0;
+    min-height: 58px;
     flex-direction: column;
     gap: 3px;
-    min-width: 0;
     padding: 9px 12px;
     background: var(--color-bg-2);
     /* 内阴影描边：空槽位不会露出灰底 */
@@ -3055,15 +3390,14 @@
   }
 
   .od-value {
-    overflow: hidden;
+    min-height: 20px;
     color: var(--color-text-1);
     font-size: 13px;
     line-height: 20px;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+    white-space: normal;
+    word-break: break-word;
 
     &.is-wrap {
-      white-space: normal;
       word-break: break-all;
     }
   }
@@ -3098,6 +3432,11 @@
     max-height: calc(100vh - 340px);
     padding-right: 4px;
     overflow-y: auto;
+  }
+
+  /* 超出高度时只滚动，禁止压缩网格/字段，否则身份证等行会被裁掉 */
+  .od-pane > * {
+    flex: 0 0 auto;
   }
 
   /* 产品摘要卡：标题 + 标签 + 下单时售价 */
@@ -3312,19 +3651,115 @@
     padding-right: 8px;
   }
 
+  .event-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
   .event-title {
+    flex: 0 1 auto;
+    min-width: 0;
     color: var(--color-text-1);
     font-size: 13px;
     line-height: 20px;
   }
 
-  .event-detail-link {
-    margin-left: 8px;
+  .event-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 4px;
+    color: var(--color-text-3);
     font-size: 12px;
+    line-height: 18px;
   }
 
-  /* 事件明细 / 回调原文：默认折叠，避免时间线被 JSON 撑爆 */
-  .event-content,
+  .event-operator {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--color-text-2);
+  }
+
+  .event-avatar {
+    display: inline-flex;
+    width: 18px;
+    height: 18px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(var(--arcoblue-6), 0.1);
+    color: rgb(var(--arcoblue-6));
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 18px;
+
+    &.is-system {
+      background: var(--color-fill-2);
+      color: var(--color-text-3);
+    }
+  }
+
+  .event-time {
+    flex: 0 0 auto;
+    margin-left: auto;
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  .event-head .arco-tag {
+    flex: 0 0 auto;
+    margin-top: 2px;
+  }
+
+  .event-detail {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 5px 22px;
+    margin-top: 6px;
+    padding: 8px 11px;
+    background: var(--color-fill-1);
+    border-radius: 5px;
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .event-detail-row {
+    display: flex;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .event-detail-row.is-block {
+    grid-column: 1 / -1;
+  }
+
+  .event-detail-label {
+    flex: 0 0 auto;
+    color: var(--color-text-3);
+  }
+
+  .event-detail-value {
+    min-width: 0;
+    color: var(--color-text-1);
+    word-break: break-word;
+  }
+
+  .event-detail-value.is-ok {
+    color: rgb(var(--green-6));
+  }
+
+  .event-detail-value.is-danger {
+    color: rgb(var(--red-6));
+  }
+
+  /* 回调原文：默认折叠，避免时间线被 JSON 撑爆 */
   .push-code,
   .callback-json {
     max-height: 320px;
@@ -3497,15 +3932,280 @@
     color: var(--color-text-3);
   }
 
-  .trace-text {
-    color: var(--color-text-1);
-    font-size: 13px;
+  .express-modal-title {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 8px;
+    padding-right: 24px;
   }
 
-  .trace-time {
+  .express-modal-title .arco-btn {
+    margin-left: auto;
+  }
+
+  .express-panel {
+    padding: 2px 0 4px;
+  }
+
+  .express-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 16px 18px;
+    border: 1px solid var(--color-border-1);
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(var(--arcoblue-6), 0.08), rgba(var(--arcoblue-6), 0.02) 60%, var(--color-bg-2));
+  }
+
+  .express-summary-main {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .express-logo-box {
+    display: flex;
+    flex: 0 0 48px;
+    width: 48px;
+    height: 48px;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid var(--color-border-1);
+    border-radius: 10px;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+
+  .express-logo {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+  }
+
+  .express-logo-fallback {
+    display: flex;
+    width: 36px;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    background: rgba(var(--arcoblue-6), 0.1);
+    color: rgb(var(--arcoblue-6));
+    font-size: 18px;
+    font-weight: 600;
+  }
+
+  .express-summary-info {
+    min-width: 0;
+  }
+
+  .express-company-name {
+    color: var(--color-text-1);
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 22px;
+  }
+
+  .express-number-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-top: 3px;
+  }
+
+  .express-number {
+    color: var(--color-text-2);
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    letter-spacing: 0.2px;
+  }
+
+  .express-copy {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 0;
+    color: rgb(var(--arcoblue-6));
+    background: transparent;
+    border: 0;
+    font-size: 11.5px;
+    cursor: pointer;
+  }
+
+  .express-copy:hover {
+    opacity: 0.75;
+  }
+
+  .express-summary-side {
+    flex: 0 0 auto;
+    text-align: right;
+  }
+
+  .express-count b {
+    color: var(--color-text-1);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 28px;
+  }
+
+  .express-count span {
+    margin-left: 4px;
+    color: var(--color-text-3);
+    font-size: 11px;
+  }
+
+  .express-update {
+    display: block;
     margin-top: 2px;
     color: var(--color-text-3);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .express-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 18px 0 10px;
+  }
+
+  .express-section-title {
+    position: relative;
+    padding-left: 10px;
+    color: var(--color-text-2);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .express-section-title::before {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 3px;
+    height: 13px;
+    background: rgb(var(--arcoblue-6));
+    border-radius: 2px;
+    content: '';
+    transform: translateY(-50%);
+  }
+
+  .express-section-sub {
+    color: var(--color-text-3);
+    font-size: 11px;
+  }
+
+  .express-traces {
+    max-height: 46vh;
+    padding-right: 4px;
+    overflow-y: auto;
+  }
+
+  .express-trace {
+    position: relative;
+    display: flex;
+    gap: 10px;
+  }
+
+  .express-trace:not(:last-child) {
+    padding-bottom: 10px;
+  }
+
+  .express-trace-axis {
+    position: relative;
+    display: flex;
+    flex: 0 0 10px;
+    justify-content: center;
+    padding-top: 14px;
+  }
+
+  .express-trace-axis::after {
+    position: absolute;
+    top: 24px;
+    bottom: -2px;
+    left: 50%;
+    width: 1px;
+    background: var(--color-border-2);
+    content: '';
+    transform: translateX(-50%);
+  }
+
+  .express-trace:last-child .express-trace-axis::after {
+    display: none;
+  }
+
+  .express-trace-dot {
+    position: relative;
+    z-index: 1;
+    width: 8px;
+    height: 8px;
+    background: var(--color-fill-3);
+    border-radius: 50%;
+    box-shadow: 0 0 0 3px var(--color-bg-2);
+  }
+
+  .express-trace.is-latest .express-trace-dot {
+    background: rgb(var(--green-6));
+    box-shadow: 0 0 0 3px rgba(var(--green-6), 0.14);
+  }
+
+  .express-trace-body {
+    flex: 1;
+    min-width: 0;
+    padding: 10px 12px;
+    background: var(--color-fill-1);
+    border: 1px solid transparent;
+    border-radius: 8px;
+  }
+
+  .express-trace.is-latest .express-trace-body {
+    background: rgba(var(--green-6), 0.06);
+    border-color: rgba(var(--green-6), 0.16);
+  }
+
+  .express-trace-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+
+  .express-trace-time {
+    color: var(--color-text-3);
+    font-size: 11.5px;
+  }
+
+  .express-trace-text {
+    color: var(--color-text-1);
+    font-size: 13px;
+    line-height: 20px;
+    white-space: normal;
+    word-break: break-word;
+  }
+
+  .express-source {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    margin-top: 12px;
+    color: var(--color-text-3);
+    font-size: 11px;
+    text-align: center;
+    flex-wrap: wrap;
+  }
+
+  .express-source-icon {
     font-size: 12px;
+  }
+
+  .express-source-hint {
+    margin-left: 6px;
+    color: var(--color-text-4);
   }
 
   // 灰色（更多/次要）
@@ -3949,5 +4649,15 @@
   /* 当前订单整行高亮 */
   :deep(.rel-row-current .arco-table-td) {
     background: rgba(var(--arcoblue-6), 0.06);
+  }
+
+  /* 物流订阅状态标签（点击看完整轨迹） */
+  .logistics-tag {
+    margin-left: 6px;
+    cursor: pointer;
+    user-select: none;
+    transition: opacity 0.15s;
+
+    &:hover { opacity: 0.78; }
   }
 </style>

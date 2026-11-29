@@ -17,6 +17,7 @@ class Setting extends BaseController
     /** 允许后台写入的配置键 */
     public const ALLOW_KEYS = [
         'apizes_config',
+        'express_subscribe_config',
         'ai_config',
         'pay_config',
         'site_url',
@@ -44,6 +45,9 @@ class Setting extends BaseController
     private const SECRET_PATHS = [
         'apizes_config' => [
             ['secret_key'],
+        ],
+        'express_subscribe_config' => [
+            ['app_secret'],
         ],
         'ai_config' => [
             ['api_key'],
@@ -203,7 +207,7 @@ class Setting extends BaseController
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
             }
-            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config', 'update_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config', 'update_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             // 敏感字段：空值或固定掩码「********」一律视为不修改
@@ -242,6 +246,24 @@ class Setting extends BaseController
                 }
                 // 过滤未知键，避免误存
                 $value = array_intersect_key($value, array_flip(['enabled', 'base_url', 'uid', 'secret_key', 'sign_type', 'timeout']));
+            }
+            if ($key === 'express_subscribe_config') {
+                $value = [
+                    'enabled'     => !empty($value['enabled']),
+                    'app_id'      => trim((string) ($value['app_id'] ?? '')),
+                    'app_secret'  => trim((string) ($value['app_secret'] ?? '')),
+                    'base_url'    => rtrim(trim((string) ($value['base_url'] ?? 'https://api.jumdata.com')), '/'),
+                    'mobile_mode' => ($value['mobile_mode'] ?? 'last4') === 'full' ? 'full' : 'last4',
+                ];
+                if ($value['base_url'] === '') {
+                    $value['base_url'] = 'https://api.jumdata.com';
+                }
+                if (!preg_match('#^https?://[^\s/]+#i', $value['base_url'])) {
+                    return json_fail(422, '物流订阅接口地址必须是 http/https URL');
+                }
+                if ($value['enabled'] && ($value['app_id'] === '' || $value['app_secret'] === '')) {
+                    return json_fail(422, '启用物流订阅时必须填写 appId 和 appSecret');
+                }
             }
             if ($key === 'ai_config') {
                 if (!empty($value['enabled'])) {
@@ -750,6 +772,10 @@ class Setting extends BaseController
             'apizes_config' => [
                 'enabled' => false, 'base_url' => '', 'uid' => '', 'secret_key' => '',
                 'sign_type' => 'hmac-sha256', 'timeout' => 20,
+            ],
+            'express_subscribe_config' => [
+                'enabled' => false, 'app_id' => '', 'app_secret' => '',
+                'base_url' => 'https://api.jumdata.com', 'mobile_mode' => 'last4',
             ],
             'ai_config' => [
                 'enabled' => false, 'base_url' => '', 'api_key' => '', 'model' => '',
