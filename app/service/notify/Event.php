@@ -6,8 +6,9 @@ namespace app\service\notify;
 /**
  * 通知事件目录
  *
- * 只有 6 个事件，刻意从简：
+ * 只有 8 个事件，刻意从简：
  *   订单 4：已发货 / 已激活 / 订单异常 / 新退款申请
+ *   跟进 2：任务分配 / 任务逾期
  *   渠道 1：推送故障
  *   报表 1：经营日报
  *
@@ -59,6 +60,22 @@ final class Event
             'level'     => 2,
             'channels'  => ['site'],
             'hint'      => '客户在 C 端提交退款申请，需要后台审核',
+        ],
+        'follow.task_assigned' => [
+            'label'     => '新跟进任务',
+            'group'     => '客服跟进',
+            'defaultOn' => true,
+            'level'     => 2,
+            'channels'  => ['site'],
+            'hint'      => '有新的订单跟进任务分配给你或进入公共池',
+        ],
+        'follow.task_overdue' => [
+            'label'     => '跟进任务逾期',
+            'group'     => '客服跟进',
+            'defaultOn' => true,
+            'level'     => 3,
+            'channels'  => ['site'],
+            'hint'      => '跟进任务超过节点截止时间仍未完成',
         ],
         'system.channel_down' => [
             'label'     => '渠道推送故障',

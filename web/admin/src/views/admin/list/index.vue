@@ -28,12 +28,12 @@
           <a-space>
             <a-button v-if="perm.has('admin.write')" type="primary" @click="openCreate">
               <template #icon><icon-plus /></template>
-              新增用户
+              新增账户
             </a-button>
           </a-space>
         </a-col>
         <a-col :span="12" class="toolbar-right">
-          <span class="hint">按用户直接分配权限，超管拥有全部权限</span>
+          <span class="hint">按账户直接分配权限，超管拥有全部权限</span>
           <a-tooltip content="刷新">
             <div class="action-icon ml12" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -50,11 +50,11 @@
         :pagination="{ total, current: page, pageSize, showTotal: true }"
         :bordered="false"
         row-key="id"
-        :scroll="{ x: 1250 }"
+        :scroll="{ x: 1110 }"
         @page-change="onPageChange"
       >
         <template #columns>
-          <a-table-column title="用户" :width="180" fixed="left">
+          <a-table-column title="账户" :width="130" fixed="left">
             <template #cell="{ record }">
               <div class="user-cell">
                 <span class="avatar">{{ (record.name || record.username).slice(0, 1) }}</span>
@@ -66,14 +66,14 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="身份" :width="90">
+          <a-table-column title="身份" :width="80">
             <template #cell="{ record }">
               <a-tag v-if="record.is_super" color="orange" size="small">超级管理员</a-tag>
-              <a-tag v-else color="gray" size="small">普通用户</a-tag>
+              <a-tag v-else color="gray" size="small">普通账户</a-tag>
             </template>
           </a-table-column>
 
-          <a-table-column title="店铺链接" :width="190">
+          <a-table-column title="店铺链接" :width="130">
             <template #cell="{ record }">
               <div v-if="record.shop_code" class="shop-cell">
                 <span class="code-chip">{{ record.shop_code }}</span>
@@ -88,7 +88,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="权限" :width="230">
+          <a-table-column title="权限" :width="140">
             <template #cell="{ record }">
               <div v-if="record.is_super" class="perm-all">全部权限（{{ permTotal }} 项）</div>
               <div v-else-if="record.perm_count === 0" class="perm-none">未分配权限</div>
@@ -96,12 +96,12 @@
                 <a-tag v-for="p in permTags(record)" :key="p.code" size="small" :color="p.high ? 'red' : 'arcoblue'">
                   {{ p.label }}
                 </a-tag>
-                <a-link v-if="record.perm_count > 3" @click="showPerms(record)">+{{ record.perm_count - 3 }}</a-link>
+                <a-link v-if="record.perm_count > 2" @click="showPerms(record)">+{{ record.perm_count - 2 }}</a-link>
               </div>
             </template>
           </a-table-column>
 
-          <a-table-column title="运营数据" :width="190">
+          <a-table-column title="运营数据" :width="145">
             <template #cell="{ record }">
               <div class="ops-cell">
                 <div class="ops-line">
@@ -119,7 +119,19 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="状态" :width="70" align="center">
+          <a-table-column title="工作进度" :width="135">
+            <template #cell="{ record }">
+              <div class="work-progress">
+                <div class="wp-main"><b>{{ record.follow_pending }}</b> 待跟进 · <b>{{ record.follow_done }}</b> 已完成</div>
+                <div class="wp-sub">
+                  共 {{ record.follow_total }} 个任务
+                  <span v-if="record.follow_overdue" class="wp-overdue">· 逾期 {{ record.follow_overdue }}</span>
+                </div>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="状态" :width="60" align="center">
             <template #cell="{ record }">
               <a-switch
                 v-if="perm.has('admin.write')"
@@ -134,17 +146,17 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="最后登录" :width="150">
+          <a-table-column title="最后登录" :width="130">
             <template #cell="{ record }">
               <div v-if="record.last_login_at">
-                <div class="cell-title">{{ record.last_login_at }}</div>
+                <div class="cell-title">{{ shortTime(record.last_login_at) }}</div>
                 <div class="cell-sub">{{ record.last_login_ip || '—' }}</div>
               </div>
               <span v-else class="cell-sub">从未登录</span>
             </template>
           </a-table-column>
 
-          <a-table-column title="操作" :width="210" fixed="right" align="center">
+          <a-table-column title="操作" :width="160" fixed="right" align="center">
             <template #cell="{ record }">
               <a-space :size="6">
                 <button v-if="perm.has('admin.write')" class="op-btn" @click="openEdit(record)">编辑</button>
@@ -165,7 +177,7 @@
     </a-card>
 
     <!-- ============ 新建/编辑抽屉 ============ -->
-    <a-drawer v-model:visible="drawerVisible" :width="680" :title="form.id ? '编辑用户' : '新增用户'" :mask-closable="false" :esc-to-close="false" unmount-on-close @cancel="drawerVisible = false">
+    <a-drawer v-model:visible="drawerVisible" :width="680" :title="form.id ? '编辑账户' : '新增账户'" :mask-closable="false" :esc-to-close="false" unmount-on-close @cancel="drawerVisible = false">
       <a-spin :loading="detailLoading" style="width: 100%">
         <a-form :model="form" layout="vertical">
           <section class="form-section">
@@ -394,7 +406,7 @@
     <!-- ============ 重置密码弹窗 ============ -->
     <a-modal v-model:visible="resetVisible" title="重置密码" :on-before-ok="doReset" :ok-loading="resetting">
       <a-form :model="resetFormModel" layout="vertical">
-        <a-form-item label="新密码" extra="至少 8 位，需包含字母和数字。重置后该用户需重新登录">
+        <a-form-item label="新密码" extra="至少 8 位，需包含字母和数字。重置后该账户需重新登录">
           <a-input-password v-model="resetPwd" placeholder="请输入新密码" />
         </a-form-item>
       </a-form>
@@ -432,10 +444,12 @@
   const page = ref(1);
   const pageSize = ref(20);
 
+  const shortTime = (v: string) => (v || '').slice(0, 16);
+
   /** 顶部运营概览 */
   const stats = ref({ users: 0, enabled: 0, month_orders: 0, month_commission: 0 });
   const statCards = computed(() => [
-    { label: '用户总数', value: stats.value.users, icon: IconUserGroup, bg: 'rgba(var(--arcoblue-6), .1)', color: 'rgb(var(--arcoblue-6))', valueColor: '' },
+    { label: '账户总数', value: stats.value.users, icon: IconUserGroup, bg: 'rgba(var(--arcoblue-6), .1)', color: 'rgb(var(--arcoblue-6))', valueColor: '' },
     { label: '已启用', value: stats.value.enabled, icon: IconThunderbolt, bg: 'rgba(var(--green-6), .1)', color: 'rgb(var(--green-6))', valueColor: '' },
     { label: '本月推广订单', value: stats.value.month_orders, icon: IconShareAlt, bg: 'rgba(var(--purple-6), .1)', color: 'rgb(var(--purple-6))', valueColor: '' },
     { label: '本月推广佣金', value: `¥${money(stats.value.month_commission)}`, icon: IconBarChart, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
@@ -488,7 +502,7 @@
 
   /** 列表行内展示的前 3 个权限标签 */
   const permTags = (row: AdminUser) =>
-    row.permissions.slice(0, 3).map((code) => ({
+    row.permissions.slice(0, 2).map((code) => ({
       code,
       label: codeMeta.value[code]?.label ?? code,
       high: codeMeta.value[code]?.high ?? false,
@@ -623,7 +637,7 @@
     }
   };
 
-  /** 加载该用户的店铺装修配置 + 主系统基线 */
+  /** 加载该账户的店铺装修配置 + 主系统基线 */
   const loadShopConfig = async (id: number) => {
     try {
       const res = await getAdminDetail(id);
@@ -723,7 +737,7 @@
         shop_config: form.shop_config,
         permissions: form.permissions,
       });
-      Message.success(form.id ? '已保存' : '用户已创建');
+      Message.success(form.id ? '已保存' : '账户已创建');
       drawerVisible.value = false;
       load();
     } catch (e: any) {
@@ -795,7 +809,7 @@
     resetting.value = true;
     try {
       await resetAdminPassword(resetTarget.value.id, resetPwd.value);
-      Message.success('密码已重置，该用户需重新登录');
+      Message.success('密码已重置，该账户需重新登录');
       resetVisible.value = false;
       return true;
     } catch (e: any) {
@@ -808,7 +822,7 @@
 
   const removeUser = (row: AdminUser) => {
     Modal.warning({
-      title: '删除用户',
+      title: '删除账户',
       content: `确认删除「${row.name}（${row.username}）」？删除后不可恢复，建议优先使用「禁用」。`,
       hideCancel: false,
       okText: '确认删除',
@@ -1063,6 +1077,15 @@
     flex-wrap: wrap;
     gap: 4px;
     align-items: center;
+
+    :deep(.arco-tag) {
+      display: inline-block;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: middle;
+      white-space: nowrap;
+    }
   }
 
   .perm-all {
@@ -1073,6 +1096,29 @@
   .perm-none {
     color: var(--color-text-3);
     font-size: 12.5px;
+  }
+
+  .work-progress {
+    line-height: 18px;
+
+    b { color: var(--color-text-1); font-size: 13px; }
+  }
+
+  .wp-main {
+    color: var(--color-text-2);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+
+  .wp-sub {
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .wp-overdue {
+    color: rgb(var(--red-6));
   }
 
   .action-icon {

@@ -27,7 +27,7 @@ class AdminAudit
         'checkonline', 'checkexpress', 'test', 'testapizes',
         'stats', 'summary', 'daily', 'counts',
         // 登录/改密有专门的手动埋点，避免重复记录
-        'login', 'changepassword',
+        'login', 'changepassword', 'savemyshop',
     ];
 
     /** 动作 → 中文标题 */

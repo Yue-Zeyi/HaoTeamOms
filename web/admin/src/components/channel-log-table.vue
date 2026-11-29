@@ -88,9 +88,11 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, reactive, ref } from 'vue';
+  import usePermission from '@/hooks/permission';
   import { getLogList, getLogDetail, LogRow } from '@/api/risk';
   import { getChannels, ChannelRow } from '@/api/channel';
 
+  const perm = usePermission();
   const list = ref<LogRow[]>([]);
   const channels = ref<ChannelRow[]>([]);
   const loading = ref(true);
@@ -104,18 +106,21 @@
     channelId: undefined, direction: undefined, apiPath: '', dateRange: [],
   });
 
-  const queryItems = computed(() => [
-    {
-      field: 'channelId', label: '渠道', type: 'select' as const,
-      options: channels.value.map((c) => ({ label: c.name, value: c.id })),
-    },
-    {
-      field: 'direction', label: '方向', type: 'select' as const,
-      options: [{ label: '出站请求', value: 1 }, { label: '入站回调', value: 2 }],
-    },
-    { field: 'apiPath', label: '接口路径', type: 'input' as const, placeholder: '如 selectProduct' },
-    { field: 'dateRange', label: '时间范围', type: 'range' as const },
-  ]);
+  const queryItems = computed(() => {
+    const items = [
+      {
+        field: 'channelId', label: '渠道', type: 'select' as const,
+        options: channels.value.map((c) => ({ label: c.name, value: c.id })),
+      },
+      {
+        field: 'direction', label: '方向', type: 'select' as const,
+        options: [{ label: '出站请求', value: 1 }, { label: '入站回调', value: 2 }],
+      },
+      { field: 'apiPath', label: '接口路径', type: 'input' as const, placeholder: '如 selectProduct' },
+      { field: 'dateRange', label: '时间范围', type: 'range' as const },
+    ];
+    return items.filter((item) => item.field !== 'channelId' || perm.has('channel.view'));
+  });
 
   const detailVisible = ref(false);
   const detailLoading = ref(false);
@@ -169,8 +174,13 @@
 
   onMounted(async () => {
     await load();
-    const res = await getChannels();
-    channels.value = res.data.list ?? [];
+    if (!perm.has('channel.view')) return;
+    try {
+      const res = await getChannels();
+      channels.value = res.data.list ?? [];
+    } catch {
+      /* 无渠道权限时只隐藏渠道筛选 */
+    }
   });
 </script>
 

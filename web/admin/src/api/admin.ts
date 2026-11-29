@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-/** 用户管理 */
+/** 账户管理 */
 export interface AdminUser {
   id: number;
   username: string;
@@ -18,6 +18,11 @@ export interface AdminUser {
   month_orders: number;
   month_commission: number;
   channel_count: number;
+  /** 工作进度：跟进任务总数 / 已完成 / 待跟进 / 逾期 */
+  follow_total: number;
+  follow_done: number;
+  follow_pending: number;
+  follow_overdue: number;
   last_login_at: string | null;
   last_login_ip: string | null;
   created_at: string;

@@ -85,6 +85,7 @@ class ScheduleRun extends Command
             // 每分钟
             'product:offline' => [],
             'notify:dispatch' => [],
+            'follow:tick' => [],
         ];
         // 每 5 分钟
         if ($minute % 5 === 0) {

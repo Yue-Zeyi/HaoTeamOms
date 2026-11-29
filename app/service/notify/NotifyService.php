@@ -79,9 +79,31 @@ final class NotifyService
     }
 
     /**
+     * 客服跟进事件：按明确收件人投递（负责人/主管）
+     */
+    public static function followEvent(array $order, string $event, array $extra, int $assigneeId, array $managerIds = []): void
+    {
+        if (!Event::exists($event) || !Manager::enabled()) {
+            return;
+        }
+        $orderId = (int) ($order['id'] ?? 0);
+        if ($orderId <= 0) {
+            return;
+        }
+        $vars = self::orderVars($order, $extra);
+        $push = Template::render($event, $vars);
+        $ids = array_values(array_unique(array_filter(array_merge(
+            [$assigneeId],
+            array_map('intval', $managerIds)
+        ))));
+        self::record($event, $push, 'order', $orderId, $order, $vars, $ids);
+    }
+
+    /**
      * 落库 + 触发分发
      *
      * @param ?int $refId
+     * @param int[]|null $recipientAdminIds 明确收件人；null 时走 RecipientResolver
      */
     private static function record(
         string $event,
@@ -89,12 +111,29 @@ final class NotifyService
         ?string $refType,
         ?int $refId,
         array $order,
-        array $vars
+        array $vars,
+        ?array $recipientAdminIds = null
     ): void {
         try {
             // 先解析收件人：一个都没有就不必落库，避免垃圾记录
             $ownerId = isset($order['promo_user_id']) ? (int) $order['promo_user_id'] : null;
-            $recipients = RecipientResolver::resolve($event, $refType, $ownerId);
+            $recipients = [];
+            if ($recipientAdminIds === null) {
+                $recipients = RecipientResolver::resolve($event, $refType, $ownerId);
+            } else {
+                $ids = array_values(array_unique(array_filter(array_map('intval', $recipientAdminIds))));
+                if ($ids === []) {
+                    return;
+                }
+                $admins = Db::name('admins')->whereIn('id', $ids)->where('status', 1)->select()->toArray();
+                foreach ($admins as $admin) {
+                    $sub = Subscription::forUser($admin, $event);
+                    if (!$sub['enabled'] || $sub['channels'] === []) {
+                        continue;
+                    }
+                    $recipients[(int) $admin['id']] = ['admin' => $admin, 'sub' => $sub];
+                }
+            }
             if ($recipients === []) {
                 return;
             }

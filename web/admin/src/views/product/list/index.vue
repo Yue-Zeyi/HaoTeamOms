@@ -365,6 +365,30 @@
               </a-col>
             </a-row>
 
+            <a-divider orientation="left">客服跟进</a-divider>
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item
+                  label="跟进流程"
+                  field="follow_flow_id"
+                  extra="订单创建后自动启动；留空则进入「未配置流程」池"
+                >
+                  <a-select
+                    v-model="form.follow_flow_id"
+                    :options="followFlowOptions"
+                    placeholder="不启动跟进流程"
+                    allow-clear
+                    allow-search
+                  />
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item label="说明">
+                  <span class="cell-sub">产品差异较大时，先到「流程配置」复制一份流程再绑定。</span>
+                </a-form-item>
+              </a-col>
+            </a-row>
+
             <a-form-item label="产品封面（C 端卡片主图）" field="cover_img"
               extra="建议 1:1 或 4:3，小于 2MB。C 端产品列表与详情页顶部使用">
               <div class="img-uploader">
@@ -902,6 +926,7 @@
   import { getShareConfig, getShareProduct, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
   import { moneyShort } from '@/utils';
   import { Message, Modal } from '@arco-design/web-vue';
+  import { writeClipboard } from '@/utils/clipboard';
   import usePermission from '@/hooks/permission';
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus,
@@ -911,12 +936,17 @@
   import RegionTreeSelect from './RegionTreeSelect.vue';
   import ProductDetail from '@/components/product-detail/index.vue';
   import { serviceRegionsText, loadRegions } from '@/utils/region';
+  import { getFollowFlowOptions, FollowFlowOption } from '@/api/follow';
 
   const perm = usePermission();
   const canBatch = computed(() => perm.hasAny(['product.write', 'product.del']));
 
   const list = ref<ProductRow[]>([]);
   const channels = ref<ChannelRow[]>([]);
+  const followFlows = ref<FollowFlowOption[]>([]);
+  const followFlowOptions = computed(() =>
+    followFlows.value.map((f) => ({ label: `${f.name}（v${f.current_version}）`, value: f.id }))
+  );
   /** 上游渠道账户下拉（只列启用的） */
   const channelOptions = computed(() =>
     channels.value
@@ -1288,7 +1318,7 @@
     contract_period: '', age_min: null, age_max: null,
     rebate_type: null, settlement_note: '', channel_note: '',
     need_select_number: 0, select_number_code: '', need_idcard_photos: 0, need_photo4: 0,
-    channel_id: null, channel_product_code: '',
+    channel_id: null, channel_product_code: '', follow_flow_id: null,
     photo4_title: '', photo4_prompt: '', photo4_demo: '',
     service_regions: null as Record<string, string[]> | null,
     activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '',
@@ -1326,6 +1356,13 @@
   };
 
   const openEdit = async (row?: ProductRow) => {
+    // 流程可能在产品页打开后被创建/发布，进入编辑时重新拉取
+    try {
+      const flowRes = await getFollowFlowOptions();
+      followFlows.value = flowRes.data.list ?? [];
+    } catch {
+      /* 静默 */
+    }
     if (row) {
       const res = await getProductDetail(row.id);
       const d = res.data;
@@ -1347,6 +1384,7 @@
         verify_mode: formNum(d.verify_mode) ?? 0,
         status: formNum(d.status) ?? 0,
         channel_id: channelId && channelId > 0 ? channelId : null,
+        follow_flow_id: formNum(d.follow_flow_id),
         need_select_number: formNum(d.need_select_number) === 1 ? 1 : 0,
         need_idcard_photos: formNum(d.need_idcard_photos) === 1 ? 1 : 0,
         need_photo4: formNum(d.need_photo4) === 1 ? 1 : 0,
@@ -1574,6 +1612,7 @@
 
 
   const loadChannels = async () => {
+    if (!perm.has('channel.view')) return;
     if (channels.value.length) return;
     try {
       const res = await getChannels();
@@ -1678,12 +1717,8 @@
 
   /** 复制文本（product 页原本没有该工具） */
   const copyText = async (text: string, label = '内容') => {
-    try {
-      await navigator.clipboard.writeText(text);
-      Message.success(`${label}已复制`);
-    } catch {
-      Message.error('复制失败，请手动选择');
-    }
+    if (await writeClipboard(text)) Message.success(`${label}已复制`);
+    else Message.warning('复制失败，请手动复制');
   };
 
   /* ---------------- 推广（链接 + 海报） ---------------- */
@@ -1780,6 +1815,12 @@
     await loadRegions();
     await load();
     await loadChannels();
+    try {
+      const flowRes = await getFollowFlowOptions();
+      followFlows.value = flowRes.data.list ?? [];
+    } catch {
+      /* 没有流程配置权限时静默 */
+    }
   });
 
   onBeforeUnmount(() => {

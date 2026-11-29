@@ -72,7 +72,7 @@
         <a-card class="general-card mt16" :bordered="false">
           <template #title>
             <div class="period-head">
-              <span>经营数据</span>
+              <span>数据分析</span>
               <a-radio-group v-model="period" type="button" size="small">
                 <a-radio value="total">总数据</a-radio>
                 <a-radio value="year">本年度</a-radio>
@@ -85,12 +85,13 @@
             <a-space :size="10" align="center">
               <span class="period-range">{{ periodRange }}</span>
               <a-tag v-if="data.scope === 'own'" size="small" color="orange">我的数据</a-tag>
-              <a-button v-if="canVisitStats" size="small" @click="visitVisible = true">
-                <template #icon><icon-bar-chart /></template>
-                访问统计
-              </a-button>
             </a-space>
           </template>
+
+          <div class="analysis-subhead">
+            <b>订单数据</b>
+            <span>订单指标与转化链路</span>
+          </div>
 
           <div class="metric-grid">
             <div v-for="m in metricCards" :key="m.label" class="metric-cell">
@@ -110,10 +111,10 @@
             </div>
           </div>
 
-          <a-divider style="margin: 18px 0 14px" />
+          <div class="analysis-gap" />
 
           <div class="funnel-title">
-            <span>转化链路</span>
+            <span>订单转化链路</span>
             <span class="funnel-hint">
               推送成功率=已推上游/下单 · 发货率=已发货/已推上游 · 激活率=已激活/已发货
             </span>
@@ -135,6 +136,58 @@
             </div>
           </div>
           </div>
+          <a-divider style="margin: 18px 0 14px" />
+
+          <div v-if="canVisitStats" class="visit-section">
+            <div class="visit-section-head">
+              <div class="visit-section-title">
+                <span>访问数据</span>
+                <small>{{ visitHint }}</small>
+              </div>
+              <a-link @click="visitVisible = true">查看完整统计</a-link>
+            </div>
+            <div class="visit-kpi-row" :class="{ 'is-loading': visitLoading }">
+              <div v-for="v in visitCards" :key="v.label" class="visit-kpi-card">
+                <span class="visit-kpi-icon" :style="{ background: v.bg, color: v.color }">
+                  <component :is="v.icon" />
+                </span>
+                <div class="visit-kpi-body">
+                  <div class="visit-kpi-label">{{ v.label }}</div>
+                  <div class="visit-kpi-value">{{ v.value }}</div>
+                  <div class="visit-kpi-sub">{{ v.sub }}</div>
+                </div>
+              </div>
+            </div>
+
+            <div v-if="visitSummary" class="visit-funnel">
+              <div class="funnel-title">
+                <span>访问转化</span>
+                <span class="funnel-hint">浏览率=首页→产品详情 · 意向率=产品→下单 · 成功率=结果页访问/下单页访问</span>
+              </div>
+              <div class="funnel-scroll">
+                <div class="funnel-row">
+                  <div v-for="(f, i) in visitFunnel" :key="f.label" class="funnel-col">
+                    <div class="funnel-box">
+                      <div class="fb-value">{{ f.count }}</div>
+                      <div class="fb-label">
+                        {{ f.label }}<small v-if="f.payCount !== undefined">（含支付{{ f.payCount }}）</small>
+                      </div>
+                    </div>
+                    <div v-if="i < visitFunnel.length - 1" class="funnel-arrow">
+                      <div class="fa-name">{{ visitFunnel[i + 1].rateLabel }}</div>
+                      <div class="fa-rate" :class="rateClass(visitFunnel[i + 1].rate)">
+                        {{ visitFunnel[i + 1].rateText }}
+                      </div>
+                      <icon-arrow-right class="fa-icon" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+
+
         </a-card>
       </div>
 
@@ -209,6 +262,30 @@
             <template #icon><icon-bar-chart /></template>
             上游渠道数据分析
           </a-button>
+        </div>
+
+        <!-- 流程状态分布 -->
+        <div v-if="canFollowStats" class="panel side-panel mt16">
+          <div class="side-head">
+            <h3 class="side-title">跟进分布</h3>
+            <a-link @click="$router.push('/follow/index?tab=workbench')">去处理</a-link>
+          </div>
+          <a-spin :loading="followLoading" style="width: 100%">
+            <div class="flow-stat-list">
+              <div v-for="row in flowStatusRows" :key="row.key" class="flow-stat-row">
+                <div class="flow-stat-top">
+                  <span class="flow-stat-name">
+                    <i :style="{ background: row.color }"></i>{{ row.label }}
+                  </span>
+                  <b class="flow-stat-count">{{ row.count }}</b>
+                  <em class="flow-stat-pct">{{ row.pct === null ? '—' : `${row.pct}%` }}</em>
+                </div>
+                <div v-if="row.pct !== null" class="flow-stat-bar">
+                  <i :style="{ width: row.pct + '%', background: row.color }"></i>
+                </div>
+              </div>
+            </div>
+          </a-spin>
         </div>
 
         <!-- 订单状态（饼图）：右侧最后一块，flex:1 撑满使底部与左栏对齐 -->
@@ -486,7 +563,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, ref } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
@@ -497,11 +574,14 @@
     IconArrowRise, IconArrowFall, IconMinus, IconArrowRight,
     IconFile, IconThunderbolt, IconList,
     IconStorage, IconLaunch, IconShareAlt, IconBarChart, IconImage,
+    IconHome, IconEdit, IconCheckCircle,
   } from '@arco-design/web-vue/es/icon';
   import {
     getOverview, OverviewData, PeriodStat,
     getProductRank, getChannelAnalysis, ProductRankData, ChannelAnalysisData, RankPeriod,
   } from '@/api/stats';
+  import { getVisitOverview, VisitSummary } from '@/api/visit';
+  import { getFollowStats, FollowStats } from '@/api/follow';
   import { useUserStore } from '@/store';
   import { moneyShort, numShort } from '@/utils';
 
@@ -512,6 +592,10 @@
   const canVisitStats = computed(() => perm.hasAny(['visit.view', 'visit.view.all']));
   const period = ref<'total' | 'year' | 'month' | 'lastMonth'>('month');
   const trendRange = ref<'daily' | 'monthly'>('daily');
+  const visitSummary = ref<VisitSummary | null>(null);
+  const visitLoading = ref(false);
+  const followStats = ref<FollowStats | null>(null);
+  const followLoading = ref(false);
 
   const emptyPeriod = (): PeriodStat => ({
     orders: 0, paid: 0, pushed: 0, shipped: 0, active: 0, failed: 0, critical: 0,
@@ -698,7 +782,6 @@
 
   const rateClass = (r: number) => (r >= 80 ? 'good' : r >= 50 ? 'mid' : 'bad');
 
-  /** 订单状态颜色（饼图与图例共用） */
   const STATUS_COLOR: Record<number, string> = {
     1: '#FF7D00',   // 待处理
     2: '#249EFF',   // 已提交
@@ -728,7 +811,6 @@
       tooltip: {
         trigger: 'item',
         formatter: '{b}：{c} 单（{d}%）',
-        // confine：把浮层限制在图表画布内，杜绝超出父容器被裁切
         confine: true,
         appendToBody: false,
         backgroundColor: 'rgba(29,33,41,.9)',
@@ -753,10 +835,7 @@
               t: { fontSize: 11, color: '#86909C', lineHeight: 16 },
             },
           },
-          emphasis: {
-            label: { show: true },
-            scaleSize: 4,
-          },
+          emphasis: { label: { show: true }, scaleSize: 4 },
           labelLine: { show: false },
           data: rows.map((r) => ({
             name: r.label,
@@ -768,6 +847,7 @@
     };
   });
 
+  /** 订单状态颜色（饼图与图例共用） */
   /** 产品数据 */
   const productStats = computed(() => data.value.productStats ?? {
     total: 0, on: 0, off: 0,
@@ -879,6 +959,129 @@
           ],
       series,
     };
+  });
+
+  /* ---------------- 访问统计（经营数据内嵌一行） ---------------- */
+  const fmtDate = (d: Date) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  };
+
+  const visitRange = computed(() => {
+    const now = new Date();
+    if (period.value === 'month') {
+      return { start: fmtDate(new Date(now.getFullYear(), now.getMonth(), 1)), end: fmtDate(now) };
+    }
+    if (period.value === 'lastMonth') {
+      return {
+        start: fmtDate(new Date(now.getFullYear(), now.getMonth() - 1, 1)),
+        end: fmtDate(new Date(now.getFullYear(), now.getMonth(), 0)),
+      };
+    }
+    if (period.value === 'year') {
+      return { start: `${now.getFullYear()}-01-01`, end: fmtDate(now) };
+    }
+    const start = new Date(now);
+    start.setDate(start.getDate() - 364);
+    return { start: fmtDate(start), end: fmtDate(now) };
+  });
+
+  const visitHint = computed(() => (period.value === 'total' ? '近 365 天 · 按访问次数' : '同统计周期 · 按访问次数'));
+  const visitCards = computed(() => {
+    const s = visitSummary.value;
+    const n = (v?: number) => (s ? Number(v || 0).toLocaleString('zh-CN') : '—');
+    return [
+      { label: '总访问', value: n(s?.total_pv), sub: '5 类页面合计', icon: IconBarChart, bg: 'rgba(var(--arcoblue-6), .1)', color: 'rgb(var(--arcoblue-6))' },
+      { label: '首页', value: n(s?.home_pv), sub: '店铺首页访问', icon: IconHome, bg: 'rgba(var(--cyan-6), .1)', color: 'rgb(var(--cyan-6))' },
+      { label: '产品详情', value: n(s?.product_pv), sub: '产品页访问', icon: IconFile, bg: 'rgba(var(--purple-6), .1)', color: 'rgb(var(--purple-6))' },
+      { label: '下单页', value: n(s?.order_pv), sub: '进入下单', icon: IconEdit, bg: 'rgba(var(--orange-6), .1)', color: 'rgb(var(--orange-6))' },
+      { label: '支付页', value: n(s?.pay_pv), sub: '进入收银台', icon: IconThunderbolt, bg: 'rgba(var(--gold-6), .1)', color: 'rgb(var(--gold-6))' },
+      { label: '结果页', value: n(s?.result_pv), sub: '提交结果', icon: IconCheckCircle, bg: 'rgba(var(--green-6), .1)', color: 'rgb(var(--green-6))' },
+    ];
+  });
+
+  const visitFunnel = computed(() => {
+    const s = visitSummary.value;
+    const pct = (n: number, d: number) => (d > 0 ? Math.min(100, (n / d) * 100) : 0);
+    const text = (n: number, d: number) => (d > 0 ? `${pct(n, d).toFixed(1)}%` : '—');
+    const x = s || {
+      home_pv: 0, product_pv: 0, order_pv: 0, pay_pv: 0, result_pv: 0,
+      home_to_product: 0, product_to_order: 0, order_to_pay: 0, order_to_result: 0,
+      pay_to_result: 0,
+    };
+    // 成功率按页面访问量：结果页访问 / 下单页访问（PV 口径）
+    return [
+      { label: '首页', count: x.home_pv, rate: 0, rateText: '', rateLabel: '' },
+      {
+        label: '产品详情', count: x.product_pv,
+        rate: pct(x.home_to_product, x.home_pv), rateText: text(x.home_to_product, x.home_pv),
+        rateLabel: '浏览率',
+      },
+      {
+        label: '下单页', count: x.order_pv,
+        rate: pct(x.product_to_order, x.product_pv), rateText: text(x.product_to_order, x.product_pv),
+        rateLabel: '意向率',
+        payCount: x.pay_pv,
+      },
+      {
+        label: '结果页', count: x.result_pv,
+        rate: pct(x.result_pv, x.order_pv), rateText: text(x.result_pv, x.order_pv),
+        rateLabel: '成功率',
+      },
+    ];
+  });
+
+  const loadVisit = async () => {
+    if (!canVisitStats.value) return;
+    visitLoading.value = true;
+    try {
+      const res = await getVisitOverview(visitRange.value);
+      visitSummary.value = res.data.summary;
+    } catch {
+      visitSummary.value = null;
+    } finally {
+      visitLoading.value = false;
+    }
+  };
+
+  /* ---------------- 流程状态分布 ---------------- */
+  const canFollowStats = computed(() => perm.has('follow.view'));
+  const loadFollowStats = async () => {
+    if (!canFollowStats.value) return;
+    followLoading.value = true;
+    try {
+      const res = await getFollowStats({});
+      followStats.value = res.data;
+    } catch {
+      followStats.value = null;
+    } finally {
+      followLoading.value = false;
+    }
+  };
+
+  const flowStatusRows = computed(() => {
+    const s = followStats.value;
+    const defs = [
+      { key: 'current', label: '现在处理', color: '#165dff' },
+      { key: 'deferred', label: '待后回传', color: '#ff7d00' },
+      { key: 'overdue', label: '逾期', color: '#f53f3f' },
+      { key: 'unassigned', label: '待分配', color: '#86909c' },
+      { key: 'completed', label: '已完成', color: '#00b42a' },
+    ] as const;
+    const total = defs.reduce((sum, d) => sum + Number((s as any)?.[d.key] || 0), 0);
+    const rows: { key: string; label: string; color: string; count: number; pct: number | null }[] =
+      defs.map((d) => {
+        const count = Number((s as any)?.[d.key] || 0);
+        return { ...d, count, pct: total > 0 ? Math.round((count / total) * 1000) / 10 : 0 };
+      });
+    // 未配置流程不计入占比（避免 421 把其它状态压成 0），只作为普通行展示
+    const unconfigured = Number((s as any)?.unconfigured || 0);
+    if (unconfigured > 0) {
+      rows.push({ key: 'unconfigured', label: '未配置流程', color: '#722ed1', count: unconfigured, pct: null });
+    }
+    return rows;
   });
 
   const load = async () => {
@@ -1069,7 +1272,13 @@
     loadChannel();
   };
 
-  onMounted(load);
+  onMounted(() => {
+    load();
+    loadVisit();
+    loadFollowStats();
+  });
+
+  watch(period, () => loadVisit());
 </script>
 
 <script lang="ts">
@@ -1092,8 +1301,14 @@
   }
 
   .left-side {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-width: 0;
+
+    > .general-card:last-child {
+      flex: 1;
+    }
   }
 
   /**
@@ -1304,6 +1519,28 @@
     font-size: 12px;
   }
 
+  .analysis-subhead {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin-bottom: 10px;
+
+    b {
+      color: var(--color-text-1);
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    span {
+      color: var(--color-text-3);
+      font-size: 11px;
+    }
+  }
+
+  .analysis-gap {
+    height: 16px;
+  }
+
   .metric-grid {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -1365,6 +1602,161 @@
     line-height: 16px;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+
+  // ===== 经营数据内嵌访问统计（对齐访问统计抽屉 KPI 卡） =====
+  .visit-section {
+    margin-top: 16px;
+  }
+
+  .visit-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .visit-section-title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+
+    span {
+      color: var(--color-text-1);
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    small {
+      color: var(--color-text-3);
+      font-size: 11px;
+    }
+  }
+
+  .visit-funnel {
+    margin-top: 16px;
+  }
+
+  .visit-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px;
+
+    &.is-loading { opacity: 0.55; }
+  }
+
+  .visit-kpi-card {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    padding: 10px 11px;
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+    background: var(--color-bg-2);
+  }
+
+  .visit-kpi-icon {
+    display: flex;
+    flex: 0 0 32px;
+    width: 32px;
+    height: 32px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+    font-size: 16px;
+  }
+
+  .visit-kpi-body { min-width: 0; }
+
+  .visit-kpi-label {
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 15px;
+    white-space: nowrap;
+  }
+
+  .visit-kpi-value {
+    overflow: hidden;
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 19px;
+    line-height: 24px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .visit-kpi-sub {
+    overflow: hidden;
+    color: var(--color-text-3);
+    font-size: 10px;
+    line-height: 14px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  // ===== 流程状态分布 =====
+  .flow-stat-list {
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    margin-top: 14px;
+  }
+
+  .flow-stat-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 30px 42px;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .flow-stat-name {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text-2);
+    font-size: 12px;
+
+    i {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+  }
+
+  .flow-stat-count {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 13px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .flow-stat-pct {
+    color: var(--color-text-3);
+    font-size: 10px;
+    font-style: normal;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .flow-stat-bar {
+    height: 5px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--color-fill-2);
+
+    i {
+      display: block;
+      height: 100%;
+      border-radius: 3px;
+      transition: width 0.25s;
+    }
   }
 
   // ===== 转化链路 =====
@@ -1978,5 +2370,6 @@
 
     .data-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .visit-kpi-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
 </style>

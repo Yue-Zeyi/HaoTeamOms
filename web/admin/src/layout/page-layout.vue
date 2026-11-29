@@ -9,10 +9,10 @@
     <component
       :is="Component"
       v-if="route.meta.ignoreCache"
-      :key="route.fullPath"
+      :key="route.meta.keepQueryState ? route.path : route.fullPath"
     />
     <keep-alive v-else :include="cacheList">
-      <component :is="Component" :key="route.fullPath" />
+      <component :is="Component" :key="route.meta.keepQueryState ? route.path : route.fullPath" />
     </keep-alive>
   </router-view>
 </template>

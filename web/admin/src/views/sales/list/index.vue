@@ -346,6 +346,7 @@
   /* ---------------- 负责人候选 ---------------- */
   const owners = ref<Array<{ id: number; name: string; username: string }>>([]);
   const loadOwners = async () => {
+    if (!perm.has('admin.view')) return;
     try {
       const res = await getAdminList({ page: 1, pageSize: 100 });
       owners.value = res.data.list

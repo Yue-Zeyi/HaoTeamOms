@@ -1062,7 +1062,7 @@
             </div>
           </a-tab-pane>
           <!-- ==================== 消息通知 ==================== -->
-          <a-tab-pane key="notify" title="消息通知">
+          <a-tab-pane v-if="perm.has('notify.admin')" key="notify" title="消息通知">
             <div class="pane-wrap">
               <!-- 总开关 -->
               <section class="setting-section">
@@ -2037,6 +2037,7 @@
   import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
   import axios from 'axios';
+  import { writeClipboard } from '@/utils/clipboard';
   import { getSettings, saveSettings } from '@/api/channel';
   import usePermission from '@/hooks/permission';
   import { useBrandStore } from '@/store/modules/brand';
@@ -3000,12 +3001,8 @@
   };
 
   const copyText = async (t: string) => {
-    try {
-      await navigator.clipboard.writeText(t);
-      Message.success('已复制');
-    } catch {
-      Message.warning('复制失败，请手动选择');
-    }
+    if (await writeClipboard(t)) Message.success('已复制');
+    else Message.warning('复制失败，请手动复制');
   };
 
   /* ---------------- 安全防护 ---------------- */
@@ -3441,13 +3438,14 @@
   };
 
   onMounted(async () => {
-    // loadNotify 依赖 notifyMeta.events，其余请求互不依赖，并行拉取缩短首屏 loading
-    await loadNotifyMeta();
+    // 通知配置需要 notify.admin，没有权限的账户不请求也不显示 Tab
+    const canNotify = perm.has('notify.admin');
+    if (canNotify) await loadNotifyMeta();
     await Promise.all([
       loadCaptchaMeta(),
       loadStorageMeta(),
       loadRiskMeta(),
-      loadNotify(),
+      canNotify ? loadNotify() : Promise.resolve(),
       loadCleanup(),
       load(),
     ]);

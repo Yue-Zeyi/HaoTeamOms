@@ -245,6 +245,7 @@ class Product extends BaseController
             'take_down_time' => 'nstr',
             // 上游关联（留空 = 纯本地产品）
             'channel_id' => 'intNull', 'channel_product_code' => 'nstr50',
+            'follow_flow_id' => 'intNull',
         ];
 
         // 编辑（id>0）为部分更新：仅校验携带的字段；新建 title 必填
@@ -268,6 +269,13 @@ class Product extends BaseController
         }
         if ($row === []) {
             return json_fail(422, '没有可保存的字段');
+        }
+
+        if (array_key_exists('follow_flow_id', $row) && !empty($row['follow_flow_id'])) {
+            $flow = Db::name('follow_flows')->where('id', (int) $row['follow_flow_id'])->find();
+            if (!$flow || (int) $flow['status'] !== 1 || (int) $flow['current_version'] <= 0) {
+                return json_fail(422, '选中的跟进流程不存在或尚未发布');
+            }
         }
 
         // 上游关联校验：选了渠道就必须填上游编码
@@ -806,7 +814,7 @@ class Product extends BaseController
         return 'id, product_type, title, subtitle, selling_points, operator, cover_img,
             sort, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
-            source_type, channel_id, channel_product_code, location_desc,
+            source_type, channel_id, channel_product_code, follow_flow_id, location_desc,
             need_select_number, select_number_code, need_idcard_photos, need_photo4,
             photo4_title, photo4_prompt, photo4_demo,
             service_regions, delivery_method,

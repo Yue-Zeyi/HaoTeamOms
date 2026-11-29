@@ -82,10 +82,36 @@ class DataScope
         if (self::orderAll($request)) {
             return true;
         }
-        return (int) Db::name('orders')
+        $own = (int) Db::name('orders')
             ->where('id', $orderId)
             ->where('promo_user_id', (int) $request->adminId)
             ->value('promo_user_id') === (int) $request->adminId;
+        if ($own) {
+            return true;
+        }
+
+        // 客服跟进：有跟进权限且该订单有分配给自己的活跃任务（或公共池任务）时允许查看
+        if (Rbac::can((int) $request->adminId, 'follow.handle')) {
+            try {
+                $exists = Db::name('order_follow_runs')->alias('r')
+                    ->join('order_follow_instances i', 'i.id = r.instance_id')
+                    ->where('r.order_id', $orderId)
+                    ->where('i.status', 1)
+                    ->where(function ($q) use ($request) {
+                        $q->where('r.assignee_id', (int) $request->adminId)
+                            ->whereOr(function ($q2) {
+                                $q2->whereNull('r.assignee_id');
+                            });
+                    })
+                    ->count();
+                if ($exists > 0) {
+                    return true;
+                }
+            } catch (\Throwable) {
+                // 跟进表未建时不影响原有订单权限
+            }
+        }
+        return false;
     }
 
     /** 当前用户能否操作某销售渠道 */

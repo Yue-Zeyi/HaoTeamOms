@@ -349,14 +349,14 @@
             </template>
           </a-table-column>
 
-          <!-- ========== 操作（垂直排列） ========== -->
-          <a-table-column title="操作" :width="130" fixed="right" align="center">
+          <!-- ========== 操作（2 字按钮，横向紧凑） ========== -->
+          <a-table-column title="操作" :width="110" fixed="right" align="center">
             <template #cell="{ record }">
-              <div class="op-vertical">
-                <a-button size="mini" long class="op-btn op-green" @click="openDetail(record)">查看详情</a-button>
-                <a-button v-if="perm.has('order.edit')" size="mini" long class="op-btn" @click="openEdit(record)">编辑订单</a-button>
-                <a-button v-if="perm.has('order.push')" size="mini" long class="op-btn op-orange" @click="openRepush(record)">重新提交</a-button>
-                <a-button v-if="perm.has('order.note')" size="mini" long class="op-btn op-gray" @click="openNote(record)">添加备注</a-button>
+              <div class="op-actions">
+                <a-button size="mini" class="op-btn op-green" @click="openDetail(record)">详情</a-button>
+                <a-button v-if="perm.has('order.edit')" size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
+                <a-button v-if="perm.has('order.push')" size="mini" class="op-btn op-orange" @click="openRepush(record)">重提</a-button>
+                <a-button v-if="perm.has('order.note')" size="mini" class="op-btn op-gray" @click="openNote(record)">备注</a-button>
               </div>
             </template>
           </a-table-column>
@@ -426,7 +426,7 @@
             </div>
           </div>
 
-          <a-tabs v-model:active-key="detailTab" type="line" class="detail-tabs">
+          <a-tabs v-model:active-key="detailTab" type="line" class="detail-tabs" @change="onDetailTabChange">
             <!-- ============ 1. 客户信息 ============ -->
             <a-tab-pane key="customer" title="客户信息">
               <div class="od-pane">
@@ -809,7 +809,67 @@
               </div>
             </a-tab-pane>
 
-            <!-- ============ 5. 备注与时间线 ============ -->
+            <!-- ============ 5. 订单跟进 ============ -->
+            <a-tab-pane v-if="perm.has('follow.view')" key="follow" title="订单跟进">
+              <div class="od-pane">
+                <div class="follow-head">
+                  <div class="od-section-title">跟进流程</div>
+                  <a-space :size="8">
+                    <a-button size="mini" :loading="followLoading" @click="loadFollowDetail(currentId)">刷新</a-button>
+                    <a-button size="mini" type="primary" @click="goFollowWorkbench">去工作台处理</a-button>
+                  </a-space>
+                </div>
+
+                <a-spin :loading="followLoading" style="width: 100%">
+                  <template v-if="followDetail && followDetail.flows.length">
+                    <div v-for="f in followDetail.flows" :key="f.id" class="follow-instance">
+                      <div class="follow-instance-head">
+                        <div>
+                          <b>{{ f.flow_name }}</b>
+                          <span class="follow-version">v{{ f.flow_version }}</span>
+                        </div>
+                        <a-tag :color="f.status === 1 ? 'arcoblue' : f.status === 2 ? 'green' : 'gray'" size="small">
+                          {{ f.statusText }}
+                        </a-tag>
+                      </div>
+                      <div class="follow-current">当前节点：<b>{{ f.current_node_title || '—' }}</b></div>
+                      <div class="follow-steps">
+                        <div
+                          v-for="(st, idx) in f.steps"
+                          :key="st.key"
+                          class="follow-step"
+                          :class="`is-${st.state}`"
+                        >
+                          <span class="follow-dot">{{ st.state === 'done' ? '✓' : idx + 1 }}</span>
+                          <div class="follow-step-body">
+                            <div class="follow-step-title">{{ st.title }}</div>
+                            <div class="follow-step-meta">
+                              {{ st.runStatusText || followStateLabel(st.state) }}
+                              <template v-if="st.due_at"> · 截止 {{ st.due_at }}</template>
+                              <template v-if="st.next_at"> · 回访 {{ st.next_at }}</template>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div v-if="followDetail.logs.length" class="follow-logs">
+                      <div class="od-section-title">最近跟进记录</div>
+                      <div v-for="log in followDetail.logs.slice(0, 8)" :key="log.id" class="follow-log">
+                        <span class="follow-log-action">{{ followActionLabel(log.action_type) }}</span>
+                        <span class="follow-log-name">{{ log.operator_name || 'system' }}</span>
+                        <span class="follow-log-time">{{ log.created_at }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <a-empty v-else-if="!followLoading" description="该订单还没有启动跟进流程">
+                    <a-button size="small" type="primary" @click="goFollowWorkbench">去订单跟进处理</a-button>
+                  </a-empty>
+                </a-spin>
+              </div>
+            </a-tab-pane>
+
+            <!-- ============ 6. 备注与时间线 ============ -->
             <a-tab-pane key="timeline" title="备注与时间线">
               <div class="od-pane">
                 <div class="od-section-title">内部备注</div>
@@ -1669,7 +1729,7 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, reactive, ref, watch } from 'vue';
-  import { useRoute } from 'vue-router';
+  import { useRoute, useRouter } from 'vue-router';
   import { Message, Modal } from '@arco-design/web-vue';
   import usePermission from '@/hooks/permission';
   import type { RequestOption, UploadRequest } from '@arco-design/web-vue';
@@ -1687,6 +1747,7 @@
     queryOrderUpstream, confirmOrderUpstream, getOrderPhotoLink,
     OrderRow, OrderDetail, OrderEvent, OrderPush, CallbackLog, QueryPreview,
   } from '@/api/order';
+  import { getFollowDetail, FollowDetail } from '@/api/follow';
 
   const perm = usePermission();
 
@@ -1695,6 +1756,7 @@
   };
 
   const route = useRoute();
+  const router = useRouter();
   const queryForm = reactive<Record<string, any>>({
     orderNo: '',
     channelOrderNo: '',
@@ -1734,7 +1796,8 @@
   /** 归属人下拉（仅 admin.view 权限可拉取；无权限时为空不影响筛选） */
   const ownerFilterOptions = ref<Array<{ label: string; value: number }>>([]);
 
-  const queryItems = computed(() => [
+  const queryItems = computed(() => {
+    const items = [
     // ===== 常用（按钮行内联）=====
     { field: 'orderNo', label: '订单号', type: 'input' as const, placeholder: '订单号', primary: true },
     { field: 'receiverPhone', label: '手机号', type: 'input' as const, placeholder: '完整手机号', primary: true },
@@ -1817,7 +1880,16 @@
     { field: 'noteKeyword', label: '内部备注', type: 'input' as const, placeholder: '备注内容关键词' },
     // ===== 时间 =====
     { field: 'dateRange', label: '下单时间', type: 'range' as const },
-  ]);
+    ];
+
+    return items.filter((item) => {
+      if (item.field === 'productId') return perm.has('product.view');
+      if (item.field === 'channelId') return perm.has('channel.view');
+      if (item.field === 'promoUserId') return perm.has('admin.view');
+      if (item.field === 'promoChannelId') return perm.has('sales.view') || perm.has('sales.view.all');
+      return true;
+    });
+  });
   const list = ref<OrderRow[]>([]);
   const badges = ref<Record<string, number>>({});
   const total = ref(0);
@@ -1935,6 +2007,9 @@
   const detailVisible = ref(false);
   const detailTab = ref('customer');
   const detailLoading = ref(false);
+  const followDetail = ref<FollowDetail | null>(null);
+  const followLoading = ref(false);
+  const followLoadedId = ref(0);
   const detail = ref<OrderDetail | null>(null);
   const events = ref<OrderEvent[]>([]);
   const pushes = ref<OrderPush[]>([]);
@@ -2580,10 +2655,18 @@
     reload();
   };
   const loadProductOptions = async () => {
+    if (!perm.has('product.view')) return;
     try {
       const res = await getProductList({ page: 1, pageSize: 200 });
       productOptions.value = (res.data.list ?? []).map((p: any) => ({ label: p.title, value: p.id }));
-      // 加载渠道选项
+    } catch {
+      /* 忽略 */
+    }
+  };
+
+  const loadChannelOptions = async () => {
+    if (!perm.has('channel.view')) return;
+    try {
       const chRes = await getChannels();
       channelOptions.value = (chRes.data.list ?? []).map((c: any) => ({ label: c.name, value: c.id }));
     } catch {
@@ -2733,11 +2816,50 @@
     }
   };
 
+  const followStateLabel = (s: string) => ({
+    pending: '未开始', current: '当前', processing: '处理中', done: '已完成',
+    skipped: '已跳过', deferred: '待回传', error: '执行失败',
+  } as Record<string, string>)[s] || s;
+
+  const followActionLabel = (a: string) => ({
+    start: '启动流程', enter: '进入节点', claim: '认领任务', complete: '完成节点',
+    skip: '跳过节点', force: '强行完成', defer: '延后回访', reassign: '转交任务',
+    wait: '等待条件', end: '流程结束', error: '执行失败', cancel: '取消流程',
+  } as Record<string, string>)[a] || a;
+
+  const loadFollowDetail = async (orderId: number, force = false) => {
+    if (!orderId || !perm.has('follow.view')) return;
+    if (!force && followLoadedId.value === orderId) return;
+    followLoading.value = true;
+    try {
+      const res = await getFollowDetail(orderId);
+      followDetail.value = res.data;
+      followLoadedId.value = orderId;
+    } catch {
+      followDetail.value = null;
+    } finally {
+      followLoading.value = false;
+    }
+  };
+
+  const onDetailTabChange = (key: string | number) => {
+    if (String(key) === 'follow') loadFollowDetail(currentId.value);
+  };
+
+  const goFollowWorkbench = () => {
+    const id = currentId.value;
+    if (!id) return;
+    detailVisible.value = false;
+    router.push({ path: '/follow/index', query: { tab: 'workbench', order_id: String(id) } });
+  };
+
   const openDetail = async (row: OrderRow) => {
     currentId.value = row.id;
     detailTab.value = 'customer';
     detailVisible.value = true;
     detailLoading.value = true;
+    followDetail.value = null;
+    followLoadedId.value = 0;
     try {
       const res = await getOrderDetail(row.id);
       detail.value = res.data.order;
@@ -3284,8 +3406,9 @@
     ensureRegionTree();
     load();
     loadProductOptions();
-    loadSalesOptions();
-    loadOwnerOptions();
+    loadChannelOptions();
+    if (perm.has('sales.view') || perm.has('sales.view.all')) loadSalesOptions();
+    if (perm.has('admin.view')) loadOwnerOptions();
   });
 
   watch(
@@ -3846,6 +3969,140 @@
     margin-top: 16px;
     border-top: 1px solid var(--color-border-1);
   }
+
+  /* ===== 订单详情 → 订单跟进 ===== */
+  .follow-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+
+    .od-section-title { margin: 0; }
+  }
+
+  .follow-instance {
+    margin-bottom: 12px;
+    padding: 14px;
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+  }
+
+  .follow-instance-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+
+    b { color: var(--color-text-1); font-size: 13px; }
+  }
+
+  .follow-version {
+    margin-left: 6px;
+    color: var(--color-text-3);
+    font-size: 11px;
+  }
+
+  .follow-current {
+    margin-top: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    background: var(--color-fill-1);
+    color: var(--color-text-2);
+    font-size: 12px;
+
+    b { color: var(--color-text-1); }
+  }
+
+  .follow-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .follow-step {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .follow-dot {
+    display: inline-flex;
+    flex: 0 0 22px;
+    width: 22px;
+    height: 22px;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--color-border-2);
+    border-radius: 50%;
+    color: var(--color-text-3);
+    font-size: 11px;
+  }
+
+  .follow-step.is-done .follow-dot {
+    border-color: rgb(var(--green-6));
+    background: rgb(var(--green-6));
+    color: #fff;
+  }
+
+  .follow-step.is-current .follow-dot,
+  .follow-step.is-processing .follow-dot {
+    border-color: rgb(var(--arcoblue-6));
+    background: rgb(var(--arcoblue-6));
+    color: #fff;
+  }
+
+  .follow-step.is-deferred .follow-dot {
+    border-color: rgb(var(--orange-6));
+    color: rgb(var(--orange-6));
+  }
+
+  .follow-step.is-error .follow-dot {
+    border-color: rgb(var(--red-6));
+    background: rgb(var(--red-6));
+    color: #fff;
+  }
+
+  .follow-step-title {
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 19px;
+  }
+
+  .follow-step.is-current .follow-step-title {
+    color: rgb(var(--arcoblue-6));
+    font-weight: 500;
+  }
+
+  .follow-step-meta {
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 17px;
+  }
+
+  .follow-logs {
+    margin-top: 16px;
+  }
+
+  .follow-log {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    border-bottom: 1px dashed var(--color-border-1);
+    color: var(--color-text-3);
+    font-size: 11px;
+  }
+
+  .follow-log-action {
+    flex: 0 0 auto;
+    color: var(--color-text-2);
+    font-weight: 500;
+  }
+
+  .follow-log-name { flex: 0 0 auto; }
+  .follow-log-time { margin-left: auto; white-space: nowrap; }
 
   // ===== 操作按钮（参考极团：彩色胶囊）=====
   .op-btn {
@@ -4408,12 +4665,11 @@
     text-overflow: ellipsis;
   }
 
-  .op-vertical {
+  .op-actions {
     display: flex;
     flex-direction: column;
-    gap: 4px;
     align-items: stretch;
-    height: 100%;
+    gap: 4px;
 
     .op-btn {
       width: 100%;
@@ -4427,7 +4683,7 @@
     }
   }
 
-  // 操作列单元格占满高度，按钮垂直均分
+  // 操作列单元格
   :deep(.arco-table-td:last-child) {
     padding: 10px 8px;
   }

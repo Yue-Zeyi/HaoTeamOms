@@ -35,10 +35,13 @@ export default function usePermission() {
     has,
     hasAny,
     /**
-     * 路由可访问判定：只看 meta.permission（无角色体系）
+     * 路由可访问判定：优先 meta.permissionAny（任一满足），否则看 meta.permission
      */
     accessRouter(route: RouteLocationNormalized | RouteRecordRaw) {
       if (!route.meta?.requiresAuth) return true;
+
+      const anyPerms = (route.meta as any)?.permissionAny as string[] | undefined;
+      if (anyPerms?.length) return hasAny(anyPerms);
 
       const needPerm = (route.meta as any)?.permission as string | undefined;
       return needPerm ? has(needPerm) : true;
@@ -49,8 +52,10 @@ export default function usePermission() {
       const cloneRouters = [..._routers];
       while (cloneRouters.length) {
         const firstElement = cloneRouters.shift();
+        const anyPerms = firstElement?.meta?.permissionAny as string[] | undefined;
         const needPerm = firstElement?.meta?.permission as string | undefined;
-        if (needPerm && has(needPerm)) return { name: firstElement.name };
+        const allowed = anyPerms?.length ? hasAny(anyPerms) : !!needPerm && has(needPerm);
+        if (allowed) return { name: firstElement.name };
         if (firstElement?.children) cloneRouters.push(...firstElement.children);
       }
       return null;

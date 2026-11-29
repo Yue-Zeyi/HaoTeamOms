@@ -2,7 +2,7 @@ import { DEFAULT_LAYOUT } from '../base';
 import { AppRouteRecordRaw } from '../types';
 
 /**
- * 用户管理（一级菜单）
+ * 账户管理（一级菜单）
  * permission 决定菜单是否可见 + 路由是否可进（超管 bypass）
  */
 const ADMIN_USER: AppRouteRecordRaw = {

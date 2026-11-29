@@ -2,7 +2,7 @@
   <div class="container">
     <Breadcrumb :items="['menu.log']" />
     <a-card class="general-card" :bordered="false">
-      <a-tabs v-model:active-key="tab" type="line" size="large" class="log-tabs">
+      <a-tabs v-model:active-key="tab" type="line" size="large" lazy-load class="log-tabs">
         <!-- ============ 操作日志（人在后台做了什么）============ -->
         <a-tab-pane key="audit" title="操作日志">
           <QueryFilter
@@ -483,6 +483,7 @@
   import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { Message } from '@arco-design/web-vue';
   import axios from 'axios';
+  import { writeClipboard } from '@/utils/clipboard';
   import ChannelLogTable from '@/components/channel-log-table.vue';
 
   /**
@@ -528,6 +529,8 @@
         { value: 'order.activated', label: '已激活' },
         { value: 'order.problem', label: '订单异常' },
         { value: 'order.refund_request', label: '新退款申请' },
+        { value: 'follow.task_assigned', label: '新跟进任务' },
+        { value: 'follow.task_overdue', label: '跟进任务逾期' },
         { value: 'system.channel_down', label: '渠道故障' },
         { value: 'report.daily', label: '经营日报' },
       ],
@@ -888,12 +891,8 @@
   const formatDetail = (d: any) => (d ? JSON.stringify(d, null, 2) : '（无明细）');
 
   const copyText = async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      Message.success('已复制');
-    } catch {
-      /* 忽略 */
-    }
+    if (await writeClipboard(text)) Message.success('已复制');
+    else Message.warning('复制失败，请手动复制');
   };
 
   watch(tab, (v) => {

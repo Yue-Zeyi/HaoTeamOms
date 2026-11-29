@@ -125,7 +125,8 @@
 
 <script lang="ts" setup>
   import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
-  import { Message } from '@arco-design/web-vue';
+  import { writeClipboard } from '@/utils/clipboard';
+import { Message } from '@arco-design/web-vue';
   import { IconEdit, IconThunderbolt } from '@arco-design/web-vue/es/icon';
   import QRCode from 'qrcode';
   import type { PosterTemplate } from '@/api/share';
@@ -222,12 +223,8 @@
 
   const copyAi = async () => {
     if (!aiText.value) return;
-    try {
-      await navigator.clipboard.writeText(aiText.value);
-      Message.success('文案已复制');
-    } catch {
-      Message.error('复制失败，请手动选择');
-    }
+    if (await writeClipboard(aiText.value)) Message.success('文案已复制');
+    else Message.warning('复制失败，请手动复制');
   };
 
   /* ---------------- 拖拽 ---------------- */
@@ -396,12 +393,8 @@
   };
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(link.value);
-      Message.success('链接已复制');
-    } catch {
-      Message.error('复制失败');
-    }
+    if (await writeClipboard(link.value)) Message.success('链接已复制');
+    else Message.warning('复制失败，请手动复制');
   };
 
   // 切模板 / 换底图 → 重置框位置并重绘

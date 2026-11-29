@@ -108,6 +108,7 @@ CREATE TABLE `products` (
   `rebate_type`          TINYINT         NULL                   COMMENT '结算模式 1月返 2秒返',
   `settlement_note`      VARCHAR(255)    NULL                   COMMENT '结算规则说明',
   `channel_note`         VARCHAR(255)    NULL                   COMMENT '渠道备注（内部使用）',
+  `follow_flow_id`       BIGINT UNSIGNED NULL                   COMMENT '绑定的客服跟进流程',
   `sale_price`           DECIMAL(10,2)   NOT NULL DEFAULT 0     COMMENT '销售价格（0=免费申领）',
   `verify_mode`          TINYINT         NOT NULL DEFAULT 0     COMMENT '下单验证方式 0无 1短信验证码 2三要素核验 3两者都要',
   `upstream_commission`  DECIMAL(10,2)   NULL                   COMMENT '佣金快照',
@@ -286,6 +287,143 @@ CREATE TABLE `refund_requests` (
   UNIQUE KEY `uk_refund_no` (`refund_no`),
   KEY `idx_status_created` (`status`, `created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '退款申请';
+
+-- ------------------------------------------------------------------
+-- 5.2 follow_flows 客服跟进流程
+-- ------------------------------------------------------------------
+CREATE TABLE `follow_flows` (
+  `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `code`             VARCHAR(50)     NULL                   COMMENT '稳定标识',
+  `name`             VARCHAR(100)    NOT NULL               COMMENT '流程名称',
+  `flow_type`        VARCHAR(20)     NOT NULL DEFAULT 'main' COMMENT 'main主办理 after_sale售后 custom自定义',
+  `description`      VARCHAR(500)    NULL,
+  `status`           TINYINT         NOT NULL DEFAULT 0     COMMENT '0草稿 1已发布 2已归档',
+  `draft_definition` JSON            NULL                   COMMENT '草稿定义',
+  `current_version`  INT             NOT NULL DEFAULT 0     COMMENT '当前发布版本',
+  `created_by`       BIGINT UNSIGNED NULL,
+  `created_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_code` (`code`),
+  KEY `idx_status_type` (`status`, `flow_type`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '客服跟进流程';
+
+-- ------------------------------------------------------------------
+-- 5.2.1 follow_nodes 跟进节点库
+-- ------------------------------------------------------------------
+CREATE TABLE `follow_nodes` (
+  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `title`         VARCHAR(100)    NOT NULL,
+  `node_type`     VARCHAR(20)     NOT NULL DEFAULT 'manual' COMMENT 'manual/wait/auto/condition',
+  `description`   VARCHAR(500)    NULL,
+  `assignee_type` VARCHAR(20)     NOT NULL DEFAULT 'order_owner',
+  `assignee_id`   BIGINT UNSIGNED NULL,
+  `sla_minutes`   INT UNSIGNED    NOT NULL DEFAULT 0,
+  `allow_skip`    TINYINT         NOT NULL DEFAULT 0,
+  `actions`       JSON            NULL COMMENT '动作列表',
+  `fields`        JSON            NULL COMMENT '表单字段',
+  `wait`          JSON            NULL COMMENT '等待条件',
+  `auto`          JSON            NULL COMMENT '自动节点配置',
+  `status`        TINYINT         NOT NULL DEFAULT 1 COMMENT '1启用 0停用',
+  `created_by`    BIGINT UNSIGNED NULL,
+  `created_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_status_type` (`status`, `node_type`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '跟进节点库';
+
+-- ------------------------------------------------------------------
+-- 5.3 follow_flow_versions 跟进流程发布版本
+-- ------------------------------------------------------------------
+CREATE TABLE `follow_flow_versions` (
+  `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `flow_id`      BIGINT UNSIGNED NOT NULL,
+  `version`      INT             NOT NULL,
+  `definition`   JSON            NOT NULL,
+  `note`         VARCHAR(255)    NULL,
+  `published_by` BIGINT UNSIGNED NULL,
+  `published_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_flow_version` (`flow_id`, `version`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '跟进流程发布版本';
+
+-- ------------------------------------------------------------------
+-- 5.4 order_follow_instances 订单跟进实例
+-- ------------------------------------------------------------------
+CREATE TABLE `order_follow_instances` (
+  `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `order_id`         BIGINT UNSIGNED NOT NULL,
+  `flow_id`          BIGINT UNSIGNED NOT NULL,
+  `flow_type`        VARCHAR(20)     NOT NULL DEFAULT 'main',
+  `flow_version`     INT             NOT NULL,
+  `current_node_key` VARCHAR(64)     NULL,
+  `current_run_id`   BIGINT UNSIGNED NULL,
+  `status`           TINYINT         NOT NULL DEFAULT 1     COMMENT '1运行中 2已完成 3已取消',
+  `assignee_id`      BIGINT UNSIGNED NULL,
+  `next_due_at`      DATETIME        NULL,
+  `started_at`       DATETIME        NULL,
+  `ended_at`         DATETIME        NULL,
+  `created_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`       DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order_flow` (`order_id`, `flow_id`),
+  KEY `idx_status_due` (`status`, `next_due_at`),
+  KEY `idx_flow_version` (`flow_id`, `flow_version`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单跟进实例';
+
+-- ------------------------------------------------------------------
+-- 5.5 order_follow_runs 跟进节点执行/待办
+-- ------------------------------------------------------------------
+CREATE TABLE `order_follow_runs` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `instance_id`     BIGINT UNSIGNED NOT NULL,
+  `order_id`        BIGINT UNSIGNED NOT NULL,
+  `node_key`        VARCHAR(64)     NOT NULL,
+  `node_title`      VARCHAR(100)    NOT NULL DEFAULT '',
+  `node_type`       VARCHAR(20)     NOT NULL DEFAULT 'manual',
+  `visit_no`        SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+  `status`          TINYINT         NOT NULL DEFAULT 0     COMMENT '0待处理 1处理中 2待后回传 3已完成 4已跳过 5已取消 6执行失败',
+  `assignee_id`     BIGINT UNSIGNED NULL,
+  `due_at`          DATETIME        NULL,
+  `next_at`         DATETIME        NULL,
+  `acknowledged_at` DATETIME        NULL,
+  `acknowledged_by` BIGINT UNSIGNED NULL,
+  `started_at`      DATETIME        NULL,
+  `completed_at`    DATETIME        NULL,
+  `completed_by`    BIGINT UNSIGNED NULL,
+  `skip_reason`     VARCHAR(255)    NULL,
+  `force_reason`    VARCHAR(255)    NULL,
+  `result`          JSON            NULL,
+  `error_msg`       VARCHAR(500)    NULL,
+  `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_instance_node_visit` (`instance_id`, `node_key`, `visit_no`),
+  KEY `idx_queue` (`status`, `assignee_id`, `next_at`),
+  KEY `idx_due` (`status`, `due_at`),
+  KEY `idx_order` (`order_id`),
+  KEY `idx_assignee` (`assignee_id`, `node_type`, `status`),
+  KEY `idx_instance` (`instance_id`, `status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单跟进节点执行/待办';
+
+-- ------------------------------------------------------------------
+-- 5.6 order_follow_logs 跟进操作日志
+-- ------------------------------------------------------------------
+CREATE TABLE `order_follow_logs` (
+  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `instance_id`   BIGINT UNSIGNED NOT NULL,
+  `run_id`        BIGINT UNSIGNED NULL,
+  `order_id`      BIGINT UNSIGNED NOT NULL,
+  `node_key`      VARCHAR(64)     NOT NULL DEFAULT '',
+  `action_type`   VARCHAR(30)     NOT NULL,
+  `operator_id`   BIGINT UNSIGNED NULL,
+  `operator_name` VARCHAR(50)     NOT NULL DEFAULT '',
+  `content`       JSON            NULL,
+  `created_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_run` (`run_id`, `created_at`),
+  KEY `idx_order` (`order_id`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单跟进操作日志';
 
 -- ------------------------------------------------------------------
 -- 6. blacklists 黑名单

@@ -101,6 +101,12 @@
                 <span>通知设置</span>
               </a-space>
             </a-doption>
+            <a-doption @click="openShopSetting">
+              <a-space>
+                <icon-share-alt />
+                <span>店铺设置</span>
+              </a-space>
+            </a-doption>
             <a-doption @click="openPwd">
               <a-space>
                 <icon-lock />
@@ -120,6 +126,8 @@
 
     <!-- 个人通知设置 -->
     <NotifySettingDrawer v-model:visible="notifySettingVisible" />
+    <!-- 我的店铺设置 -->
+    <ShopSettingDrawer v-model:visible="shopSettingVisible" />
 
     <!-- 修改密码 -->
     <a-modal
@@ -154,6 +162,7 @@
   import useUser from '@/hooks/user';
   import Menu from '@/components/menu/index.vue';
   import NotifySettingDrawer from './notify-setting.vue';
+  import ShopSettingDrawer from './shop-setting.vue';
 
   const appStore = useAppStore();
   const userStore = useUserStore();
@@ -171,6 +180,7 @@
   const notifyCount = ref(0);
   const notifyList = ref<Array<Record<string, any>>>([]);
   const notifySettingVisible = ref(false);
+  const shopSettingVisible = ref(false);
   let notifyTimer: ReturnType<typeof setInterval> | null = null;
 
   const ntLevelColor = (lv: number) => (lv === 3 ? 'red' : lv === 2 ? 'orange' : 'gray');
@@ -214,7 +224,11 @@
       }
     }
     notifyOpen.value = false;
-    router.push({ path: '/logs/index', query: { tab: 'notify' } });
+    // 后端按事件生成跳转地址（跟进任务进工作台、订单事件进订单列表等）
+    const link = typeof n.link === 'string' && n.link.startsWith('/')
+      ? n.link
+      : '/logs/index?tab=notify';
+    router.push(link);
   };
 
   const goNotifyLog = () => {
@@ -224,6 +238,10 @@
 
   const openNotifySetting = () => {
     notifySettingVisible.value = true;
+  };
+
+  const openShopSetting = () => {
+    shopSettingVisible.value = true;
   };
 
   onMounted(() => {

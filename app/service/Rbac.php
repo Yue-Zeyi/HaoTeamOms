@@ -32,9 +32,9 @@ class Rbac
         'visit.view'            => ['group' => '数据概览', 'label' => '查看访问统计（仅自己店铺）', 'high' => false],
         'visit.view.all'        => ['group' => '数据概览', 'label' => '查看全站访问统计', 'high' => true],
 
-        // 用户管理
-        'admin.view'            => ['group' => '用户管理', 'label' => '查看用户列表', 'high' => false],
-        'admin.write'           => ['group' => '用户管理', 'label' => '新增/编辑用户、重置密码', 'high' => true],
+        // 账户管理
+        'admin.view'            => ['group' => '账户管理', 'label' => '查看账户列表', 'high' => false],
+        'admin.write'           => ['group' => '账户管理', 'label' => '新增/编辑账户、重置密码', 'high' => true],
 
         // 产品管理
         'product.view'          => ['group' => '产品管理', 'label' => '查看产品', 'high' => false],
@@ -55,6 +55,16 @@ class Rbac
         'order.refund'          => ['group' => '订单管理', 'label' => '发起退款', 'high' => true],
         'order.export'          => ['group' => '订单管理', 'label' => '导出订单', 'high' => false],
         'order.blacklist'       => ['group' => '订单管理', 'label' => '从订单拉黑客户', 'high' => false],
+
+        // 客服跟进
+        'follow.view'           => ['group' => '客服跟进', 'label' => '查看客服工作台', 'high' => false],
+        'follow.handle'         => ['group' => '客服跟进', 'label' => '处理跟进任务、认领/完成/延后', 'high' => false],
+        'follow.assign'         => ['group' => '客服跟进', 'label' => '分配/转交跟进任务', 'high' => false],
+        'follow.skip'           => ['group' => '客服跟进', 'label' => '跳过跟进节点', 'high' => true],
+        'follow.force'          => ['group' => '客服跟进', 'label' => '强行完成/提前结束流程', 'high' => true],
+        'follow.flow'           => ['group' => '客服跟进', 'label' => '配置/发布跟进流程', 'high' => true],
+        'follow.view.all'       => ['group' => '客服跟进', 'label' => '查看全部员工跟进任务', 'high' => true],
+        'follow.report'         => ['group' => '客服跟进', 'label' => '查看跟进报表', 'high' => false],
 
         // 销售渠道
         'sales.view'            => ['group' => '销售渠道', 'label' => '查看销售渠道（仅自己）', 'high' => false],

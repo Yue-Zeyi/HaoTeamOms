@@ -277,6 +277,13 @@ class OrderService
             throw $e;
         }
 
+        // 订单落库后启动跟进流程；失败不能影响下单
+        try {
+            \app\service\follow\FollowEngine::startForOrder($orderId, null, null, 'system');
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[follow] start after order#' . $orderId . ': ' . $e->getMessage());
+        }
+
         return [
             'id' => $orderId,
             'order_no' => $order['order_no'],

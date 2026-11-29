@@ -11,9 +11,9 @@ use think\facade\Db;
 use think\Request;
 
 /**
- * 用户管理（管理员账号 + 权限点绑定）
+ * 账户管理（管理员/员工账号 + 权限点绑定）
  *
- * 权限模型：不设角色表，按用户直接绑定权限点（admin_permissions）
+ * 权限模型：不设角色表，按账户直接绑定权限点（admin_permissions）
  * 安全约束：
  *   - 不能删除/停用自己
  *   - 系统必须保留至少一个超级管理员
@@ -21,7 +21,7 @@ use think\Request;
  */
 class Admin extends BaseController
 {
-    /** GET /admin/admin/list 用户列表 */
+    /** GET /admin/admin/list 账户列表 */
     public function list(Request $request)
     {
         if ($deny = Rbac::guard($request, 'admin.view')) {
@@ -110,6 +110,30 @@ class Admin extends BaseController
             }
         }
 
+        // 工作进度：按当前负责人聚合跟进节点（人工节点）
+        $followMap = [];
+        $followNow = date('Y-m-d H:i:s');
+        if ($ids) {
+            $fAgg = Db::name('order_follow_runs')
+                ->whereIn('assignee_id', $ids)
+                ->where('node_type', 'manual')
+                ->field(
+                    'assignee_id AS uid, SUM(CASE WHEN status IN (0,1,2,3,4) THEN 1 ELSE 0 END) AS total,'
+                    . ' SUM(CASE WHEN status IN (3,4) THEN 1 ELSE 0 END) AS done,'
+                    . ' SUM(CASE WHEN status IN (0,1,2) THEN 1 ELSE 0 END) AS pending,'
+                    . " SUM(CASE WHEN status IN (0,1,2) AND ((status=2 AND next_at < '{$followNow}') OR (status<>2 AND due_at < '{$followNow}')) THEN 1 ELSE 0 END) AS overdue"
+                )
+                ->group('uid')->select()->toArray();
+            foreach ($fAgg as $a) {
+                $followMap[(int) $a['uid']] = [
+                    'total'   => (int) $a['total'],
+                    'done'    => (int) $a['done'],
+                    'pending' => (int) $a['pending'],
+                    'overdue' => (int) $a['overdue'],
+                ];
+            }
+        }
+
         foreach ($rows as &$r) {
             $r['id']           = (int) $r['id'];
             $r['is_super']     = (int) $r['is_super'] === 1;
@@ -124,6 +148,11 @@ class Admin extends BaseController
             $r['month_orders']     = $monthMap[$r['id']]['orders'] ?? 0;
             $r['month_commission'] = $monthMap[$r['id']]['commission'] ?? 0;
             $r['channel_count']    = $channelMap[$r['id']] ?? 0;
+            // 工作进度（跟进任务口径）
+            $r['follow_total']     = $followMap[$r['id']]['total'] ?? 0;
+            $r['follow_done']      = $followMap[$r['id']]['done'] ?? 0;
+            $r['follow_pending']   = $followMap[$r['id']]['pending'] ?? 0;
+            $r['follow_overdue']   = $followMap[$r['id']]['overdue'] ?? 0;
         }
 
         // 顶部统计
@@ -150,7 +179,7 @@ class Admin extends BaseController
         ]);
     }
 
-    /** GET /admin/admin/detail?id= 单个用户（编辑回填） */
+    /** GET /admin/admin/detail?id= 单个账户（编辑回填） */
     public function detail(Request $request)
     {
         if ($deny = Rbac::guard($request, 'admin.view')) {
@@ -161,14 +190,73 @@ class Admin extends BaseController
             ->field('id, username, name, is_super, status, shop_code, shop_config, last_login_at, last_login_ip, created_at')
             ->where('id', $id)->find();
         if (!$row) {
-            return json_fail(404, '用户不存在');
+            return json_fail(404, '账户不存在');
         }
         $row['is_super']    = (int) $row['is_super'] === 1;
         $row['permissions'] = $row['is_super'] ? array_keys(Rbac::PERMISSIONS) : Rbac::of($id);
         $row['shop_config'] = is_string($row['shop_config'])
             ? (json_decode($row['shop_config'], true) ?: [])
             : (is_array($row['shop_config'] ?? null) ? $row['shop_config'] : []);
-        // 主系统基线：前端用作 placeholder 提示「不填则用主系统」
+        $row['shop_baseline'] = $this->shopBaseline();
+        return json_ok($row);
+    }
+
+    /**
+     * GET /admin/admin/myShop
+     * 当前登录账户自己的店铺设置（不要求 admin.view，任何账户都能改自己的）
+     */
+    public function myShop(Request $request)
+    {
+        $adminId = (int) $request->adminId;
+        $row = Db::name('admins')->where('id', $adminId)
+            ->field('id, username, name, shop_code, shop_config')->find();
+        if (!$row) {
+            return json_fail(404, '账户不存在');
+        }
+        $row['shop_code'] = \app\service\ShopCode::ensure($adminId);
+        $row['shop_config'] = is_string($row['shop_config'])
+            ? (json_decode($row['shop_config'], true) ?: [])
+            : (is_array($row['shop_config'] ?? null) ? $row['shop_config'] : []);
+        $row['shop_baseline'] = $this->shopBaseline();
+        return json_ok($row);
+    }
+
+    /** POST /admin/admin/saveMyShop  只改当前账户自己的 shop_config */
+    public function saveMyShop(Request $request)
+    {
+        $adminId = (int) $request->adminId;
+        $input = (array) $request->post('shop_config', []);
+        $row = Db::name('admins')->where('id', $adminId)->field('id, shop_config')->find();
+        if (!$row) {
+            return json_fail(404, '账户不存在');
+        }
+        $normalized = $this->normalizeShopConfig($input);
+        Db::name('admins')->where('id', $adminId)->update([
+            'shop_config' => $normalized,
+            'updated_at'  => date('Y-m-d H:i:s'),
+        ]);
+
+        $oldCfg = is_string($row['shop_config'] ?? null)
+            ? (json_decode((string) $row['shop_config'], true) ?: [])
+            : (array) ($row['shop_config'] ?? []);
+        $oldUrls = \app\service\ImageGc::extractUrls($oldCfg);
+        $newUrls = \app\service\ImageGc::extractUrls($input);
+        $stale = array_diff($oldUrls, $newUrls);
+        if ($stale !== []) {
+            \app\service\ImageGc::deleteMany($stale, '店铺设置自助保存 #' . $adminId);
+        }
+
+        AuditLog::write($request, 'admin.shop_save', '更新我的店铺设置', [
+            'fields' => array_keys($input),
+        ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $adminId]);
+
+        $saved = $normalized ? (json_decode($normalized, true) ?: []) : [];
+        return json_ok(['shop_config' => $saved]);
+    }
+
+    /** 主系统店铺基线（前端 placeholder 用） */
+    private function shopBaseline(): array
+    {
         $rows = Db::name('settings')
             ->whereIn('s_key', \app\h5\controller\Config::OVERRIDABLE)
             ->column('s_value', 's_key');
@@ -176,8 +264,7 @@ class Admin extends BaseController
         foreach (\app\h5\controller\Config::OVERRIDABLE as $k) {
             $baseline[$k] = isset($rows[$k]) ? (json_decode($rows[$k], true) ?? '') : '';
         }
-        $row['shop_baseline'] = $baseline;
-        return json_ok($row);
+        return $baseline;
     }
 
     /**
@@ -242,7 +329,7 @@ class Admin extends BaseController
             }
             // 未指定时自动生成店铺标识码（推广链接 ?u= 用）
             \app\service\ShopCode::ensure($newId);
-            AuditLog::write($request, 'admin.create', '新增管理用户', [
+            AuditLog::write($request, 'admin.create', '新增账户', [
                 'username' => $username, 'name' => $name,
                 'is_super' => $isSuper, 'perm_count' => count($perms),
             ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $newId]);
@@ -254,7 +341,7 @@ class Admin extends BaseController
         $row = Db::name('admins')->where('id', $id)
             ->field('id, username, name, is_super, status, shop_code, shop_config')->find();
         if (!$row) {
-            return json_fail(404, '用户不存在');
+            return json_fail(404, '账户不存在');
         }
         $isSelf = $id === (int) $request->adminId;
 
@@ -347,7 +434,7 @@ class Admin extends BaseController
         }
         Rbac::flush($id);
 
-        AuditLog::write($request, 'admin.update', '修改管理用户', [
+        AuditLog::write($request, 'admin.update', '修改账户', [
             'username' => $username, 'is_super' => $isSuper, 'status' => $status,
             'password_reset' => $password !== '',
             'perm_count' => $isSuper ? count(Rbac::PERMISSIONS) : count($perms),
@@ -372,7 +459,7 @@ class Admin extends BaseController
         }
         $row = Db::name('admins')->where('id', $id)->field('id, username, is_super, status')->find();
         if (!$row) {
-            return json_fail(404, '用户不存在');
+            return json_fail(404, '账户不存在');
         }
         if ((int) $row['is_super'] === 1 && $status === 0) {
             if (Db::name('admins')->where('is_super', 1)->where('status', 1)->count() <= 1) {
@@ -385,7 +472,7 @@ class Admin extends BaseController
             'token_version' => Db::raw('token_version + 1'),
             'updated_at'    => date('Y-m-d H:i:s'),
         ]);
-        AuditLog::write($request, 'admin.status', $status === 1 ? '启用管理用户' : '禁用管理用户', [
+        AuditLog::write($request, 'admin.status', $status === 1 ? '启用账户' : '禁用账户', [
             'username' => $row['username'],
             'status'   => $status,
         ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $id]);
@@ -406,7 +493,7 @@ class Admin extends BaseController
         }
         $row = Db::name('admins')->where('id', $id)->field('id, username')->find();
         if (!$row) {
-            return json_fail(404, '用户不存在');
+            return json_fail(404, '账户不存在');
         }
 
         Db::name('admins')->where('id', $id)->update([
@@ -414,14 +501,14 @@ class Admin extends BaseController
             'token_version' => Db::raw('token_version + 1'),
             'updated_at'    => date('Y-m-d H:i:s'),
         ]);
-        AuditLog::write($request, 'admin.reset_password', '重置管理用户密码', [
+        AuditLog::write($request, 'admin.reset_password', '重置账户密码', [
             'username' => $row['username'],
         ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $id]);
 
-        return json_ok(['msg' => '密码已重置，该用户需重新登录']);
+        return json_ok(['msg' => '密码已重置，该账户需重新登录']);
     }
 
-    /** POST /admin/admin/del 删除用户 */
+    /** POST /admin/admin/del 删除账户 */
     public function del(Request $request)
     {
         if ($deny = Rbac::guard($request, 'admin.write')) {
@@ -433,7 +520,7 @@ class Admin extends BaseController
         }
         $row = Db::name('admins')->where('id', $id)->field('id, username, is_super')->find();
         if (!$row) {
-            return json_fail(404, '用户不存在');
+            return json_fail(404, '账户不存在');
         }
         if ((int) $row['is_super'] === 1 && Db::name('admins')->where('is_super', 1)->count() <= 1) {
             return json_fail(422, '系统必须保留至少一个超级管理员');
@@ -443,7 +530,7 @@ class Admin extends BaseController
             Db::name('admin_permissions')->where('admin_id', $id)->delete();
             Db::name('admins')->where('id', $id)->delete();
         });
-        AuditLog::write($request, 'admin.delete', '删除管理用户', [
+        AuditLog::write($request, 'admin.delete', '删除账户', [
             'username' => $row['username'],
         ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $id]);
 
@@ -460,7 +547,7 @@ class Admin extends BaseController
         $perms = (array) $request->post('permissions', []);
         $row = Db::name('admins')->where('id', $id)->field('id, username, is_super')->find();
         if (!$row) {
-            return json_fail(404, '用户不存在');
+            return json_fail(404, '账户不存在');
         }
         if ((int) $row['is_super'] === 1) {
             return json_fail(422, '超级管理员拥有全部权限，无需单独配置');
@@ -471,7 +558,7 @@ class Admin extends BaseController
             'token_version' => Db::raw('token_version + 1'),
             'updated_at'    => date('Y-m-d H:i:s'),
         ]);
-        AuditLog::write($request, 'admin.permissions', '调整管理用户权限', [
+        AuditLog::write($request, 'admin.permissions', '调整账户权限', [
             'username' => $row['username'],
             'count'    => count($perms),
             'list'     => array_values($perms),
@@ -482,7 +569,7 @@ class Admin extends BaseController
 
     /**
      * 清洗店铺展示配置：只允许白名单键，空值存 null（表示回落主系统）
-     * 只存用户真正填了的项，避免冗余
+     * 只存账户真正填了的项，避免冗余
      */
     private function normalizeShopConfig(array $input): ?string
     {

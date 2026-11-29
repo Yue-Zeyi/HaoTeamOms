@@ -24,7 +24,7 @@ class AdminRbac
      * 键为 pathinfo 末段，值为 Rbac::PERMISSIONS 中的权限点。
      */
     private const MAP = [
-        // 用户管理
+        // 账户管理
         'admin/save'            => 'admin.write',
         'admin/del'             => 'admin.write',
         'admin/status'          => 'admin.write',
@@ -58,6 +58,20 @@ class AdminRbac
         'order/blacklist'       => 'order.blacklist',
         'refund/approve'        => 'order.refund',
         'refund/reject'         => 'order.refund',
+
+        // 客服跟进
+        'follow/claim'          => 'follow.handle',
+        'follow/complete'       => 'follow.handle',
+        'follow/defer'          => 'follow.handle',
+        'follow/skip'           => 'follow.skip',
+        'follow/force'          => 'follow.force',
+        'follow/reassign'       => 'follow.assign',
+        'follow/start'          => 'follow.flow',
+        'follow/flowsave'       => 'follow.flow',
+        'follow/flowpublish'    => 'follow.flow',
+        'follow/flowarchive'    => 'follow.flow',
+        'follow/nodesave'       => 'follow.flow',
+        'follow/nodedelete'     => 'follow.flow',
 
         // 销售渠道
         'sales/save'            => 'sales.write',

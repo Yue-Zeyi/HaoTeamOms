@@ -13,5 +13,7 @@ return [
         'product:offline' => \app\command\ProductOffline::class,
         'product:sync' => \app\command\ProductSync::class,
         'logistics:subscribe' => \app\command\LogisticsSubscribe::class,
+        'follow:tick' => \app\command\FollowTick::class,
+        'follow:backfill' => \app\command\FollowBackfill::class,
     ],
 ];

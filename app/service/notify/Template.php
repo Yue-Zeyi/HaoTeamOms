@@ -44,6 +44,23 @@ final class Template
                        . "来源：{promoter}\n"
                        . "\n请到「订单管理 → 退款申请」审核。",
         ],
+        'follow.task_assigned' => [
+            'title'   => '新跟进任务：{order_no}',
+            'content' => "节点：{follow_node}\n"
+                       . "产品：{product_name}\n"
+                       . "客户：{receiver_name} {receiver_phone}\n"
+                       . "截止：{follow_due}\n"
+                       . "来源：{promoter}\n"
+                       . "\n请到「客服工作台」处理。",
+        ],
+        'follow.task_overdue' => [
+            'title'   => '跟进任务逾期：{order_no}',
+            'content' => "节点：{follow_node}\n"
+                       . "产品：{product_name}\n"
+                       . "客户：{receiver_name} {receiver_phone}\n"
+                       . "截止：{follow_due}\n"
+                       . "\n任务已逾期，请尽快处理或转交。",
+        ],
         'system.channel_down' => [
             'title'   => '渠道推送故障：{channel_name}',
             'content' => "渠道：{channel_name}\n"

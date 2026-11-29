@@ -7,6 +7,7 @@ use app\BaseController;
 use app\service\notify\Dispatch;
 use app\service\notify\Event;
 use app\service\notify\Manager;
+use app\service\notify\NotificationLink;
 use app\service\notify\RecipientResolver;
 use app\service\notify\Subscription;
 use app\service\Rbac;
@@ -410,6 +411,12 @@ class Notify extends BaseController
 
         foreach ($rows as &$r) {
             $r['eventText'] = $eventLabels[$r['event']] ?? $r['event'];
+            $r['link'] = NotificationLink::for(
+                (string) $r['event'],
+                $r['ref_type'] ?? null,
+                isset($r['ref_id']) ? (int) $r['ref_id'] : null,
+                (string) ($r['order_no'] ?? '')
+            );
             $r['dispatchText'] = $dispatchTexts[(int) $r['dispatch']] ?? '-';
             $r['payload'] = is_string($r['payload'] ?? null) ? (json_decode($r['payload'], true) ?: []) : ($r['payload'] ?? []);
             $r['deliveries'] = Db::name('notification_deliveries')
@@ -480,7 +487,7 @@ class Notify extends BaseController
         $rows = $base()
             ->alias('d')
             ->join('notifications n', 'n.id = d.notification_id')
-            ->field('d.id, d.is_read, d.created_at, n.event, n.title, n.content, n.level, n.order_no, n.id AS notification_id')
+            ->field('d.id, d.is_read, d.created_at, n.event, n.title, n.content, n.level, n.order_no, n.ref_type, n.ref_id, n.id AS notification_id')
             ->order('d.id', 'desc')
             ->limit(10)
             ->select()->toArray();
@@ -491,6 +498,12 @@ class Notify extends BaseController
         }
         foreach ($rows as &$r) {
             $r['eventText'] = $eventLabels[$r['event']] ?? $r['event'];
+            $r['link'] = NotificationLink::for(
+                (string) $r['event'],
+                $r['ref_type'] ?? null,
+                isset($r['ref_id']) ? (int) $r['ref_id'] : null,
+                (string) ($r['order_no'] ?? '')
+            );
         }
         unset($r);
 
