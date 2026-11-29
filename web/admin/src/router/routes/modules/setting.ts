@@ -13,6 +13,11 @@ const SETTING: AppRouteRecordRaw = {
     icon: 'icon-settings',
     order: 8,
     permission: 'setting.view',
+    permissionAny: [
+      'setting.view', 'setting.write', 'setting.site', 'setting.api', 'setting.pay',
+      'setting.risk', 'setting.security', 'setting.storage', 'setting.cleanup',
+      'notify.admin', 'system.info', 'system.update',
+    ],
   },
   children: [
     {
@@ -25,6 +30,11 @@ const SETTING: AppRouteRecordRaw = {
         locale: 'menu.settings',
         requiresAuth: true,
         permission: 'setting.view',
+    permissionAny: [
+      'setting.view', 'setting.write', 'setting.site', 'setting.api', 'setting.pay',
+      'setting.risk', 'setting.security', 'setting.storage', 'setting.cleanup',
+      'notify.admin', 'system.info', 'system.update',
+    ],
         hideInMenu: true,
       },
     },

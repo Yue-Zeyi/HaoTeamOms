@@ -15,7 +15,7 @@ const FOLLOW: AppRouteRecordRaw = {
     requiresAuth: true,
     icon: 'icon-user-group',
     order: 3.5,
-    permissionAny: ['follow.view', 'follow.flow'],
+    permissionAny: ['follow.view', 'follow.node', 'follow.flow'],
     hideChildrenInMenu: true,
   },
   children: [
@@ -26,7 +26,7 @@ const FOLLOW: AppRouteRecordRaw = {
       meta: {
         locale: 'menu.follow.service',
         requiresAuth: true,
-        permissionAny: ['follow.view', 'follow.flow'],
+        permissionAny: ['follow.view', 'follow.node', 'follow.flow'],
         hideInMenu: true,
         activeMenu: 'FollowService',
         ignoreCache: true,

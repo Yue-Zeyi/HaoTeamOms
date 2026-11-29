@@ -4,7 +4,7 @@
     <a-card class="general-card" :bordered="false">
       <a-tabs v-model:active-key="tab" type="line" size="large" lazy-load class="log-tabs">
         <!-- ============ 操作日志（人在后台做了什么）============ -->
-        <a-tab-pane key="audit" title="操作日志">
+        <a-tab-pane v-if="perm.has('log.audit')" key="audit" title="操作日志">
           <QueryFilter
             :model="query"
             :items="queryItems"
@@ -92,7 +92,7 @@
         </a-tab-pane>
 
         <!-- ============ ApiZes 日志 ============ -->
-        <a-tab-pane key="apizes" title="ApiZes 日志">
+        <a-tab-pane v-if="perm.has('log.apizes')" key="apizes" title="ApiZes 日志">
           <!-- 统计卡片（总调用/成功失败/累计积分/平均耗时）已按需求移除 -->
           <QueryFilter
             :model="azQuery"
@@ -172,12 +172,12 @@
         </a-tab-pane>
 
         <!-- ============ 上游日志（与上游的请求/响应原文）============ -->
-        <a-tab-pane key="channel" title="上游日志">
+        <a-tab-pane v-if="perm.has('log.channel')" key="channel" title="上游日志">
           <ChannelLogTable />
         </a-tab-pane>
 
         <!-- ============ 通知日志（发给谁、是否成功）============ -->
-        <a-tab-pane key="notify" title="通知日志">
+        <a-tab-pane v-if="perm.has('notify.view')" key="notify" title="通知日志">
           <QueryFilter
             :model="ntQuery"
             :items="ntQueryItems"
@@ -264,7 +264,7 @@
         </a-tab-pane>
 
         <!-- ============ 验证记录（短信 / 三要素）============ -->
-        <a-tab-pane key="verify" title="验证记录">
+        <a-tab-pane v-if="perm.has('log.verify')" key="verify" title="验证记录">
           <QueryFilter
             :model="vfQuery"
             :items="vfQueryItems"
@@ -373,7 +373,7 @@
             <a-table-column title="操作" :width="80">
               <template #cell="{ record }">
                 <a-button
-                  v-if="record.channel !== 'site' && record.status === 2"
+                  v-if="record.channel !== 'site' && record.status === 2 && perm.has('notify.admin')"
                   size="mini"
                   class="op-btn"
                   @click="retryNotify(record.id)"
@@ -412,8 +412,8 @@
           <a-descriptions-item label="核销时间" :span="2">{{ vfDetail.used_at || '-' }}</a-descriptions-item>
         </a-descriptions>
         <div class="verify-actions">
-          <a-button type="primary" size="small" @click="openVerifyApiLog(vfDetail)">查看调用日志</a-button>
-          <span class="hint">请求参数 / 上游响应 / HTTP 状态 / 积分消耗在「ApiZes 日志」中，按场景 verify + 当天时间筛选</span>
+          <a-button v-if="perm.has('log.apizes')" type="primary" size="small" @click="openVerifyApiLog(vfDetail)">查看调用日志</a-button>
+          <span v-if="perm.has('log.apizes')" class="hint">请求参数 / 上游响应 / HTTP 状态 / 积分消耗在「ApiZes 日志」中，按场景 verify + 当天时间筛选</span>
         </div>
       </template>
     </a-drawer>
@@ -484,6 +484,7 @@
   import { Message } from '@arco-design/web-vue';
   import axios from 'axios';
   import { writeClipboard } from '@/utils/clipboard';
+  import usePermission from '@/hooks/permission';
   import ChannelLogTable from '@/components/channel-log-table.vue';
 
   /**
@@ -494,12 +495,24 @@
    */
   import { useRoute } from 'vue-router';
   const route = useRoute();
+  const perm = usePermission();
+  const tabPermission: Record<string, string> = {
+    audit: 'log.audit',
+    apizes: 'log.apizes',
+    channel: 'log.channel',
+    notify: 'notify.view',
+    verify: 'log.verify',
+  };
+  const canTab = (key: string) => !!tabPermission[key] && perm.has(tabPermission[key]);
   // 支持 ?tab=notify 直达（navbar 铃铛「查看全部」用）
   const tabFromQuery = String(route.query.tab || '');
+  const fallbackOrder = route.name === 'ChannelLog'
+    ? ['channel', 'audit', 'apizes', 'notify', 'verify']
+    : ['audit', 'apizes', 'channel', 'notify', 'verify'];
   const tab = ref(
-    tabFromQuery && ['audit', 'apizes', 'channel', 'notify', 'verify'].includes(tabFromQuery)
+    canTab(tabFromQuery)
       ? tabFromQuery
-      : (route.name === 'ChannelLog' ? 'channel' : 'audit')
+      : (fallbackOrder.find(canTab) || 'audit')
   );
   const loading = ref(false);
   const detailVisible = ref(false);
@@ -758,6 +771,10 @@
 
   /** 验证记录 → ApiZes 日志：两表无外键，按 scene=verify + 当天时间定位 */
   const openVerifyApiLog = (row: Record<string, any>) => {
+    if (!perm.has('log.apizes')) {
+      Message.warning('没有查看 ApiZes 日志的权限');
+      return;
+    }
     vfDetailVisible.value = false;
     tab.value = 'apizes';
     const day = String(row.created_at || '').slice(0, 10);
@@ -902,8 +919,9 @@
   });
 
   onMounted(() => {
-    load();
-    // 初始就在通知 Tab（?tab=notify）时，watch 不会触发，需手动加载
+    // watch 不会在初始化时触发，按当前 Tab 加载，避免无权限的 Tab 提前请求
+    if (tab.value === 'audit') load();
+    if (tab.value === 'apizes') azLoad();
     if (tab.value === 'notify') loadNotify();
     if (tab.value === 'verify') loadVerify();
   });

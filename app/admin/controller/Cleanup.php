@@ -21,7 +21,9 @@ class Cleanup extends BaseController
     /** GET /admin/cleanup/config 策略 + 各类型可清理条数 */
     public function config(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.view')) return $deny;
+        if (!Rbac::canAny((int) $request->adminId, ['setting.cleanup', 'setting.view'])) {
+            return json_fail(403, '没有该操作权限，请联系管理员开通');
+        }
 
         return json_ok([
             'config'  => CleanupConfig::get(),
@@ -34,7 +36,7 @@ class Cleanup extends BaseController
     /** POST /admin/cleanup/saveConfig */
     public function saveConfig(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.write')) return $deny;
+        if ($deny = Rbac::guard($request, 'setting.cleanup')) return $deny;
 
         $cfg = CleanupConfig::save($request->post());
         AuditLog::write($request, 'setting.cleanup_config', '修改数据清理策略', [
@@ -49,7 +51,9 @@ class Cleanup extends BaseController
     /** GET /admin/cleanup/preview?scope=all|logs|photo|orphan */
     public function preview(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.view')) return $deny;
+        if (!Rbac::canAny((int) $request->adminId, ['setting.cleanup', 'setting.view'])) {
+            return json_fail(403, '没有该操作权限，请联系管理员开通');
+        }
         $scope = (string) $request->get('scope', 'all');
         return json_ok(CleanupService::preview($scope));
     }
@@ -57,7 +61,7 @@ class Cleanup extends BaseController
     /** POST /admin/cleanup/run  body: {scope, dry_run} */
     public function run(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.write')) return $deny;
+        if ($deny = Rbac::guard($request, 'setting.cleanup')) return $deny;
 
         $scope = (string) $request->post('scope', 'all');
         $onlyType = trim((string) $request->post('type', ''));
@@ -80,7 +84,9 @@ class Cleanup extends BaseController
     /** GET /admin/cleanup/logs?page&pageSize&scope */
     public function logs(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.view')) return $deny;
+        if (!Rbac::canAny((int) $request->adminId, ['setting.cleanup', 'setting.view'])) {
+            return json_fail(403, '没有该操作权限，请联系管理员开通');
+        }
         $page = max(1, (int) $request->get('page', 1));
         $pageSize = min(100, max(1, (int) $request->get('pageSize', 20)));
         $scope = trim((string) $request->get('scope', ''));

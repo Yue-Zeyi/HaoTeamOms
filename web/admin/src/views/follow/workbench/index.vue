@@ -85,7 +85,7 @@
                 <span class="task-order copyable" title="点击复制订单号" @click.stop="copyText(t.order_no, '订单号')">{{ t.order_no }}</span>
                 <a-tag size="small" :color="bucketColor(t.bucket)">{{ bucketLabel(t.bucket) }}</a-tag>
               </div>
-              <div class="task-product copyable" title="点击复制产品名称" @click.stop="copyText(t.product_title, '产品名称')">{{ t.product_title || '未命名产品' }}</div>
+              <div class="task-product copyable" title="查看产品详情" @click.stop="openProduct(t.product_id)">{{ t.product_title || '未命名产品' }}</div>
               <div class="task-customer"><span class="copyable" title="点击复制客户姓名" @click.stop="copyText(t.receiver_name || '', '客户姓名')">{{ t.receiver_name || '—' }}</span> · <span class="copyable" title="点击复制手机号" @click.stop="copyText(t.receiver_phone || '', '手机号')">{{ t.receiver_phone || '—' }}</span></div>
               <div class="task-node">{{ t.node_title }}</div>
               <div class="task-bottom">
@@ -124,7 +124,7 @@
             </div>
 
             <div class="order-grid">
-              <div class="og-item"><span>产品</span><b class="copyable" title="点击复制产品名称" @click="copyText(detail.order.product_title || '', '产品名称')">{{ detail.order.product_title || '—' }}</b></div>
+              <div class="og-item"><span>产品</span><b class="copyable" title="查看产品详情" @click.stop="openProduct(detail.order.product_id)">{{ detail.order.product_title || '—' }}</b></div>
               <div class="og-item"><span>客户</span><b><span class="copyable" title="点击复制客户姓名" @click="copyText(detail.order.receiver_name || '', '客户姓名')">{{ detail.order.receiver_name }}</span> · <span class="copyable" title="点击复制手机号" @click="copyText(detail.order.receiver_phone || '', '手机号')">{{ detail.order.receiver_phone }}</span></b></div>
               <div class="og-item"><span>下单时间</span><b>{{ detail.order.created_at }}</b></div>
               <div class="og-item"><span>生产号码</span><b class="copyable" title="点击复制生产号码" @click="copyText(detail.order.select_number || '', '生产号码')">{{ detail.order.select_number || '—' }}</b></div>
@@ -357,6 +357,8 @@
 
     <OrderDetailDrawer v-model:visible="orderDetailVisible" :order-id="orderDetailId" />
 
+    <ProductDetail v-model:visible="productVisible" :product="productDetail" :loading="productLoading" />
+
     <a-modal
       v-model:visible="startVisible"
       title="启动跟进流程"
@@ -384,8 +386,10 @@
   import usePermission from '@/hooks/permission';
   import { useUserStore } from '@/store';
   import { getAdminList } from '@/api/admin';
-  import { getProductList } from '@/api/channel';
+  import { getProductList, getProductDetail } from '@/api/channel';
+  import { serviceRegionsText, loadRegions } from '@/utils/region';
   import OrderDetailDrawer from '@/components/order-detail-drawer/index.vue';
+  import ProductDetail from '@/components/product-detail/index.vue';
   import {
     claimFollowTask, completeFollowTask, deferFollowTask, FollowDetail, FollowFlowOption,
     FollowStats, FollowTask, forceFollowTask, getFollowDetail, getFollowFlowOptions,
@@ -411,6 +415,33 @@
   const detail = ref<FollowDetail | null>(null);
   const selectedOrderId = ref(0);
   const activeFlowId = ref('');
+
+  // 产品详情（与订单管理页共用同一个只读弹窗）
+  const productVisible = ref(false);
+  const productLoading = ref(false);
+  const productDetail = ref<Record<string, any> | null>(null);
+  const openProduct = async (productId?: number | null) => {
+    if (!productId) {
+      Message.warning('产品不存在或已删除');
+      return;
+    }
+    productVisible.value = true;
+    productLoading.value = true;
+    productDetail.value = null;
+    try {
+      // 可发地区是 6 位码，必须先加载区划缓存再转名称（并发请求，不增加等待）
+      const [res] = await Promise.all([getProductDetail(productId), loadRegions()]);
+      productDetail.value = {
+        ...res.data,
+        regionText: serviceRegionsText(res.data.service_regions),
+      };
+    } catch {
+      Message.error('产品不存在或已删除');
+      productVisible.value = false;
+    } finally {
+      productLoading.value = false;
+    }
+  };
   const actionForm = reactive<Record<string, any>>({});
 
   const scope = ref('mine');
@@ -422,7 +453,7 @@
 
   const allKpis = [
     { key: 'current', label: '现在处理', tone: 'blue' },
-    { key: 'deferred', label: '待后回传', tone: 'orange' },
+    { key: 'deferred', label: '延后处理', tone: 'orange' },
     { key: 'overdue', label: '逾期', tone: 'red' },
     { key: 'unassigned', label: '待分配', tone: 'gray' },
     { key: 'unconfigured', label: '未配置流程', tone: 'gray' },
@@ -434,7 +465,7 @@
 
   const buckets = [
     { value: 'current', label: '现在处理' },
-    { value: 'deferred', label: '待后回传' },
+    { value: 'deferred', label: '延后处理' },
     { value: 'overdue', label: '逾期' },
     { value: 'unassigned', label: '待分配' },
     { value: 'completed', label: '已完成' },
@@ -445,7 +476,7 @@
     current: 'arcoblue', deferred: 'orange', overdue: 'red', unassigned: 'gray', completed: 'green',
   } as Record<string, string>)[b] || 'gray';
   const runStatusText = (s: any) => ({
-    0: '待处理', 1: '处理中', 2: '待后回传', 3: '已完成', 4: '已跳过', 5: '已取消', 6: '执行失败',
+    0: '待处理', 1: '处理中', 2: '延后处理', 3: '已完成', 4: '已跳过', 5: '已取消', 6: '执行失败',
   } as Record<number, string>)[Number(s)] || '';
   const orderStatusColor = (s: number) => ({ 1: 'orange', 2: 'arcoblue', 3: 'green', 4: 'red', 5: 'red' } as Record<number, string>)[s] || 'gray';
 
@@ -1485,7 +1516,8 @@
     .follow-page.is-embedded {
       display: flex;
       flex-direction: column;
-      height: calc(100vh - 248px);
+      // 订单跟进页顶部已收紧 24px，工作台同步增加可用高度，保持贴合视口
+      height: calc(100vh - 224px);
       min-height: 460px;
     }
 

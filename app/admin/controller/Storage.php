@@ -23,7 +23,7 @@ class Storage extends BaseController
     /** POST /admin/storage/test */
     public function test(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.write')) {
+        if ($deny = Rbac::guard($request, 'setting.storage')) {
             return $deny;
         }
 
@@ -53,7 +53,7 @@ class Storage extends BaseController
      */
     public function orphans(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.write')) {
+        if ($deny = Rbac::guard($request, 'setting.storage')) {
             return $deny;
         }
         $execute = (int) $request->get('execute', 0) === 1;
@@ -75,8 +75,8 @@ class Storage extends BaseController
     /** GET /admin/storage/info 当前生效的驱动（排查用） */
     public function info(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.view')) {
-            return $deny;
+        if (!Rbac::canAny((int) $request->adminId, ['setting.storage', 'setting.view'])) {
+            return json_fail(403, '没有该操作权限，请联系管理员开通');
         }
         $driver = StorageManager::driver();
         return json_ok([

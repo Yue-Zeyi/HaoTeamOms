@@ -6,10 +6,10 @@
       <a-tab-pane v-if="canWorkbench" key="workbench" title="工作台">
         <FollowWorkbench v-show="tab === 'workbench'" ref="workbenchRef" embedded />
       </a-tab-pane>
-      <a-tab-pane v-if="canConfig" key="nodes" title="节点库">
+      <a-tab-pane v-if="canNode" key="nodes" title="节点库">
         <FollowNodes v-if="visited.nodes" v-show="tab === 'nodes'" ref="nodesRef" embedded />
       </a-tab-pane>
-      <a-tab-pane v-if="canConfig" key="flows" title="流程配置">
+      <a-tab-pane v-if="canFlow" key="flows" title="流程配置">
         <FollowFlows v-if="visited.flows" v-show="tab === 'flows'" ref="flowsRef" embedded />
       </a-tab-pane>
       <template #extra>
@@ -37,8 +37,11 @@
   const router = useRouter();
 
   const canWorkbench = computed(() => perm.has('follow.view'));
-  const canConfig = computed(() => perm.has('follow.flow'));
-  const tab = ref<TabKey>(canWorkbench.value ? 'workbench' : 'nodes');
+  const canNode = computed(() => perm.has('follow.node'));
+  const canFlow = computed(() => perm.has('follow.flow'));
+  const canTab = (key: TabKey) => key === 'workbench' ? canWorkbench.value : key === 'nodes' ? canNode.value : canFlow.value;
+  const fallbackTab = (): TabKey => canWorkbench.value ? 'workbench' : canNode.value ? 'nodes' : canFlow.value ? 'flows' : 'workbench';
+  const tab = ref<TabKey>(fallbackTab());
   const workbenchRef = ref<any>(null);
   const nodesRef = ref<any>(null);
   const flowsRef = ref<any>(null);
@@ -50,13 +53,8 @@
   });
 
   const applyTab = (key: string) => {
-    let next: TabKey = key === 'nodes' || key === 'flows' ? key : 'workbench';
-    if (next === 'workbench' && !canWorkbench.value) {
-      next = canConfig.value ? 'nodes' : 'workbench';
-    }
-    if (next !== 'workbench' && !canConfig.value) {
-      next = canWorkbench.value ? 'workbench' : 'nodes';
-    }
+    const requested: TabKey = key === 'nodes' || key === 'flows' ? key : 'workbench';
+    const next = canTab(requested) ? requested : fallbackTab();
     tab.value = next;
     visited[next] = true;
     if (String(route.query.tab || '') !== next) {
@@ -99,7 +97,7 @@
     }
     // 无 tab 参数时直接落默认页，不写 query：
     // 否则会和子页面的 order_id 写入发生竞态，互相覆盖
-    const fallback: TabKey = canWorkbench.value ? 'workbench' : (canConfig.value ? 'nodes' : 'workbench');
+    const fallback = fallbackTab();
     tab.value = fallback;
     visited[fallback] = true;
   });
@@ -110,7 +108,16 @@
     padding: 0 20px 20px;
   }
 
+  // 面包屑与页内 Tab 都属于导航，收紧层级间距，避免顶部空白过大
+  .container :deep(.container-breadcrumb) {
+    margin-bottom: 8px;
+  }
+
   .service-tabs :deep(.arco-tabs-nav) {
-    margin-bottom: 16px;
+    margin-bottom: 8px;
+  }
+
+  .service-tabs :deep(.arco-tabs-content) {
+    padding-top: 8px;
   }
 </style>

@@ -200,7 +200,7 @@ class Follow extends BaseController
     /** GET /admin/follow/nodeList */
     public function nodeList(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'follow.flow')) {
+        if ($deny = Rbac::guard($request, 'follow.node')) {
             return $deny;
         }
         return json_ok(['list' => FollowNodeService::list($request->get())]);
@@ -209,7 +209,7 @@ class Follow extends BaseController
     /** GET /admin/follow/nodeDetail?id= */
     public function nodeDetail(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'follow.flow')) {
+        if ($deny = Rbac::guard($request, 'follow.node')) {
             return $deny;
         }
         try {
@@ -222,8 +222,9 @@ class Follow extends BaseController
     /** GET /admin/follow/nodeOptions */
     public function nodeOptions(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'follow.flow')) {
-            return $deny;
+        // 流程配置需要选节点；节点库管理员与流程配置管理员都可读取
+        if (!Rbac::canAny((int) $request->adminId, ['follow.node', 'follow.flow'])) {
+            return json_fail(403, '没有该操作权限，请联系管理员开通');
         }
         return json_ok(['list' => FollowNodeService::options()]);
     }
@@ -231,7 +232,7 @@ class Follow extends BaseController
     /** POST /admin/follow/nodeSave */
     public function nodeSave(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'follow.flow')) {
+        if ($deny = Rbac::guard($request, 'follow.node')) {
             return $deny;
         }
         $id = (int) $request->post('id', 0);
@@ -264,7 +265,7 @@ class Follow extends BaseController
     /** POST /admin/follow/nodeDelete */
     public function nodeDelete(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'follow.flow')) {
+        if ($deny = Rbac::guard($request, 'follow.node')) {
             return $deny;
         }
         $id = (int) $request->post('id', 0);

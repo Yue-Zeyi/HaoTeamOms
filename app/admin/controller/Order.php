@@ -60,6 +60,15 @@ class Order extends BaseController
             }
         }
 
+        // 身份证号：库里只存 HMAC 哈希，只能按完整 18 位号码做等值匹配（不支持掩码/后四位模糊查）
+        $receiverIdcard = strtoupper((string) preg_replace('/\s+/', '', (string) $request->get('receiverIdcard', '')));
+        if ($receiverIdcard !== '') {
+            if (!preg_match('/^\d{17}[\dX]$/', $receiverIdcard)) {
+                return json_fail(422, '身份证号格式不正确，请输入完整的 18 位号码');
+            }
+            $query->where('receiver_idcard_hash', Crypto::idcardHash($receiverIdcard));
+        }
+
         /**
          * 地址关键词：跨省/市/区/详址模糊匹配
          *
@@ -110,9 +119,7 @@ class Order extends BaseController
                     ->whereOr('iccid', 'like', "%{$keyword}%");
             });
         }
-        if ($request->get('status', '') !== '') {
-            $query->where('status', (int) $request->get('status'));
-        }
+        // 主状态不在这里立即过滤：先算「当前筛选下的各状态数量」，再对列表应用状态条件
         if ($request->get('pushStatus', '') !== '') {
             $query->where('push_status', (int) $request->get('pushStatus'));
         }
@@ -206,6 +213,13 @@ class Order extends BaseController
             if ($val !== '') {
                 $query->where($field, $op, $val . $suffix);
             }
+        }
+
+        // 各状态角标：保留其它筛选条件，只排除 status 本身，保证「点状态前」看到的是当前筛选结果的数量
+        $badges = (clone $query)->group('status')->column('COUNT(*) AS n', 'status');
+
+        if ($request->get('status', '') !== '') {
+            $query->where('status', (int) $request->get('status'));
         }
 
         $page     = max(1, (int) $request->get('page', 1));
@@ -326,11 +340,6 @@ class Order extends BaseController
                 unset($row['product_snapshot']);
                 return $row;
             });
-
-        // 各状态角标（与列表同数据范围，避免角标数字与列表对不上）
-        $badgeQuery = Db::name('orders');
-        DataScope::applyOrder($badgeQuery, $request);
-        $badges = $badgeQuery->group('status')->column('COUNT(*) AS n', 'status');
 
         return json_ok([
             'list'     => $list,
@@ -1924,6 +1933,13 @@ class Order extends BaseController
             } else {
                 $query->where($field, $val);
             }
+        }
+        $receiverIdcard = strtoupper((string) preg_replace('/\s+/', '', (string) $request->get('receiverIdcard', '')));
+        if ($receiverIdcard !== '') {
+            if (!preg_match('/^\d{17}[\dX]$/', $receiverIdcard)) {
+                return json_fail(422, '身份证号格式不正确，请输入完整的 18 位号码');
+            }
+            $query->where('receiver_idcard_hash', Crypto::idcardHash($receiverIdcard));
         }
         foreach ([
             'pushStatus' => 'push_status', 'payStatus' => 'pay_status',

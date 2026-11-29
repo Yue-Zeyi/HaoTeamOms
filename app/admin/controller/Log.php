@@ -16,7 +16,7 @@ class Log extends BaseController
     /** GET /admin/log/list 支持按渠道/方向/路径/时间筛选 */
     public function list(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'log.view')) {
+        if ($deny = Rbac::guard($request, 'log.channel')) {
             return $deny;
         }
         $query = Db::name('channel_logs');
@@ -65,7 +65,7 @@ class Log extends BaseController
     /** GET /admin/log/detail?id= 查看完整请求/响应 */
     public function detail(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'log.view')) {
+        if ($deny = Rbac::guard($request, 'log.channel')) {
             return $deny;
         }
         $row = Db::name('channel_logs')->where('id', (int) $request->get('id', 0))->find();
@@ -84,7 +84,7 @@ class Log extends BaseController
     /** GET /admin/log/audit 系统操作日志列表 */
     public function audit(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'log.view')) {
+        if ($deny = Rbac::guard($request, 'log.audit')) {
             return $deny;
         }
         $query = Db::name('audit_logs');
@@ -167,7 +167,7 @@ class Log extends BaseController
     /** GET /admin/log/auditDetail?id= 单条明细 */
     public function auditDetail(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'log.view')) {
+        if ($deny = Rbac::guard($request, 'log.audit')) {
             return $deny;
         }
         $row = Db::name('audit_logs')->where('id', (int) $request->get('id', 0))->find();
@@ -186,7 +186,7 @@ class Log extends BaseController
     /** GET /admin/log/apizes ApiZes 调用日志 */
     public function apizes(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'log.view')) {
+        if ($deny = Rbac::guard($request, 'log.apizes')) {
             return $deny;
         }
         $query = Db::name('apizes_logs');
@@ -269,7 +269,7 @@ class Log extends BaseController
      */
     public function verify(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'log.view')) {
+        if ($deny = Rbac::guard($request, 'log.verify')) {
             return $deny;
         }
         $query = Db::name('verify_records');
@@ -317,7 +317,7 @@ class Log extends BaseController
     /** GET /admin/log/verifyDetail?id= 验证记录详情（含上游原始响应） */
     public function verifyDetail(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'log.view')) {
+        if ($deny = Rbac::guard($request, 'log.verify')) {
             return $deny;
         }
         $row = Db::name('verify_records')->where('id', (int) $request->get('id', 0))

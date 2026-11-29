@@ -165,7 +165,7 @@ class Ai extends BaseController
     /** POST /admin/ai/test 连通性测试（消耗极少 token） */
     public function test(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.view')) {
+        if ($deny = Rbac::guard($request, 'setting.api')) {
             return $deny;
         }
         try {

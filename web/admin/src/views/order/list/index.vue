@@ -9,8 +9,33 @@
         @reset="resetQuery"
       />
       <a-divider style="margin: 4px 0 12px 0" />
-      <a-row style="margin-bottom: 12px">
-        <a-col :span="24" style="display: flex; align-items: center; justify-content: end">
+      <a-row class="order-toolbar" align="center">
+        <a-col flex="auto" class="status-chips-col">
+          <div class="status-chips">
+            <button
+              type="button"
+              class="status-chip"
+              :class="{ 'is-active': queryForm.status === undefined }"
+              @click="selectStatus(undefined)"
+            >
+              <span>全部</span>
+              <b>{{ statusTotal }}</b>
+            </button>
+            <button
+              v-for="item in statusFilters"
+              :key="item.value"
+              type="button"
+              class="status-chip"
+              :class="{ 'is-active': queryForm.status === item.value }"
+              @click="selectStatus(item.value)"
+            >
+              <i :style="{ background: item.color }"></i>
+              <span>{{ item.label }}</span>
+              <b>{{ statusCount(item.value) }}</b>
+            </button>
+          </div>
+        </a-col>
+        <a-col flex="none" class="toolbar-right">
           <a-button v-if="perm.has('order.refund')" style="margin-right: 8px" @click="$router.push('/orders/refunds')">
             <template #icon><icon-file /></template>
             退款申请
@@ -367,587 +392,15 @@
     <!-- 产品详情弹窗（只读；与产品管理页共用同一组件） -->
     <ProductDetail v-model:visible="productVisible" :product="productDetail" :loading="productLoading" />
 
-    <!-- 订单详情抽屉 -->
-    <a-drawer v-model:visible="detailVisible" width="900px" :footer="false">
-      <template #title>
-        <div class="od-title">
-          <span class="od-no">{{ detail?.order_no || '订单详情' }}</span>
-          <span v-if="detail" class="od-title-sub">{{ detail.created_at }}</span>
-        </div>
-      </template>
-
-      <a-spin :loading="detailLoading" style="width: 100%">
-        <template v-if="detail">
-          <!--
-            状态总览：整个抽屉里**唯一**展示状态的地方。
-            下面各 Tab 只放明细字段，不再重复「推送状态 / 支付状态 / 发货状态」，
-            避免同一个值在标题、KPI 条、多个 Tab 里反复出现。
-          -->
-          <div class="od-status">
-            <div class="od-status-item">
-              <span class="od-label">主状态</span>
-              <a-tag size="small" :color="statusColor(detail.status)">{{ detail.statusText }}</a-tag>
-            </div>
-            <div class="od-status-item">
-              <span class="od-label">推送</span>
-              <a-tag size="small" :color="detail.push_status === 1 ? 'arcoblue' : detail.push_status === 2 ? 'red' : 'gray'">
-                {{ pushTextOf(detail) }}
-              </a-tag>
-            </div>
-            <div class="od-status-item">
-              <span class="od-label">号码</span>
-              <a-tag size="small" :color="detail.number_status === 3 ? 'green' : detail.number_status === 2 ? 'arcoblue' : 'gray'">
-                {{ detail.numberText || '未选号' }}
-              </a-tag>
-            </div>
-            <div class="od-status-item">
-              <span class="od-label">发货</span>
-              <a-tag size="small" :color="detail.ship_status === 3 ? 'green' : detail.ship_status === 2 ? 'arcoblue' : 'gray'">
-                {{ detail.ship_status ? shipTextOf(detail) : '未发货' }}
-              </a-tag>
-            </div>
-            <div class="od-status-item">
-              <span class="od-label">激活</span>
-              <a-tag size="small" :color="detail.active_status === 2 ? 'green' : 'gray'">
-                {{ detail.active_status ? activeTextOf(detail) : '未激活' }}
-              </a-tag>
-            </div>
-            <div class="od-status-item">
-              <span class="od-label">支付</span>
-              <a-tag size="small" :color="detail.pay_status === 1 ? 'green' : detail.pay_status === 2 ? 'orange' : detail.pay_status === 3 ? 'red' : 'gray'">
-                {{ detail.payText || '待支付' }}
-              </a-tag>
-            </div>
-            <div class="od-status-item">
-              <span class="od-label">财务</span>
-              <a-tag size="small" :color="detail.financial_status === 2 ? 'green' : detail.financial_status === 4 ? 'red' : 'gray'">
-                {{ detail.financialText || '未结算' }}
-              </a-tag>
-            </div>
-          </div>
-
-          <a-tabs v-model:active-key="detailTab" type="line" class="detail-tabs" @change="onDetailTabChange">
-            <!-- ============ 1. 客户信息 ============ -->
-            <a-tab-pane key="customer" title="客户信息">
-              <div class="od-pane">
-                <div class="od-section-title">收件人</div>
-                <div class="od-grid">
-                  <div class="od-cell">
-                    <span class="od-label">姓名</span>
-                    <span class="od-value">{{ detail.receiver_name || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">手机号</span>
-                    <span class="od-value mono copyable" @click="copyText(detail.receiver_phone, '手机号')">{{ detail.receiver_phone || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">选号</span>
-                    <span class="od-value mono">{{ detail.select_number || '—' }}</span>
-                  </div>
-                  <div class="od-cell is-wide">
-                    <span class="od-label">身份证</span>
-                    <span class="od-value mono">
-                      {{ detail.receiver_idcard_plain || detail.receiver_idcard_masked || '—' }}
-                      <a-link
-                        v-if="!detail.receiver_idcard_plain && detail.receiver_idcard_masked"
-                        class="od-link"
-                        @click="revealIdcard"
-                      >查看明文</a-link>
-                      <a-link
-                        v-else-if="detail.receiver_idcard_plain"
-                        class="od-link"
-                        @click="copyText(detail.receiver_idcard_plain, '身份证')"
-                      >复制</a-link>
-                    </span>
-                  </div>
-                </div>
-
-                <div class="od-section-title">收货地址</div>
-                <div class="od-grid">
-                  <div class="od-cell is-span2">
-                    <span class="od-label">省 / 市 / 区</span>
-                    <span class="od-value">
-                      {{ [detail.receiver_province, detail.receiver_city, detail.receiver_district].filter(Boolean).join(' ') || '—' }}
-                    </span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">行政区划编码</span>
-                    <span class="od-value mono">{{ regionCodes(detail) }}</span>
-                  </div>
-                  <div class="od-cell is-wide">
-                    <span class="od-label">详细地址</span>
-                    <span class="od-value is-wrap">{{ detail.receiver_address || '—' }}</span>
-                  </div>
-                </div>
-
-                <div class="od-section-title">订单来源</div>
-                <div class="od-grid">
-                  <div class="od-cell">
-                    <span class="od-label">推广用户</span>
-                    <span class="od-value">
-                      <template v-if="detail.promo_user_name">
-                        <span class="src-user">{{ detail.promo_user_name }}</span>
-                        <span v-if="detail.promo_user_code" class="src-code">{{ detail.promo_user_code }}</span>
-                      </template>
-                      <template v-else>—</template>
-                    </span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">销售渠道</span>
-                    <span class="od-value">
-                      <span v-if="detail.promo_channel_name" class="src-channel">{{ detail.promo_channel_name }}</span>
-                      <template v-else>—</template>
-                    </span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">来源标识</span>
-                    <span class="od-value mono">
-                      <template v-if="detail.source">
-                        <span :class="{ 'src-unmatched': !detail.promo_channel_name }">
-                          {{ detail.promo_channel_name ? detail.source : `未匹配 ${detail.source}` }}
-                        </span>
-                      </template>
-                      <template v-else>—</template>
-                    </span>
-                  </div>
-                </div>
-
-                <div class="od-section-title">下单环境</div>
-                <div class="od-grid">
-                  <div class="od-cell">
-                    <span class="od-label">下单 IP</span>
-                    <span class="od-value mono">{{ detail.create_ip || '—' }}</span>
-                  </div>
-                  <div class="od-cell is-span2">
-                    <span class="od-label">下单 UA</span>
-                    <span class="od-value is-wrap">{{ detail.create_ua || '—' }}</span>
-                  </div>
-                </div>
-
-                <template v-if="photoSlots.length">
-                  <div class="od-section-head">
-                    <div class="od-section-title">材料照片</div>
-                    <a-space :size="8">
-                      <a-button v-if="perm.has('order.resend_photo')" size="small" type="primary" @click="openPhotoEditor">修改照片</a-button>
-                      <a-button v-if="perm.has('order.resend_photo')" size="small" @click="copyPhotoLink">复制上传链接</a-button>
-                    </a-space>
-                  </div>
-                  <div class="photo-grid">
-                    <div v-for="slot in photoSlots" :key="slot.key" class="photo-item">
-                      <a-image
-                        v-if="slot.file"
-                        :src="slot.file"
-                        width="110"
-                        height="82"
-                        fit="cover"
-                        :preview="true"
-                      />
-                      <div v-else class="photo-empty">
-                        <icon-image :size="22" />
-                        <span>待上传</span>
-                      </div>
-                      <div class="photo-label">
-                        {{ slot.label }}<span v-if="slot.required" class="photo-req">*</span>
-                      </div>
-                    </div>
-                  </div>
-                </template>
-              </div>
-            </a-tab-pane>
-
-            <!-- ============ 2. 产品与推送 ============ -->
-            <a-tab-pane key="product" title="产品与推送">
-              <div class="od-pane">
-                <div class="od-product">
-                  <div class="od-product-main">
-                    <div class="od-product-title">{{ detail.product_snapshot?.title || '—' }}</div>
-                    <div class="od-product-tags">
-                      <a-tag size="small" :color="operatorColor(detail.product_snapshot?.operator)">
-                        {{ operatorText(detail.product_snapshot?.operator) || '—' }}
-                      </a-tag>
-                      <a-tag size="small" :color="detailIsBroadband ? 'purple' : 'arcoblue'">
-                        {{ detailIsBroadband ? '宽带' : '号卡' }}
-                      </a-tag>
-                      <a-tag size="small" color="orange">{{ rebateLabel(detail.rebate_type) }}</a-tag>
-                    </div>
-                  </div>
-                  <div class="od-product-price">
-                    <span class="od-label">下单时售价</span>
-                    <span v-if="Number(detail.product_snapshot?.sale_price) > 0" class="price">
-                      ¥{{ moneyText(detail.product_snapshot.sale_price) }}
-                    </span>
-                    <span v-else class="od-free">免费</span>
-                  </div>
-                </div>
-
-                <div class="od-grid is-4">
-                  <div class="od-cell">
-                    <span class="od-label">月租</span>
-                    <span class="od-value">{{ snapMonthly(detail) }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">{{ detailIsBroadband ? '宽带速率' : '通用流量' }}</span>
-                    <span class="od-value">{{ snapGeneral(detail) }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">{{ detailIsBroadband ? '附加说明' : '定向流量' }}</span>
-                    <span class="od-value">{{ snapDirectional(detail) }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">通话</span>
-                    <span class="od-value">{{ snapVoice(detail) }}</span>
-                  </div>
-                </div>
-                <div class="od-grid">
-                  <div class="od-cell">
-                    <span class="od-label">合约期</span>
-                    <span class="od-value">{{ detail.product_snapshot?.contract_period || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">配送方式</span>
-                    <span class="od-value">{{ detail.product_snapshot?.delivery_method || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">产品 ID</span>
-                    <span class="od-value mono">#{{ detail.product_id }}</span>
-                  </div>
-                </div>
-
-                <div class="od-section-title">上游推送</div>
-                <div class="od-grid is-4">
-                  <div class="od-cell">
-                    <span class="od-label">上游渠道</span>
-                    <span class="od-value">{{ detail.channelName || '本地产品' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">上游产品编码</span>
-                    <span class="od-value mono">{{ detail.channelProductCode || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">上游单号</span>
-                    <span
-                      class="od-value mono"
-                      :class="{ copyable: !!detail.channel_order_no }"
-                      @click="detail.channel_order_no && copyText(detail.channel_order_no, '上游单号')"
-                    >{{ detail.channel_order_no || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">提交上游时间</span>
-                    <span class="od-value">{{ detail.submitted_at || '—' }}</span>
-                  </div>
-                </div>
-
-                <a-alert v-if="detail.reject_reason" type="error" class="od-alert">
-                  异常原因：{{ detail.reject_reason }}
-                </a-alert>
-
-                <template v-if="pushes.length">
-                  <div class="od-section-title">推送记录（{{ pushes.length }} 次）</div>
-                  <a-table :data="pushes" :pagination="false" size="small" :bordered="false">
-                    <template #columns>
-                      <a-table-column title="#" :width="50">
-                        <template #cell="{ record }">{{ record.push_no }}</template>
-                      </a-table-column>
-                      <a-table-column title="系统订单号（提交上游）" :width="200">
-                        <template #cell="{ record }">
-                          <span class="mono">{{ record.api_order_id }}</span>
-                        </template>
-                      </a-table-column>
-                      <a-table-column title="状态" :width="90">
-                        <template #cell="{ record }">
-                          <a-tag size="small" :color="record.status === 1 ? 'green' : record.status === 2 ? 'red' : 'gray'">
-                            {{ record.status === 1 ? '成功' : record.status === 2 ? '失败' : '待推' }}
-                          </a-tag>
-                        </template>
-                      </a-table-column>
-                      <a-table-column title="时间" :width="160">
-                        <template #cell="{ record }">
-                          <span class="nowrap">{{ record.pushed_at || '-' }}</span>
-                        </template>
-                      </a-table-column>
-                      <a-table-column title="失败原因">
-                        <template #cell="{ record }">{{ record.error_msg || '-' }}</template>
-                      </a-table-column>
-                      <a-table-column title="操作" :width="130">
-                        <template #cell="{ record }">
-                          <a-space :size="10">
-                            <a-link v-if="detail?.channelCapabilities?.query && perm.has('order.push')" @click="openPushQuery(record)">查单</a-link>
-                            <a-link @click="openPushDetail(record)">详情</a-link>
-                          </a-space>
-                        </template>
-                      </a-table-column>
-                    </template>
-                  </a-table>
-                </template>
-              </div>
-            </a-tab-pane>
-
-            <!-- ============ 3. 上游回调记录 ============ -->
-            <a-tab-pane key="callback" title="回调记录">
-              <div class="od-pane">
-                <div class="od-section-title">上游回调记录（{{ callbackLogs.length }} 条）</div>
-                <p class="od-hint">展示最近 30 条入站回调；请求参数已脱敏，仅用于排查上游状态为何未落库。</p>
-                <div v-for="log in callbackLogs" :key="log.id" class="callback-card">
-                  <div class="callback-head">
-                    <span class="cell-mono">{{ log.created_at }}</span>
-                    <a-tag size="small" color="arcoblue">{{ log.api_path }}</a-tag>
-                    <span class="cell-sub">IP {{ log.source_ip || '-' }}</span>
-                    <a-button size="mini" type="text" @click="copyText(prettyJson(log.request), '回调请求')">复制请求</a-button>
-                  </div>
-                  <pre class="callback-json">{{ prettyJson(log.request) }}</pre>
-                  <div v-if="log.response" class="callback-response">
-                    <span class="od-section-title">上游应答</span>
-                    <pre class="callback-json">{{ prettyJson(log.response) }}</pre>
-                  </div>
-                </div>
-                <a-empty v-if="!callbackLogs.length" description="暂无上游回调记录" />
-              </div>
-            </a-tab-pane>
-
-            <!-- ============ 4. 履约与结算 ============ -->
-            <a-tab-pane key="fulfill" title="履约与结算">
-              <div class="od-pane">
-                <div class="od-section-title">物流与激活</div>
-                <div class="od-grid">
-                  <div class="od-cell">
-                    <span class="od-label">物流公司</span>
-                    <span class="od-value">{{ detail.express_company || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">物流单号</span>
-                    <span
-                      class="od-value mono"
-                      :class="{ copyable: !!detail.express_no }"
-                      @click="detail.express_no && copyText(detail.express_no, '物流单号')"
-                    >{{ detail.express_no || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">物流轨迹</span>
-                    <span class="od-value">
-                      <a-tooltip
-                        v-if="logisticsDetail?.logistics_status || logisticsDetail?.sub_status || logisticsDetail?.statusText === '订阅失败'"
-                        content="点击查看完整物流轨迹"
-                      >
-                        <a-tag
-                          size="small"
-                          :color="logisticsDetail?.statusColor || 'arcoblue'"
-                          class="logistics-tag"
-                          @click="checkExpressFromDetail"
-                        >{{ logisticsDetail?.statusText }}</a-tag>
-                      </a-tooltip>
-                      <a-button
-                        v-else-if="detail.express_no"
-                        size="mini"
-                        class="op-btn op-query"
-                        @click="checkExpressFromDetail"
-                      >查询轨迹</a-button>
-                      <span v-else>—</span>
-                    </span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">ICCID</span>
-                    <span
-                      class="od-value mono"
-                      :class="{ copyable: !!detail.iccid }"
-                      @click="detail.iccid && copyText(detail.iccid, 'ICCID')"
-                    >{{ detail.iccid || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">发货时间</span>
-                    <span class="od-value">{{ detail.completed_at || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">激活时间</span>
-                    <span class="od-value">{{ detail.activation_time || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">首充金额</span>
-                    <span v-if="detail.recharge_amount" class="od-value price">¥{{ moneyText(detail.recharge_amount) }}</span>
-                    <span v-else class="od-value">—</span>
-                  </div>
-                  <div v-if="detail.financial_reason" class="od-cell is-wide">
-                    <span class="od-label">财务原因</span>
-                    <span class="od-value is-wrap">{{ detail.financial_reason }}</span>
-                  </div>
-                </div>
-
-                <div class="od-section-title">结算与支付</div>
-                <div class="od-grid">
-                  <div class="od-cell">
-                    <span class="od-label">佣金</span>
-                    <span class="od-value">
-                      <span class="price">¥{{ moneyText(detail.commission) }}</span>
-                      <span class="od-hint">{{ rebateLabel(detail.rebate_type) }}</span>
-                    </span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">支付金额</span>
-                    <span class="od-value price">¥{{ moneyText(detail.pay_amount) }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">支付方式</span>
-                    <span class="od-value">{{ detail.payMethodText || '—' }}</span>
-                  </div>
-                  <div class="od-cell">
-                    <span class="od-label">支付时间</span>
-                    <span class="od-value">{{ detail.pay_time || '—' }}</span>
-                  </div>
-                  <div class="od-cell is-span2">
-                    <span class="od-label">支付单号</span>
-                    <span
-                      class="od-value mono is-wrap"
-                      :class="{ copyable: !!detail.pay_transaction_id }"
-                      @click="detail.pay_transaction_id && copyText(detail.pay_transaction_id, '支付单号')"
-                    >{{ detail.pay_transaction_id || '—' }}</span>
-                  </div>
-                </div>
-
-                <div v-if="detail.pay_status === 1 && Number(detail.pay_amount) > 0" class="od-refund">
-                  <a-button v-if="perm.has('order.refund')" status="danger" size="small" @click="openRefund(detail)">发起退款</a-button>
-                  <span class="od-hint">原路退回客户支付账户；全额退款后支付状态变为「已退款」</span>
-                </div>
-              </div>
-            </a-tab-pane>
-
-            <!-- ============ 5. 订单跟进 ============ -->
-            <a-tab-pane v-if="perm.has('follow.view')" key="follow" title="订单跟进">
-              <div class="od-pane">
-                <div class="follow-head">
-                  <div class="od-section-title">跟进流程</div>
-                  <a-space :size="8">
-                    <a-button size="mini" :loading="followLoading" @click="loadFollowDetail(currentId)">刷新</a-button>
-                    <a-button size="mini" type="primary" @click="goFollowWorkbench">去工作台处理</a-button>
-                  </a-space>
-                </div>
-
-                <a-spin :loading="followLoading" style="width: 100%">
-                  <template v-if="followDetail && followDetail.flows.length">
-                    <div v-for="f in followDetail.flows" :key="f.id" class="follow-instance">
-                      <div class="follow-instance-head">
-                        <div>
-                          <b>{{ f.flow_name }}</b>
-                          <span class="follow-version">v{{ f.flow_version }}</span>
-                        </div>
-                        <a-tag :color="f.status === 1 ? 'arcoblue' : f.status === 2 ? 'green' : 'gray'" size="small">
-                          {{ f.statusText }}
-                        </a-tag>
-                      </div>
-                      <div class="follow-current">当前节点：<b>{{ f.current_node_title || '—' }}</b></div>
-                      <div class="follow-steps">
-                        <div
-                          v-for="(st, idx) in f.steps"
-                          :key="st.key"
-                          class="follow-step"
-                          :class="`is-${st.state}`"
-                        >
-                          <span class="follow-dot">{{ st.state === 'done' ? '✓' : idx + 1 }}</span>
-                          <div class="follow-step-body">
-                            <div class="follow-step-title">{{ st.title }}</div>
-                            <div class="follow-step-meta">
-                              {{ st.runStatusText || followStateLabel(st.state) }}
-                              <template v-if="st.due_at"> · 截止 {{ st.due_at }}</template>
-                              <template v-if="st.next_at"> · 回访 {{ st.next_at }}</template>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div v-if="followDetail.logs.length" class="follow-logs">
-                      <div class="od-section-title">最近跟进记录</div>
-                      <div v-for="log in followDetail.logs.slice(0, 8)" :key="log.id" class="follow-log">
-                        <span class="follow-log-action">{{ followActionLabel(log.action_type) }}</span>
-                        <span class="follow-log-name">{{ log.operator_name || 'system' }}</span>
-                        <span class="follow-log-time">{{ log.created_at }}</span>
-                      </div>
-                    </div>
-                  </template>
-                  <a-empty v-else-if="!followLoading" description="该订单还没有启动跟进流程">
-                    <a-button size="small" type="primary" @click="goFollowWorkbench">去订单跟进处理</a-button>
-                  </a-empty>
-                </a-spin>
-              </div>
-            </a-tab-pane>
-
-            <!-- ============ 6. 备注与时间线 ============ -->
-            <a-tab-pane key="timeline" title="备注与时间线">
-              <div class="od-pane">
-                <div class="od-section-title">内部备注</div>
-                <a-textarea
-                  v-model="adminNote"
-                  :auto-size="{ minRows: 3, maxRows: 6 }"
-                  :style="{ minHeight: '76px' }"
-                  :disabled="!perm.has('order.note')"
-                  placeholder="仅后台可见，如客户特殊要求、沟通记录等"
-                />
-                <div v-if="perm.has('order.note')">
-                  <a-button size="small" class="mt8" type="primary" @click="saveNote">保存备注</a-button>
-                </div>
-
-                <div class="od-section-title">操作时间线（{{ events.length }} 条）</div>
-                <a-timeline class="event-timeline">
-                  <a-timeline-item v-for="ev in events" :key="ev.id" :dot-color="eventDotColor(ev.type)">
-                    <div class="event-head">
-                      <div class="event-title">{{ ev.title }}</div>
-                      <a-tag size="small" :color="eventTypeColor(ev.type)">{{ eventTypeLabel(ev.type) }}</a-tag>
-                      <span class="event-time">{{ ev.created_at }}</span>
-                    </div>
-                    <div class="event-meta">
-                      <span class="event-operator">
-                        <span class="event-avatar" :class="{ 'is-system': isSystemOperator(ev.operator) }">
-                          {{ operatorInitial(ev.operator) }}
-                        </span>
-                        操作人：{{ operatorLabel(ev.operator) }}
-                      </span>
-                    </div>
-                    <div v-if="eventDetails(ev).length" class="event-detail">
-                      <div
-                        v-for="(d, di) in eventDetails(ev)"
-                        :key="di"
-                        class="event-detail-row"
-                        :class="{ 'is-block': d.block }"
-                      >
-                        <span class="event-detail-label">{{ d.label }}：</span>
-                        <span class="event-detail-value" :class="d.tone ? `is-${d.tone}` : ''">{{ d.value }}</span>
-                      </div>
-                    </div>
-                  </a-timeline-item>
-                </a-timeline>
-                <a-empty v-if="!events.length" description="暂无事件记录" />
-              </div>
-            </a-tab-pane>
-          </a-tabs>
-
-          <!-- 上游要求补传照片时的醒目提示（极团「待传照片」/号易「待证件上传」） -->
-          <a-alert
-            v-if="['待传照片', '待上传照片', '待证件上传', '待上传证件'].some((s) => String(detail?.upstream_status_text || '').includes(s))"
-            type="warning"
-            class="need-photo-alert"
-          >
-            上游要求补传材料照片（状态：{{ detail.upstream_status_text }}），请到「客户信息 → 材料照片」点「修改照片」重新上传
-          </a-alert>
-
-          <!-- 操作按钮区（固定在底部） -->
-          <div class="detail-actions">
-            <a-button v-if="[1, 5].includes(detail.status) && perm.has('order.push')" type="primary" @click="pushCurrent">
-              {{ detail.push_count > 0 ? '重推上游' : '推送上游' }}
-            </a-button>
-            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.express')" @click="openExpressCurrent">填物流</a-button>
-            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.activate')" @click="markActivatedCurrent">标记已激活</a-button>
-            <a-popconfirm v-if="[1, 2, 5].includes(detail.status) && perm.has('order.cancel')" content="确认将该订单置为失败？置为失败后不可恢复。" @ok="cancelCurrent">
-              <a-button status="danger">置为订单失败</a-button>
-            </a-popconfirm>
-            <a-dropdown v-if="perm.has('order.blacklist')" trigger="click">
-              <a-button status="warning">拉黑客户</a-button>
-              <template #content>
-                <a-doption @click="blacklistCurrent('phone')">拉黑手机号</a-doption>
-                <a-doption @click="blacklistCurrent('idcard')">拉黑身份证</a-doption>
-              </template>
-            </a-dropdown>
-          </div>
-        </template>
-      </a-spin>
-    </a-drawer>
+    <!-- 订单详情抽屉：全系统共用同一个组件（订单管理 / 订单跟进） -->
+    <OrderDetailDrawer
+      ref="detailDrawerRef"
+      v-model:visible="detailVisible"
+      :order-id="currentId"
+      :operable="true"
+      @loaded="onDetailLoaded"
+      @action="onDetailAction"
+    />
 
     <!-- 推送详情弹窗：请求参数与上游响应原文（只读，排障用） -->
     <a-modal v-model:visible="pushDetailVisible" :width="860" :footer="false">
@@ -1739,6 +1192,7 @@
   import { getSalesAll, getAdminList } from '@/api/admin';
   import { moneyShort } from '@/utils';
   import ProductDetail from '@/components/product-detail/index.vue';
+  import OrderDetailDrawer from '@/components/order-detail-drawer/index.vue';
   import { serviceRegionsText, loadRegions, type RegionNode } from '@/utils/region';
   import {
     getOrderList, getOrderDetail, getRelatedOrders, pushOrder, noteOrder, cancelOrder, setOrderExpress,
@@ -1762,6 +1216,7 @@
     channelOrderNo: '',
     receiverPhone: '',
     receiverName: '',
+    receiverIdcard: '',
     addressKeyword: '',
     selectNumber: '',
     iccid: '',
@@ -1800,17 +1255,11 @@
     const items = [
     // ===== 常用（按钮行内联）=====
     { field: 'orderNo', label: '订单号', type: 'input' as const, placeholder: '订单号', primary: true },
-    { field: 'receiverPhone', label: '手机号', type: 'input' as const, placeholder: '完整手机号', primary: true },
-    {
-      field: 'status', label: '主状态', type: 'select' as const, primary: true,
-      options: [
-        { label: '待处理', value: 1 }, { label: '已提交', value: 2 }, { label: '已完成', value: 3 },
-        { label: '订单失败', value: 4 }, { label: '异常', value: 5 },
-      ],
-    },
+    { field: 'receiverPhone', label: '客户手机号', type: 'input' as const, placeholder: '客户手机号', primary: true },
+    { field: 'receiverName', label: '客户姓名', type: 'input' as const, placeholder: '客户姓名', primary: true },
     // ===== 单号类 =====
     { field: 'channelOrderNo', label: '上游单号', type: 'input' as const, placeholder: '上游单号' },
-    { field: 'receiverName', label: '客户姓名', type: 'input' as const, placeholder: '客户姓名' },
+    { field: 'receiverIdcard', label: '身份证号', type: 'input' as const, placeholder: '18 位身份证号（完整）' },
     { field: 'selectNumber', label: '生产号码', type: 'input' as const, placeholder: '生产号码' },
     { field: 'iccid', label: 'ICCID', type: 'input' as const, placeholder: 'ICCID' },
     { field: 'expressNo', label: '物流单号', type: 'input' as const, placeholder: '物流单号' },
@@ -1892,6 +1341,33 @@
   });
   const list = ref<OrderRow[]>([]);
   const badges = ref<Record<string, number>>({});
+  const statusFilters = [
+    { value: 1, label: '待处理', color: '#ff7d00' },
+    { value: 2, label: '已提交', color: '#165dff' },
+    { value: 3, label: '已完成', color: '#00b42a' },
+    { value: 4, label: '订单失败', color: '#f53f3f' },
+    { value: 5, label: '异常', color: '#f76560' },
+  ];
+  const statusCount = (status: number) => Number(badges.value[String(status)] ?? 0);
+  /** 身份证筛选只支持完整 18 位号码：后端用 HMAC 等值匹配，无法按掩码/后四位模糊查 */
+  const normalizeIdcardQuery = (): boolean => {
+    const raw = String(queryForm.receiverIdcard ?? '').replace(/\s+/g, '').toUpperCase();
+    if (raw === '') {
+      queryForm.receiverIdcard = '';
+      return true;
+    }
+    if (!/^\d{17}[\dX]$/.test(raw)) {
+      Message.warning('请输入完整的 18 位身份证号');
+      return false;
+    }
+    queryForm.receiverIdcard = raw;
+    return true;
+  };
+  const statusTotal = computed(() => statusFilters.reduce((sum, item) => sum + statusCount(item.value), 0));
+  const selectStatus = (status?: number) => {
+    queryForm.status = status;
+    reload();
+  };
   const total = ref(0);
   const loading = ref(true);
   const loadError = ref('');
@@ -2005,6 +1481,7 @@
     applyRegionPath(repushRegionPath.value, repushForm.value);
   };
   const detailVisible = ref(false);
+  const detailDrawerRef = ref<any>(null);
   const detailTab = ref('customer');
   const detailLoading = ref(false);
   const followDetail = ref<FollowDetail | null>(null);
@@ -2181,10 +1658,11 @@
   // ---- 导出 CSV ----
   const exporting = ref(false);
   const exportCsv = async () => {
+    if (!normalizeIdcardQuery()) return;
     exporting.value = true;
     try {
       const params = new URLSearchParams();
-      ['orderNo','channelOrderNo','receiverPhone','receiverName','selectNumber','iccid','expressNo','source','channelProductCode','channelNote','payTxnId','noteKeyword','addressKeyword','operator','productType'].forEach((k) => {
+      ['orderNo','channelOrderNo','receiverPhone','receiverName','receiverIdcard','selectNumber','iccid','expressNo','source','channelProductCode','channelNote','payTxnId','noteKeyword','addressKeyword','operator','productType'].forEach((k) => {
         if (queryForm[k]) params.append(k, queryForm[k]);
       });
       if (queryForm.status !== undefined) params.append('status', queryForm.status);
@@ -2207,6 +1685,11 @@
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!resp.ok) throw new Error('导出失败');
+      const contentType = resp.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const json = await resp.json().catch(() => null);
+        throw new Error(json?.msg || '导出失败');
+      }
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -2579,6 +2062,7 @@
   };
 
   const load = async () => {
+    if (!normalizeIdcardQuery()) return;
     loading.value = true;
     loadError.value = '';
     try {
@@ -2597,6 +2081,7 @@
         channelOrderNo: queryForm.channelOrderNo || undefined,
         receiverPhone: queryForm.receiverPhone || undefined,
         receiverName: queryForm.receiverName || undefined,
+        receiverIdcard: queryForm.receiverIdcard || undefined,
         addressKeyword: queryForm.addressKeyword || undefined,
         selectNumber: queryForm.selectNumber || undefined,
         iccid: queryForm.iccid || undefined,
@@ -2623,6 +2108,7 @@
     } catch (e: any) {
       loadError.value = e?.message || '加载失败，请稍后重试';
       list.value = [];
+      badges.value = {};
       total.value = 0;
       pagination.total = 0;
     } finally {
@@ -2644,7 +2130,7 @@
   };
   const resetQuery = () => {
     Object.assign(queryForm, {
-      orderNo: '', channelOrderNo: '', receiverPhone: '', receiverName: '', addressKeyword: '',
+      orderNo: '', channelOrderNo: '', receiverPhone: '', receiverName: '', receiverIdcard: '', addressKeyword: '',
       selectNumber: '', iccid: '', expressNo: '',
       status: undefined, pushStatus: undefined, shipStatus: undefined,
       activeStatus: undefined, chargeStatus: undefined, numberStatus: undefined,
@@ -2818,7 +2304,7 @@
 
   const followStateLabel = (s: string) => ({
     pending: '未开始', current: '当前', processing: '处理中', done: '已完成',
-    skipped: '已跳过', deferred: '待回传', error: '执行失败',
+    skipped: '已跳过', deferred: '延后处理', error: '执行失败',
   } as Record<string, string>)[s] || s;
 
   const followActionLabel = (a: string) => ({
@@ -2853,27 +2339,44 @@
     router.push({ path: '/follow/index', query: { tab: 'workbench', order_id: String(id) } });
   };
 
-  const openDetail = async (row: OrderRow) => {
-    currentId.value = row.id;
-    detailTab.value = 'customer';
-    detailVisible.value = true;
-    detailLoading.value = true;
-    followDetail.value = null;
-    followLoadedId.value = 0;
-    try {
-      const res = await getOrderDetail(row.id);
-      detail.value = res.data.order;
-      events.value = res.data.events ?? [];
-      pushes.value = res.data.pushes ?? [];
-      callbackLogs.value = res.data.callbackLogs ?? [];
-      logisticsDetail.value = res.data.logistics ?? null;
-      adminNote.value = (detail.value?.admin_note as string) ?? '';
-    } finally {
-      detailLoading.value = false;
+  /** 共享详情抽屉加载完成后，把数据同步给页面上的操作弹窗 */
+  const onDetailLoaded = (payload: any) => {
+    detail.value = payload.order;
+    events.value = payload.events ?? [];
+    pushes.value = payload.pushes ?? [];
+    callbackLogs.value = payload.callbackLogs ?? [];
+    logisticsDetail.value = payload.logistics ?? null;
+    adminNote.value = String(payload.order?.admin_note ?? '');
+  };
+
+  /** 共享详情内的操作按钮 → 订单管理已有的弹窗/流程 */
+  const onDetailAction = (action: string, payload?: any) => {
+    if (payload && payload.id && payload.order_no) {
+      detail.value = payload;
+      currentId.value = payload.id;
+    }
+    switch (action) {
+      case 'photo-edit': openPhotoEditor(); break;
+      case 'photo-link': copyPhotoLink(); break;
+      case 'push-query': openPushQuery(payload); break;
+      case 'push-detail': openPushDetail(payload); break;
+      case 'refund': openRefund(payload); break;
+      case 'express-query': checkExpressFromDetail(); break;
+      case 'push': pushCurrent(); break;
+      case 'express': openExpressCurrent(); break;
+      case 'activate': markActivatedCurrent(); break;
+      case 'cancel': cancelCurrent(); break;
+      case 'blacklist': blacklistCurrent(payload?.target || 'phone'); break;
+      default: break;
     }
   };
 
-  const refreshDetail = () => openDetail({ id: currentId.value } as OrderRow);
+  const openDetail = (row: OrderRow) => {
+    currentId.value = row.id;
+    detailVisible.value = true;
+  };
+
+  const refreshDetail = () => detailDrawerRef.value?.reload?.();
   const afterAction = (msg: string) => {
     Message.success(msg);
     load();
@@ -4824,6 +4327,96 @@
   .nowrap {
     white-space: nowrap;
   }
+  .order-toolbar {
+    flex-wrap: nowrap;
+    margin-bottom: 12px;
+  }
+
+  .status-chips-col {
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+
+  .status-chips {
+    display: flex;
+    width: max-content;
+    min-width: 100%;
+    align-items: center;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 16px;
+    outline: none;
+    background: var(--color-fill-2);
+    color: var(--color-text-2);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.2s, background 0.2s, box-shadow 0.2s;
+
+    i {
+      display: block;
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+    }
+
+    b {
+      color: var(--color-text-1);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    &:hover {
+      color: rgb(var(--arcoblue-6));
+      background: rgba(var(--arcoblue-6), 0.06);
+
+      b { color: rgb(var(--arcoblue-6)); }
+    }
+
+    &.is-active {
+      color: rgb(var(--arcoblue-6));
+      background: rgba(var(--arcoblue-6), 0.1);
+      box-shadow: inset 0 0 0 1px rgba(var(--arcoblue-6), 0.18);
+
+      b { color: rgb(var(--arcoblue-6)); }
+    }
+  }
+
+  .toolbar-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-left: 12px;
+  }
+
+  @media (max-width: 1200px) {
+    .status-chips {
+      gap: 6px;
+    }
+
+    .status-chip {
+      gap: 5px;
+      padding: 0 9px;
+    }
+  }
+
   .action-icon {
     display: flex;
     align-items: center;

@@ -145,7 +145,7 @@ class Share extends BaseController
      */
     public function savePosterConfig(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.write')) {
+        if ($deny = Rbac::guard($request, 'setting.site')) {
             return $deny;
         }
         $cur = SettingService::get('poster_config', []);

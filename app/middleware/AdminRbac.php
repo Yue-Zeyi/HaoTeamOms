@@ -70,8 +70,8 @@ class AdminRbac
         'follow/flowsave'       => 'follow.flow',
         'follow/flowpublish'    => 'follow.flow',
         'follow/flowarchive'    => 'follow.flow',
-        'follow/nodesave'       => 'follow.flow',
-        'follow/nodedelete'     => 'follow.flow',
+        'follow/nodesave'       => 'follow.node',
+        'follow/nodedelete'     => 'follow.node',
 
         // 销售渠道
         'sales/save'            => 'sales.write',
@@ -92,16 +92,14 @@ class AdminRbac
         'blacklist/del'         => 'risk.write',
 
         // 系统设置
-        'setting/save'          => 'setting.write',
-        'setting/secret'        => 'setting.write',
-        'setting/testapizes'    => 'setting.write',
+        'setting/testapizes'    => 'setting.api',
         'system/updateupgrade'  => 'system.update',
         'system/updaterollback' => 'system.update',
         'system/updateunlock'  => 'system.update',
-        'storage/test'          => 'setting.write',
-        'storage/orphans'       => 'setting.write',
-        'cleanup/saveconfig'    => 'setting.write',
-        'cleanup/run'           => 'setting.write',
+        'storage/test'          => 'setting.storage',
+        'storage/orphans'       => 'setting.storage',
+        'cleanup/saveconfig'    => 'setting.cleanup',
+        'cleanup/run'           => 'setting.cleanup',
 
         // 通知
         'notify/saveconfig'     => 'notify.admin',

@@ -71,15 +71,46 @@ class Setting extends BaseController
     /** 掩码固定值：前端回传该值视为不修改 */
     private const SECRET_MASK = '********';
 
+    /**
+     * 配置键 → 所需权限点
+     *
+     * setting.write 是旧版总权限，Rbac::of() 会展开为全部 setting.*，因此旧账号不受影响；
+     * 新账号可以只分配某个细分权限，例如只允许改支付配置。
+     */
+    private static function permissionsForKey(string $key): array
+    {
+        if ($key === 'pay_config') return ['setting.pay'];
+        if ($key === 'storage_config') return ['setting.storage'];
+        if ($key === 'login_protect') return ['setting.security'];
+        if ($key === 'sms_config') return ['setting.api', 'setting.security'];
+        if ($key === 'order_limit_rules') return ['setting.risk'];
+        if ($key === 'order_query_config') return ['setting.security'];
+        if ($key === 'update_config') return ['system.update', 'setting.write'];
+        if (in_array($key, ['apizes_config', 'express_subscribe_config', 'ai_config'], true)) {
+            return ['setting.api'];
+        }
+        return ['setting.site'];
+    }
+
     /** GET /admin/setting/all */
     public function all(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.view')) {
-            return $deny;
+        $adminId = (int) $request->adminId;
+        $allVisible = Rbac::canAny($adminId, ['setting.view', 'setting.write']);
+        $keys = $allVisible
+            ? self::ALLOW_KEYS
+            : array_values(array_filter(
+                self::ALLOW_KEYS,
+                fn (string $key): bool => Rbac::canAny($adminId, self::permissionsForKey($key))
+            ));
+        if ($keys === [] && !Rbac::canAny($adminId, [
+            'system.info', 'system.update', 'notify.admin', 'setting.cleanup',
+        ])) {
+            return json_fail(403, '没有该操作权限，请联系管理员开通');
         }
-        $rows  = Db::name('settings')->whereIn('s_key', self::ALLOW_KEYS)->column('s_value', 's_key');
+        $rows  = $keys === [] ? [] : Db::name('settings')->whereIn('s_key', $keys)->column('s_value', 's_key');
         $config = [];
-        foreach (self::ALLOW_KEYS as $key) {
+        foreach ($keys as $key) {
             $stored  = isset($rows[$key]) ? (json_decode($rows[$key], true) ?? '') : null;
             $default = $this->defaultOf($key);
             // 数组类配置与默认值深度合并，保证新增子键有默认值
@@ -206,6 +237,9 @@ class Setting extends BaseController
         foreach ($data as $key => $value) {
             if (!in_array($key, self::ALLOW_KEYS, true)) {
                 return json_fail(422, "不允许的配置键: {$key}");
+            }
+            if (!Rbac::canAny((int) $request->adminId, self::permissionsForKey($key))) {
+                return json_fail(403, '没有权限修改该设置项');
             }
             if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config', 'update_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
@@ -366,10 +400,6 @@ class Setting extends BaseController
      */
     public function secret(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'setting.write')) {
-            return $deny;
-        }
-
         $key = trim((string) $request->post('key', ''));
         $path = $request->post('path', []);
         if (is_string($path)) {
@@ -392,6 +422,9 @@ class Setting extends BaseController
         }
         if (!$allowed) {
             return json_fail(422, '该字段不支持查看');
+        }
+        if (!Rbac::canAny((int) $request->adminId, self::permissionsForKey($key))) {
+            return json_fail(403, '没有权限查看该设置项密钥');
         }
 
         $raw = Db::name('settings')->where('s_key', $key)->value('s_value');

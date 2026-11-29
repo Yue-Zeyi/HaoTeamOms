@@ -3,12 +3,12 @@
     <Breadcrumb :items="['menu.settings']" />
     <a-card class="general-card" :bordered="false">
       <a-spin :loading="loading" style="width: 100%">
-        <a-alert v-if="!perm.has('setting.write')" type="warning" class="readonly-alert">
+        <a-alert v-if="showReadonly" type="warning" class="readonly-alert">
           当前账号为只读权限，可以查看配置但不能保存修改。
         </a-alert>
         <a-tabs v-model:active-key="tab" type="line" size="large" class="setting-tabs">
           <!-- ================= Tab 1 基础信息 ================= -->
-          <a-tab-pane key="site" title="基础信息">
+          <a-tab-pane v-if="canViewTab('site')" key="site" title="基础信息">
             <div class="pane-wrap">
               <!-- 站点信息 -->
               <section class="setting-section">
@@ -158,7 +158,7 @@
           </a-tab-pane>
 
           <!-- ================= Tab 2 接口服务 ================= -->
-          <a-tab-pane key="api" title="接口服务">
+          <a-tab-pane v-if="canViewTab('api')" key="api" title="接口服务">
             <div class="pane-wrap">
             <section class="setting-section">
               <header class="section-head">
@@ -193,7 +193,7 @@
                         allow-clear
                       />
                       <a-button
-                        v-if="perm.has('setting.write')"
+                        v-if="canEditCurrent"
                         :loading="apiSecretLoading"
                         @click="toggleApiSecret"
                       >
@@ -212,7 +212,7 @@
                 </a-col>
                 <a-col :span="12">
                   <a-form-item label="连通性测试" extra="调用余额接口，免费不扣积分">
-                    <a-button :disabled="!perm.has('setting.write')" :loading="testing" @click="testApiZes">
+                    <a-button :disabled="!canEditCurrent" :loading="testing" @click="testApiZes">
                       <template #icon><icon-thunderbolt /></template>
                       测试连接
                     </a-button>
@@ -346,7 +346,7 @@
                   </a-col>
                   <a-col :span="8">
                     <a-form-item label="连通性测试" extra="发送一句极短测试，会消耗少量 token">
-                      <a-button :disabled="!perm.has('setting.write')" :loading="aiTesting" @click="testAi">
+                      <a-button :disabled="!canEditCurrent" :loading="aiTesting" @click="testAi">
                         <template #icon><icon-thunderbolt /></template>
                         测试连接
                       </a-button>
@@ -363,7 +363,7 @@
           </a-tab-pane>
 
           <!-- ================= Tab 3 支付配置 ================= -->
-          <a-tab-pane key="pay" title="支付配置">
+          <a-tab-pane v-if="canViewTab('pay')" key="pay" title="支付配置">
             <div class="pane-wrap">
               <!-- ===== 支付方式 → 网关 ===== -->
               <section class="setting-section">
@@ -593,7 +593,7 @@
           </a-tab-pane>
 
           <!-- ================= Tab 4 风控规则 ================= -->
-          <a-tab-pane key="risk" title="风控规则">
+          <a-tab-pane v-if="canViewTab('risk')" key="risk" title="风控规则">
             <div class="pane-wrap">
               <!-- 总开关 + 规则组合方式 -->
               <section class="setting-section">
@@ -800,7 +800,7 @@
             </div>
           </a-drawer>
 
-          <a-tab-pane key="security" title="安全防护">
+          <a-tab-pane v-if="canViewTab('security')" key="security" title="安全防护">
             <div class="pane-wrap">
               <!-- 查单验证 -->
               <section class="setting-section">
@@ -993,7 +993,7 @@
           </a-tab-pane>
 
           <!-- ==================== 存储配置 ==================== -->
-          <a-tab-pane key="storage" title="存储配置">
+          <a-tab-pane v-if="canViewTab('storage')" key="storage" title="存储配置">
             <div class="pane-wrap">
               <section class="setting-section">
                 <header class="section-head">
@@ -1047,7 +1047,7 @@
                   </div>
 
                   <a-space class="mt16">
-                    <a-button :disabled="!perm.has('setting.write')" :loading="testingStorage" @click="testStorage">测试连接</a-button>
+                    <a-button :disabled="!canEditCurrent" :loading="testingStorage" @click="testStorage">测试连接</a-button>
                     <span class="hint-line" style="margin: 0">
                       测试使用「已保存」的配置，请先保存再测试
                     </span>
@@ -1062,7 +1062,7 @@
             </div>
           </a-tab-pane>
           <!-- ==================== 消息通知 ==================== -->
-          <a-tab-pane v-if="perm.has('notify.admin')" key="notify" title="消息通知">
+          <a-tab-pane v-if="canViewTab('notify')" key="notify" title="消息通知">
             <div class="pane-wrap">
               <!-- 总开关 -->
               <section class="setting-section">
@@ -1121,7 +1121,7 @@
                       <a-switch v-model="w.enabled" size="small" />
                     </span>
                     <span class="nt-c-op">
-                      <a-button :disabled="!perm.has('setting.write')" size="mini" class="cl-clean-btn" @click="testNotify('webhook', w.id)">测试</a-button>
+                      <a-button :disabled="!canEditCurrent" size="mini" class="cl-clean-btn" @click="testNotify('webhook', w.id)">测试</a-button>
                       <a-button size="mini" class="cl-clean-btn is-danger" @click="removeWebhook(i)">删除</a-button>
                     </span>
                   </div>
@@ -1204,7 +1204,7 @@
                   </a-row>
 
                   <a-space>
-                    <a-button :disabled="!perm.has('setting.write')" @click="testNotify('mail')">发送测试邮件</a-button>
+                    <a-button :disabled="!canEditCurrent" @click="testNotify('mail')">发送测试邮件</a-button>
                     <span class="inline-hint">
                       测试会发到「你自己的通知邮箱」，使用「已保存」的配置，请先保存再测试
                     </span>
@@ -1263,7 +1263,7 @@
           </a-tab-pane>
 
           <!-- ==================== 数据清理 ==================== -->
-          <a-tab-pane key="cleanup" title="数据清理">
+          <a-tab-pane v-if="canViewTab('cleanup')" key="cleanup" title="数据清理">
             <div class="pane-wrap">
               <!-- ============ 顶部操作条 ============ -->
               <div class="cl-toolbar">
@@ -1278,11 +1278,11 @@
                 </div>
                 <div class="cl-toolbar-right">
                   <a-space :size="12">
-                    <a-button :disabled="!perm.has('setting.write')" :loading="previewing" @click="doPreview">
+                    <a-button :disabled="!canEditCurrent" :loading="previewing" @click="doPreview">
                       <template #icon><icon-search /></template>
                       预览清理量
                     </a-button>
-                    <a-button :disabled="!perm.has('setting.write')" type="primary" status="danger" :loading="runningCleanup" @click="doRunAll">
+                    <a-button :disabled="!canEditCurrent" type="primary" status="danger" :loading="runningCleanup" @click="doRunAll">
                       <template #icon><icon-delete /></template>
                       执行清理
                     </a-button>
@@ -1582,7 +1582,7 @@
           </a-tab-pane>
 
           <!-- ==================== 关于系统（仪表盘） ==================== -->
-          <a-tab-pane v-if="perm.has('system.info')" key="about" title="关于系统">
+          <a-tab-pane v-if="canViewTab('about')" key="about" title="关于系统">
             <a-spin :loading="sysLoading" style="width: 100%">
             <div class="pane-wrap dash-wrap">
               <a-alert v-if="sysInfo.updateLock?.active" type="warning" class="update-lock-alert">
@@ -1892,7 +1892,7 @@
         <div class="setting-footer">
           <a-space>
             <a-button @click="load">重置</a-button>
-            <a-button v-if="perm.has('setting.write')" type="primary" :loading="saving" @click="saveCurrent">保存当前页</a-button>
+            <a-button v-if="canEditCurrent" type="primary" :loading="saving" @click="saveCurrent">保存当前页</a-button>
           </a-space>
         </div>
       </a-spin>
@@ -1999,7 +1999,7 @@
         </a-alert>
         <div class="update-notes">
           <div class="update-notes-title">更新内容</div>
-          <pre class="update-changelog">{{ updateInfo.latest.changelog || '本次更新未提供说明' }}</pre>
+          <ChangelogText :text="updateInfo.latest.changelog || '本次更新未提供说明'" />
         </div>
         <div class="update-actions">
           <a-button :disabled="updating" @click="updateModalVisible = false">取消</a-button>
@@ -2012,24 +2012,30 @@
       <a-empty v-else description="暂无可更新的版本" />
     </a-modal>
 
-    <a-modal
+    <a-drawer
       v-model:visible="changelogVisible"
       title="更新日志"
       :width="680"
       :footer="false"
+      unmount-on-close
     >
-      <div v-if="changelogList.length" class="changelog-list">
-        <div v-for="item in changelogList" :key="item.version" class="changelog-item">
-          <div class="changelog-head">
-            <b>v{{ item.version }}</b>
-            <span v-if="item.released_at">{{ item.released_at }}</span>
-            <a-tag v-if="item.version === updateInfo.current" size="small">当前版本</a-tag>
+      <div v-if="changelogList.length" class="changelog-drawer">
+        <div class="changelog-drawer-hint">
+          共 {{ changelogList.length }} 个版本，当前版本 v{{ updateInfo.current || '—' }}
+        </div>
+        <div class="changelog-list">
+          <div v-for="item in changelogList" :key="item.version" class="changelog-item">
+            <div class="changelog-head">
+              <b>v{{ item.version }}</b>
+              <span v-if="item.released_at">{{ item.released_at }}</span>
+              <a-tag v-if="item.version === updateInfo.current" size="small" color="arcoblue">当前版本</a-tag>
+            </div>
+            <ChangelogText :text="item.changelog || '暂无说明'" />
           </div>
-          <pre class="changelog-text">{{ item.changelog || '暂无说明' }}</pre>
         </div>
       </div>
       <a-empty v-else description="暂无更新日志" />
-    </a-modal>
+    </a-drawer>
   </div>
 </template>
 
@@ -2037,6 +2043,7 @@
   import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
   import axios from 'axios';
+  import ChangelogText from '@/components/changelog-text/index.vue';
   import { writeClipboard } from '@/utils/clipboard';
   import { getSettings, saveSettings } from '@/api/channel';
   import usePermission from '@/hooks/permission';
@@ -2044,7 +2051,35 @@
 
   const perm = usePermission();
   const brandStore = useBrandStore();
-  const tab = ref('site');
+  /** 设置页每个 Tab 对应的细分权限；setting.write 为旧版权限，仍然代表全部 */
+  const tabPermission: Record<string, string> = {
+    site: 'setting.site',
+    api: 'setting.api',
+    pay: 'setting.pay',
+    risk: 'setting.risk',
+    security: 'setting.security',
+    storage: 'setting.storage',
+    cleanup: 'setting.cleanup',
+    notify: 'notify.admin',
+  };
+  const canViewTab = (key: string) => {
+    // 关于/通知是独立权限，不能被 setting.view 或 setting.write 顺带打开
+    if (key === 'about') return perm.has('system.info') || perm.has('system.update');
+    if (key === 'notify') return perm.has('notify.admin');
+    if (perm.has('setting.view') || perm.has('setting.write')) return true;
+    const need = tabPermission[key];
+    return !!need && perm.has(need);
+  };
+  const tab = ref(
+    ['site', 'api', 'pay', 'risk', 'security', 'storage', 'cleanup', 'notify', 'about'].find(canViewTab) || 'about'
+  );
+  const canEditCurrent = computed(() => {
+    if (tab.value === 'about') return false;
+    const need = tabPermission[tab.value];
+    return perm.has('setting.write') || (!!need && perm.has(need));
+  });
+  const showReadonly = computed(() => canViewTab(tab.value) && tab.value !== 'about' && !canEditCurrent.value);
+
   const loading = ref(true);
   const saving = ref(false);
   const testing = ref(false);
@@ -3438,15 +3473,19 @@
   };
 
   onMounted(async () => {
-    // 通知配置需要 notify.admin，没有权限的账户不请求也不显示 Tab
+    // 只请求当前账号有权限看到的 Tab，避免无权限页面加载时弹 403
     const canNotify = perm.has('notify.admin');
+    const canSecurity = canViewTab('security');
+    const canStorage = canViewTab('storage');
+    const canRisk = canViewTab('risk');
+    const canCleanup = canViewTab('cleanup');
     if (canNotify) await loadNotifyMeta();
     await Promise.all([
-      loadCaptchaMeta(),
-      loadStorageMeta(),
-      loadRiskMeta(),
+      canSecurity ? loadCaptchaMeta() : Promise.resolve(),
+      canStorage ? loadStorageMeta() : Promise.resolve(),
+      canRisk ? loadRiskMeta() : Promise.resolve(),
       canNotify ? loadNotify() : Promise.resolve(),
-      loadCleanup(),
+      canCleanup ? loadCleanup() : Promise.resolve(),
       load(),
     ]);
     // 「关于系统」耗时较长（查 information_schema + 多表 count），
@@ -5062,10 +5101,20 @@
     line-height: 18px;
   }
 
+  .changelog-drawer-hint {
+    margin-bottom: 16px;
+    padding: 9px 12px;
+    border-radius: 6px;
+    background: var(--color-fill-1);
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
   .changelog-list {
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: 18px;
   }
 
   .changelog-item {

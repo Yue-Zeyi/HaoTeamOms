@@ -29,7 +29,7 @@ final class FollowEngine
     public const RUN_LABELS = [
         self::RUN_PENDING    => '待处理',
         self::RUN_PROCESSING => '处理中',
-        self::RUN_DEFERRED   => '待后回传',
+        self::RUN_DEFERRED   => '延后处理',
         self::RUN_DONE       => '已完成',
         self::RUN_SKIPPED    => '已跳过',
         self::RUN_CANCELLED  => '已取消',

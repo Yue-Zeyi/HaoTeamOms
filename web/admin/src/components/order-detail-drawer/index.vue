@@ -1,286 +1,951 @@
 <template>
-  <a-drawer
-    :visible="visible"
-    width="860px"
-    :footer="false"
-    unmount-on-close
-    @cancel="emit('update:visible', false)"
-  >
-    <template #title>
-      <div class="od-title">
-        <span class="od-no copyable" title="点击复制订单号" @click="copyText(order?.order_no, '订单号')">{{ order?.order_no || '订单详情' }}</span>
-        <span v-if="order" class="od-sub">{{ order.created_at }}</span>
-      </div>
-    </template>
-
-    <a-spin :loading="loading" style="width: 100%">
-      <template v-if="order">
-        <div class="od-status">
-          <div class="od-status-item">
-            <span>主状态</span>
-            <a-tag size="small" :color="statusColor(order.status)">{{ order.statusText || '—' }}</a-tag>
-          </div>
-          <div class="od-status-item">
-            <span>推送</span>
-            <a-tag size="small" :color="order.push_status === 1 ? 'arcoblue' : order.push_status === 2 ? 'red' : 'gray'">
-              {{ pushText }}
-            </a-tag>
-          </div>
-          <div class="od-status-item">
-            <span>号码</span>
-            <a-tag size="small" :color="order.number_status === 3 ? 'green' : order.number_status === 2 ? 'arcoblue' : 'gray'">
-              {{ order.numberText || '未选号' }}
-            </a-tag>
-          </div>
-          <div class="od-status-item">
-            <span>发货</span>
-            <a-tag size="small" :color="order.ship_status === 3 ? 'green' : order.ship_status === 2 ? 'arcoblue' : 'gray'">
-              {{ order.shipText || '未发货' }}
-            </a-tag>
-          </div>
-          <div class="od-status-item">
-            <span>激活</span>
-            <a-tag size="small" :color="order.active_status === 2 ? 'green' : 'gray'">
-              {{ order.activeText || '未激活' }}
-            </a-tag>
-          </div>
-          <div class="od-status-item">
-            <span>支付</span>
-            <a-tag size="small" :color="order.pay_status === 1 ? 'green' : order.pay_status === 2 ? 'orange' : order.pay_status === 3 ? 'red' : 'gray'">
-              {{ order.payText || '待支付' }}
-            </a-tag>
-          </div>
-          <div class="od-status-item">
-            <span>财务</span>
-            <a-tag size="small" :color="order.financial_status === 2 ? 'green' : order.financial_status === 4 ? 'red' : 'gray'">
-              {{ order.financialText || '未结算' }}
-            </a-tag>
-          </div>
+    <a-drawer :visible="visible" width="900px" :footer="false" unmount-on-close @cancel="closeDrawer">
+      <template #title>
+        <div class="od-title">
+          <span class="od-no copyable" title="点击复制订单号" @click="copyText(detail?.order_no, '订单号')">{{ detail?.order_no || '订单详情' }}</span>
+          <span v-if="detail" class="od-title-sub">{{ detail.created_at }}</span>
         </div>
+      </template>
 
-        <a-alert v-if="order.reject_reason" type="warning" class="mb12">
-          异常原因：{{ order.reject_reason }}
-        </a-alert>
-
-        <a-tabs v-model:active-key="tab" type="line" @change="onTabChange">
-          <a-tab-pane key="customer" title="客户信息">
-            <a-descriptions :column="2" bordered size="small">
-              <a-descriptions-item label="客户姓名"><span class="copyable" @click="copyText(order.receiver_name, '客户姓名')">{{ order.receiver_name || '—' }}</span></a-descriptions-item>
-              <a-descriptions-item label="联系电话"><span class="mono copyable" @click="copyText(order.receiver_phone, '手机号')">{{ order.receiver_phone || '—' }}</span></a-descriptions-item>
-              <a-descriptions-item label="身份证号">{{ order.receiver_idcard_masked || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="下单 IP">{{ order.create_ip || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="收货地区" :span="2">{{ regionText }}</a-descriptions-item>
-              <a-descriptions-item label="详细地址" :span="2"><span class="copyable" @click="copyText(order.receiver_address, '收货地址')">{{ order.receiver_address || '—' }}</span></a-descriptions-item>
-              <a-descriptions-item label="订单来源" :span="2">{{ sourceText }}</a-descriptions-item>
-              <a-descriptions-item label="内部备注" :span="2">{{ order.admin_note || '—' }}</a-descriptions-item>
-            </a-descriptions>
-
-            <template v-if="photos.length">
-              <div class="od-section">材料照片</div>
-              <div class="photo-list">
-                <div v-for="p in photos" :key="p.key" class="photo-item">
-                  <a-image :src="p.file" width="108" height="76" fit="cover" :preview="true" />
-                  <span>{{ p.label }}</span>
-                </div>
-              </div>
-            </template>
-          </a-tab-pane>
-
-          <a-tab-pane key="product" title="产品与推送">
-            <a-descriptions :column="2" bordered size="small">
-              <a-descriptions-item label="产品标题" :span="2"><span class="copyable" @click="copyText(product.title, '产品名称')">{{ product.title || '—' }}</span></a-descriptions-item>
-              <a-descriptions-item label="产品 ID">{{ order.product_id || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="产品类型">{{ product.product_type === 'broadband' ? '宽带' : '号卡' }}</a-descriptions-item>
-              <a-descriptions-item label="月租">{{ product.monthly_fee ?? '—' }}</a-descriptions-item>
-              <a-descriptions-item label="结算">{{ order.rebateText || product.rebate_type || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="佣金">¥{{ money(order.commission ?? product.commission) }}</a-descriptions-item>
-              <a-descriptions-item label="上游渠道">{{ order.channelName || '本地' }}</a-descriptions-item>
-              <a-descriptions-item label="上游编码">{{ order.channelProductCode || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="上游单号" :span="2">{{ order.channel_order_no || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="渠道备注" :span="2">{{ order.channelNote || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="上游状态" :span="2">{{ order.upstream_status_text || '—' }}</a-descriptions-item>
-            </a-descriptions>
-
-            <div class="od-section">推送记录（{{ pushes.length }} 次）</div>
-            <a-table v-if="pushes.length" :data="pushes" :pagination="false" size="small" :bordered="false" row-key="id">
-              <template #columns>
-                <a-table-column title="版本" :width="64"><template #cell="{ record }">v{{ record.push_no }}</template></a-table-column>
-                <a-table-column title="状态" :width="90">
-                  <template #cell="{ record }">
-                    <a-tag size="small" :color="record.status === 1 ? 'green' : record.status === 2 ? 'red' : 'gray'">{{ pushStatusText(record.status) }}</a-tag>
-                  </template>
-                </a-table-column>
-                <a-table-column title="上游单号" :width="170"><template #cell="{ record }"><span class="mono">{{ record.api_order_id || '—' }}</span></template></a-table-column>
-                <a-table-column title="推送时间" :width="170"><template #cell="{ record }">{{ record.pushed_at || '—' }}</template></a-table-column>
-                <a-table-column title="错误" data-index="error_msg" />
-              </template>
-            </a-table>
-            <a-empty v-else description="暂无推送记录" />
-
-          </a-tab-pane>
-
-          <a-tab-pane key="callback" title="回调记录">
-            <div v-for="log in callbackLogs" :key="log.id" class="callback-card">
-              <div class="callback-head">
-                <span class="mono">{{ log.api_path }}</span>
-                <span>{{ log.created_at }} · {{ log.source_ip || '—' }}</span>
-              </div>
-              <pre class="callback-pre">{{ formatPayload(log.request) }}</pre>
-              <pre class="callback-pre">{{ formatPayload(log.response) }}</pre>
+      <a-spin :loading="loading" style="width: 100%">
+        <template v-if="detail">
+          <!--
+            状态总览：整个抽屉里**唯一**展示状态的地方。
+            下面各 Tab 只放明细字段，不再重复「推送状态 / 支付状态 / 发货状态」，
+            避免同一个值在标题、KPI 条、多个 Tab 里反复出现。
+          -->
+          <div class="od-status">
+            <div class="od-status-item">
+              <span class="od-label">主状态</span>
+              <a-tag size="small" :color="statusColor(detail.status)">{{ detail.statusText }}</a-tag>
             </div>
-            <a-empty v-if="!callbackLogs.length" description="暂无上游回调记录" />
-          </a-tab-pane>
+            <div class="od-status-item">
+              <span class="od-label">推送</span>
+              <a-tag size="small" :color="detail.push_status === 1 ? 'arcoblue' : detail.push_status === 2 ? 'red' : 'gray'">
+                {{ pushTextOf(detail) }}
+              </a-tag>
+            </div>
+            <div class="od-status-item">
+              <span class="od-label">号码</span>
+              <a-tag size="small" :color="detail.number_status === 3 ? 'green' : detail.number_status === 2 ? 'arcoblue' : 'gray'">
+                {{ detail.numberText || '未选号' }}
+              </a-tag>
+            </div>
+            <div class="od-status-item">
+              <span class="od-label">发货</span>
+              <a-tag size="small" :color="detail.ship_status === 3 ? 'green' : detail.ship_status === 2 ? 'arcoblue' : 'gray'">
+                {{ detail.ship_status ? shipTextOf(detail) : '未发货' }}
+              </a-tag>
+            </div>
+            <div class="od-status-item">
+              <span class="od-label">激活</span>
+              <a-tag size="small" :color="detail.active_status === 2 ? 'green' : 'gray'">
+                {{ detail.active_status ? activeTextOf(detail) : '未激活' }}
+              </a-tag>
+            </div>
+            <div class="od-status-item">
+              <span class="od-label">支付</span>
+              <a-tag size="small" :color="detail.pay_status === 1 ? 'green' : detail.pay_status === 2 ? 'orange' : detail.pay_status === 3 ? 'red' : 'gray'">
+                {{ detail.payText || '待支付' }}
+              </a-tag>
+            </div>
+            <div class="od-status-item">
+              <span class="od-label">财务</span>
+              <a-tag size="small" :color="detail.financial_status === 2 ? 'green' : detail.financial_status === 4 ? 'red' : 'gray'">
+                {{ detail.financialText || '未结算' }}
+              </a-tag>
+            </div>
+          </div>
 
-          <a-tab-pane key="fulfill" title="履约与结算">
-            <a-descriptions :column="2" bordered size="small">
-              <a-descriptions-item label="生产号码">{{ order.select_number || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="ICCID">{{ order.iccid || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="发货状态">{{ order.shipText || '未发货' }}</a-descriptions-item>
-              <a-descriptions-item label="物流公司">{{ order.express_company || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="物流单号">{{ order.express_no || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="激活状态">{{ order.activeText || '未激活' }}</a-descriptions-item>
-              <a-descriptions-item label="首充金额">¥{{ money(order.recharge_amount) }}</a-descriptions-item>
-              <a-descriptions-item label="激活时间">{{ order.activation_time || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="发货时间" :span="2">{{ order.completed_at || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="佣金">¥{{ money(order.commission) }}</a-descriptions-item>
-              <a-descriptions-item label="财务状态">{{ order.financialText || '未结算' }}</a-descriptions-item>
-              <a-descriptions-item label="支付金额">¥{{ money(order.pay_amount) }}</a-descriptions-item>
-              <a-descriptions-item label="支付方式">{{ order.payMethodText || order.pay_method || '—' }}</a-descriptions-item>
-              <a-descriptions-item label="支付时间" :span="2">{{ order.pay_time || '—' }}</a-descriptions-item>
-            </a-descriptions>
-            <a-alert v-if="order.financial_reason" type="warning" class="mt12">财务原因：{{ order.financial_reason }}</a-alert>
-          </a-tab-pane>
-
-          <a-tab-pane v-if="perm.has('follow.view')" key="follow" title="订单跟进">
-            <a-spin :loading="followLoading" style="width: 100%">
-              <template v-if="followDetail && followDetail.flows.length">
-                <div v-for="f in followDetail.flows" :key="f.id" class="follow-instance">
-                  <div class="follow-instance-head">
-                    <div><b>{{ f.flow_name }}</b><span class="follow-version">v{{ f.flow_version }}</span></div>
-                    <a-tag size="small" :color="f.status === 1 ? 'arcoblue' : f.status === 2 ? 'green' : 'gray'">{{ f.statusText }}</a-tag>
+          <a-tabs v-model:active-key="detailTab" type="line" class="detail-tabs" @change="onDetailTabChange">
+            <!-- ============ 1. 客户信息 ============ -->
+            <a-tab-pane key="customer" title="客户信息">
+              <div class="od-pane">
+                <div class="od-section-title">收件人</div>
+                <div class="od-grid">
+                  <div class="od-cell">
+                    <span class="od-label">姓名</span>
+                    <span class="od-value copyable" title="点击复制客户姓名" @click="copyText(detail.receiver_name, '客户姓名')">{{ detail.receiver_name || '—' }}</span>
                   </div>
-                  <div class="follow-current">当前节点：<b>{{ f.current_node_title || '—' }}</b></div>
-                  <div class="follow-steps">
-                    <div v-for="(st, idx) in f.steps" :key="st.key" class="follow-step" :class="`is-${st.state}`">
-                      <span class="follow-dot">{{ st.state === 'done' ? '✓' : idx + 1 }}</span>
-                      <div class="follow-step-body">
-                        <div class="follow-step-title">{{ st.title }}</div>
-                        <div class="follow-step-meta">
-                          {{ st.runStatusText || followStateLabel(st.state) }}
-                          <template v-if="st.due_at"> · 截止 {{ st.due_at }}</template>
-                        </div>
+                  <div class="od-cell">
+                    <span class="od-label">手机号</span>
+                    <span class="od-value mono copyable" @click="copyText(detail.receiver_phone, '手机号')">{{ detail.receiver_phone || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">选号</span>
+                    <span class="od-value mono">{{ detail.select_number || '—' }}</span>
+                  </div>
+                  <div class="od-cell is-wide">
+                    <span class="od-label">身份证</span>
+                    <span class="od-value mono">
+                      {{ detail.receiver_idcard_plain || detail.receiver_idcard_masked || '—' }}
+                      <a-link
+                        v-if="!detail.receiver_idcard_plain && detail.receiver_idcard_masked"
+                        class="od-link"
+                        @click="revealIdcard"
+                      >查看明文</a-link>
+                      <a-link
+                        v-else-if="detail.receiver_idcard_plain"
+                        class="od-link"
+                        @click="copyText(detail.receiver_idcard_plain, '身份证')"
+                      >复制</a-link>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="od-section-title">收货地址</div>
+                <div class="od-grid">
+                  <div class="od-cell is-span2">
+                    <span class="od-label">省 / 市 / 区</span>
+                    <span class="od-value">
+                      {{ [detail.receiver_province, detail.receiver_city, detail.receiver_district].filter(Boolean).join(' ') || '—' }}
+                    </span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">行政区划编码</span>
+                    <span class="od-value mono">{{ regionCodes(detail) }}</span>
+                  </div>
+                  <div class="od-cell is-wide">
+                    <span class="od-label">详细地址</span>
+                    <span class="od-value is-wrap copyable" title="点击复制详细地址" @click="copyText(detail.receiver_address, '详细地址')">{{ detail.receiver_address || '—' }}</span>
+                  </div>
+                </div>
+
+                <div class="od-section-title">订单来源</div>
+                <div class="od-grid">
+                  <div class="od-cell">
+                    <span class="od-label">推广用户</span>
+                    <span class="od-value">
+                      <template v-if="detail.promo_user_name">
+                        <span class="src-user">{{ detail.promo_user_name }}</span>
+                        <span v-if="detail.promo_user_code" class="src-code">{{ detail.promo_user_code }}</span>
+                      </template>
+                      <template v-else>—</template>
+                    </span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">销售渠道</span>
+                    <span class="od-value">
+                      <span v-if="detail.promo_channel_name" class="src-channel">{{ detail.promo_channel_name }}</span>
+                      <template v-else>—</template>
+                    </span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">来源标识</span>
+                    <span class="od-value mono">
+                      <template v-if="detail.source">
+                        <span :class="{ 'src-unmatched': !detail.promo_channel_name }">
+                          {{ detail.promo_channel_name ? detail.source : `未匹配 ${detail.source}` }}
+                        </span>
+                      </template>
+                      <template v-else>—</template>
+                    </span>
+                  </div>
+                </div>
+
+                <div class="od-section-title">下单环境</div>
+                <div class="od-grid">
+                  <div class="od-cell">
+                    <span class="od-label">下单 IP</span>
+                    <span class="od-value mono">{{ detail.create_ip || '—' }}</span>
+                  </div>
+                  <div class="od-cell is-span2">
+                    <span class="od-label">下单 UA</span>
+                    <span class="od-value is-wrap">{{ detail.create_ua || '—' }}</span>
+                  </div>
+                </div>
+
+                <template v-if="photoSlots.length">
+                  <div class="od-section-head">
+                    <div class="od-section-title">材料照片</div>
+                    <a-space :size="8">
+                      <a-button v-if="operable && perm.has('order.resend_photo')" size="small" type="primary" @click="openPhotoEditor">修改照片</a-button>
+                      <a-button v-if="operable && perm.has('order.resend_photo')" size="small" @click="copyPhotoLink">复制上传链接</a-button>
+                    </a-space>
+                  </div>
+                  <div class="photo-grid">
+                    <div v-for="slot in photoSlots" :key="slot.key" class="photo-item">
+                      <a-image
+                        v-if="slot.file"
+                        :src="slot.file"
+                        width="110"
+                        height="82"
+                        fit="cover"
+                        :preview="true"
+                      />
+                      <div v-else class="photo-empty">
+                        <icon-image :size="22" />
+                        <span>待上传</span>
+                      </div>
+                      <div class="photo-label">
+                        {{ slot.label }}<span v-if="slot.required" class="photo-req">*</span>
                       </div>
                     </div>
                   </div>
-                </div>
-                <div v-if="followDetail.logs.length" class="follow-logs">
-                  <div class="od-section">最近跟进记录</div>
-                  <div v-for="log in followDetail.logs.slice(0, 8)" :key="log.id" class="follow-log">
-                    <span class="follow-log-action">{{ followActionLabel(log.action_type) }}</span>
-                    <span class="follow-log-name">{{ log.operator_name || 'system' }}</span>
-                    <span class="follow-log-time">{{ log.created_at }}</span>
+                </template>
+              </div>
+            </a-tab-pane>
+
+            <!-- ============ 2. 产品与推送 ============ -->
+            <a-tab-pane key="product" title="产品与推送">
+              <div class="od-pane">
+                <div class="od-product">
+                  <div class="od-product-main">
+                    <div class="od-product-title copyable" title="点击复制产品名称" @click="copyText(detail.product_snapshot?.title, '产品名称')">{{ detail.product_snapshot?.title || '—' }}</div>
+                    <div class="od-product-tags">
+                      <a-tag size="small" :color="operatorColor(detail.product_snapshot?.operator)">
+                        {{ operatorText(detail.product_snapshot?.operator) || '—' }}
+                      </a-tag>
+                      <a-tag size="small" :color="detailIsBroadband ? 'purple' : 'arcoblue'">
+                        {{ detailIsBroadband ? '宽带' : '号卡' }}
+                      </a-tag>
+                      <a-tag size="small" color="orange">{{ rebateLabel(detail.rebate_type) }}</a-tag>
+                    </div>
+                  </div>
+                  <div class="od-product-price">
+                    <span class="od-label">下单时售价</span>
+                    <span v-if="Number(detail.product_snapshot?.sale_price) > 0" class="price">
+                      ¥{{ moneyText(detail.product_snapshot.sale_price) }}
+                    </span>
+                    <span v-else class="od-free">免费</span>
                   </div>
                 </div>
-              </template>
-              <a-empty v-else-if="!followLoading" description="该订单还没有启动跟进流程" />
-            </a-spin>
-          </a-tab-pane>
 
-          <a-tab-pane key="timeline" title="备注与时间线">
-            <div class="od-section">内部备注</div>
-            <a-textarea v-model="adminNote" :auto-size="{ minRows: 3, maxRows: 6 }" :disabled="!perm.has('order.note')" placeholder="仅后台可见" />
-            <a-button v-if="perm.has('order.note')" size="small" type="primary" class="mt8" :loading="savingNote" @click="saveNote">保存备注</a-button>
-
-            <div class="od-section">操作时间线（{{ events.length }} 条）</div>
-            <div class="event-list">
-              <div v-for="ev in events" :key="ev.id" class="event-item">
-                <span class="event-dot" />
-                <div class="event-body">
-                  <div class="event-head">
-                    <b>{{ ev.title }}</b>
-                    <span>{{ ev.operator || 'system' }} · {{ ev.created_at }}</span>
+                <div class="od-grid is-4">
+                  <div class="od-cell">
+                    <span class="od-label">月租</span>
+                    <span class="od-value">{{ snapMonthly(detail) }}</span>
                   </div>
-                  <div v-if="ev.content" class="event-content">{{ ev.content }}</div>
+                  <div class="od-cell">
+                    <span class="od-label">{{ detailIsBroadband ? '宽带速率' : '通用流量' }}</span>
+                    <span class="od-value">{{ snapGeneral(detail) }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">{{ detailIsBroadband ? '附加说明' : '定向流量' }}</span>
+                    <span class="od-value">{{ snapDirectional(detail) }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">通话</span>
+                    <span class="od-value">{{ snapVoice(detail) }}</span>
+                  </div>
+                </div>
+                <div class="od-grid">
+                  <div class="od-cell">
+                    <span class="od-label">合约期</span>
+                    <span class="od-value">{{ detail.product_snapshot?.contract_period || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">配送方式</span>
+                    <span class="od-value">{{ detail.product_snapshot?.delivery_method || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">产品 ID</span>
+                    <span class="od-value mono">#{{ detail.product_id }}</span>
+                  </div>
+                </div>
+
+                <div class="od-section-title">上游推送</div>
+                <div class="od-grid is-4">
+                  <div class="od-cell">
+                    <span class="od-label">上游渠道</span>
+                    <span class="od-value">{{ detail.channelName || '本地产品' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">上游产品编码</span>
+                    <span class="od-value mono">{{ detail.channelProductCode || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">上游单号</span>
+                    <span
+                      class="od-value mono"
+                      :class="{ copyable: !!detail.channel_order_no }"
+                      @click="detail.channel_order_no && copyText(detail.channel_order_no, '上游单号')"
+                    >{{ detail.channel_order_no || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">提交上游时间</span>
+                    <span class="od-value">{{ detail.submitted_at || '—' }}</span>
+                  </div>
+                </div>
+
+                <a-alert v-if="detail.reject_reason" type="error" class="od-alert">
+                  异常原因：{{ detail.reject_reason }}
+                </a-alert>
+
+                <template v-if="pushes.length">
+                  <div class="od-section-title">推送记录（{{ pushes.length }} 次）</div>
+                  <a-table :data="pushes" :pagination="false" size="small" :bordered="false">
+                    <template #columns>
+                      <a-table-column title="#" :width="50">
+                        <template #cell="{ record }">{{ record.push_no }}</template>
+                      </a-table-column>
+                      <a-table-column title="系统订单号（提交上游）" :width="200">
+                        <template #cell="{ record }">
+                          <span class="mono">{{ record.api_order_id }}</span>
+                        </template>
+                      </a-table-column>
+                      <a-table-column title="状态" :width="90">
+                        <template #cell="{ record }">
+                          <a-tag size="small" :color="record.status === 1 ? 'green' : record.status === 2 ? 'red' : 'gray'">
+                            {{ record.status === 1 ? '成功' : record.status === 2 ? '失败' : '待推' }}
+                          </a-tag>
+                        </template>
+                      </a-table-column>
+                      <a-table-column title="时间" :width="160">
+                        <template #cell="{ record }">
+                          <span class="nowrap">{{ record.pushed_at || '-' }}</span>
+                        </template>
+                      </a-table-column>
+                      <a-table-column title="失败原因">
+                        <template #cell="{ record }">{{ record.error_msg || '-' }}</template>
+                      </a-table-column>
+                      <a-table-column title="操作" :width="130">
+                        <template #cell="{ record }">
+                          <a-space :size="10">
+                            <a-link v-if="operable && detail?.channelCapabilities?.query && perm.has('order.push')" @click="openPushQuery(record)">查单</a-link>
+                            <a-link v-if="operable" @click="openPushDetail(record)">详情</a-link>
+                          </a-space>
+                        </template>
+                      </a-table-column>
+                    </template>
+                  </a-table>
+                </template>
+              </div>
+            </a-tab-pane>
+
+            <!-- ============ 3. 上游回调记录 ============ -->
+            <a-tab-pane key="callback" title="回调记录">
+              <div class="od-pane">
+                <div class="od-section-title">上游回调记录（{{ callbackLogs.length }} 条）</div>
+                <p class="od-hint">展示最近 30 条入站回调；请求参数已脱敏，仅用于排查上游状态为何未落库。</p>
+                <div v-for="log in callbackLogs" :key="log.id" class="callback-card">
+                  <div class="callback-head">
+                    <span class="cell-mono">{{ log.created_at }}</span>
+                    <a-tag size="small" color="arcoblue">{{ log.api_path }}</a-tag>
+                    <span class="cell-sub">IP {{ log.source_ip || '-' }}</span>
+                    <a-button size="mini" type="text" @click="copyText(prettyJson(log.request), '回调请求')">复制请求</a-button>
+                  </div>
+                  <pre class="callback-json">{{ prettyJson(log.request) }}</pre>
+                  <div v-if="log.response" class="callback-response">
+                    <span class="od-section-title">上游应答</span>
+                    <pre class="callback-json">{{ prettyJson(log.response) }}</pre>
+                  </div>
+                </div>
+                <a-empty v-if="!callbackLogs.length" description="暂无上游回调记录" />
+              </div>
+            </a-tab-pane>
+
+            <!-- ============ 4. 履约与结算 ============ -->
+            <a-tab-pane key="fulfill" title="履约与结算">
+              <div class="od-pane">
+                <div class="od-section-title">物流与激活</div>
+                <div class="od-grid">
+                  <div class="od-cell">
+                    <span class="od-label">物流公司</span>
+                    <span class="od-value">{{ detail.express_company || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">物流单号</span>
+                    <span
+                      class="od-value mono"
+                      :class="{ copyable: !!detail.express_no }"
+                      @click="detail.express_no && copyText(detail.express_no, '物流单号')"
+                    >{{ detail.express_no || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">物流轨迹</span>
+                    <span class="od-value">
+                      <a-tooltip
+                        v-if="logisticsDetail?.logistics_status || logisticsDetail?.sub_status || logisticsDetail?.statusText === '订阅失败'"
+                        content="点击查看完整物流轨迹"
+                      >
+                        <a-tag
+                          size="small"
+                          :color="logisticsDetail?.statusColor || 'arcoblue'"
+                          class="logistics-tag"
+                          @click="checkExpressFromDetail"
+                        >{{ logisticsDetail?.statusText }}</a-tag>
+                      </a-tooltip>
+                      <a-button
+                        v-else-if="detail.express_no"
+                        size="mini"
+                        class="op-btn op-query"
+                        @click="checkExpressFromDetail"
+                      >查询轨迹</a-button>
+                      <span v-else>—</span>
+                    </span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">ICCID</span>
+                    <span
+                      class="od-value mono"
+                      :class="{ copyable: !!detail.iccid }"
+                      @click="detail.iccid && copyText(detail.iccid, 'ICCID')"
+                    >{{ detail.iccid || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">发货时间</span>
+                    <span class="od-value">{{ detail.completed_at || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">激活时间</span>
+                    <span class="od-value">{{ detail.activation_time || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">首充金额</span>
+                    <span v-if="detail.recharge_amount" class="od-value price">¥{{ moneyText(detail.recharge_amount) }}</span>
+                    <span v-else class="od-value">—</span>
+                  </div>
+                  <div v-if="detail.financial_reason" class="od-cell is-wide">
+                    <span class="od-label">财务原因</span>
+                    <span class="od-value is-wrap">{{ detail.financial_reason }}</span>
+                  </div>
+                </div>
+
+                <div class="od-section-title">结算与支付</div>
+                <div class="od-grid">
+                  <div class="od-cell">
+                    <span class="od-label">佣金</span>
+                    <span class="od-value">
+                      <span class="price">¥{{ moneyText(detail.commission) }}</span>
+                      <span class="od-hint">{{ rebateLabel(detail.rebate_type) }}</span>
+                    </span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">支付金额</span>
+                    <span class="od-value price">¥{{ moneyText(detail.pay_amount) }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">支付方式</span>
+                    <span class="od-value">{{ detail.payMethodText || '—' }}</span>
+                  </div>
+                  <div class="od-cell">
+                    <span class="od-label">支付时间</span>
+                    <span class="od-value">{{ detail.pay_time || '—' }}</span>
+                  </div>
+                  <div class="od-cell is-span2">
+                    <span class="od-label">支付单号</span>
+                    <span
+                      class="od-value mono is-wrap"
+                      :class="{ copyable: !!detail.pay_transaction_id }"
+                      @click="detail.pay_transaction_id && copyText(detail.pay_transaction_id, '支付单号')"
+                    >{{ detail.pay_transaction_id || '—' }}</span>
+                  </div>
+                </div>
+
+                <div v-if="detail.pay_status === 1 && Number(detail.pay_amount) > 0" class="od-refund">
+                  <a-button v-if="operable && perm.has('order.refund')" status="danger" size="small" @click="openRefund(detail)">发起退款</a-button>
+                  <span class="od-hint">原路退回客户支付账户；全额退款后支付状态变为「已退款」</span>
                 </div>
               </div>
-              <a-empty v-if="!events.length" description="暂无操作记录" />
-            </div>
-          </a-tab-pane>
-        </a-tabs>
-      </template>
-    </a-spin>
-  </a-drawer>
+            </a-tab-pane>
+
+            <!-- ============ 5. 订单跟进 ============ -->
+            <a-tab-pane v-if="perm.has('follow.view')" key="follow" title="订单跟进">
+              <div class="od-pane">
+                <div class="follow-head">
+                  <div class="od-section-title">跟进流程</div>
+                  <a-space :size="8">
+                    <a-button size="mini" :loading="followLoading" @click="loadFollowDetail(currentId)">刷新</a-button>
+                    <a-button v-if="operable" size="mini" type="primary" @click="goFollowWorkbench">去工作台处理</a-button>
+                  </a-space>
+                </div>
+
+                <a-spin :loading="followLoading" style="width: 100%">
+                  <template v-if="followDetail && followDetail.flows.length">
+                    <div v-for="f in followDetail.flows" :key="f.id" class="follow-instance">
+                      <div class="follow-instance-head">
+                        <div>
+                          <b>{{ f.flow_name }}</b>
+                          <span class="follow-version">v{{ f.flow_version }}</span>
+                        </div>
+                        <a-tag :color="f.status === 1 ? 'arcoblue' : f.status === 2 ? 'green' : 'gray'" size="small">
+                          {{ f.statusText }}
+                        </a-tag>
+                      </div>
+                      <div class="follow-current">当前节点：<b>{{ f.current_node_title || '—' }}</b></div>
+                      <div class="follow-steps">
+                        <div
+                          v-for="(st, idx) in f.steps"
+                          :key="st.key"
+                          class="follow-step"
+                          :class="`is-${st.state}`"
+                        >
+                          <span class="follow-dot">{{ st.state === 'done' ? '✓' : idx + 1 }}</span>
+                          <div class="follow-step-body">
+                            <div class="follow-step-title">{{ st.title }}</div>
+                            <div class="follow-step-meta">
+                              {{ st.runStatusText || followStateLabel(st.state) }}
+                              <template v-if="st.due_at"> · 截止 {{ st.due_at }}</template>
+                              <template v-if="st.next_at"> · 回访 {{ st.next_at }}</template>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div v-if="followDetail.logs.length" class="follow-logs">
+                      <div class="od-section-title">最近跟进记录</div>
+                      <div v-for="log in followDetail.logs.slice(0, 8)" :key="log.id" class="follow-log">
+                        <span class="follow-log-action">{{ followActionLabel(log.action_type) }}</span>
+                        <span class="follow-log-name">{{ log.operator_name || 'system' }}</span>
+                        <span class="follow-log-time">{{ log.created_at }}</span>
+                      </div>
+                    </div>
+                  </template>
+                  <a-empty v-else-if="!followLoading" description="该订单还没有启动跟进流程">
+                    <a-button v-if="operable" size="small" type="primary" @click="goFollowWorkbench">去订单跟进处理</a-button>
+                  </a-empty>
+                </a-spin>
+              </div>
+            </a-tab-pane>
+
+            <!-- ============ 6. 备注与时间线 ============ -->
+            <a-tab-pane key="timeline" title="备注与时间线">
+              <div class="od-pane">
+                <div class="od-section-title">内部备注</div>
+                <a-textarea
+                  v-model="adminNote"
+                  :auto-size="{ minRows: 3, maxRows: 6 }"
+                  :style="{ minHeight: '76px' }"
+                  :disabled="!perm.has('order.note')"
+                  placeholder="仅后台可见，如客户特殊要求、沟通记录等"
+                />
+                <div v-if="perm.has('order.note')">
+                  <a-button size="small" class="mt8" type="primary" @click="saveNote">保存备注</a-button>
+                </div>
+
+                <div class="od-section-title">操作时间线（{{ events.length }} 条）</div>
+                <a-timeline class="event-timeline">
+                  <a-timeline-item v-for="ev in events" :key="ev.id" :dot-color="eventDotColor(ev.type)">
+                    <div class="event-head">
+                      <div class="event-title">{{ ev.title }}</div>
+                      <a-tag size="small" :color="eventTypeColor(ev.type)">{{ eventTypeLabel(ev.type) }}</a-tag>
+                      <span class="event-time">{{ ev.created_at }}</span>
+                    </div>
+                    <div class="event-meta">
+                      <span class="event-operator">
+                        <span class="event-avatar" :class="{ 'is-system': isSystemOperator(ev.operator) }">
+                          {{ operatorInitial(ev.operator) }}
+                        </span>
+                        操作人：{{ operatorLabel(ev.operator) }}
+                      </span>
+                    </div>
+                    <div v-if="eventDetails(ev).length" class="event-detail">
+                      <div
+                        v-for="(d, di) in eventDetails(ev)"
+                        :key="di"
+                        class="event-detail-row"
+                        :class="{ 'is-block': d.block }"
+                      >
+                        <span class="event-detail-label">{{ d.label }}：</span>
+                        <span class="event-detail-value" :class="d.tone ? `is-${d.tone}` : ''">{{ d.value }}</span>
+                      </div>
+                    </div>
+                  </a-timeline-item>
+                </a-timeline>
+                <a-empty v-if="!events.length" description="暂无事件记录" />
+              </div>
+            </a-tab-pane>
+          </a-tabs>
+
+          <!-- 上游要求补传照片时的醒目提示（极团「待传照片」/号易「待证件上传」） -->
+          <a-alert
+            v-if="['待传照片', '待上传照片', '待证件上传', '待上传证件'].some((s) => String(detail?.upstream_status_text || '').includes(s))"
+            type="warning"
+            class="need-photo-alert"
+          >
+            上游要求补传材料照片（状态：{{ detail.upstream_status_text }}），请到「客户信息 → 材料照片」点「修改照片」重新上传
+          </a-alert>
+
+          <!-- 操作按钮区（固定在底部） -->
+          <div v-if="operable" class="detail-actions">
+            <a-button v-if="[1, 5].includes(detail.status) && perm.has('order.push')" type="primary" @click="pushCurrent">
+              {{ detail.push_count > 0 ? '重推上游' : '推送上游' }}
+            </a-button>
+            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.express')" @click="openExpressCurrent">填物流</a-button>
+            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.activate')" @click="markActivatedCurrent">标记已激活</a-button>
+            <a-popconfirm v-if="[1, 2, 5].includes(detail.status) && perm.has('order.cancel')" content="确认将该订单置为失败？置为失败后不可恢复。" @ok="cancelCurrent">
+              <a-button status="danger">置为订单失败</a-button>
+            </a-popconfirm>
+            <a-dropdown v-if="perm.has('order.blacklist')" trigger="click">
+              <a-button status="warning">拉黑客户</a-button>
+              <template #content>
+                <a-doption @click="blacklistCurrent('phone')">拉黑手机号</a-doption>
+                <a-doption @click="blacklistCurrent('idcard')">拉黑身份证</a-doption>
+              </template>
+            </a-dropdown>
+          </div>
+        </template>
+      </a-spin>
+    </a-drawer>
 </template>
 
 <script lang="ts" setup>
   import { computed, ref, watch } from 'vue';
+  import { useRouter } from 'vue-router';
   import { Message } from '@arco-design/web-vue';
   import usePermission from '@/hooks/permission';
-  import { getOrderDetail, noteOrder, OrderDetail, OrderEvent, OrderPush, CallbackLog } from '@/api/order';
+  import { moneyShort } from '@/utils';
+  import { getOrderDetail, noteOrder } from '@/api/order';
+  import type { OrderDetail, OrderEvent, OrderPush, CallbackLog } from '@/api/order';
   import { getFollowDetail, FollowDetail } from '@/api/follow';
 
-  const props = defineProps<{ visible: boolean; orderId: number }>();
-  const emit = defineEmits<{ 'update:visible': [boolean] }>();
+  const props = withDefaults(defineProps<{
+    visible: boolean;
+    orderId: number;
+    /** 是否展示详情内的操作按钮；订单管理为 true，嵌入工作台时只读 */
+    operable?: boolean;
+  }>(), { operable: false });
+  const emit = defineEmits<{
+    (e: 'update:visible', v: boolean): void;
+    (e: 'action', action: string, payload?: any): void;
+    (e: 'loaded', payload: { order: OrderDetail; events: OrderEvent[]; pushes: OrderPush[]; callbackLogs: CallbackLog[]; logistics: Record<string, any> | null }): void;
+  }>();
 
   const perm = usePermission();
+  const router = useRouter();
   const loading = ref(false);
   const savingNote = ref(false);
-  const tab = ref('customer');
-  const order = ref<OrderDetail | null>(null);
+  const detailTab = ref('customer');
+  const detail = ref<OrderDetail | null>(null);
   const events = ref<OrderEvent[]>([]);
   const pushes = ref<OrderPush[]>([]);
   const callbackLogs = ref<CallbackLog[]>([]);
-  const logistics = ref<Record<string, any> | null>(null);
+  const logisticsDetail = ref<Record<string, any> | null>(null);
   const adminNote = ref('');
   const followDetail = ref<FollowDetail | null>(null);
   const followLoading = ref(false);
+  const followLoadedId = ref(0);
+  const currentId = computed(() => props.orderId);
   let loadedId = 0;
 
-  const product = computed<Record<string, any>>(() => order.value?.product_snapshot || {});
-  const regionText = computed(() => {
-    const o: any = order.value || {};
-    return [o.receiver_province, o.receiver_city, o.receiver_district].filter(Boolean).join(' / ') || '—';
-  });
-  const sourceText = computed(() => {
-    const o: any = order.value || {};
-    const parts = [o.promo_user_name, o.promo_channel_name].filter(Boolean);
-    return parts.length ? parts.join(' · ') : (o.source || '直接下单');
-  });
-  const pushText = computed(() => {
-    const s = Number(order.value?.push_status || 0);
-    return s === 1 ? '已推送' : s === 2 ? '推送失败' : '未推送';
-  });
-  const photos = computed(() => {
-    const labels: Record<string, string> = {
-      idcard_front: '身份证人像面', idcard_back: '身份证国徽面', idcard_hand: '手持身份证', photo4: '第四照',
-    };
-    return Object.entries(order.value?.photos || {})
-      .filter(([, v]: any) => v?.file && v.file !== '[cleaned]')
-      .map(([key, v]: any) => ({ key, file: v.file, label: labels[key] || key }));
-  });
+  const photoLabels: Record<string, string> = {
+    idcard_front: '身份证人像面', idcard_back: '身份证国徽面', idcard_hand: '手持身份证', photo4: '第四照',
+  };
 
-  const statusColor = (s: number) => ({ 1: 'gray', 2: 'arcoblue', 3: 'green', 4: 'red', 5: 'orange' } as Record<number, string>)[s] || 'gray';
-  const money = (v: any) => Number(v || 0).toFixed(2);
+  const statusColor = (v: number) =>
+    ({
+      1: 'orange',    // 待处理
+      2: 'arcoblue',  // 已提交
+      3: 'green',     // 已完成
+      4: 'red',       // 订单失败
+      5: 'orangered', // 异常
+    } as Record<number, string>)[v] ?? 'gray';
+  const rebateLabel = (v: number | null) => (v === 1 ? '月返' : v === 2 ? '秒返' : '本地');
+  const photoLabel = (k: string) => photoLabels[k] ?? k;
 
-  const load = async () => {
-    if (!props.orderId) return;
-    if (loadedId === props.orderId) return;
-    loading.value = true;
-    try {
-      const res = await getOrderDetail(props.orderId);
-      order.value = res.data.order;
-      events.value = res.data.events || [];
-      pushes.value = res.data.pushes || [];
-      callbackLogs.value = res.data.callbackLogs || [];
-      logistics.value = res.data.logistics || null;
-      adminNote.value = String(res.data.order?.admin_note || '');
-      followDetail.value = null;
-      loadedId = props.orderId;
-    } catch {
-      order.value = null;
-    } finally {
-      loading.value = false;
+  /** 材料照片槽位：后端要求优先，再把历史订单里已有的照片补进来 */
+  const photoSlots = computed(() => {
+    const d = detail.value;
+    if (!d) return [] as Array<Record<string, any>>;
+    const photos = (d.photos ?? {}) as Record<string, any>;
+    const seen = new Set<string>();
+    const out: Array<Record<string, any>> = [];
+    for (const req of d.photoRequirements ?? []) {
+      seen.add(req.key);
+      out.push({ ...req, file: String(photos[req.key]?.file ?? '') });
     }
+    for (const key of Object.keys(photos)) {
+      if (seen.has(key)) continue;
+      out.push({
+        key,
+        label: photoLabel(key),
+        required: false,
+        hint: '',
+        demo: '',
+        uploaded: true,
+        file: String(photos[key]?.file ?? ''),
+      });
+    }
+    return out;
+  });
+
+  /** 渠道明确不支持补传（敢探号/天号城）→ 保存仅落本地 */
+  const photoUpstreamDisabled = computed(() => {
+    const d = detail.value;
+    return !!d?.channel_id && d.channelCapabilities?.photos_resend === false;
+  });
+
+  const canSyncPhotos = computed(() => {
+    const d = detail.value;
+    return !!d?.channel_id
+      && d.channelCapabilities?.photos_resend === true
+      && Object.keys(d.photos ?? {}).length > 0;
+  });
+
+  // 详情抽屉用到的辅助渲染
+  const PUSH_TEXT: Record<number, string> = { 0: '未推送', 1: '已推送', 2: '推送失败' };
+  const SHIP_TEXT: Record<number, string> = { 1: '未发货', 2: '已发货', 3: '已签收' };
+  const ACTIVE_TEXT: Record<number, string> = { 1: '未激活', 2: '已激活' };
+
+  const pushTextOf = (d: any) => {
+    const t = PUSH_TEXT[Number(d.push_status)] ?? '';
+    return Number(d.push_count) > 1 ? `${t} ×${d.push_count}` : t;
+  };
+  /** 模板里已写 ¥ 前缀，这里只输出缩写后的数字（≥1w → 11.01w） */
+  const moneyText = (v: any) => moneyShort(v, { prefix: '' });
+  const shipTextOf = (d: any) => SHIP_TEXT[Number(d.ship_status)] ?? '-';
+  const activeTextOf = (d: any) => ACTIVE_TEXT[Number(d.active_status)] ?? '-';
+  const operatorText = (op?: string) =>
+    ({ mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' } as Record<string, string>)[op ?? ''] ?? '-';
+  const operatorColor = (op?: string) =>
+    ({ mobile: 'blue', unicom: 'red', telecom: 'green', broadcast: 'purple' } as Record<string, string>)[op ?? ''] ?? 'gray';
+  /** 省 / 市 / 区 三段国标编码，空段自动省略 */
+  const regionCodes = (d: any) =>
+    [d.receiver_province_code, d.receiver_city_code, d.receiver_district_code].filter(Boolean).join(' / ') || '—';
+
+  /**
+   * 订单详情里的产品类型
+   *
+   * detail 接口只回传产品快照，没有派生字段 productType（列表接口才有），
+   * 直接读 detail.productType 会把宽带误判成号卡。
+   */
+  const detailIsBroadband = computed(() => {
+    const d = detail.value as any;
+    return (d?.productType || d?.product_snapshot?.product_type) === 'broadband';
+  });
+
+  /**
+   * 快照里的资费字段兜底
+   *
+   * 上游导入的产品 monthly_fee / data_general / voice_minutes 常为 NULL，
+   * 只有 subtitle 里有「39元包255G+200分钟」。与 C 端、产品详情用同一套正则。
+   */
+  const snapText = (d: any, re: RegExp): string => {
+    const s = `${d?.product_snapshot?.subtitle ?? ''} ${d?.product_snapshot?.title ?? ''}`;
+    const m = String(s).match(re);
+    return m ? m[0].replace(/\s+/g, '') : '';
+  };
+
+  const snapMonthly = (d: any): string => {
+    const v = String(d?.product_snapshot?.monthly_fee ?? '').trim();
+    if (v) return `¥${moneyText(v)}`;
+    const p = snapText(d, /(\d+(?:\.\d+)?)\s*元/);
+    return p ? `¥${p.replace('元', '')}` : '—';
+  };
+
+  const snapGeneral = (d: any): string => {
+    const v = String(d?.product_snapshot?.data_general ?? '').trim();
+    if (v) return v;
+    if (detailIsBroadband.value) {
+      const s = `${d?.product_snapshot?.title ?? ''} ${d?.product_snapshot?.subtitle ?? ''}`;
+      const m = s.match(/(\d+)\s*M(?![a-zA-Z]*B)/i);
+      return m ? `${m[1]}M` : '—';
+    }
+    return snapText(d, /\d+\s*[GT]B?/i) || '—';
+  };
+
+  const snapDirectional = (d: any): string => {
+    const v = String(d?.product_snapshot?.data_directional ?? '').trim();
+    return v || snapText(d, /定向\s*\d+\s*[GT]B?/i) || '—';
+  };
+
+  const snapVoice = (d: any): string => {
+    const v = String(d?.product_snapshot?.voice_minutes ?? '').trim();
+    if (v) return /^\d+(?:\.\d+)?$/.test(v) ? `${v}分钟` : v;
+    return snapText(d, /\d+\s*分钟/) || '—';
+  };
+  const eventDotColor = (type: string) =>
+    ({
+      push: 'arcoblue', push_fail: 'red', pay_success: 'green', refund: 'orange',
+      refund_fail: 'red', callback: 'arcoblue', callback_reject: 'orangered',
+      h5_create: 'gray', manual: 'gray', query: 'cyan', photo_resend: 'orange',
+      pay_duplicate: 'orangered', pay_late: 'red', order_close: 'gray', express: 'cyan',
+      refund_request: 'orange', refund_review: 'red',
+    } as Record<string, string>)[type] ?? 'gray';
+
+  const eventTypeLabel = (type: string) =>
+    ({
+      h5_create: '客户下单', push: '推送上游', push_fail: '推送失败',
+      callback: '上游回调', callback_reject: '回调拦截', manual: '人工操作',
+      query: '实时查询', photo_resend: '补传照片', pay_success: '支付成功',
+      refund: '退款', refund_fail: '退款失败', pay_duplicate: '重复支付',
+      pay_late: '晚到支付', order_close: '超时关单', express: '物流更新',
+      refund_request: '客户退款申请', refund_review: '退款审核',
+    } as Record<string, string>)[type] ?? type;
+
+  const eventTypeColor = (type: string) =>
+    ({
+      h5_create: 'gray', push: 'arcoblue', push_fail: 'red',
+      callback: 'purple', callback_reject: 'orangered', manual: 'green',
+      query: 'cyan', photo_resend: 'orange', pay_success: 'green',
+      refund: 'orange', refund_fail: 'red', pay_duplicate: 'orangered',
+      pay_late: 'red', order_close: 'gray', express: 'cyan',
+      refund_request: 'orange', refund_review: 'red',
+    } as Record<string, string>)[type] ?? 'gray';
+
+  /**
+   * 操作人展示
+   *
+   * order_events.operator 存的是登录名（唯一）；系统/回调类用固定标识。
+   * 时间线明确标成「操作人：管理员 xxx」，避免只看到一行灰色小字。
+   */
+  const SYSTEM_OPERATOR_LABELS: Record<string, string> = {
+    system: '系统', auto: '系统自动', h5: '客户（H5 下单）',
+    pay: '支付回调', callback: '上游回调', cron: '定时任务',
+    logistics: '物流订阅',
+    '客户自助上传': '客户（自助上传）',
+  };
+  const isSystemOperator = (operator: string) =>
+    !!SYSTEM_OPERATOR_LABELS[String(operator || '').trim()]
+      || !!SYSTEM_OPERATOR_LABELS[String(operator || '').toLowerCase()];
+  const operatorLabel = (operator: string) => {
+    const raw = String(operator || '').trim();
+    if (!raw) return '系统';
+    if (SYSTEM_OPERATOR_LABELS[raw]) return SYSTEM_OPERATOR_LABELS[raw];
+    if (SYSTEM_OPERATOR_LABELS[raw.toLowerCase()]) return SYSTEM_OPERATOR_LABELS[raw.toLowerCase()];
+    // 新事件已存成「显示名（登录名 #ID）」，直接展示，不再加前缀
+    if (/[（(].+[）)]$/.test(raw)) return raw;
+    return `管理员 ${raw}`;
+  };
+  const operatorInitial = (operator: string) =>
+    operatorLabel(operator).replace(/^管理员\s*/, '').slice(0, 1) || '系';
+
+  /**
+   * 时间线明细：把事件 content 里的结构化结果展开成「字段：值」
+   *
+   * 之前只拼一行文本，查询类事件（实时在网/物流轨迹）的结果完全看不到；
+   * 现在按事件类型取可读字段，忽略上游原始报文（raw 可能几十 KB）。
+   */
+  type TimelineDetail = { label: string; value: string; tone?: 'ok' | 'danger'; block?: boolean };
+
+  const MAIN_STATUS_TEXT: Record<number, string> = {
+    1: '待处理', 2: '已提交', 3: '已完成', 4: '订单失败', 5: '异常',
+  };
+  const NUMBER_STATUS_TEXT: Record<number, string> = {
+    1: '未激活', 2: '已激活', 3: '激活且充值',
+  };
+  const FINANCIAL_STATUS_TEXT: Record<number, string> = {
+    1: '待结算', 2: '已结算', 3: '数据修正', 4: '拒绝结算',
+  };
+  const CHARGE_STATUS_TEXT: Record<number, string> = { 1: '未充值', 2: '已充值' };
+  const LOGISTICS_STATUS_TEXT: Record<string, string> = {
+    WAIT_ACCEPT: '待揽收', ACCEPT: '已揽收', TRANSPORT: '运输中', DELIVERING: '派件中',
+    AGENT_SIGN: '已代签收', SIGN: '已签收', FAILED: '包裹异常',
+    ISSUE: '问题件', RETURN: '退回件', RETURN_SIGN: '退回签收', REFUSE_SIGN: '拒收',
+    DELIVER_ABNORMAL: '派件异常', CONTACT_FAIL: '无法联系', OVER_AREA: '超区',
+    RETENTION: '滞留件', DAMAGE: '破损', STA_INBOUND: '已入柜/驿站',
+  };
+
+  const onlineStatusText = (v: any): { text: string; tone?: 'ok' | 'danger' } => {
+    const s = String(v ?? '').trim();
+    if (['1', '正常', '在网', 'normal', 'online'].includes(s)) return { text: '在网', tone: 'ok' };
+    if (['0', '2', '空号', '停机', '不在网', 'offline'].includes(s)) return { text: '不在网', tone: 'danger' };
+    return { text: s || '未知' };
+  };
+
+  const eventDetails = (ev: OrderEvent): TimelineDetail[] => {
+    let raw: any = ev.content;
+    if (!raw) return [];
+    if (typeof raw === 'string') {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        return [{ label: '内容', value: String(raw), block: true }];
+      }
+    }
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+
+    const out: TimelineDetail[] = [];
+    const add = (label: string, value: any, tone?: 'ok' | 'danger', block = false) => {
+      if (value === undefined || value === null) return;
+      const text = String(value).trim();
+      if (text === '') return;
+      out.push({ label, value: text, tone, block });
+    };
+    const money = (v: any) => `¥${Number(v).toFixed(2)}`;
+
+    // ---- 实时在网查询结果 ----
+    const isOnlineQuery = raw.carrier !== undefined || raw.area !== undefined;
+    if (isOnlineQuery) {
+      const online = onlineStatusText(raw.status);
+      add('在网状态', online.text, online.tone);
+      add('运营商', raw.carrier);
+      add('归属地', raw.area);
+    }
+
+    // ---- 通用字段 ----
+    add('备注', raw.note, undefined, true);
+    // ---- 后台编辑：旧值 → 新值 ----
+    if (Array.isArray(raw.changes)) {
+      raw.changes.forEach((c: any) => {
+        if (!c || typeof c !== 'object' || !c.field) return;
+        const hasOld = c.old !== null && c.old !== undefined;
+        const oldText = hasOld ? (String(c.old).trim() || '空') : '';
+        const newText = String(c.new ?? '').trim() || '空';
+        const text = hasOld ? `${oldText} → ${newText}` : `改为 ${newText}`;
+        add(String(c.field), text, undefined, text.length > 40);
+      });
+    }
+    add('产品', raw.product);
+    if (raw.sale_price !== undefined && raw.sale_price !== null) add('售价', money(raw.sale_price));
+    add('选号', raw.select_number);
+    if (Array.isArray(raw.keys) && raw.keys.length) {
+      add('照片', raw.keys.map((k: string) => photoLabels[k] ?? k).join('、'), undefined, true);
+    }
+    if (raw.amount !== undefined && raw.amount !== null) add('金额', money(raw.amount));
+    add('支付方式', raw.method);
+    add('支付通道', raw.provider);
+    add('交易号', raw.transaction_id);
+    add('退款单号', raw.refund_no);
+    add('退款流水', raw.refund_id);
+    add('原因', raw.reason, undefined, true);
+    add('退款说明', raw.reason_text, undefined, true);
+    add('错误', raw.error, 'danger', true);
+    add('上游返回', raw.msg, 'danger', true);
+    if (raw.minutes !== undefined) add('支付窗口', `${raw.minutes} 分钟`);
+    add('回调账户', raw.callback_channel_id !== undefined ? `#${raw.callback_channel_id}` : '');
+    add('订单账户', raw.order_channel_id !== undefined ? `#${raw.order_channel_id}` : '');
+
+    // ---- 物流轨迹查询 ----
+    add('运单号', raw.express_no);
+    add('快递公司', raw.company);
+    if (raw.trace_count !== undefined) add('轨迹条数', `${raw.trace_count} 条`);
+    add('最新轨迹时间', raw.latest_time);
+    add('最新轨迹', raw.latest_text, undefined, true);
+
+    // ---- 物流订阅回调 ----
+    if (raw.sub_status || raw.logistics_status || (raw.status && !isOnlineQuery)) {
+      const code = String(raw.sub_status || raw.logistics_status || raw.status).toUpperCase();
+      add('物流状态', LOGISTICS_STATUS_TEXT[code] ?? code);
+    }
+    add('状态说明', raw.desc, undefined, true);
+    add('轨迹时间', raw.time);
+
+    // ---- 上游回调 / 手动查单：normalized 里挑业务字段 ----
+    const n = raw.normalized;
+    if (n && typeof n === 'object' && !Array.isArray(n)) {
+      if (n.status !== undefined && n.status !== null) {
+        add('主状态', MAIN_STATUS_TEXT[Number(n.status)] ?? String(n.status));
+      }
+      add('上游状态', n.upstream_status_name || n.upstream_order_status);
+      if (n.express_no) {
+        add('物流', [n.express, n.express_no].filter(Boolean).join(' '), undefined, true);
+      }
+      add('上游单号', n.channel_order_no);
+      add('选号', n.select_number);
+      add('ICCID', n.iccid);
+      if (n.number_status !== undefined) add('号码状态', NUMBER_STATUS_TEXT[Number(n.number_status)] ?? n.number_status);
+      if (n.ship_status !== undefined) add('发货状态', SHIP_TEXT[Number(n.ship_status)] ?? n.ship_status);
+      if (n.active_status !== undefined) add('激活状态', ACTIVE_TEXT[Number(n.active_status)] ?? n.active_status);
+      if (n.charge_status !== undefined) add('充值状态', CHARGE_STATUS_TEXT[Number(n.charge_status)] ?? n.charge_status);
+      if (n.financial_status !== undefined) add('财务状态', FINANCIAL_STATUS_TEXT[Number(n.financial_status)] ?? n.financial_status);
+      if (n.recharge_amount !== undefined && n.recharge_amount !== null) add('首充金额', money(n.recharge_amount));
+      add('激活时间', n.activation_time);
+      add('失败原因', n.reject_reason || n.remark, 'danger', true);
+    }
+
+    return out;
+  };
+
+  const prettyJson = (v: unknown): string => {
+    if (v === null || v === undefined || v === '') return '—';
+    let obj: unknown = v;
+    if (typeof v === 'string') {
+      try { obj = JSON.parse(v); } catch { return v; }
+    }
+    try { return JSON.stringify(obj, null, 2); } catch { return String(v); }
   };
 
   const copyText = async (text: any, label = '内容') => {
@@ -291,7 +956,6 @@
       await navigator.clipboard.writeText(v);
       ok = true;
     } catch {
-      // HTTP 站点 / 无剪贴板权限时降级
       try {
         const ta = document.createElement('textarea');
         ta.value = v;
@@ -301,49 +965,59 @@
         ta.select();
         ok = document.execCommand('copy');
         document.body.removeChild(ta);
-      } catch {
-        ok = false;
-      }
+      } catch { ok = false; }
     }
-    if (ok) {
-      Message.success(`已复制${label}`);
-    } else {
-      Message.warning('复制失败，请手动复制');
+    if (ok) Message.success(`已复制${label}`);
+    else Message.warning('复制失败，请手动复制');
+  };
+
+  const load = async (force = false) => {
+    if (!props.orderId) return;
+    if (!force && loadedId === props.orderId) return;
+    loading.value = true;
+    try {
+      const res = await getOrderDetail(props.orderId);
+      detail.value = res.data.order;
+      events.value = res.data.events || [];
+      pushes.value = res.data.pushes || [];
+      callbackLogs.value = res.data.callbackLogs || [];
+      logisticsDetail.value = res.data.logistics || null;
+      adminNote.value = String(res.data.order?.admin_note || '');
+      followDetail.value = null;
+      followLoadedId.value = 0;
+      loadedId = props.orderId;
+      emit('loaded', {
+        order: res.data.order,
+        events: res.data.events || [],
+        pushes: res.data.pushes || [],
+        callbackLogs: res.data.callbackLogs || [],
+        logistics: res.data.logistics || null,
+      });
+    } catch {
+      detail.value = null;
+    } finally {
+      loading.value = false;
     }
   };
 
+  const reload = () => load(true);
+  const closeDrawer = () => emit('update:visible', false);
+
   const saveNote = async () => {
-    if (!order.value) return;
+    if (!detail.value) return;
     savingNote.value = true;
     try {
-      await noteOrder(order.value.id, adminNote.value);
-      order.value.admin_note = adminNote.value;
+      await noteOrder(detail.value.id, adminNote.value);
+      detail.value.admin_note = adminNote.value;
       Message.success('备注已保存');
     } finally {
       savingNote.value = false;
     }
   };
 
-  const loadFollow = async () => {
-    if (!order.value || followDetail.value || followLoading.value) return;
-    followLoading.value = true;
-    try {
-      const res = await getFollowDetail(order.value.id);
-      followDetail.value = res.data;
-    } catch {
-      followDetail.value = null;
-    } finally {
-      followLoading.value = false;
-    }
-  };
-
-  const onTabChange = (key: string | number) => {
-    if (String(key) === 'follow') loadFollow();
-  };
-
   const followStateLabel = (s: string) => ({
     pending: '未开始', current: '当前', processing: '处理中', done: '已完成',
-    skipped: '已跳过', deferred: '待回传', error: '执行失败',
+    skipped: '已跳过', deferred: '延后处理', error: '执行失败',
   } as Record<string, string>)[s] || s;
 
   const followActionLabel = (a: string) => ({
@@ -352,181 +1026,627 @@
     wait: '等待条件', end: '流程结束', error: '执行失败', cancel: '取消流程',
   } as Record<string, string>)[a] || a;
 
-  const pushStatusText = (s: number) => ({ 0: '待推送', 1: '已推送', 2: '推送失败' } as Record<number, string>)[s] || '—';
-  const formatPayload = (v: any) => {
-    if (v === null || v === undefined || v === '') return '—';
-    if (typeof v === 'string') return v;
-    try { return JSON.stringify(v, null, 2); } catch { return String(v); }
+  const loadFollowDetail = async (orderId = props.orderId, force = false) => {
+    if (!orderId || !perm.has('follow.view')) return;
+    if (!force && followLoadedId.value === orderId) return;
+    followLoading.value = true;
+    try {
+      const res = await getFollowDetail(orderId);
+      followDetail.value = res.data;
+      followLoadedId.value = orderId;
+    } catch {
+      followDetail.value = null;
+    } finally {
+      followLoading.value = false;
+    }
   };
+
+  const onDetailTabChange = (key: string | number) => {
+    if (String(key) === 'follow') loadFollowDetail();
+  };
+
+  const goFollowWorkbench = () => {
+    if (!props.orderId) return;
+    closeDrawer();
+    router.push({ path: '/follow/index', query: { tab: 'workbench', order_id: String(props.orderId) } });
+  };
+
+  const revealIdcard = async () => {
+    try {
+      const res = await getOrderDetail(props.orderId, true);
+      if (detail.value) detail.value.receiver_idcard_plain = res.data.order.receiver_idcard_plain;
+    } catch { /* 拦截器提示 */ }
+  };
+
+  const emitAction = (action: string, payload?: any) => {
+    if (!props.operable) return;
+    emit('action', action, payload);
+  };
+  const openPhotoEditor = () => emitAction('photo-edit', detail.value);
+  const copyPhotoLink = () => emitAction('photo-link', detail.value);
+  const openPushQuery = (row: OrderPush) => emitAction('push-query', row);
+  const openPushDetail = (row: OrderPush) => emitAction('push-detail', row);
+  const openRefund = (row: any) => emitAction('refund', row);
+  const checkExpressFromDetail = () => emitAction('express-query', detail.value);
+  const pushCurrent = () => emitAction('push', detail.value);
+  const openExpressCurrent = () => emitAction('express', detail.value);
+  const markActivatedCurrent = () => emitAction('activate', detail.value);
+  const cancelCurrent = () => emitAction('cancel', detail.value);
+  const blacklistCurrent = (target: 'phone' | 'idcard') => emitAction('blacklist', { target, order: detail.value });
 
   watch(
     () => [props.visible, props.orderId] as const,
     ([visible]) => {
       if (visible) {
-        tab.value = 'customer';
+        detailTab.value = 'customer';
         followDetail.value = null;
-        // 每次重新打开都刷新，避免关闭后订单状态/照片已变化仍显示旧数据
         loadedId = 0;
         load();
       }
     },
     { immediate: true }
   );
+
+  defineExpose({ reload });
 </script>
 
 <style scoped lang="less">
+  // ===== 订单详情抽屉 =====
+
+  /* 标题：订单号 + 主状态 + 下单时间 */
   .od-title {
     display: flex;
-    align-items: baseline;
-    gap: 10px;
+    align-items: center;
+    gap: 8px;
   }
 
   .od-no {
     color: var(--color-text-1);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
-    font-size: 15px;
     font-weight: 600;
+    font-size: 15px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
-  .od-sub {
+  .od-title-sub {
     color: var(--color-text-3);
     font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
+  /* 状态总览：全抽屉唯一的状态展示区 */
   .od-status {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px 20px;
-    margin-bottom: 16px;
-    padding: 12px 14px;
-    border-radius: 8px;
-    background: var(--color-fill-1);
+    align-items: center;
+    gap: 10px 22px;
+    padding: 2px 0 14px;
+    border-bottom: 1px solid var(--color-border-1);
   }
 
   .od-status-item {
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .od-label {
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  /* 字段网格：标签在上、值在下，比 descriptions 的边框表格更透气 */
+  .od-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1px;
+    overflow: visible;
+    background: var(--color-bg-2);
+    border: 1px solid var(--color-border-1);
+    border-radius: 6px;
+
+    &.is-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    &.is-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+
+  .od-cell {
+    display: flex;
+    min-width: 0;
+    min-height: 58px;
+    flex-direction: column;
+    gap: 3px;
+    padding: 9px 12px;
+    background: var(--color-bg-2);
+    /* 内阴影描边：空槽位不会露出灰底 */
+    box-shadow: inset 0 0 0 1px var(--color-border-1);
+
+    &.is-wide {
+      grid-column: 1 / -1;
+    }
+
+    &.is-span2 {
+      grid-column: span 2;
+    }
+  }
+
+  .od-value {
+    min-height: 20px;
+    color: var(--color-text-1);
+    font-size: 13px;
+    line-height: 20px;
+    white-space: normal;
+    word-break: break-word;
+
+    &.is-wrap {
+      word-break: break-all;
+    }
+  }
+
+  .od-link {
+    margin-left: 6px;
+    font-size: 12px;
+  }
+
+  .od-section-title {
+    margin-top: 4px;
+    color: var(--color-text-2);
+    font-weight: 600;
+    font-size: 13px;
+
+    &::before {
+      display: inline-block;
+      width: 3px;
+      height: 12px;
+      margin-right: 7px;
+      vertical-align: -1px;
+      background: rgb(var(--arcoblue-6));
+      border-radius: 2px;
+      content: '';
+    }
+  }
+
+  .od-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: calc(100vh - 340px);
+    padding-right: 4px;
+    overflow-y: auto;
+  }
+
+  /* 超出高度时只滚动，禁止压缩网格/字段，否则身份证等行会被裁掉 */
+  .od-pane > * {
+    flex: 0 0 auto;
+  }
+
+  /* 产品摘要卡：标题 + 标签 + 下单时售价 */
+  .od-product {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 12px 14px;
+    background: linear-gradient(105deg, rgba(var(--arcoblue-6), 0.06), transparent 70%);
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+  }
+
+  .od-product-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .od-product-title {
+    overflow: hidden;
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 22px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .od-product-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+
+  .od-product-price {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    flex: 0 0 auto;
+  }
+
+  .od-free {
+    color: rgb(var(--green-6));
+    font-weight: 600;
+    font-size: 15px;
+  }
+
+  .od-hint {
     color: var(--color-text-3);
     font-size: 12px;
   }
 
-  .mb12 {
-    margin-bottom: 12px;
+  /* 佣金后面的「月返 / 秒返」跟在金额同一行，留点间距 */
+  .od-value .od-hint {
+    margin-left: 6px;
   }
 
-  .od-section {
-    margin: 16px 0 8px;
-    color: var(--color-text-1);
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .photo-list {
+  .od-refund {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .od-alert {
+    margin-top: 2px;
+  }
+
+  .detail-tabs {
+    margin-top: 4px;
+
+    :deep(.arco-tabs-content) {
+      padding-top: 14px;
+    }
+  }
+
+  .od-section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 12px;
+    margin-top: 4px;
+
+    .od-section-title {
+      margin-top: 0;
+    }
+  }
+
+  .photo-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
   }
 
   .photo-item {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    color: var(--color-text-3);
-    font-size: 11px;
+    text-align: center;
   }
 
-  .event-list {
-    display: flex;
-    flex-direction: column;
-    gap: 0;
-  }
-
-  .event-item {
-    display: flex;
-    gap: 10px;
-    padding-bottom: 14px;
-  }
-
-  .event-dot {
-    flex: 0 0 8px;
-    width: 8px;
-    height: 8px;
+  .photo-label {
     margin-top: 6px;
-    border-radius: 50%;
-    background: rgb(var(--arcoblue-6));
+    color: var(--color-text-3);
+    font-size: 12px;
   }
 
-  .event-body {
-    min-width: 0;
+  .photo-req {
+    margin-left: 2px;
+    color: rgb(var(--red-6));
+  }
+
+  .photo-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 110px;
+    height: 82px;
+    gap: 4px;
+    color: var(--color-text-4);
+    font-size: 11px;
+    background: var(--color-fill-2);
+    border: 1px dashed var(--color-border-2);
+    border-radius: 6px;
+  }
+
+  .photo-edit-list {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .photo-edit-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--color-border-1);
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  .photo-edit-info {
     flex: 1;
+    min-width: 0;
+  }
+
+  .photo-edit-title {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .photo-edit-op {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 0 0 auto;
+  }
+
+  .photo-edit-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 72px;
+    height: 54px;
+    color: var(--color-text-4);
+    font-size: 11px;
+    background: var(--color-fill-2);
+    border: 1px dashed var(--color-border-2);
+    border-radius: 6px;
+  }
+
+  .photo-link-box {
+    padding: 12px 14px;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-1);
+    border-radius: 8px;
+  }
+
+  .photo-link-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+
+  .photo-link-title {
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .photo-link-input {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+  }
+
+  .photo-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .event-timeline {
+    padding-right: 8px;
   }
 
   .event-head {
     display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--color-text-3);
-    font-size: 11px;
-
-    b { color: var(--color-text-1); font-size: 12px; }
+    align-items: flex-start;
+    gap: 8px;
   }
 
-  .event-content {
+  .event-title {
+    flex: 0 1 auto;
+    min-width: 0;
+    color: var(--color-text-1);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .event-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
     margin-top: 4px;
-    color: var(--color-text-2);
+    color: var(--color-text-3);
     font-size: 12px;
     line-height: 18px;
-    word-break: break-word;
   }
 
-  .mono {
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
-    white-space: nowrap;
+  .event-operator {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--color-text-2);
   }
 
-  .copyable {
-    cursor: pointer;
+  .event-avatar {
+    display: inline-flex;
+    width: 18px;
+    height: 18px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(var(--arcoblue-6), 0.1);
+    color: rgb(var(--arcoblue-6));
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 18px;
 
-    &:hover {
-      color: rgb(var(--arcoblue-6));
-      text-decoration: underline;
+    &.is-system {
+      background: var(--color-fill-2);
+      color: var(--color-text-3);
     }
   }
 
-  .mt8 { margin-top: 8px; }
-  .mt12 { margin-top: 12px; }
+  .event-time {
+    flex: 0 0 auto;
+    margin-left: auto;
+    margin-top: 2px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  .event-head .arco-tag {
+    flex: 0 0 auto;
+    margin-top: 2px;
+  }
+
+  .event-detail {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 5px 22px;
+    margin-top: 6px;
+    padding: 8px 11px;
+    background: var(--color-fill-1);
+    border-radius: 5px;
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .event-detail-row {
+    display: flex;
+    min-width: 0;
+    gap: 4px;
+  }
+
+  .event-detail-row.is-block {
+    grid-column: 1 / -1;
+  }
+
+  .event-detail-label {
+    flex: 0 0 auto;
+    color: var(--color-text-3);
+  }
+
+  .event-detail-value {
+    min-width: 0;
+    color: var(--color-text-1);
+    word-break: break-word;
+  }
+
+  .event-detail-value.is-ok {
+    color: rgb(var(--green-6));
+  }
+
+  .event-detail-value.is-danger {
+    color: rgb(var(--red-6));
+  }
+
+  /* 回调原文：默认折叠，避免时间线被 JSON 撑爆 */
+  .push-code,
+  .callback-json {
+    max-height: 320px;
+    margin: 8px 0 0;
+    padding: 10px 12px;
+    overflow: auto;
+    color: var(--color-text-2);
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    line-height: 17px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+  }
 
   .callback-card {
-    margin-top: 8px;
-    padding: 10px 12px;
-    border: 1px solid var(--color-border-1);
-    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 10px;
     background: var(--color-fill-1);
+    border: 1px solid var(--color-border-2);
+    border-radius: 6px;
   }
 
   .callback-head {
     display: flex;
-    justify-content: space-between;
-    gap: 12px;
-    color: var(--color-text-3);
-    font-size: 11px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
   }
 
-  .callback-pre {
-    max-height: 160px;
-    margin: 8px 0 0;
-    overflow: auto;
+  .callback-card .callback-json {
+    background: var(--color-bg-2);
+  }
+
+  .callback-response {
+    margin-top: 8px;
+  }
+
+  /* ===== 推送详情弹窗 ===== */
+  .push-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .push-section-title {
+    margin: 12px 0 6px;
     color: var(--color-text-2);
-    font-size: 11px;
-    line-height: 17px;
-    white-space: pre-wrap;
+    font-weight: 600;
+    font-size: 13px;
+  }
+
+  .push-code {
+    margin-top: 0;
+    max-height: 260px;
+  }
+
+  /* ===== 手动查单 ===== */
+  .query-value {
+    font-size: 13px;
     word-break: break-all;
+  }
+
+  .query-changed {
+    color: rgb(var(--orange-6));
+    font-weight: 600;
+  }
+
+  .query-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 16px;
+  }
+
+  .detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 0 0;
+    margin-top: 16px;
+    border-top: 1px solid var(--color-border-1);
+  }
+
+  /* ===== 订单详情 → 订单跟进 ===== */
+  .follow-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+
+    .od-section-title { margin: 0; }
   }
 
   .follow-instance {
     margin-bottom: 12px;
-    padding: 12px;
+    padding: 14px;
     border: 1px solid var(--color-border-1);
     border-radius: 8px;
   }
@@ -548,18 +1668,20 @@
 
   .follow-current {
     margin-top: 8px;
-    padding: 6px 9px;
+    padding: 7px 10px;
     border-radius: 6px;
     background: var(--color-fill-1);
     color: var(--color-text-2);
     font-size: 12px;
+
+    b { color: var(--color-text-1); }
   }
 
   .follow-steps {
     display: flex;
     flex-direction: column;
     gap: 8px;
-    margin-top: 10px;
+    margin-top: 12px;
   }
 
   .follow-step {
@@ -594,15 +1716,37 @@
     color: #fff;
   }
 
+  .follow-step.is-deferred .follow-dot {
+    border-color: rgb(var(--orange-6));
+    color: rgb(var(--orange-6));
+  }
+
   .follow-step.is-error .follow-dot {
     border-color: rgb(var(--red-6));
     background: rgb(var(--red-6));
     color: #fff;
   }
 
-  .follow-step-title { color: var(--color-text-2); font-size: 12px; line-height: 19px; }
-  .follow-step-meta { color: var(--color-text-3); font-size: 11px; line-height: 17px; }
-  .follow-logs { margin-top: 14px; }
+  .follow-step-title {
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 19px;
+  }
+
+  .follow-step.is-current .follow-step-title {
+    color: rgb(var(--arcoblue-6));
+    font-weight: 500;
+  }
+
+  .follow-step-meta {
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 17px;
+  }
+
+  .follow-logs {
+    margin-top: 16px;
+  }
 
   .follow-log {
     display: flex;
@@ -614,6 +1758,27 @@
     font-size: 11px;
   }
 
-  .follow-log-action { color: var(--color-text-2); font-weight: 500; }
+  .follow-log-action {
+    flex: 0 0 auto;
+    color: var(--color-text-2);
+    font-weight: 500;
+  }
+
+  .follow-log-name { flex: 0 0 auto; }
   .follow-log-time { margin-left: auto; white-space: nowrap; }
+
+
+
+  /* 共享详情基础类（订单管理原详情抽屉也依赖这些类） */
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+  .copyable { cursor: pointer; }
+  .copyable:hover { color: rgb(var(--arcoblue-6)); text-decoration: underline; }
+  .price { color: rgb(var(--red-6)); font-weight: 500; white-space: nowrap; }
+  .nowrap { white-space: nowrap; }
+  .cell-sub { color: var(--color-text-3); font-size: 12px; line-height: 17px; }
+  .cell-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap; }
+  .mb12 { margin-bottom: 12px; }
+  .mb16 { margin-bottom: 16px; }
+  .mt8 { margin-top: 8px; }
+  .mt12 { margin-top: 12px; }
 </style>

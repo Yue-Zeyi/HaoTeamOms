@@ -62,6 +62,7 @@ class Rbac
         'follow.assign'         => ['group' => '客服跟进', 'label' => '分配/转交跟进任务', 'high' => false],
         'follow.skip'           => ['group' => '客服跟进', 'label' => '跳过跟进节点', 'high' => true],
         'follow.force'          => ['group' => '客服跟进', 'label' => '强行完成/提前结束流程', 'high' => true],
+        'follow.node'           => ['group' => '客服跟进', 'label' => '管理节点库', 'high' => false],
         'follow.flow'           => ['group' => '客服跟进', 'label' => '配置/发布跟进流程', 'high' => true],
         'follow.view.all'       => ['group' => '客服跟进', 'label' => '查看全部员工跟进任务', 'high' => true],
         'follow.report'         => ['group' => '客服跟进', 'label' => '查看跟进报表', 'high' => false],
@@ -80,7 +81,11 @@ class Rbac
         'channel.log'           => ['group' => '渠道管理', 'label' => '查看上游请求日志', 'high' => false],
 
         // 系统日志
-        'log.view'              => ['group' => '系统日志', 'label' => '查看系统日志', 'high' => false],
+        'log.view'              => ['group' => '系统日志', 'label' => '查看全部系统日志', 'high' => false],
+        'log.audit'             => ['group' => '系统日志', 'label' => '查看操作日志', 'high' => false],
+        'log.apizes'            => ['group' => '系统日志', 'label' => '查看 ApiZes 日志', 'high' => false],
+        'log.channel'           => ['group' => '系统日志', 'label' => '查看上游请求日志', 'high' => false],
+        'log.verify'            => ['group' => '系统日志', 'label' => '查看验证记录', 'high' => false],
 
         // 风控管理
         'risk.view'             => ['group' => '风控管理', 'label' => '查看黑名单', 'high' => false],
@@ -89,7 +94,14 @@ class Rbac
 
         // 系统设置
         'setting.view'          => ['group' => '系统设置', 'label' => '查看系统设置', 'high' => false],
-        'setting.write'         => ['group' => '系统设置', 'label' => '修改系统设置（含支付密钥）', 'high' => true],
+        'setting.site'          => ['group' => '系统设置', 'label' => '修改基础信息/品牌展示', 'high' => false],
+        'setting.api'           => ['group' => '系统设置', 'label' => '修改接口服务（ApiZes/AI/物流订阅）', 'high' => false],
+        'setting.pay'           => ['group' => '系统设置', 'label' => '修改支付配置与支付密钥', 'high' => true],
+        'setting.risk'          => ['group' => '系统设置', 'label' => '修改风控规则', 'high' => false],
+        'setting.security'      => ['group' => '系统设置', 'label' => '修改安全防护/短信/查单策略', 'high' => true],
+        'setting.storage'       => ['group' => '系统设置', 'label' => '修改存储配置与存储凭证', 'high' => true],
+        'setting.cleanup'       => ['group' => '系统设置', 'label' => '数据清理配置与执行', 'high' => true],
+        'setting.write'         => ['group' => '系统设置', 'label' => '修改全部系统设置（兼容旧权限）', 'high' => true],
         'notify.view'           => ['group' => '系统设置', 'label' => '查看通知日志', 'high' => false],
         'notify.admin'          => ['group' => '系统设置', 'label' => '配置全局通知通道与默认订阅', 'high' => true],
         'system.info'           => ['group' => '系统设置', 'label' => '查看系统信息（版本/服务器/环境）', 'high' => true],
@@ -115,7 +127,41 @@ class Rbac
             ->column('permission');
         // 过滤掉已不存在的权限点（代码删了某项能力后残留的授权）
         $list = array_values(array_filter($list, fn($p) => isset(self::PERMISSIONS[$p])));
-        return self::$cache[$adminId] = $list;
+
+        /**
+         * 兼容与管理权限展开：
+         * - setting.write 是旧版权限，继续代表全部设置项；
+         * - log.view 继续代表全部日志 Tab；
+         * - 只分配某个细项时，自动补上页面入口 setting.view / log.view；
+         * - notify.admin 自动补 notify.view，避免配置管理员看不到通知日志。
+         */
+        $expand = static function (string $prefix) use (&$list): void {
+            foreach (array_keys(self::PERMISSIONS) as $permission) {
+                if (str_starts_with($permission, $prefix)) {
+                    $list[] = $permission;
+                }
+            }
+        };
+        if (in_array('setting.write', $list, true)) {
+            $expand('setting.');
+        }
+        if (in_array('log.view', $list, true)) {
+            $expand('log.');
+            $list[] = 'notify.view';
+        }
+        foreach (array_keys(self::PERMISSIONS) as $permission) {
+            if (str_starts_with($permission, 'log.') && in_array($permission, $list, true)) {
+                $list[] = 'log.view';
+            }
+        }
+        if (in_array('notify.admin', $list, true)) {
+            $list[] = 'notify.view';
+        }
+        // 有更新权限必然需要查看当前版本/环境；不能只给升级按钮不给系统信息
+        if (in_array('system.update', $list, true)) {
+            $list[] = 'system.info';
+        }
+        return self::$cache[$adminId] = array_values(array_unique($list));
     }
 
     /** 判定单个权限点 */

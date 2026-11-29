@@ -1065,7 +1065,7 @@
     const s = followStats.value;
     const defs = [
       { key: 'current', label: '现在处理', color: '#165dff' },
-      { key: 'deferred', label: '待后回传', color: '#ff7d00' },
+      { key: 'deferred', label: '延后处理', color: '#ff7d00' },
       { key: 'overdue', label: '逾期', color: '#f53f3f' },
       { key: 'unassigned', label: '待分配', color: '#86909c' },
       { key: 'completed', label: '已完成', color: '#00b42a' },

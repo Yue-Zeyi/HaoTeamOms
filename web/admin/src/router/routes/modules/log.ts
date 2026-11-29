@@ -13,6 +13,7 @@ const LOG: AppRouteRecordRaw = {
     icon: 'icon-file',
     order: 6,
     permission: 'log.view',
+    permissionAny: ['log.view', 'notify.view'],
   },
   children: [
     {
@@ -25,6 +26,7 @@ const LOG: AppRouteRecordRaw = {
         locale: 'menu.log',
         requiresAuth: true,
         permission: 'log.view',
+    permissionAny: ['log.view', 'notify.view'],
         hideInMenu: true,
       },
     },
@@ -39,6 +41,7 @@ const LOG: AppRouteRecordRaw = {
         locale: 'menu.log',
         requiresAuth: true,
         permission: 'log.view',
+    permissionAny: ['log.view', 'notify.view'],
         hideInMenu: true,
       },
     },
