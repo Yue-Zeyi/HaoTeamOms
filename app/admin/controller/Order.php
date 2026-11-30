@@ -1652,6 +1652,59 @@ class Order extends BaseController
     }
 
     /**
+     * POST /admin/order/queryPay  主动向支付平台查询支付状态
+     * body: {id}
+     *
+     * 只补记「平台已支付 + 金额一致」的订单；不会把未支付/已关闭状态写回本地。
+     */
+    public function queryPay(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.view')) {
+            return $deny;
+        }
+        $id = (int) ($request->post('id', 0) ?: $request->get('id', 0));
+        if ($id <= 0) {
+            return json_fail(404, '订单不存在');
+        }
+        if (!DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
+        $order = Db::name('orders')->where('id', $id)
+            ->field('id, order_no, pay_status, pay_amount, pay_method')
+            ->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+
+        try {
+            $res = \app\service\pay\PayService::queryStatus($id);
+        } catch (\Throwable $e) {
+            return json_fail(422, '查单失败：' . $e->getMessage());
+        }
+
+        \app\service\AuditLog::write($request, 'order.pay_query', $res['updated'] ? '支付查单：已补记支付' : '支付查单', [
+            'order_no' => (string) $order['order_no'],
+            'pay_method' => (string) ($order['pay_method'] ?? ''),
+            'provider' => (string) ($res['provider'] ?? ''),
+            'supported' => (bool) ($res['supported'] ?? false),
+            'paid' => (bool) ($res['paid'] ?? false),
+            'status' => (string) ($res['status'] ?? ''),
+            'amount' => (float) ($res['amount'] ?? 0),
+            'transaction_id' => (string) ($res['transaction_id'] ?? ''),
+            'updated' => (bool) ($res['updated'] ?? false),
+            'msg' => (string) ($res['msg'] ?? ''),
+        ], [
+            'category' => 'order',
+            'target_type' => 'order',
+            'target_id' => $id,
+            'order_no' => (string) $order['order_no'],
+            'level' => $res['updated'] ? 1 : 2,
+        ]);
+
+        return json_ok($res, (string) ($res['msg'] ?? '查单完成'));
+    }
+
+    /**
      * POST /admin/order/refund  发起退款（仅「已支付」订单）
      * body: {id, amount?, reason?}
      * amount 留空 = 全额退款

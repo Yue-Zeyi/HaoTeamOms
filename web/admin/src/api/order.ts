@@ -304,6 +304,27 @@ export function checkOrderExpress(id: number, expressCode = 'auto', refresh = fa
   }>('/admin/order/checkExpress', { id, expressCode, refresh });
 }
 
+export interface PayQueryResult {
+  supported: boolean;
+  paid: boolean;
+  status: string;
+  statusText: string;
+  amount: number;
+  transaction_id: string;
+  msg: string;
+  raw: Record<string, any>;
+  updated: boolean;
+  provider: string;
+  provider_code: string;
+  local_pay_status: number;
+  local_pay_status_text: string;
+}
+
+/** 主动向支付平台查询支付状态（回调丢失时使用） */
+export function queryOrderPay(id: number) {
+  return axios.post<PayQueryResult>('/admin/order/queryPay', { id });
+}
+
 /** 发起退款（amount 留空 = 全额） */
 export function refundOrder(id: number, amount?: number, reason?: string) {
   return axios.post<{ msg: string; amount: number }>('/admin/order/refund', {

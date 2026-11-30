@@ -333,6 +333,151 @@ class WxpayClient implements PayInterface
         return $decoded;
     }
 
+    // ------------------------------------------------------------------
+    // 查单
+    // ------------------------------------------------------------------
+
+    /** 主动查单：V3 GET / V2 orderquery */
+    public function query(array $order): array
+    {
+        return $this->isV3() ? $this->queryV3($order) : $this->queryV2($order);
+    }
+
+    private function queryV3(array $order): array
+    {
+        $orderNo = (string) ($order['order_no'] ?? '');
+        if ($orderNo === '') {
+            return $this->queryFail('缺少订单号');
+        }
+        $path = '/v3/pay/transactions/out-trade-no/' . rawurlencode($orderNo)
+            . '?mchid=' . rawurlencode((string) ($this->cfg['mch_id'] ?? ''));
+
+        try {
+            $resp = $this->getJsonV3($path);
+        } catch (RuntimeException $e) {
+            return $this->queryFail($e->getMessage());
+        }
+
+        $state = (string) ($resp['trade_state'] ?? '');
+        if ($state === '') {
+            if ((string) ($resp['code'] ?? '') === 'ORDER_NOT_EXIST') {
+                return [
+                    'supported' => true, 'paid' => false, 'status' => 'unpaid',
+                    'amount' => 0, 'transaction_id' => '',
+                    'msg' => '支付平台未找到该订单', 'raw' => $resp,
+                ];
+            }
+            return $this->queryFail((string) ($resp['message'] ?? $resp['code'] ?? '查单失败'), $resp);
+        }
+
+        $paid = $state === 'SUCCESS';
+        $status = match ($state) {
+            'SUCCESS' => 'paid',
+            'REFUND' => 'refunded',
+            'NOTPAY', 'USERPAYING' => 'unpaid',
+            'CLOSED', 'REVOKED' => 'closed',
+            'PAYERROR' => 'failed',
+            default => 'unknown',
+        };
+        $amount = is_array($resp['amount'] ?? null) ? (int) ($resp['amount']['total'] ?? 0) : 0;
+        return [
+            'supported' => true,
+            'paid' => $paid,
+            'status' => $status,
+            'amount' => (float) ($amount / 100),
+            'transaction_id' => (string) ($resp['transaction_id'] ?? ''),
+            'msg' => $paid ? '支付平台已支付' : '支付平台状态：' . $state,
+            'raw' => $resp,
+        ];
+    }
+
+    private function queryV2(array $order): array
+    {
+        $orderNo = (string) ($order['order_no'] ?? '');
+        if ($orderNo === '') {
+            return $this->queryFail('缺少订单号');
+        }
+        $params = [
+            'appid' => (string) ($this->cfg['app_id'] ?? ''),
+            'mch_id' => (string) ($this->cfg['mch_id'] ?? ''),
+            'out_trade_no' => $orderNo,
+            'nonce_str' => bin2hex(random_bytes(16)),
+        ];
+        $params['sign'] = $this->signV2($params);
+
+        try {
+            $resp = $this->postXml(self::HOST_V2 . '/pay/orderquery', $this->toXml($params));
+        } catch (RuntimeException $e) {
+            return $this->queryFail($e->getMessage());
+        }
+        if ((string) ($resp['return_code'] ?? '') !== 'SUCCESS') {
+            return $this->queryFail((string) ($resp['return_msg'] ?? '微信查单失败'), $resp);
+        }
+        if ((string) ($resp['result_code'] ?? '') !== 'SUCCESS') {
+            if ((string) ($resp['err_code'] ?? '') === 'ORDERNOTEXIST') {
+                return [
+                    'supported' => true, 'paid' => false, 'status' => 'unpaid',
+                    'amount' => 0, 'transaction_id' => '',
+                    'msg' => '支付平台未找到该订单', 'raw' => $resp,
+                ];
+            }
+            return $this->queryFail((string) ($resp['err_code_des'] ?? $resp['err_code'] ?? '查单失败'), $resp);
+        }
+
+        $state = (string) ($resp['trade_state'] ?? '');
+        $paid = $state === 'SUCCESS';
+        $status = match ($state) {
+            'SUCCESS' => 'paid',
+            'REFUND' => 'refunded',
+            'NOTPAY', 'USERPAYING' => 'unpaid',
+            'CLOSED', 'REVOKED' => 'closed',
+            'PAYERROR' => 'failed',
+            default => 'unknown',
+        };
+        return [
+            'supported' => true,
+            'paid' => $paid,
+            'status' => $status,
+            'amount' => (float) (((int) ($resp['total_fee'] ?? 0)) / 100),
+            'transaction_id' => (string) ($resp['transaction_id'] ?? ''),
+            'msg' => $paid ? '支付平台已支付' : '支付平台状态：' . ($state ?: '未知'),
+            'raw' => $resp,
+        ];
+    }
+
+    private function queryFail(string $msg, array $raw = []): array
+    {
+        return [
+            'supported' => true,
+            'paid' => false,
+            'status' => 'unknown',
+            'amount' => 0,
+            'transaction_id' => '',
+            'msg' => $msg,
+            'raw' => $raw,
+        ];
+    }
+
+    private function getJsonV3(string $path): array
+    {
+        try {
+            $r = HttpFactory::client()->get(self::HOST_V3 . $path, [
+                'timeout' => 20,
+                'headers' => [
+                    'Accept' => 'application/json',
+                    'Authorization' => $this->authorizationV3('GET', $path, ''),
+                ],
+            ]);
+        } catch (GuzzleException $e) {
+            throw new RuntimeException('微信请求失败：' . $e->getMessage());
+        }
+        $raw = (string) $r->getBody();
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            throw new RuntimeException('微信响应非 JSON：' . mb_substr($raw, 0, 200));
+        }
+        return $decoded;
+    }
 
     // ------------------------------------------------------------------
     // 退款

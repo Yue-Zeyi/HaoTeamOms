@@ -53,6 +53,7 @@ class AdminRbac
         'order/confirmupstream' => 'order.push',
         'order/checkonline'     => 'order.view',
         'order/checkexpress'    => 'order.view',
+        'order/querypay'        => 'order.view',
         'order/refund'          => 'order.refund',
         'order/export'          => 'order.export',
         'order/blacklist'       => 'order.blacklist',

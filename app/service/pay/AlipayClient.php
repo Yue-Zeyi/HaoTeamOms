@@ -229,6 +229,84 @@ class AlipayClient implements PayInterface
     }
 
     // ------------------------------------------------------------------
+    // 查单
+    // ------------------------------------------------------------------
+
+    /**
+     * 主动查单：alipay.trade.query
+     *
+     * 注意：查单只返回平台状态，不在这里改订单；由 PayService 统一校验金额并落库。
+     */
+    public function query(array $order): array
+    {
+        $orderNo = (string) ($order['order_no'] ?? '');
+        if ($orderNo === '') {
+            return $this->queryFail('缺少订单号');
+        }
+
+        $common = $this->commonParams('alipay.trade.query');
+        $common['biz_content'] = json_encode(['out_trade_no' => $orderNo], JSON_UNESCAPED_UNICODE);
+        $common['sign'] = $this->sign($this->signString($common));
+
+        try {
+            $resp = $this->postForm($common);
+        } catch (RuntimeException $e) {
+            return $this->queryFail($e->getMessage());
+        }
+
+        $node = $resp['alipay_trade_query_response'] ?? [];
+        $code = (string) ($node['code'] ?? '');
+        $subCode = (string) ($node['sub_code'] ?? '');
+        $tradeStatus = (string) ($node['trade_status'] ?? '');
+
+        // 订单在支付宝不存在：属于正常「未支付/未创建」结果
+        if ($code !== '10000' && $subCode === 'ACQ.TRADE_NOT_EXIST') {
+            return [
+                'supported' => true,
+                'paid' => false,
+                'status' => 'unpaid',
+                'amount' => 0,
+                'transaction_id' => '',
+                'msg' => '支付平台未找到该订单',
+                'raw' => $resp,
+            ];
+        }
+        if ($code !== '10000') {
+            return $this->queryFail((string) ($node['sub_msg'] ?? $node['msg'] ?? '查单失败'), $resp);
+        }
+
+        $paid = in_array($tradeStatus, ['TRADE_SUCCESS', 'TRADE_FINISHED'], true);
+        $status = match ($tradeStatus) {
+            'TRADE_SUCCESS', 'TRADE_FINISHED' => 'paid',
+            'TRADE_CLOSED' => 'closed',
+            'WAIT_BUYER_PAY' => 'unpaid',
+            default => 'unknown',
+        };
+        return [
+            'supported' => true,
+            'paid' => $paid,
+            'status' => $status,
+            'amount' => (float) ($node['total_amount'] ?? $node['receipt_amount'] ?? 0),
+            'transaction_id' => (string) ($node['trade_no'] ?? ''),
+            'msg' => $paid ? '支付平台已支付' : '支付平台状态：' . ($tradeStatus ?: '未知'),
+            'raw' => $resp,
+        ];
+    }
+
+    private function queryFail(string $msg, array $raw = []): array
+    {
+        return [
+            'supported' => true,
+            'paid' => false,
+            'status' => 'unknown',
+            'amount' => 0,
+            'transaction_id' => '',
+            'msg' => $msg,
+            'raw' => $raw,
+        ];
+    }
+
+    // ------------------------------------------------------------------
     // 签名 / 请求
     // ------------------------------------------------------------------
 

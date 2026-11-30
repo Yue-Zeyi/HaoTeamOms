@@ -433,6 +433,11 @@
                   </div>
                 </div>
 
+                <div v-if="canQueryPay" class="od-pay-query">
+                  <a-button size="mini" :loading="payQuerying" @click="queryPayStatus">查询支付状态</a-button>
+                  <span class="od-hint">回调丢失或延迟时，向支付平台主动确认</span>
+                </div>
+
                 <div v-if="detail.pay_status === 1 && Number(detail.pay_amount) > 0" class="od-refund">
                   <a-button v-if="operable && perm.has('order.refund')" status="danger" size="small" @click="openRefund(detail)">发起退款</a-button>
                   <span class="od-hint">原路退回客户支付账户；全额退款后支付状态变为「已退款」</span>
@@ -587,7 +592,7 @@
   import { Message } from '@arco-design/web-vue';
   import usePermission from '@/hooks/permission';
   import { moneyShort } from '@/utils';
-  import { getOrderDetail, noteOrder } from '@/api/order';
+  import { getOrderDetail, noteOrder, queryOrderPay } from '@/api/order';
   import type { OrderDetail, OrderEvent, OrderPush, CallbackLog } from '@/api/order';
   import { getFollowDetail, FollowDetail } from '@/api/follow';
 
@@ -606,6 +611,7 @@
   const perm = usePermission();
   const router = useRouter();
   const loading = ref(false);
+  const payQuerying = ref(false);
   const savingNote = ref(false);
   const detailTab = ref('customer');
   const detail = ref<OrderDetail | null>(null);
@@ -634,6 +640,34 @@
     } as Record<number, string>)[v] ?? 'gray';
   const rebateLabel = (v: number | null) => (v === 1 ? '月返' : v === 2 ? '秒返' : '本地');
   const photoLabel = (k: string) => photoLabels[k] ?? k;
+
+  /** 只有订单管理（可操作）且已选支付宝/微信支付时才允许查单 */
+  const canQueryPay = computed(() => props.operable
+    && !!detail.value
+    && Number(detail.value.pay_amount) > 0
+    && ['alipay', 'wxpay'].includes(String(detail.value.pay_method || ''))
+    && Number(detail.value.pay_status) !== 2);
+
+  const queryPayStatus = async () => {
+    if (!detail.value || payQuerying.value) return;
+    payQuerying.value = true;
+    try {
+      const res = await queryOrderPay(detail.value.id);
+      const r = res.data;
+      if (r.updated) {
+        Message.success(r.msg || '支付平台已支付，订单已补记');
+        await load(true);
+      } else if (r.supported) {
+        Message.info(r.msg || `支付平台状态：${r.statusText || '未知'}`);
+      } else {
+        Message.warning(r.msg || '该支付通道不支持自动查单');
+      }
+    } catch (e: any) {
+      Message.error(e?.message || '查单失败');
+    } finally {
+      payQuerying.value = false;
+    }
+  };
 
   /** 材料照片槽位：后端要求优先，再把历史订单里已有的照片补进来 */
   const photoSlots = computed(() => {
@@ -1280,6 +1314,18 @@
   /* 佣金后面的「月返 / 秒返」跟在金额同一行，留点间距 */
   .od-value .od-hint {
     margin-left: 6px;
+  }
+
+  .od-pay-query {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  .od-pay-query + .od-refund {
+    margin-top: 10px;
   }
 
   .od-refund {

@@ -38,11 +38,11 @@ function env_checks(): array
 {
     $checks = [];
 
-    // PHP 版本：项目按 8.x 写，推荐 8.1+
-    $phpOk = version_compare(PHP_VERSION, '8.0.0', '>=');
+    // PHP 版本：项目最低要求 8.2
+    $phpOk = version_compare(PHP_VERSION, '8.2.0', '>=');
     $checks[] = [
         'name'  => 'PHP 版本',
-        'need'  => '>= 8.0（推荐 8.1+）',
+        'need'  => '>= 8.2',
         'value' => PHP_VERSION,
         'ok'    => $phpOk,
     ];

@@ -50,6 +50,21 @@ interface PayInterface
      */
     public function refund(array $refund): array;
 
+    /**
+     * 主动查询支付状态
+     *
+     * 用于回调丢失/延迟时后台手动核对，不依赖回调。
+     *
+     * @param array $order {order_no:string, amount:float, transaction_id?:string}
+     * @return array{
+     *   supported:bool, paid:bool,
+     *   status:string,
+     *   amount:float, transaction_id:string,
+     *   msg:string, raw:array
+     * }
+     */
+    public function query(array $order): array;
+
     /** 该通道支持的场景键 */
     public static function scenes(): array;
 }

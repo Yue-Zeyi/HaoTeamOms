@@ -260,6 +260,143 @@ class PayService
     }
 
     /**
+     * 主动查询支付状态
+     *
+     * 只做「平台明确已支付且金额一致 → 补记支付」，不会因为平台未支付/已关闭
+     * 去修改本地订单状态。补记复用 markPaid()，因此仍然幂等并会触发上游推送。
+     *
+     * @return array{
+     *   supported:bool, paid:bool, status:string, statusText:string,
+     *   amount:float, transaction_id:string, msg:string, raw:array,
+     *   updated:bool, provider:string, provider_code:string,
+     *   local_pay_status:int, local_pay_status_text:string
+     * }
+     */
+    public static function queryStatus(int $orderId): array
+    {
+        $order = Db::name('orders')->where('id', $orderId)->find();
+        if (!$order) {
+            throw new RuntimeException('订单不存在');
+        }
+
+        $localStatus = (int) ($order['pay_status'] ?? 0);
+        $base = [
+            'supported' => false,
+            'paid' => false,
+            'status' => 'unknown',
+            'statusText' => '未知',
+            'amount' => 0.0,
+            'transaction_id' => '',
+            'msg' => '',
+            'raw' => [],
+            'updated' => false,
+            'provider' => '',
+            'provider_code' => '',
+            'local_pay_status' => $localStatus,
+            'local_pay_status_text' => self::STATUS_LABELS[$localStatus] ?? '未知',
+        ];
+
+        $payMethod = (string) ($order['pay_method'] ?? '');
+        if ($localStatus === 2) {
+            return array_merge($base, [
+                'supported' => true,
+                'status' => 'refunded',
+                'statusText' => '已退款',
+                'amount' => (float) ($order['pay_amount'] ?? 0),
+                'transaction_id' => (string) ($order['pay_transaction_id'] ?? ''),
+                'msg' => '订单已退款，无需查单',
+            ]);
+        }
+        if (!in_array($payMethod, ['alipay', 'wxpay'], true)) {
+            return array_merge($base, [
+                'msg' => $payMethod === '' ? '订单尚未发起支付，无法确定支付通道' : '当前订单没有可查单的支付方式',
+            ]);
+        }
+
+        $cfg = SettingService::payConfig();
+        $provider = PayCapabilities::gatewayOf($cfg, $payMethod);
+        if ($provider === '') {
+            return array_merge($base, ['msg' => '该支付方式未配置可用支付通道']);
+        }
+
+        try {
+            if ($provider === 'epay') {
+                $epayCfg = (array) ($cfg['epay'] ?? []);
+                $client = new EpayClient($epayCfg);
+            } else {
+                $client = self::make($provider);
+            }
+            $res = $client->query([
+                'order_no' => (string) $order['order_no'],
+                'amount' => (float) ($order['pay_amount'] ?? 0),
+                'transaction_id' => (string) ($order['pay_transaction_id'] ?? ''),
+            ]);
+        } catch (\Throwable $e) {
+            return array_merge($base, [
+                'supported' => true,
+                'provider' => self::PROVIDER_LABELS[$provider] ?? $provider,
+                'provider_code' => $provider,
+                'msg' => '查单失败：' . $e->getMessage(),
+            ]);
+        }
+
+        $status = (string) ($res['status'] ?? 'unknown');
+        $statusText = match ($status) {
+            'paid' => '已支付',
+            'unpaid' => '未支付',
+            'closed' => '已关闭',
+            'refunded' => '已退款',
+            'failed' => '支付失败',
+            default => '未知',
+        };
+        $result = array_merge($base, [
+            'supported' => (bool) ($res['supported'] ?? false),
+            'paid' => (bool) ($res['paid'] ?? false),
+            'status' => $status,
+            'statusText' => $statusText,
+            'amount' => (float) ($res['amount'] ?? 0),
+            'transaction_id' => (string) ($res['transaction_id'] ?? ''),
+            'msg' => (string) ($res['msg'] ?? ''),
+            'raw' => (array) ($res['raw'] ?? []),
+            'provider' => self::PROVIDER_LABELS[$provider] ?? $provider,
+            'provider_code' => $provider,
+        ]);
+        if (!$result['supported'] || !$result['paid']) {
+            return $result;
+        }
+
+        // 平台已支付：金额必须一致才允许补记，防止串单/篡改
+        $paidAmount = (float) $result['amount'];
+        $orderAmount = (float) ($order['pay_amount'] ?? 0);
+        if ($orderAmount <= 0 || abs($paidAmount - $orderAmount) > 0.01) {
+            $result['msg'] = '支付平台金额 ¥' . number_format($paidAmount, 2, '.', '')
+                . ' 与订单金额 ¥' . number_format($orderAmount, 2, '.', '') . ' 不一致，未更新订单';
+            return $result;
+        }
+        if ($localStatus === 1) {
+            $result['msg'] = $result['msg'] !== '' ? $result['msg'] : '支付平台已支付，本地订单已是已支付状态';
+            return $result;
+        }
+
+        $paid = self::markPaid(
+            (string) $order['order_no'],
+            $payMethod,
+            $paidAmount,
+            $result['transaction_id'],
+            $result['raw'],
+            $provider,
+        );
+        $freshStatus = (int) Db::name('orders')->where('id', $orderId)->value('pay_status');
+        $result['updated'] = (bool) ($paid['ok'] ?? false) && $freshStatus === 1 && $localStatus !== 1;
+        $result['local_pay_status'] = $freshStatus;
+        $result['local_pay_status_text'] = self::STATUS_LABELS[$freshStatus] ?? '未知';
+        $result['msg'] = $result['updated']
+            ? '支付平台已支付，订单已补记为已支付'
+            : (string) ($paid['msg'] ?? '补记支付失败');
+        return $result;
+    }
+
+    /**
      * 发起退款
      *
      * @param string|null $refundNo 外部指定退款单号（客户退款申请重试时复用，避免重复退款）
