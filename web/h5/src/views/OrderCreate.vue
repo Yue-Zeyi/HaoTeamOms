@@ -60,11 +60,8 @@
           placeholder="18 位身份证号码"
           maxlength="18"
           autocomplete="off"
-          :type="showIdcard ? 'text' : 'password'"
+          type="text"
         />
-        <button class="f-eye" @click="showIdcard = !showIdcard">
-          <van-icon :name="showIdcard ? 'eye-o' : 'closed-eye'" size="17" />
-        </button>
       </div>
       <p v-if="errors.receiver_idcard" class="f-err">{{ errors.receiver_idcard }}</p>
       <div class="field" :class="{ 'has-error': errors.receiver_phone }" data-field="receiver_phone">
@@ -410,7 +407,6 @@
   const p = ref<Detail | null>(null);
   const submitting = ref(false);
   const agreed = ref(false);
-  const showIdcard = ref(false);
   const showPrivacy = ref(false);
   const showService = ref(false);
 
