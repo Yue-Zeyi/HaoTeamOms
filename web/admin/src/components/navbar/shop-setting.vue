@@ -143,7 +143,7 @@
 
   const shopLink = computed(() => {
     if (!shopCode.value) return '';
-    return `${window.location.origin}/site/?u=${shopCode.value}`;
+    return `${window.location.origin}/site/s/${shopCode.value}`;
   });
 
   const load = async () => {

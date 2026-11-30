@@ -32,10 +32,15 @@ async function getCfg(): Promise<CaptchaCfg | null> {
 
 /** 交换一次性 token */
 async function exchange(payload: Record<string, any>): Promise<string> {
-  const r = await axios.post('/admin/captcha/verify', { payload });
-  const token = r.data?.data?.token;
-  if (!token) throw new Error('人机验证失败，请重试');
-  return String(token);
+  try {
+    const r = await axios.post('/admin/captcha/verify', { payload });
+    const token = r.data?.data?.token;
+    if (!token) throw new Error('人机验证失败，请重试');
+    return String(token);
+  } catch (e: any) {
+    // 后端失败响应会使用真实 HTTP 状态，优先展示业务 msg
+    throw new Error(e?.response?.data?.msg || e?.message || '人机验证失败，请重试');
+  }
 }
 
 /** PoW 求解（同后台实现，改用 textEncoder + subtle） */

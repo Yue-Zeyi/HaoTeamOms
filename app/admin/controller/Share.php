@@ -66,7 +66,7 @@ class Share extends BaseController
             $siteUrl = $request->domain();
         }
 
-        // 渠道：只列**该用户自己名下**的（海报的 ?c= 应归到该用户）
+        // 渠道：只列**该用户自己名下**的（海报 /c/ 段应归到该用户）
         $channels = Db::name('sales_channels')
             ->where('status', 1)
             ->where('owner_id', $adminId)
@@ -91,7 +91,7 @@ class Share extends BaseController
             'shop_name'  => $shopName,
             'owner_name' => (string) $admin['name'],
             'owner_code' => $shopCode,
-            'shop_link'  => $siteUrl . '/site/?u=' . $shopCode,
+            'shop_link'  => $siteUrl . '/site/s/' . $shopCode,
             'channels'   => $channels,
             'poster'     => [
                 'shop_bg'     => (string) $cfg['shop_bg'],
@@ -127,7 +127,7 @@ class Share extends BaseController
         $shopCode = (string) (Db::name('admins')->where('id', $adminId)->value('shop_code') ?? '');
         $siteUrl = rtrim((string) SettingService::get('site_url', ''), '/') ?: $request->domain();
 
-        $productLink = $siteUrl . '/site/product/' . $id . ($shopCode !== '' ? '?u=' . $shopCode : '');
+        $productLink = $shopCode !== '' ? $siteUrl . '/site/s/' . $shopCode . '/product/' . $id : '';
 
         return json_ok([
             'id'           => (int) $row['id'],

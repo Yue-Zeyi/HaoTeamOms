@@ -1,15 +1,62 @@
 import type { RouteRecordRaw } from 'vue-router';
+import { verifyEntry } from './api';
+import { promoOf, saveShopNav } from './utils/promo';
+
+const ProductList = () => import('./views/ProductList.vue');
+const ProductDetail = () => import('./views/ProductDetail.vue');
+const OrderCreate = () => import('./views/OrderCreate.vue');
+const EntryGate = () => import('./views/EntryGate.vue');
 
 export const routes: RouteRecordRaw[] = [
-  { path: '/', name: 'home', component: () => import('./views/ProductList.vue') },
-  { path: '/product/:id', name: 'detail', component: () => import('./views/ProductDetail.vue') },
-  { path: '/order/:id', name: 'order', component: () => import('./views/OrderCreate.vue') },
-  { path: '/query', name: 'query', component: () => import('./views/OrderQuery.vue') },
-  // 旧版办理须知页已改为 NoticePopup，旧链接回首页
+  // 店铺入口：/site/s/{shop} 与 /site/s/{shop}/c/{channel}
+  { path: '/s/:shop', name: 'home', component: ProductList, meta: { requiresShop: true } },
+  { path: '/s/:shop/c/:channel', name: 'homeChannel', component: ProductList, meta: { requiresShop: true } },
+  { path: '/s/:shop/product/:id', name: 'detail', component: ProductDetail, meta: { requiresShop: true } },
+  { path: '/s/:shop/c/:channel/product/:id', name: 'detailChannel', component: ProductDetail, meta: { requiresShop: true } },
+  { path: '/s/:shop/order/:id', name: 'order', component: OrderCreate, meta: { requiresShop: true } },
+  { path: '/s/:shop/c/:channel/order/:id', name: 'orderChannel', component: OrderCreate, meta: { requiresShop: true } },
+
+  // 无店铺入口：只显示提示页，不加载商品
+  { path: '/', name: 'gate', component: EntryGate },
+  { path: '/product/:id', name: 'legacyDetail', component: EntryGate },
+  { path: '/order/:id', name: 'legacyOrder', component: EntryGate },
   { path: '/guide', redirect: '/' },
+
+  // 独立业务通道：查单 / 支付 / 结果 / 客户照片
+  { path: '/query', name: 'query', component: () => import('./views/OrderQuery.vue') },
   { path: '/pay/:orderNo', name: 'pay', component: () => import('./views/OrderPay.vue') },
   { path: '/result/:orderNo', name: 'result', component: () => import('./views/OrderResult.vue') },
   { path: '/photo/:token', name: 'orderPhoto', component: () => import('./views/OrderPhoto.vue') },
-  // 兜底：错误链接不能白屏
+
   { path: '/:pathMatch(.*)*', name: 'notFound', component: () => import('./views/NotFound.vue') },
 ];
+
+/** 店铺入口守卫：路径里的 shop 先验证并建立 HttpOnly 会话，然后才挂载页面 */
+export function installShopGuard(router: any): void {
+  let verifiedKey = '';
+  router.beforeEach(async (to: any) => {
+    if (!to.meta?.requiresShop) return true;
+    const promo = promoOf(to.params);
+    if (!promo.user) return { name: 'gate' };
+    const key = `${promo.user}|${promo.channel}`;
+    if (verifiedKey === key) return true;
+    try {
+      const res = await verifyEntry(promo.user, promo.channel);
+      const confirmed = promoOf({ shop: res.data?.shop, channel: res.data?.channel });
+      verifiedKey = `${confirmed.user}|${confirmed.channel}`;
+      saveShopNav(confirmed);
+      // 渠道无效/已停用：后端会忽略它，前端同步回到无渠道路径，避免假渠道继续被转发
+      if (promo.channel !== confirmed.channel) {
+        const plainName = ({ homeChannel: 'home', detailChannel: 'detail', orderChannel: 'order' } as Record<string, string>)[String(to.name)];
+        if (plainName) {
+          const { channel: _ignored, ...params } = to.params;
+          return { name: plainName, params, replace: true };
+        }
+      }
+      return true;
+    } catch {
+      verifiedKey = '';
+      return { name: 'gate' };
+    }
+  });
+}

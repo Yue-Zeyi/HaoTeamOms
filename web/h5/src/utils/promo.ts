@@ -1,71 +1,100 @@
 /**
- * 推广参数透传（两个独立维度）
+ * C 端店铺路径参数（开发阶段新规则，不兼容旧 ?u= 链接）
  *
- *   ?u=s1        推广用户（店铺标识码，admins.shop_code）
- *   ?c=xhs001    销售渠道（sales_channels.code）
- *
- * 两者可任意组合，互不依赖：
- *   ?u=s1&c=xhs001  用户 A 用小红书渠道推广
- *   ?u=s1           用户 A 分享默认店铺链接（无渠道）
- *   ?c=xhs001       公共投放链接（无归属人）
- *
- * 业务规则：**实时归因**，不缓存、不设有效期，哪个链接下单就归哪个。
- * 因此要求参数在每次路由跳转时都带上：
- *   首页 → 详情 → 下单 → 提交
- *
- * 所有跳转统一走 withPromo()，避免以后新增页面忘记携带。
+ *   /site/s/{shop}                          店铺首页
+ *   /site/s/{shop}/c/{channel}              渠道入口
+ *   /site/s/{shop}/product/{id}             商品详情
+ *   /site/s/{shop}/order/{id}               下单页
  */
 
-const PARAM_USER = 'u';
-const PARAM_CHANNEL = 'c';
-
-/** 校验格式，防止任意字符串透传 */
-const isValid = (v: string, len: number) => new RegExp(`^[a-z0-9_-]{1,${len}}$`).test(v);
+const SHOP_RE = /^[a-z0-9_-]{1,16}$/;
+const STORAGE_SHOP = 'hz_shop_nav';
+const STORAGE_CHANNEL = 'hz_shop_channel';
 
 export interface PromoParams {
-  /** 推广用户店铺标识码 */
+  /** 店铺公开入口码 */
   user: string;
-  /** 销售渠道标识 */
+  /** 销售渠道码，可为空 */
   channel: string;
 }
 
-/** 从 query 或当前 URL 解析推广参数 */
-export function promoOf(query: Record<string, any> | undefined | null): PromoParams {
-  const u = String((query?.[PARAM_USER] ?? '') as string).toLowerCase().trim();
-  const c = String((query?.[PARAM_CHANNEL] ?? '') as string).toLowerCase().trim();
+export function promoOf(params: Record<string, any> | undefined | null): PromoParams {
+  const shop = String((params?.shop ?? '') as string).toLowerCase().trim();
+  const channel = String((params?.channel ?? '') as string).toLowerCase().trim();
   return {
-    user: isValid(u, 16) ? u : '',
-    channel: isValid(c, 32) ? c : '',
+    user: SHOP_RE.test(shop) ? shop : '',
+    channel: SHOP_RE.test(channel) ? channel : '',
   };
 }
 
-/** 从当前 URL 解析（组件里没有 route 时的兜底） */
+/** 从当前路径解析，兼容 /site/s/{shop}、/site/s/{shop}/c/{channel} 及其子页 */
 export function promoFromLocation(): PromoParams {
-  return promoOf(Object.fromEntries(new URLSearchParams(location.search).entries()));
+  const m = location.pathname.match(/^\/site\/s\/([^/]+)(?:\/c\/([^/]+))?/);
+  return promoOf({ shop: m?.[1] ?? '', channel: m?.[2] ?? '' });
 }
 
-/**
- * 生成带推广参数的 query
- * @param query   现有 query
- * @param promo   推广参数；不传则从当前 URL 自动取
- */
-export function withPromo(
-  query: Record<string, any> = {},
-  promo?: PromoParams | null,
-): Record<string, any> {
-  const p = promo ?? promoFromLocation();
-  const out = { ...query };
-  if (p.user) out[PARAM_USER] = p.user;
-  if (p.channel) out[PARAM_CHANNEL] = p.channel;
-  return out;
+/** 记录最近一次店铺上下文，仅用于支付/结果页返回首页，不作为鉴权 */
+export function saveShopNav(promo: PromoParams): void {
+  try {
+    // 必须同步覆盖/清空：否则从带渠道的店铺切到另一个店铺时，
+    // 支付/结果页返回会错误地把旧渠道拼到新店铺路径上。
+    if (promo.user) localStorage.setItem(STORAGE_SHOP, promo.user);
+    else localStorage.removeItem(STORAGE_SHOP);
+    if (promo.channel) localStorage.setItem(STORAGE_CHANNEL, promo.channel);
+    else localStorage.removeItem(STORAGE_CHANNEL);
+  } catch {
+    /* 隐私模式忽略 */
+  }
 }
 
-/** 生成完整推广链接（分享/复制用） */
-export function linkWithPromo(path: string, promo: PromoParams): string {
-  const parts: string[] = [];
-  if (promo.user) parts.push(`${PARAM_USER}=${encodeURIComponent(promo.user)}`);
-  if (promo.channel) parts.push(`${PARAM_CHANNEL}=${encodeURIComponent(promo.channel)}`);
-  if (!parts.length) return path;
-  const sep = path.includes('?') ? '&' : '?';
-  return `${path}${sep}${parts.join('&')}`;
+export function savedShopNav(): PromoParams {
+  try {
+    return promoOf({
+      shop: localStorage.getItem(STORAGE_SHOP) || '',
+      channel: localStorage.getItem(STORAGE_CHANNEL) || '',
+    });
+  } catch {
+    return { user: '', channel: '' };
+  }
+}
+
+/** 生成店铺路由对象：channel 有值时使用 xxxChannel 路由 */
+export function shopRoute(
+  kind: 'home' | 'detail' | 'order',
+  params: Record<string, any>,
+  promo: PromoParams,
+): { name: string; params: Record<string, any> } {
+  const channel = promo.channel;
+  const name = `${kind}${channel ? 'Channel' : ''}`;
+  const routeParams: Record<string, any> = { ...params, shop: promo.user };
+  if (channel) routeParams.channel = channel;
+  return { name, params: routeParams };
+}
+
+/** 生成对外绝对链接（分享/二维码/海报） */
+export function shopPath(
+  kind: 'home' | 'detail' | 'order',
+  promo: PromoParams,
+  id?: number | string,
+): string {
+  const base = promo.user ? `/site/s/${encodeURIComponent(promo.user)}` : '/site';
+  const channel = promo.channel ? `/c/${encodeURIComponent(promo.channel)}` : '';
+  if (kind === 'home') return `${base}${channel}`;
+  const tail = kind === 'detail' ? `/product/${id}` : `/order/${id}`;
+  return `${base}${channel}${tail}`;
+}
+
+export function shopUrl(
+  kind: 'home' | 'detail' | 'order',
+  promo: PromoParams,
+  id?: number | string,
+): string {
+  return `${location.origin}${shopPath(kind, promo, id)}`;
+}
+
+/** 支付/结果页等无店铺路径页面返回首页 */
+export function homeRoute(): { name: string; params?: Record<string, any> } {
+  const promo = savedShopNav();
+  if (!promo.user) return { name: 'gate' };
+  return shopRoute('home', {}, promo);
 }

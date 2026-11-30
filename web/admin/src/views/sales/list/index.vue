@@ -33,7 +33,7 @@
           </a-space>
         </a-col>
         <a-col :span="12" class="toolbar-right">
-          <span class="hint">销售渠道用于区分投放平台，与用户店铺链接（?u=）可自由组合</span>
+          <span class="hint">销售渠道用于区分投放平台，与用户店铺链接（/site/s/…）可自由组合</span>
           <a-tooltip content="刷新">
             <div class="action-icon ml12" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -150,7 +150,7 @@
           :extra="form.id ? '创建后不可修改（已用于历史归因与已发出的链接）' : '留空自动生成，如 xhs001；只能小写字母/数字/下划线/短横线'"
         >
           <a-input v-model="form.code" :disabled="!!form.id" placeholder="留空自动生成">
-            <template v-if="form.code" #prefix>?c=</template>
+            <template v-if="form.code" #prefix>/c/</template>
           </a-input>
         </a-form-item>
 
@@ -196,11 +196,8 @@
           </a-col>
         </a-row>
 
-        <div v-if="!form.id && form.platform" class="code-preview">
-          链接预览：<span>{{ siteBase }}/site/?c={{ form.code || '（自动生成）' }}</span>
-        </div>
-        <div v-else-if="form.id" class="code-preview">
-          推广链接：<span>{{ siteBase }}/site/?c={{ form.code }}</span>
+        <div class="code-preview">
+          完整推广链接按「负责人店铺码 + 渠道码」生成，需先在渠道上绑定负责人；保存后可在列表复制。
         </div>
 
         <a-alert type="info" class="mt16">
@@ -280,7 +277,6 @@
     { label: '本月归因佣金', value: `¥${moneyText(stats.value.month_commission)}`, icon: IconUserGroup, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
   ]);
 
-  const siteBase = ref('');
 
   const resetQuery = () => {
     queryForm.keyword = '';
@@ -308,9 +304,6 @@
       total.value = res.data.total;
       stats.value = res.data.stats;
       platforms.value = res.data.platforms;
-      if (res.data.list.length) {
-        siteBase.value = res.data.list[0].full_url.split('/site/')[0];
-      }
     } catch (e: any) {
       loadError.value = e?.message || '加载失败，请稍后重试';
       list.value = [];
@@ -328,6 +321,10 @@
 
   /* ---------------- 复制链接 ---------------- */
   const copyLink = async (row: SalesChannel) => {
+    if (!row.full_url) {
+      Message.warning('该渠道未绑定负责人，暂无完整推广链接');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(row.full_url);
       Message.success(`已复制：${row.full_url}`);

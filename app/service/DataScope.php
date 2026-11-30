@@ -18,7 +18,7 @@ use think\facade\Db;
  *   - 有对应 .view.all 权限 → 不限
  *   - 否则只限 promo_user_id = 当前 adminId
  *
- * 注意：订单的「归属」按 promo_user_id（链接 ?u= 解析出的推广用户快照），
+ * 注意：订单的「归属」按 promo_user_id（店铺路径 /site/s/{shop} 解析出的推广用户快照），
  * 不按销售渠道的 owner_id —— 渠道换负责人不影响历史订单归属。
  */
 class DataScope

@@ -114,11 +114,11 @@
 
                 <div class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
 
-                <!-- 卖点标签：紧跟描述（原「要求项」位置） -->
-                <div v-if="(p.selling_points || []).length" class="head-tags">
-                  <a-tag v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" size="small" color="arcoblue">
+                <!-- 卖点：浅灰底 + 细边框的标签，颜色保持中性 -->
+                <div v-if="(p.selling_points || []).length" class="selling-tags">
+                  <span v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" class="selling-tag">
                     {{ pt }}
-                  </a-tag>
+                  </span>
                 </div>
               </div>
             </div>
@@ -130,36 +130,44 @@
             -->
             <div class="card-mid">
               <!--
-                对接信息：不加字段标题，直接「渠道:卡业联盟-534342」
+                对接信息：对接：渠道 编码 [备注]
                 编码可点击复制（运营经常要把编码贴到上游后台查单）
               -->
               <div class="mid-row">
-                <span class="mid-channel" :title="`${p.channelName || '本地'}${p.channel_product_code ? '-' + p.channel_product_code : ''}`">
-                  <span class="mid-dim">产品渠道：</span>{{ p.channelName || '本地' }}<template
-                    v-if="p.channel_product_code"
-                  >-<span
-                    class="mid-code is-copy"
-                    title="点击复制编码"
-                    @click.stop="copyText(String(p.channel_product_code), '上游编码')"
-                  >{{ p.channel_product_code }}</span></template>
+                <span class="mid-origin">
+                  <span class="mid-dim">对接渠道：</span>
+                  <span class="mid-channel" :title="p.channelName || '本地'">{{ p.channelName || '本地' }}</span>
                 </span>
+                <button
+                  v-if="p.channel_product_code"
+                  type="button"
+                  class="mid-code"
+                  :title="`点击复制 ${p.channel_product_code}`"
+                  @click.stop="copyText(String(p.channel_product_code), '上游编码')"
+                >
+                  <span>{{ p.channel_product_code }}</span>
+                  <icon-copy />
+                </button>
                 <span v-if="p.channel_note" class="mid-note" :title="p.channel_note">
-                  {{ p.channel_note }}
+                  [{{ p.channel_note }}]
                 </span>
               </div>
 
               <!--
                 要求项（原在头部第三行，与卖点对调）：
-                结算、选号、照片、验证一律显示，含「无需 xx」——
+                支付、选号、照片、验证一律显示，含「无需 xx」——
                 运营扫一眼就知道这产品要不要材料，不用去详情里查
               -->
               <div class="req-row">
                 <span
-                  v-if="p.rebateText"
                   class="req-item"
-                  :class="Number(p.rebate_type) === 2 ? 'is-seconds' : 'is-monthly'"
+                  :class="Number(p.sale_price) > 0 ? 'is-paid' : 'is-free'"
                 >
-                  <span class="req-icon"><icon-swap /></span>{{ p.rebateText }}结算
+                  <span class="req-icon">
+                    <icon-tag v-if="Number(p.sale_price) > 0" />
+                    <icon-gift v-else />
+                  </span>
+                  {{ Number(p.sale_price) > 0 ? `付费¥${moneyText(p.sale_price)}` : '免费下单' }}
                 </span>
                 <span class="req-item" :class="{ 'is-none': Number(p.need_select_number) !== 1 }">
                   <span class="req-icon"><icon-apps /></span>{{ Number(p.need_select_number) === 1 ? '可选号' : '无需选号' }}
@@ -191,15 +199,17 @@
             -->
             <div class="card-foot">
               <!--
-                金额不写标签：红=佣金、橙=售价
-                为 0 的一律不显示 —— 免费的「¥0」看不出是佣金还是售价，属于噪音
+                佣金把「月返/秒返」合并进金额，如「月返¥119」，不再单独占一个要求项；
+                支付信息已在要求行显示，此处不再重复售价。
               -->
               <div class="foot-money">
                 <span v-if="Number(p.upstream_commission ?? 0) > 0" class="money-commission" title="推广佣金">
-                  ¥{{ moneyText(p.upstream_commission) }}
-                </span>
-                <span v-if="Number(p.sale_price) > 0" class="money-price" title="商品售价">
-                  ¥{{ moneyText(p.sale_price) }}
+                  <span
+                    v-if="p.rebateText"
+                    class="commission-type"
+                    :class="Number(p.rebate_type) === 2 ? 'is-seconds' : 'is-monthly'"
+                  >{{ p.rebateText }}</span>
+                  <span class="commission-amount">¥{{ moneyText(p.upstream_commission) }}</span>
                 </span>
                 <span class="money-sold">销量 {{ p.sold_count ?? 0 }}</span>
               </div>
@@ -365,6 +375,19 @@
               </a-col>
             </a-row>
 
+            <a-form-item
+              label="渠道备注（内部使用）"
+              field="channel_note"
+              extra="标记上游对接人、结算/发货注意事项；仅后台可见，不展示给客户"
+            >
+              <a-input
+                v-model="form.channel_note"
+                :max-length="255"
+                show-word-limit
+                placeholder="如：对接人 庞小玲；仅工作日发货"
+              />
+            </a-form-item>
+
             <a-divider orientation="left">客服跟进</a-divider>
             <a-row :gutter="16">
               <a-col :span="12">
@@ -528,9 +551,6 @@
             <a-form-item label="结算规则说明" field="settlement_note">
               <a-input v-model="form.settlement_note" :max-length="255" show-word-limit />
             </a-form-item>
-            <a-form-item label="渠道备注（内部使用）" field="channel_note">
-              <a-input v-model="form.channel_note" :max-length="255" show-word-limit placeholder="如：仅工作日发货、需提前报备" />
-            </a-form-item>
           </a-form>
         </a-tab-pane>
 
@@ -687,8 +707,8 @@
             </a-form-item>
             <a-form-item
               field="forbidden_regions"
-              label="禁发区域"
-              extra="上游文字快照（如「北京,云南,新疆」或「仅发成都」）；C 端「商品资料」原样展示，留空显示全国可发"
+              label="上游禁发快照（仅内部参考）"
+              extra="上游原始文字，仅用于内部排查；不参与 C 端展示和下单校验。请在上方「可发地区」配置唯一生效范围。"
             >
               <a-input
                 v-model="form.forbidden_regions"
@@ -1729,15 +1749,15 @@
   const shareChannels = computed(() => shareCfg.value?.channels ?? []);
 
   /**
-   * 产品推广链接（基础链接，只带 ?u=）
-   * 渠道参数 ?c= 由 SharePoster 组件按当前选中渠道自行拼接，
+   * 产品推广链接（店铺路径，不带查询参数）
+   * 渠道参数由 SharePoster 组件按当前选中渠道拼到 /c/{channel} 路径，
    * 这样渠道只需在组件里选一次，链接与二维码同步变化。
    */
   const shareProductLink = computed(() => {
     if (!shareProduct.value) return '';
     const base = shareCfg.value?.base || location.origin;
     const code = shareCfg.value?.owner_code;
-    return `${base}/site/product/${shareProduct.value.id}${code ? `?u=${code}` : ''}`;
+    return code ? `${base}/site/s/${code}/product/${shareProduct.value.id}` : '';
   });
 
   /* ---------------- 产品海报模板 ---------------- */
@@ -2383,12 +2403,29 @@
     text-overflow: ellipsis;
   }
 
-  /* 卖点标签：紧跟描述，原来在 card-mid 里 */
-  .head-tags {
+  /* 卖点：浅蓝底 + 中蓝文字，比原 arcoblue 标签更轻 */
+  .selling-tags {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin-top: 7px;
+    gap: 4px 6px;
+    margin-top: 6px;
+  }
+
+  .selling-tag {
+    display: inline-flex;
+    align-items: center;
+    max-width: 100%;
+    padding: 0 6px;
+    overflow: hidden;
+    color: rgb(var(--arcoblue-5));
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background: rgb(var(--arcoblue-1));
+    border: 1px solid rgba(var(--arcoblue-4), 0.35);
+    border-radius: 3px;
   }
 
   /* 要求项行：结算 / 选号 / 照片 / 验证（原在头部第三行） */
@@ -2422,20 +2459,20 @@
     font-size: 13px;
   }
 
-  /* 结算方式用颜色区分：月返=蓝、秒返=粉，扫一眼就能分辨 */
-  .req-item.is-monthly {
-    color: rgb(var(--arcoblue-6));
+  /* 支付方式用颜色区分：免费=绿、付费=橙，扫一眼就能分辨 */
+  .req-item.is-free {
+    color: rgb(var(--green-6));
 
     .req-icon {
-      color: rgb(var(--arcoblue-6));
+      color: rgb(var(--green-6));
     }
   }
 
-  .req-item.is-seconds {
-    color: rgb(var(--magenta-6));
+  .req-item.is-paid {
+    color: rgb(var(--orange-6));
 
     .req-icon {
-      color: rgb(var(--magenta-6));
+      color: rgb(var(--orange-6));
     }
   }
 
@@ -2451,39 +2488,81 @@
   .mid-row {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     min-width: 0;
     font-size: 12px;
     line-height: 18px;
   }
 
-  /* 渠道:卡业联盟-534342 —— 不写字段标题，省空间 */
+  /* 标签与渠道名贴紧，避免冒号后面出现多余空隙 */
+  .mid-origin {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: baseline;
+    min-width: 0;
+  }
+
+  .mid-dim {
+    flex: 0 0 auto;
+    color: var(--color-text-3);
+  }
+
+  /* 渠道名可能很长：允许收缩省略，编码按钮始终完整显示 */
   .mid-channel {
-    flex-shrink: 0;
+    flex: 0 1 auto;
+    min-width: 0;
     overflow: hidden;
     color: var(--color-text-2);
+    font-weight: 500;
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
-  .mid-dim {
-    color: var(--color-text-3);
-  }
-
+  /* 编码：灰色底的小按钮 + 复制图标；保持中性色，不使用蓝色 */
   .mid-code {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    max-width: 170px;
+    padding: 1px 6px;
+    overflow: hidden;
+    color: var(--color-text-2);
     font-family: 'SF Mono', Menlo, Consolas, monospace;
-  }
-
-  /* 编码可点击复制，hover 给反馈 */
-  .mid-code.is-copy {
-    padding: 0 2px;
-    border-radius: 3px;
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
     cursor: pointer;
-    transition: background 0.15s, color 0.15s;
+    appearance: none;
+    background: var(--color-fill-1);
+    border: 1px solid var(--color-border-1);
+    border-radius: 4px;
+    transition: color 0.15s, background 0.15s, border-color 0.15s;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    :deep(.arco-icon) {
+      flex: 0 0 auto;
+      color: var(--color-text-3);
+      font-size: 12px;
+      transition: color 0.15s;
+    }
 
     &:hover {
-      color: rgb(var(--arcoblue-6));
-      background: rgba(var(--arcoblue-6), 0.1);
+      color: var(--color-text-1);
+      background: var(--color-fill-2);
+      border-color: var(--color-border-2);
+
+      :deep(.arco-icon) {
+        color: var(--color-text-2);
+      }
+    }
+
+    &:active {
+      transform: translateY(1px);
     }
   }
 
@@ -2495,14 +2574,12 @@
    */
   .mid-note {
     flex: 0 1 auto;
-    max-width: 62%;
+    min-width: 0;
+    max-width: 46%;
     overflow: hidden;
-    padding: 1px 6px;
     color: var(--color-text-3);
     white-space: nowrap;
     text-overflow: ellipsis;
-    background: var(--color-fill-1);
-    border-radius: 3px;
   }
 
 
@@ -2546,19 +2623,34 @@
     white-space: nowrap;
   }
 
+  /* 月返/秒返 + 金额：同一行组合，类型小字着色，金额保持红色主视觉 */
   .money-commission {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
     color: rgb(var(--red-6));
-    font-weight: 600;
-    font-size: 15px;
     line-height: 20px;
     white-space: nowrap;
   }
 
-  .money-price {
-    color: rgb(var(--orange-6));
+  .commission-type {
+    font-size: 11px;
     font-weight: 600;
-    font-size: 13px;
-    white-space: nowrap;
+    line-height: 18px;
+
+    &.is-monthly {
+      color: rgb(var(--arcoblue-6));
+    }
+
+    &.is-seconds {
+      color: rgb(var(--magenta-6));
+    }
+  }
+
+  .commission-amount {
+    color: rgb(var(--red-6));
+    font-size: 16px;
+    font-weight: 700;
   }
 
   .money-free {

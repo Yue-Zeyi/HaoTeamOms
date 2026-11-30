@@ -34,6 +34,10 @@ class AdminSpa
 
         // C 端：/site/* 是 H5 的 history 路由前缀（/site/photo/{token}、/site/result/...）
         // 真实静态文件放行；带扩展名的缺失资源 404；其余回落到 site/index.html。
+        if ($path === 'site') {
+            // 无斜杠时统一到 /site/，避免 Vue Router base 与目录首页行为不一致
+            return redirect('/site/')->code(302);
+        }
         if (str_starts_with($path, 'site/')) {
             if (is_file(public_path() . '/' . $path)) {
                 return $next($request);

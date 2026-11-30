@@ -388,10 +388,11 @@
     ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
-  import { promoOf, promoFromLocation } from '../utils/promo';
+  import { homeRoute, promoOf } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
   import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
+  import { productFirstChargeText } from '../utils/productView';
 
   /**
    * 省市区数据：读 public/storage/regions.json
@@ -450,7 +451,7 @@
       photoDemo.value = { ...photoDemo.value, ...cfg };
       return;
     }
-    const fresh = await fetchSiteConfig(promoFromLocation().user || undefined);
+    const fresh = await fetchSiteConfig(submitPromo.value.user || undefined);
     if (fresh) {
       siteCfg.value = fresh;
       if (fresh.photo_demo) photoDemo.value = { ...photoDemo.value, ...fresh.photo_demo };
@@ -505,16 +506,7 @@
 
   const operatorBg = computed(() => OPERATOR_COLOR[p.value?.operator || ''] ?? '#3d5177');
   const needsPay = computed(() => Number(p.value?.sale_price ?? 0) > 0);
-  const firstChargeText = computed(() => {
-    const d = p.value?.first_charge_desc;
-    if (!d) return '无强制要求';
-    const text = stripHtml(d);
-    return text.length > 40 ? `${text.slice(0, 40)}…` : text;
-  });
-
-  function stripHtml(s: string) {
-    return s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-  }
+  const firstChargeText = computed(() => productFirstChargeText(p.value, 40));
 
   /** 主图点击放大（无封面时是运营商色块，不响应） */
   const previewCover = () => {
@@ -784,14 +776,10 @@
   };
 
   /**
-   * 推广渠道标识：**实时归因**，以本次下单链接为准
-   * 优先读路由 query 的 ?c=（由首页/详情页逐级透传），兼容旧 ?s= 链接
+   * 店铺上下文：仅用于拉取该店铺的站点配置。
+   * 下单归属不再由前端提交，后端按 HttpOnly 店铺会话写入 promo_user / source。
    */
-  const submitPromo = computed(() => {
-    const fromRoute = promoOf(route.query);
-    if (fromRoute.user || fromRoute.channel) return fromRoute;
-    return promoFromLocation();
-  });
+  const submitPromo = computed(() => promoOf(route.params));
 
   const submit = async () => {
     const err = validate();
@@ -816,8 +804,6 @@
         ...form.value,
         receiver_idcard: form.value.receiver_idcard.toUpperCase(),
         photos,
-        source: submitPromo.value.channel || undefined,
-        promo_user: submitPromo.value.user || undefined,
         sms_code: needSms.value ? smsCode.value : undefined,
         verify_token: needThree.value ? verifyToken.value : undefined,
       });
@@ -862,7 +848,7 @@
       restoreDraft();
     } catch (e: any) {
       showToast(e.message || '产品不存在或已下架');
-      router.replace({ name: 'home' });
+      router.replace(homeRoute());
     }
   });
 

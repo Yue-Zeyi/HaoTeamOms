@@ -236,7 +236,6 @@ class Product extends BaseController
             'delivery_desc'    => $row['delivery_desc'],
             'activation_desc'  => $row['activation_desc'],
             'first_charge_desc' => $row['first_charge_desc'],
-            'forbidden_regions' => $row['forbidden_regions'] ?? null,
             'forbidden_text'   => $row['settlement_note'], // 备注/限制说明透出
             // 办理材料开关（C 端表单动态渲染）
             'need_select_number'   => (int) $row['need_select_number'],

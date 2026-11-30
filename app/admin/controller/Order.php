@@ -170,7 +170,7 @@ class Order extends BaseController
                 $q->name('products')->whereLike('channel_note', "%{$channelNote}%")->field('id');
             });
         }
-        // 订单来源筛选：推广用户（?u=）或销售渠道（?c=）
+        // 订单来源筛选：推广用户（店铺码）或销售渠道（渠道码）
         $promoUserId = (int) $request->get('promoUserId', 0);
         if ($promoUserId > 0) {
             $query->where('promo_user_id', $promoUserId);
@@ -270,17 +270,59 @@ class Order extends BaseController
         }
 
         // 物流订阅状态：整页按运单号批量查，避免逐行 N+1
+        $rowArray = $rows->toArray();
         $logisticsMap = \app\service\logistics\ExpressSubscribeService::mapByExpressNos(
-            array_map(static fn ($r) => (string) ($r['express_no'] ?? ''), $rows->toArray())
+            array_map(static fn ($r) => (string) ($r['express_no'] ?? ''), $rowArray)
         );
 
-        $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts, $logisticsMap) {
+        /**
+         * 列表页所有关联数据一次性批量加载
+         *
+         * 早期实现每行单独查 products / channels / sales_channels / admins，
+         * 50 条/页会产生上百次 SQL；这里改为整页映射，行内只做内存读取。
+         */
+        $productIds = array_values(array_unique(array_filter(array_map(
+            static fn ($r) => (int) ($r['product_id'] ?? 0),
+            $rowArray
+        ))));
+        $productMap = [];
+        if ($productIds !== []) {
+            $productRows = Db::name('products')->whereIn('id', $productIds)
+                ->field('id, product_type, channel_id, channel_product_code, channel_note')
+                ->select()->toArray();
+            foreach ($productRows as $productRow) {
+                $productMap[(int) $productRow['id']] = $productRow;
+            }
+        }
+
+        $channelIds = array_values(array_unique(array_filter(array_map(
+            static fn ($p) => (int) ($p['channel_id'] ?? 0),
+            $productMap
+        ))));
+        $channelMap = $channelIds === [] ? [] : Db::name('channels')->whereIn('id', $channelIds)->column('name', 'id');
+
+        $promoChannelIds = array_values(array_unique(array_filter(array_map(
+            static fn ($r) => (int) ($r['promo_channel_id'] ?? 0),
+            $rowArray
+        ))));
+        $promoChannelMap = $promoChannelIds === []
+            ? []
+            : Db::name('sales_channels')->whereIn('id', $promoChannelIds)->column('name', 'id');
+
+        $promoUserIds = array_values(array_unique(array_filter(array_map(
+            static fn ($r) => (int) ($r['promo_user_id'] ?? 0),
+            $rowArray
+        ))));
+        $promoUserMap = $promoUserIds === [] ? [] : Db::name('admins')->whereIn('id', $promoUserIds)->column('name', 'id');
+
+        $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts, $logisticsMap, $productMap, $channelMap, $promoChannelMap, $promoUserMap) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title']   = (string) ($snapshot['title'] ?? '');
                 // 产品类型：快照优先（历史订单可能没有，回查产品表）
+                $prod = $productMap[(int) $row['product_id']] ?? [];
                 $row['productType']     = (string) ($snapshot['product_type'] ?? '');
                 if ($row['productType'] === '') {
-                    $row['productType'] = (string) (Db::name('products')->where('id', $row['product_id'])->value('product_type') ?? 'sim');
+                    $row['productType'] = (string) ($prod['product_type'] ?? 'sim');
                 }
                 $row['statusText']      = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
                 $row['numberText']      = $row['number_status'] !== null ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';
@@ -290,13 +332,11 @@ class Order extends BaseController
                 $row['activeText']      = [1 => '未激活', 2 => '已激活'][(int) ($row['active_status'] ?? 0)] ?? '';
                 $row['chargeText']      = [1 => '未充值', 2 => '已充值'][(int) ($row['charge_status'] ?? 0)] ?? '';
                 $row['idcardAge']       = $this->calcAge($row);
-                // 产品渠道信息（上游渠道名 + 编码 + 渠道备注）
-                $prod = Db::name('products')->where('id', $row['product_id'])
-                    ->field('channel_id, channel_product_code, channel_note, source_type')->find();
+                // 产品渠道信息（整页已批量加载）
+                $channelId = (int) ($prod['channel_id'] ?? 0);
                 $row['channelProductCode'] = (string) ($prod['channel_product_code'] ?? '');
                 $row['channelNote']        = (string) ($prod['channel_note'] ?? '');
-                $row['channelName']        = (int) ($prod['channel_id'] ?? 0) > 0
-                    ? (string) (Db::name('channels')->where('id', $prod['channel_id'])->value('name') ?? '') : '';
+                $row['channelName']        = $channelId > 0 ? (string) ($channelMap[$channelId] ?? '') : '';
                 $row['rebateText']      = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
                 // 运营商 + 产品类型（订单「产品类型」列显示「移动/号卡」）
                 $opMap = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'];
@@ -310,17 +350,17 @@ class Order extends BaseController
                 $row['promoChannelId']   = $row['promo_channel_id'] !== null ? (int) $row['promo_channel_id'] : null;
                 $row['promoChannelName'] = (string) ($row['promo_channel_name'] ?? '');
                 if ($row['promoChannelName'] === '' && $row['promoChannelId']) {
-                    $row['promoChannelName'] = (string) (Db::name('sales_channels')->where('id', $row['promoChannelId'])->value('name') ?? '');
+                    $row['promoChannelName'] = (string) ($promoChannelMap[$row['promoChannelId']] ?? '');
                 }
 
-                // 推广用户（业绩归属，?u= 维度）：快照优先，缺失则回查
+                // 推广用户（业绩归属，店铺维度）：快照优先，缺失则回查
                 $row['promoUserId']   = $row['promo_user_id'] !== null ? (int) $row['promo_user_id'] : null;
                 $row['promoUserName'] = (string) ($row['promo_user_name'] ?? '');
                 if ($row['promoUserName'] === '' && $row['promoUserId']) {
-                    $row['promoUserName'] = (string) (Db::name('admins')->where('id', $row['promoUserId'])->value('name') ?? '');
+                    $row['promoUserName'] = (string) ($promoUserMap[$row['promoUserId']] ?? '');
                 }
                 $row['promoUserCode'] = (string) ($row['promo_user_code'] ?? '');
-                // 渠道维度（?c=）另行展示，前端分别着色
+                // 渠道维度（/c/{channel}）另行展示，前端分别着色
                 $row['receiverIdcard']  = $this->maskIdcard($row);
                 // 同手机号 / 同身份证的下单数（点击可查看关联订单）
                 $row['phoneOrderCount']  = (int) ($phoneCounts[(string) $row['receiver_phone']] ?? 0);

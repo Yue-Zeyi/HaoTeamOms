@@ -17,7 +17,7 @@ CREATE TABLE `admins` (
   `name`          VARCHAR(50)      NOT NULL DEFAULT ''     COMMENT '显示名',
   `is_super`      TINYINT          NOT NULL DEFAULT 0      COMMENT '1=超级管理员，绕过权限校验',
   `status`        TINYINT          NOT NULL DEFAULT 1      COMMENT '1启用 0禁用',
-  `shop_code`     VARCHAR(16)      NULL                    COMMENT '店铺标识码（专属推广链接 ?u=，一对一人人有）',
+  `shop_code`     VARCHAR(16)      NULL                    COMMENT '店铺标识码（C 端路径 /site/s/{shop}，一人一个，未配置自动随机生成）',
   `shop_config`   JSON             NULL                    COMMENT 'C 端展示覆盖（site_name/shop_logo/contact/service_qr/notice/slogan），空则回落主系统',
   `notify_config` JSON             NULL                    COMMENT '个人通知订阅覆盖 {use_default, personal_webhooks, subscriptions}，空则继承全局默认',
   `notify_email`  VARCHAR(100)     NULL                    COMMENT '接收通知的邮箱（邮件通道的收件人，每人自己的）',

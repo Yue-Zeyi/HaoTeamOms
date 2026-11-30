@@ -9,7 +9,7 @@ import { promoOf } from './promo';
  * 批量上报到 /h5/visit/report，由后端写入 visit_daily_stats 日聚合表。
  *
  * 归因（方式 1）：
- *   支付页 / 结果页的 URL 没有 ?u= / ?c= / 产品 ID，
+ *   支付页 / 结果页的 URL 没有店铺路径 / 渠道码 / 产品 ID，
  *   因此把最近一次的产品 ID、店铺码、渠道码写入 sessionStorage，
  *   让支付页和结果页仍能归到正确产品 / 店铺 / 渠道。
  */
@@ -43,8 +43,11 @@ let flushing = false;
 
 const PAGE_BY_NAME: Record<string, PageType> = {
   home: 'home',
+  homeChannel: 'home',
   detail: 'product',
+  detailChannel: 'product',
   order: 'order',
+  orderChannel: 'order',
   pay: 'pay',
   result: 'result',
 };
@@ -104,16 +107,30 @@ function toPositiveInt(v: unknown): number {
  */
 function updateContext(to: RouteLocationNormalized): void {
   const prev = readCtx();
-  const promo = promoOf(to.query as Record<string, any>);
+  const promo = promoOf(to.params as Record<string, any>);
+  const name = String(to.name ?? '');
+  const isShopRoute = ['home', 'homeChannel', 'detail', 'detailChannel', 'order', 'orderChannel'].includes(name);
 
   // 产品详情和下单页的 :id 就是产品 ID；支付/结果页沿用最近一次产品
   const routeProductId =
-    to.name === 'detail' || to.name === 'order' ? toPositiveInt(to.params.id) : 0;
+    ['detail', 'detailChannel', 'order', 'orderChannel'].includes(name) ? toPositiveInt(to.params.id) : 0;
 
+  // 店铺路由以路径为准：换了店铺（尤其是不带渠道的店铺）必须清掉旧渠道，
+  // 不能 `promo.channel || prev.c` 把上一个店铺的渠道带过来。
+  if (isShopRoute) {
+    writeCtx({
+      pid: routeProductId > 0 ? routeProductId : (name === 'home' || name === 'homeChannel' ? 0 : prev.pid),
+      u: promo.user,
+      c: promo.channel,
+    });
+    return;
+  }
+
+  // 支付/结果/查单/照片页没有店铺路径，沿用最近一次店铺上下文
   writeCtx({
     pid: routeProductId > 0 ? routeProductId : prev.pid,
-    u: promo.user || prev.u,
-    c: promo.channel || prev.c,
+    u: prev.u,
+    c: prev.c,
   });
 }
 

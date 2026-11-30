@@ -2,7 +2,7 @@ import { createApp } from 'vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import Vant from 'vant';
 import App from './App.vue';
-import { routes } from './router';
+import { routes, installShopGuard } from './router';
 import { installVisitTracker } from './utils/visit';
 import 'vant/lib/index.css';
 import './style.css';
@@ -18,6 +18,7 @@ const router = createRouter({
 
 // 页面访问统计：必须在 app.use(router) 之前注册，才能捕获初始路由
 installVisitTracker(router);
+installShopGuard(router);
 
 // 懒加载 chunk 失败兜底：重建部署后旧页面自动强刷一次
 router.onError((error, to) => {
@@ -65,8 +66,8 @@ function applySiteBrand(cfg: Record<string, any>) {
 }
 
 // 标题等站点配置异步刷新（后台改完即时生效）
-// 从 URL 取店铺标识码 ?u=，带店铺信息时优先用该用户的配置
-const bootPromo = new URLSearchParams(location.search).get('u') ?? '';
+// 从路径取店铺标识码 /site/s/{shop}，带店铺信息时优先用该用户的配置
+const bootPromo = (location.pathname.match(/^\/site\/s\/([^/]+)/)?.[1] ?? '').toLowerCase();
 fetchSiteConfig(bootPromo || undefined).then((cfg) => {
   if (cfg) {
     applySiteBrand(cfg);

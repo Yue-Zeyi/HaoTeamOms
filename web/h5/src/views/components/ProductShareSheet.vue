@@ -41,7 +41,7 @@
   import { showToast } from 'vant';
   import SharePoster from './SharePoster.vue';
   import { getShareConfig, getShareProduct, ShareConfig } from '../../api';
-  import { linkWithPromo, promoFromLocation } from '../../utils/promo';
+  import { promoFromLocation, shopUrl } from '../../utils/promo';
 
   interface PosterProduct {
     id: number;
@@ -68,12 +68,7 @@
     return url.startsWith('/') ? `${location.origin}${url}` : `${location.origin}/${url}`;
   };
 
-  const baseLink = computed(() =>
-    linkWithPromo(
-      `${location.origin}/site/product/${props.productId}`,
-      promoFromLocation(),
-    ),
-  );
+  const baseLink = computed(() => shopUrl('detail', promoFromLocation(), props.productId));
 
   const productImage = computed(() =>
     product.value?.cover_img

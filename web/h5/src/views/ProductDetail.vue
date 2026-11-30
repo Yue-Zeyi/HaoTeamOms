@@ -140,7 +140,7 @@
     <van-icon name="warning-o" size="38" />
     <b>产品不存在或已下架</b>
     <p>{{ loadError }}</p>
-    <van-button type="danger" round @click="$router.replace({ name: 'home' })">回首页看看</van-button>
+    <van-button type="danger" round @click="goHome">回首页看看</van-button>
   </div>
   <van-loading v-else class="page-loading" vertical>加载中</van-loading>
 </template>
@@ -154,9 +154,10 @@
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
-  import { promoOf, withPromo } from '../utils/promo';
+  import { homeRoute, promoOf, shopRoute } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
-  import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
+  import { loadRegions, type RegionNode } from '../utils/region';
+  import { buildProductView } from '../utils/productView';
 
   const route = useRoute();
   const router = useRouter();
@@ -164,9 +165,10 @@
   const loadError = ref('');
   const cfg = ref<SiteConfig>({});
   const regions = ref<RegionNode[]>([]);
+  const view = computed(() => buildProductView(p.value, regions.value));
 
-  /** 推广渠道标识（?c=），随转透传到下单页 */
-  const promo = computed(() => promoOf(route.query));
+  /** 店铺与渠道上下文，随路由透传到下单页 */
+  const promo = computed(() => promoOf(route.params));
   const showService = ref(false);
   const showProductShare = ref(false);
   const activeDetailTab = ref<'detail' | 'info'>('detail');
@@ -178,7 +180,7 @@
    */
 
   /** 是否宽带产品（决定头图四宫格、规格与流程文案的分支） */
-  const isBroadband = computed(() => p.value?.product_type === 'broadband');
+  const isBroadband = computed(() => view.value.isBroadband);
 
   /** 运营商中文名 */
   const operatorName = computed(() =>
@@ -191,53 +193,12 @@
     return `linear-gradient(135deg, ${c} 0%, #1d2b4a 100%)`;
   });
 
-  /** 月租展示：有值就加个「¥」，整数不显示 .00；空则用破折号 */
-  const monthlyText = computed(() => {
-    const fee = String(p.value?.monthly_fee ?? '').trim();
-    if (fee) {
-      const n = Number(fee);
-      if (!Number.isNaN(n)) return `¥${Number.isInteger(n) ? n : n.toFixed(2)}`;
-      return fee;
-    }
-    // monthly_fee 可能为空，但资费摘要里通常有「39元」；与列表页保持一致
-    const m = /(\d+(?:\.\d+)?)\s*元/.exec(`${p.value?.subtitle ?? ''} ${p.value?.title ?? ''}`);
-    return m ? `¥${m[1]}` : '—';
-  });
-
-  /** 通用流量 / 定向流量 / 通话：后端常为 NULL，用与列表页一致的正则从 subtitle 兜底 */
-  const parseFromSubtitle = (re: RegExp): string => {
-    const text = `${p.value?.subtitle ?? ''} ${p.value?.title ?? ''}`;
-    const m = text.match(re);
-    return m ? m[0].replace(/\s+/g, '') : '';
-  };
-
-  const flowText = computed(() => {
-    const v = String(p.value?.data_general ?? '').trim();
-    return v || parseFromSubtitle(/\d+\s*[GT]B?/i) || '—';
-  });
-
-  const directionalText = computed(() => {
-    const v = String(p.value?.data_directional ?? '').trim();
-    if (v) return v;
-    const m = `${p.value?.subtitle ?? ''} ${p.value?.title ?? ''}`
-      .match(/定向\s*(\d+(?:\.\d+)?\s*[GT]B?)/i);
-    return m ? m[1].replace(/\s+/g, '') : '—';
-  });
-
-  const voiceText = computed(() => {
-    const v = String(p.value?.voice_minutes ?? '').trim();
-    if (v) return /^\d+(?:\.\d+)?$/.test(v) ? `${v}分钟` : v;
-    return parseFromSubtitle(/\d+\s*分钟/) || '—';
-  });
-
-  /** 宽带速率：优先 data_general，否则从标题提取（避免把「300分钟」误判为带宽） */
-  const bandwidthText = computed(() => {
-    const v = String(p.value?.data_general ?? '').trim();
-    if (v) return v;
-    const text = `${p.value?.title ?? ''} ${p.value?.subtitle ?? ''}`;
-    const m = text.match(/(\d+)\s*M(?![a-zA-Z]*B)/i);
-    return m ? `${m[1]}M` : '—';
-  });
+  /** 字段文案全部来自 utils/productView，列表 / 详情 / 下单页共用 */
+  const monthlyText = computed(() => view.value.monthlyText);
+  const flowText = computed(() => view.value.flowText);
+  const directionalText = computed(() => view.value.directionalText);
+  const voiceText = computed(() => view.value.voiceText);
+  const bandwidthText = computed(() => view.value.bandwidthText);
 
   /* ---------------------------------------------------------------- 展示派生字段
    * 模板里「概要 / 规格 / 详情与资费 / 底部结算」用到的派生字段。
@@ -249,14 +210,7 @@
     return s !== '' && s !== '—' && s !== '无' && s !== '0' && s !== '0G';
   };
 
-  const ageText = computed(() => {
-    const a = Number(p.value?.age_min ?? 0);
-    const b = Number(p.value?.age_max ?? 0);
-    if (a > 0 && b > 0) return `${a}-${b}周岁`;
-    if (a > 0) return `${a}周岁起`;
-    if (b > 0) return `${b}周岁内`;
-    return '';
-  });
+  const ageText = computed(() => view.value.ageText);
 
   /** 概要规格条：月租 + 通用/定向/通话（宽带为速率/安装），空值按 0 兜底 */
   const specItems = computed(() => {
@@ -270,7 +224,7 @@
 
     if (isBroadband.value) {
       items.push({ value: hasSpecValue(bandwidthText.value) ? bandwidthText.value : '0M', label: '宽带速率' });
-      items.push({ value: hasSpecValue(pv.delivery_method) ? String(pv.delivery_method) : '—', label: '安装方式' });
+      items.push({ value: view.value.deliveryText, label: '安装方式' });
     } else {
       // C 端详情固定显示四项，无定向/无语音时用 0 值占位，保持视觉整齐
       items.push({ value: hasSpecValue(flowText.value) ? flowText.value : '0G', label: '通用流量' });
@@ -283,11 +237,8 @@
   /** 商品详情图文是否有内容（有才显示「商品详情 / 商品资料」切换） */
   const hasDetail = computed(() => Boolean(String(p.value?.detail_content ?? '').trim()));
 
-  /** service_regions 是结构化可发地区，统一成可读摘要（与下单页共用） */
-  const regionSummary = computed(() => summarizeServiceRegions(
-    (p.value?.service_regions ?? null) as Record<string, any[]> | null,
-    regions.value
-  ));
+  /** service_regions 是唯一可执行事实源，摘要由产品展示模型生成 */
+  const regionSummary = computed(() => view.value.regionSummary);
 
   /**
    * 商品资料：固定 8 行，字段缺失给兜底文案，保证结构一致。
@@ -302,24 +253,18 @@
       return s !== '' ? s : fallback;
     };
 
-    // 结构化可发地区优先；没有白名单时才使用上游自由文本
+    // service_regions 是唯一可执行事实源；forbidden_regions 仅后台快照，不参与 C 端展示
     const summary = regionSummary.value;
-    const forbidden = text(pv.forbidden_regions, '');
-    const forbiddenText = summary.limited
-      ? summary.text
-      : (forbidden === ''
-        ? '全国可发'
-        : (forbidden.startsWith('仅发') ? `${forbidden}（其余地区不发）` : forbidden));
 
     return [
       { label: '产品名称', value: text(pv.title) },
-      { label: '办理年龄', value: ageText.value || '不限' },
-      { label: '配送方式', value: text(pv.delivery_method) },
+      { label: '办理年龄', value: view.value.ageText || '不限' },
+      { label: '配送方式', value: view.value.deliveryText },
       { label: '合约期限', value: text(pv.contract_period) },
-      { label: '号码归属', value: text(pv.location_desc) },
-      { label: '首充要求', value: text(pv.first_charge_desc), html: true },
+      { label: '号码归属', value: view.value.locationText },
+      { label: '首充要求', value: view.value.firstChargeHtml || '—', html: true },
       { label: '开卡说明', value: text(pv.activation_desc), html: true },
-      { label: summary.limited ? '可发地区' : '禁发区域', value: forbiddenText },
+      { label: '可发地区', value: summary.text },
     ];
   });
 
@@ -338,14 +283,9 @@
       : ['提交申请', '运营商审核', '快递寄送', '激活使用']
   );
 
-  const toQuery = () => router.push({ name: 'query', query: withPromo({}, promo.value) });
-
-  const toOrder = () =>
-    router.push({
-      name: 'order',
-      params: { id: (p.value as Detail).id },
-      query: withPromo({}, promo.value),
-    });
+  const goHome = () => router.replace(homeRoute());
+  const toQuery = () => router.push({ name: 'query' });
+  const toOrder = () => router.push(shopRoute('order', { id: (p.value as Detail).id }, promo.value));
 
   onMounted(async () => {
     try {

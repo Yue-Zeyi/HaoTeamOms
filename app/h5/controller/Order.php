@@ -46,6 +46,11 @@ class Order extends BaseController
             return json_fail(422, $e->getError());
         }
         $data['ip'] = $request->ip();
+        // 店铺会话是唯一归因来源，覆盖前端可伪造的 promo_user/source
+        if (!empty($request->shopSession)) {
+            $data['promo_user'] = (string) ($request->shopSession['shop'] ?? '');
+            $data['source'] = (string) ($request->shopSession['channel'] ?? '');
+        }
 
         try {
             // 风控 captcha 动作需要人机验证票据，交给 OrderService 内部按需校验

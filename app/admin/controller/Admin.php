@@ -28,6 +28,9 @@ class Admin extends BaseController
             return $deny;
         }
 
+        // 存量/初始管理员可能没有店铺标识码：进列表时幂等补齐，避免「店铺链接」列为空
+        \app\service\ShopCode::ensureAll();
+
         $keyword = trim((string) $request->get('keyword', ''));
         $query = Db::name('admins')->field(
             'id, username, name, is_super, status, shop_code, last_login_at, last_login_ip, created_at'
@@ -327,7 +330,7 @@ class Admin extends BaseController
             if (!$isSuper) {
                 Rbac::sync($newId, $perms);
             }
-            // 未指定时自动生成店铺标识码（推广链接 ?u= 用）
+            // 未指定时自动生成店铺标识码（店铺路径 /site/s/{shop} 用）
             \app\service\ShopCode::ensure($newId);
             AuditLog::write($request, 'admin.create', '新增账户', [
                 'username' => $username, 'name' => $name,
@@ -399,6 +402,10 @@ class Admin extends BaseController
         }
         $update['updated_at'] = date('Y-m-d H:i:s');
         Db::name('admins')->where('id', $id)->update($update);
+        // 存量账号可能没有店铺标识码：留空保存时补一个随机码，避免店铺入口永久缺失
+        if ($shopCode === '' && (string) ($row['shop_code'] ?? '') === '') {
+            \app\service\ShopCode::ensure($id);
+        }
 
         /**
          * 店铺装修换图后清理旧文件（logo / 客服二维码）

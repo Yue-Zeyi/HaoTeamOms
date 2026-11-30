@@ -33,7 +33,9 @@ class ExceptionHandle extends Handle
 
         // 业务与验证异常
         if ($e instanceof ValidateException) {
-            return json(['code' => 422, 'msg' => $e->getError(), 'data' => null]);
+            return json(['code' => 422, 'msg' => $e->getError(), 'data' => null], 422, [
+                'Content-Type' => 'application/json; charset=utf-8',
+            ]);
         }
 
         // HTTP 异常（404/405 等）
@@ -42,11 +44,15 @@ class ExceptionHandle extends Handle
                 'code' => $e->getStatusCode(),
                 'msg'  => $e->getStatusCode() == 404 ? '接口不存在' : $e->getMessage(),
                 'data' => null,
+            ], $e->getStatusCode(), [
+                'Content-Type' => 'application/json; charset=utf-8',
             ]);
         }
 
         // 其他异常：调试模式透出信息，生产隐藏
         $msg = app()->isDebug() ? $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine() : '系统繁忙，请稍后重试';
-        return json(['code' => 500, 'msg' => $msg, 'data' => null]);
+        return json(['code' => 500, 'msg' => $msg, 'data' => null], 500, [
+            'Content-Type' => 'application/json; charset=utf-8',
+        ]);
     }
 }

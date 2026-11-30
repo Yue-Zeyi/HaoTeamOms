@@ -191,8 +191,12 @@ import { Message } from '@arco-design/web-vue';
   const nat = reactive({ w: 800, h: 1100 });
 
   const link = computed(() => {
-    const sep = props.baseLink.includes('?') ? '&' : '?';
-    return channel.value ? `${props.baseLink}${sep}c=${encodeURIComponent(channel.value)}` : props.baseLink;
+    if (!channel.value) return props.baseLink;
+    // 新店铺路径：/site/s/{shop}[/...] → /site/s/{shop}/c/{channel}[/...]
+    return props.baseLink.replace(
+      /\/site\/s\/([^/?#]+)(?:\/c\/[^/?#]+)?/,
+      `/site/s/$1/c/${encodeURIComponent(channel.value)}`,
+    );
   });
 
   /* ---------------- AI 推广文案 ---------------- */

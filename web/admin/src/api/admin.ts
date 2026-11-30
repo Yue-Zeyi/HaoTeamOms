@@ -7,7 +7,7 @@ export interface AdminUser {
   name: string;
   is_super: boolean;
   status: number;
-  /** 店铺标识码（专属推广链接 ?u=） */
+  /** 店铺标识码（C 端路径 /site/s/{shop_code}） */
   shop_code: string;
   permissions: string[];
   perm_count: number;

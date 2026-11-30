@@ -96,9 +96,10 @@ class Sales extends BaseController
 
         // 负责人姓名
         $ownerIds = array_values(array_unique(array_filter(array_column($rows, 'owner_id'))));
-        $ownerMap = [];
+        $ownerMap = $ownerShopMap = [];
         if ($ownerIds) {
             $ownerMap = Db::name('admins')->whereIn('id', $ownerIds)->column('name', 'id');
+            $ownerShopMap = Db::name('admins')->whereIn('id', $ownerIds)->column('shop_code', 'id');
         }
 
         // 站点域名（拼完整推广链接）
@@ -119,9 +120,12 @@ class Sales extends BaseController
             $r['total_commission'] = $totalMap[$id]['commission'] ?? 0;
             $r['month_orders']    = $monthMap[$id]['orders'] ?? 0;
             $r['month_commission'] = $monthMap[$id]['commission'] ?? 0;
-            // 完整推广链接（前端复制用；site_url 未配置时回退到当前域名）
+            // 完整推广链接：必须有负责人店铺码；无负责人的渠道不生成公开链接
             $base = $siteUrl !== '' ? $siteUrl : $request->domain();
-            $r['full_url'] = $base . '/site/?c=' . $r['code'];
+            $ownerShop = $r['owner_id'] ? (string) ($ownerShopMap[$r['owner_id']] ?? '') : '';
+            $r['full_url'] = $ownerShop !== ''
+                ? $base . '/site/s/' . $ownerShop . '/c/' . $r['code']
+                : '';
         }
 
         // 月度归因订单也按数据范围统计

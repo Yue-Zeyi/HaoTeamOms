@@ -161,8 +161,8 @@
               <div v-if="hasSpecValue(p.contract_period)" class="spec">
                 <b>{{ p.contract_period }}</b><span>合约期</span>
               </div>
-              <div v-if="hasSpecValue(p.delivery_method)" class="spec">
-                <b>{{ p.delivery_method }}</b><span>安装方式</span>
+              <div v-if="hasSpecValue(deliveryOf(p))" class="spec">
+                <b>{{ deliveryOf(p) }}</b><span>安装方式</span>
               </div>
             </template>
             <template v-else>
@@ -505,6 +505,7 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
+  import { isBroadbandProduct, productAgeText, productBandwidthText, productFlowText, productDirectionalText, productVoiceText, productMonthlyText, productDeliveryText } from '../utils/productView';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
   import {
@@ -513,7 +514,7 @@
   } from '../api';
   import NoticePopup from './components/NoticePopup.vue';
   import SharePoster from './components/SharePoster.vue';
-  import { linkWithPromo, promoOf, withPromo } from '../utils/promo';
+  import { promoOf, shopPath, shopRoute } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
 
   interface ProductPosterData {
@@ -527,8 +528,8 @@
   const router = useRouter();
   const route = useRoute();
 
-  /** 当前推广渠道标识（?c=xxx），实时归因，不做缓存 */
-  const promo = computed(() => promoOf(route.query));
+  /** 当前店铺与渠道（路径 /s/{shop}/c/{channel}），实时归因，不做缓存 */
+  const promo = computed(() => promoOf(route.params));
 
   /* ---------------- 站点配置 ---------------- */
   const cfg = ref<SiteConfig>({});
@@ -865,25 +866,24 @@
     }
   };
 
-  /* ---------------- 展示辅助 ---------------- */
-  const isBroadband = (p: ProductCard) => p.product_type === 'broadband';
-
-  const bandwidthOf = (p: ProductCard) => {
-    const m = /(\d+)\s*M(?![a-zA-Z]*B)/i.exec(`${p.title || ''} ${p.subtitle || ''}`);
-    return m ? `${m[1]}M` : '—';
+  /* ---------------- 展示辅助（统一产品展示模型） ---------------- */
+  const isBroadband = (p: ProductCard) => isBroadbandProduct(p);
+  const bandwidthOf = (p: ProductCard) => productBandwidthText(p);
+  const flowOf = (p: ProductCard) => productFlowText(p);
+  const ageOf = (p: ProductCard) => productAgeText(p);
+  const directionalOf = (p: ProductCard) => {
+    const v = productDirectionalText(p);
+    return hasSpecValue(v) ? v : '0G';
   };
-
-  const flowOf = (p: ProductCard) => {
-    if (p.data_general) return p.data_general;
-    const m = /(\d+(?:\.\d+)?)\s*G/i.exec(p.subtitle || p.title || '');
-    return m ? `${m[1]}G` : '—';
+  const voiceOf = (p: ProductCard) => {
+    const v = productVoiceText(p);
+    return hasSpecValue(v) ? v : '0分钟';
   };
-  const ageOf = (p: ProductCard) => {
-    if (p.age_min && p.age_max) return `${p.age_min}-${p.age_max}周岁`;
-    if (p.age_min) return `${p.age_min}周岁起`;
-    if (p.age_max) return `${p.age_max}周岁内`;
-    return '';
+  const monthlyOf = (p: ProductCard) => {
+    const v = productMonthlyText(p);
+    return v === '—' ? '¥—' : v;
   };
+  const deliveryOf = (p: ProductCard) => productDeliveryText(p);
 
   /** 空值 / 无意义占位值不渲染规格 */
   const hasSpecValue = (v: unknown): boolean => {
@@ -894,28 +894,12 @@
   /** 只显示有值的规格；空字段不再占一列显示「—」 */
   const hasSpecs = (p: ProductCard): boolean => {
     if (isBroadband(p)) {
-      return hasSpecValue(bandwidthOf(p)) || hasSpecValue(p.contract_period) || hasSpecValue(p.delivery_method);
+      return hasSpecValue(bandwidthOf(p)) || hasSpecValue(p.contract_period) || hasSpecValue(deliveryOf(p));
     }
     // 定向流量固定展示（无值显示 0G），所以普通号卡始终有规格行
     return true;
   };
 
-  const directionalOf = (p: ProductCard) =>
-    hasSpecValue(p.data_directional) ? String(p.data_directional) : '0G';
-
-  const voiceOf = (p: ProductCard) => {
-    if (p.voice_minutes) return p.voice_minutes;
-    const m = /(\d+)\s*分钟/.exec(p.subtitle || '');
-    return m ? m[1] : '0分钟';
-  };
-  const monthlyOf = (p: ProductCard) => {
-    if (p.monthly_fee !== null && p.monthly_fee !== undefined && p.monthly_fee !== '') {
-      const n = Number(p.monthly_fee);
-      return `¥${Number.isInteger(n) ? n : n.toFixed(2)}`;
-    }
-    const m = /(\d+(?:\.\d+)?)\s*元/.exec(p.subtitle || p.title || '');
-    return m ? `¥${m[1]}` : '¥—';
-  };
   /** 卡片展示全部产品卖点；核验方式、年龄等条件放到详情页 */
   const cardTags = (p: ProductCard): string[] =>
     (p.selling_points ?? []).filter(Boolean);
@@ -947,15 +931,15 @@
     return url.startsWith('/') ? `${location.origin}${url}` : `${location.origin}/${url}`;
   };
 
-  /** C 端海报直接沿用当前页链接的 ?u= / ?c=，不提供销售渠道选择 */
+  /** C 端海报直接沿用当前店铺路径（含 /c/{channel}），不提供销售渠道选择 */
   const storePosterBase = computed(() =>
-    linkWithPromo(`${location.origin}/site/`, promo.value),
+    `${location.origin}${shopPath('home', promo.value)}`,
   );
 
   const productPosterBase = computed(() => {
     const p = productShareTarget.value;
     if (!p) return '';
-    return linkWithPromo(`${location.origin}/site/product/${p.id}`, promo.value);
+    return `${location.origin}${shopPath('detail', promo.value, p.id)}`;
   });
 
   /** 产品图走后端同源代理：上游外链没有 CORS 时 Canvas 也能绘制 */
@@ -1010,14 +994,13 @@
   };
 
   const onQuick = (key: string) => {
-    if (key === 'order') router.push({ name: 'query', query: withPromo({}, promo.value) });
+    if (key === 'order') router.push({ name: 'query' });
     else if (key === 'guide') showNotice.value = true;
     else if (key === 'service') showService.value = true;
     else openStoreShare();
   };
 
-  const goDetail = (id: number) =>
-    router.push({ name: 'detail', params: { id }, query: withPromo({}, promo.value) });
+  const goDetail = (id: number) => router.push(shopRoute('detail', { id }, promo.value));
 
   onMounted(async () => {
     fetch('/storage/regions.json')

@@ -1046,20 +1046,15 @@ class OrderService
     }
 
     /**
-     * 生成订单号：YYMMDD + 当日序号（3 位起，超 999 自动扩展为 4 位）
-     * 示例：261121001、261121002 … 261121999 → 2611211000
-     * 唯一性：order_no 唯一索引 + 冲突重试
-     */
-    /**
      * 解析推广来源（两个独立维度）
      *
-     *   ?u=s1       → 推广用户（admins.shop_code），谁推的
-     *   ?c=xhs001   → 销售渠道（sales_channels.code），用什么渠道推的
+     *   /site/s/s1               → 推广用户（admins.shop_code），谁推的
+     *   .../c/xhs001             → 销售渠道（sales_channels.code），用什么渠道推的
      *
      * 两者可任意组合，互不依赖：
-     *   ?u=s1&c=xhs001  用户 A 通过小红书渠道推广
-     *   ?u=s1           用户 A 分享默认店铺链接
-     *   ?c=xhs001       公共投放，无归属人
+     *   /site/s/s1/c/xhs001  用户 A 通过小红书渠道推广
+     *   /site/s/s1           用户 A 分享默认店铺链接
+     *   .../c/xhs001         公共投放，无归属人（由店铺入口决定归属）
      *
      * 规则：实时归因，不缓存、不设有效期；未匹配的原始 code 保留在 orders.source
      * 便于运营排查失效链接，但不建立关联（不产生错误业绩）。
@@ -1096,6 +1091,11 @@ class OrderService
         return ['user' => $user, 'channel' => $channel, 'source' => $sourceValue];
     }
 
+    /**
+     * 生成订单号：YYMMDD + 当日序号（3 位起，超 999 自动扩展为 4 位）
+     * 示例：261121001、261121002 … 261121999 → 2611211000
+     * 唯一性：order_no 唯一索引 + 冲突重试
+     */
     private static function genOrderNo(): string
     {
         $prefix = date('ymd'); // 261121

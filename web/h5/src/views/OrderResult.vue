@@ -1,6 +1,6 @@
 <template>
   <div class="result">
-    <van-nav-bar title="提交结果" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.push({ name: 'home' })" />
+    <van-nav-bar title="提交结果" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.push(homeRoute())" />
 
     <section class="hero">
       <div class="hero-icon">
@@ -79,13 +79,13 @@
       <van-button v-if="unpaid && !payExpired" type="danger" round block class="act-main" @click="goPay">
         立即支付 ¥{{ Number(detail?.order?.pay_amount || 0).toFixed(2) }}
       </van-button>
-      <van-button v-else-if="payExpired" type="danger" round block class="act-main" @click="$router.push({ name: 'home' })">
+      <van-button v-else-if="payExpired" type="danger" round block class="act-main" @click="$router.push(homeRoute())">
         重新挑选号卡
       </van-button>
       <van-button v-else type="danger" round block class="act-main" @click="$router.push({ name: 'query', query: phone ? { phone } : {} })">
         查看办理进度
       </van-button>
-      <van-button plain round block class="act-ghost" @click="$router.push({ name: 'home' })">
+      <van-button plain round block class="act-ghost" @click="$router.push(homeRoute())">
         继续挑选号卡
       </van-button>
     </div>
@@ -98,6 +98,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { homeRoute } from '../utils/promo';
   import { computed, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showImagePreview, showToast } from 'vant';

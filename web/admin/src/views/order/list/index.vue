@@ -675,7 +675,7 @@
                 </a-col>
               </a-row>
 
-              <a-form-item label="推广来源标识" extra="推广链接里的 ?c= 原始值，用于排查归因">
+              <a-form-item label="推广来源标识" extra="店铺链接 /c/ 段的原始值，用于排查归因">
                 <a-input v-model="editForm.source" placeholder="如 xhs001，可为空" allow-clear />
               </a-form-item>
 
@@ -1684,12 +1684,12 @@
       const resp = await fetch(`/admin/order/export?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
-      if (!resp.ok) throw new Error('导出失败');
       const contentType = resp.headers.get('content-type') || '';
       if (contentType.includes('application/json')) {
         const json = await resp.json().catch(() => null);
         throw new Error(json?.msg || '导出失败');
       }
+      if (!resp.ok) throw new Error('导出失败');
       const blob = await resp.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');

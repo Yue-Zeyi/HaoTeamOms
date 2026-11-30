@@ -63,7 +63,7 @@
     baseLink: string;
     /** 可选销售渠道 */
     channels?: Array<{ id: number; code: string; name: string }>;
-    /** 是否显示渠道选择（C 端传 false：直接沿用当前链接的 ?u= / ?c=） */
+    /** 是否显示渠道选择（C 端传 false：直接沿用当前店铺路径，渠道已在 /c/ 段） */
     showChannel?: boolean;
     /** 是否允许拖拽调整位置 */
     allowAdjust?: boolean;

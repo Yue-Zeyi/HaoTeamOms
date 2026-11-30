@@ -201,11 +201,11 @@
               label="店铺标识码"
               field="shop_code"
               :extra="form.id
-                ? `推广链接 https://你的域名/site/?u=${form.shop_code || '...'}　修改后旧链接立即失效`
-                : '留空自动生成（s+序号）；推广链接 ?u= 使用它，2-16 位小写字母/数字/_/-'"
+                ? `推广链接 https://你的域名/site/s/${form.shop_code || '...'}　修改后旧链接立即失效`
+                : '留空自动生成 10 位随机码；2-16 位小写字母/数字/_/-'"
             >
-              <a-input v-model="form.shop_code" placeholder="留空自动生成，如 s1" :max-length="16" allow-clear>
-                <template v-if="form.shop_code" #prefix>?u=</template>
+              <a-input v-model="form.shop_code" placeholder="留空自动生成，如 7ej6neyxs6" :max-length="16" allow-clear>
+                <template v-if="form.shop_code" #prefix>/s/</template>
               </a-input>
             </a-form-item>
             <a-row :gutter="16">
@@ -224,7 +224,7 @@
             </a-row>
           </section>
 
-          <!-- 店铺装修：C 端展示信息，按 ?u= 生效 -->
+          <!-- 店铺装修：C 端展示信息，按 /site/s/{店铺标识码} 生效 -->
           <section class="form-section">
             <header class="perm-head">
               <h3 class="section-title">店铺装修</h3>
@@ -761,7 +761,7 @@
   };
 
   const shopUrl = (record: AdminUser) =>
-    `${siteBase.value || location.origin}/site/?u=${record.shop_code}`;
+    `${siteBase.value || location.origin}/site/s/${record.shop_code}`;
 
   const copyShopLink = async (record: AdminUser) => {
     const url = shopUrl(record);

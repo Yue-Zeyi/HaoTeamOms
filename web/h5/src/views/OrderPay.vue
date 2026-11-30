@@ -18,7 +18,7 @@
         <p>为了保护订单信息，支付前需要验证下单手机号</p>
         <div class="pay-empty-actions">
           <van-button type="danger" round block @click="goQuery">去验证手机号</van-button>
-          <van-button plain round block @click="$router.push({ name: 'home' })">返回首页</van-button>
+          <van-button plain round block @click="$router.push(homeRoute())">返回首页</van-button>
         </div>
       </div>
 
@@ -38,7 +38,7 @@
         <b>支付已超时</b>
         <p>订单已超过支付时限，请重新下单或联系店铺客服</p>
         <div class="pay-empty-actions">
-          <van-button type="danger" round block @click="$router.push({ name: 'home' })">重新挑选</van-button>
+          <van-button type="danger" round block @click="$router.push(homeRoute())">重新挑选</van-button>
           <van-button plain round block @click="$router.push({ name: 'query' })">查询订单</van-button>
         </div>
       </div>
@@ -115,7 +115,7 @@
           >
             立即支付 {{ amountText }}
           </van-button>
-          <van-button plain round block class="later-btn" @click="$router.push({ name: 'home' })">
+          <van-button plain round block class="later-btn" @click="$router.push(homeRoute())">
             稍后支付
           </van-button>
         </div>
@@ -126,7 +126,7 @@
           <p>请稍后重试，或返回订单联系店铺客服</p>
           <div class="pay-empty-actions">
             <van-button plain round block @click="load">重新加载</van-button>
-            <van-button type="danger" round block @click="$router.push({ name: 'home' })">稍后支付</van-button>
+            <van-button type="danger" round block @click="$router.push(homeRoute())">稍后支付</van-button>
           </div>
         </div>
       </template>
@@ -135,6 +135,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { homeRoute } from '../utils/promo';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast, showLoadingToast, closeToast } from 'vant';

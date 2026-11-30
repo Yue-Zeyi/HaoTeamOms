@@ -21,6 +21,13 @@ http.interceptors.response.use(
     return res;
   },
   (err) => {
+    const res = err?.response?.data;
+    if (res && typeof res.code === 'number') {
+      const e = new Error(res.msg || '请求失败') as Error & { code?: number; data?: any };
+      e.code = res.code;
+      e.data = res.data;
+      return Promise.reject(e);
+    }
     const msg = err?.response?.data?.msg || err?.message || '网络请求失败';
     return Promise.reject(new Error(msg));
   },
@@ -47,7 +54,7 @@ export interface SiteConfig {
   };
   /** 未支付订单支付窗口（分钟） */
   pay_timeout_minutes?: number;
-  /** 店铺主人名字（?u= 解析出的推广员） */
+  /** 店铺主人名字（后端按店铺标识码解析） */
   shop_owner_name?: string;
   /** 店铺标识码 */
   shop_owner_code?: string;
@@ -69,9 +76,18 @@ declare global {
   }
 }
 
+
+/** 店铺入口验证：成功后后端设置 HttpOnly 店铺会话 Cookie */
+export function verifyEntry(shop: string, channel = '') {
+  return http.get<never, HttpResponse<{ shop: string; channel: string; owner_name: string; owner_code: string; expires_at: string }>>(
+    '/h5/entry/verify',
+    { params: { shop, channel: channel || undefined } },
+  );
+}
+
 /**
  * 拉取站点配置
- * @param shopCode 推广用户店铺标识码（?u=）；传了就返回该用户的店铺信息，
+ * @param shopCode 店铺标识码（接口参数 u）；传了就返回该用户的店铺信息，
  *                 未配置的项由后端自动回落主系统
  */
 export async function fetchSiteConfig(shopCode?: string): Promise<SiteConfig | null> {
@@ -112,8 +128,6 @@ export interface ProductCard {
 }
 
 export interface ProductDetail extends ProductCard {
-  /** 禁发区域（上游文字快照；空 = 全国可发） */
-  forbidden_regions: string | null;
   activation_desc: string | null;
   first_charge_desc: string | null;
   delivery_desc: string | null;

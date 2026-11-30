@@ -40,53 +40,55 @@ function withMeta(err: Error, res: any): Error {
   return err;
 }
 
+/**
+ * 业务错误统一处理
+ *
+ * 后端现在会返回真实 HTTP 状态（401/403/404/422/428/429/5xx），
+ * 同时保留 {code,msg,data} 信封；这里无论从成功分支还是 error 分支进来，
+ * 都要把 code/data 挂到 Error 上，避免登录页等结构化处理失效。
+ */
+function handleEnvelopeError(res: HttpResponse, config?: AxiosRequestConfig): Promise<never> {
+  if (res.code === 401) {
+    Modal.error({
+      title: '登录失效',
+      content: res.msg || '请重新登录',
+      okText: '重新登录',
+      async onOk() {
+        const userStore = useUserStore();
+        await userStore.logout();
+        window.location.href = '/manage/login';
+      },
+    });
+    return Promise.reject(withMeta(new Error(res.msg || '未登录'), res));
+  }
+
+  const silent =
+    /\/(login\/login|captcha\/(verify|config)|verify\/sendSms)/i.test(config?.url ?? '') ||
+    (config?.headers as any)?.['X-Silent-Error'] === '1';
+
+  if (!silent) {
+    Message.error({ content: res.msg || '请求失败', duration: 5 * 1000 });
+  }
+  return Promise.reject(withMeta(new Error(res.msg || 'Error'), res));
+}
+
 axios.interceptors.response.use(
   (response: AxiosResponse<HttpResponse>) => {
     const res = response.data;
-    // HTTP 层错误信封（404/500 等后端异常）
     if (typeof res.code !== 'number') {
       return Promise.reject(new Error('响应格式异常'));
     }
     if (res.code !== 0) {
-      // 未登录 / 登录失效 → 跳登录
-      if (res.code === 401) {
-        Modal.error({
-          title: '登录失效',
-          content: res.msg || '请重新登录',
-          okText: '重新登录',
-          async onOk() {
-            const userStore = useUserStore();
-            await userStore.logout();
-            window.location.href = '/manage/login';
-          },
-        });
-        return Promise.reject(withMeta(new Error(res.msg || '未登录'), res));
-      }
-
-      /**
-       * 业务错误：把 code / msg / data 挂到 Error 上再抛。
-       *
-       * 原来的实现只抛 new Error(msg)，调用方拿不到 code 和 data，
-       * 导致「登录失败剩余次数」「需要人机验证」这类结构化信息全部丢失，
-       * 页面只能显示一句通用的错误文案。
-       */
-      /**
-       * 静默错误：登录 / 人机验证 / 发短信这类接口由页面自己内联展示，
-       * 不再弹全局 toast（否则登录页会同时出现 toast + 内联红字，重复且吵）。
-       */
-      const silent =
-        /\/(login\/login|captcha\/(verify|config)|verify\/sendSms)/i.test(response.config?.url ?? '') ||
-        (response.config?.headers as any)?.['X-Silent-Error'] === '1';
-
-      if (!silent) {
-        Message.error({ content: res.msg || '请求失败', duration: 5 * 1000 });
-      }
-      return Promise.reject(withMeta(new Error(res.msg || 'Error'), res));
+      // 兼容仍有部分接口返回 HTTP 200 + 非 0 code 的情况
+      return handleEnvelopeError(res, response.config);
     }
     return res;
   },
   (error) => {
-    // HTTP 非 2xx（网络错误/502 等）
+    const res = error?.response?.data;
+    if (res && typeof res.code === 'number') {
+      return handleEnvelopeError(res, error.config);
+    }
     const msg = error?.response?.data?.msg || error?.message || '网络请求失败';
     Message.error({ content: msg, duration: 5 * 1000 });
     return Promise.reject(error);
