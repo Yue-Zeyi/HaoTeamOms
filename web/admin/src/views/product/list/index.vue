@@ -180,6 +180,16 @@
                 </span>
               </div>
 
+              <!-- 商品级累计表现（访问统计上线后开始累计） -->
+              <div
+                class="prod-metrics"
+                title="转化率=访问统计上线后的订单量/商品访问量（访问量≥5 才计算）；退款率=已退款/已支付；异常率=失败或异常/订单量（累计）"
+              >
+                <span>转化 <b>{{ rateText(p.conversion_rate) }}</b></span>
+                <span>退款 <b>{{ rateText(p.refund_rate) }}</b></span>
+                <span>异常 <b :class="{ 'is-warn': Number(p.exception_rate) > 0 }">{{ rateText(p.exception_rate) }}</b></span>
+              </div>
+
               <!-- 定时下架：已上架且设了时间的才提示 -->
               <div v-if="p.take_down_time && p.status === 1" class="mid-timer">
                 <icon-clock-circle />
@@ -217,6 +227,13 @@
               <!-- 详情已改为点击整张卡片触发，这里只保留动作按钮 -->
               <div class="foot-actions" @click.stop>
                 <a-button v-if="perm.has('product.write')" size="mini" class="op-btn" @click="openEdit(p)">编辑</a-button>
+                <a-button
+                  v-if="perm.has('product.write')"
+                  size="mini"
+                  class="op-btn"
+                  :loading="cloningId === p.id"
+                  @click="cloneOne(p)"
+                >克隆</a-button>
                 <a-button size="mini" class="op-btn op-green" @click="openShare(p)">推广</a-button>
                 <a-button v-if="perm.has('product.del')" size="mini" class="op-btn op-danger-btn" @click="confirmRemove(p)">删除</a-button>
               </div>
@@ -949,7 +966,7 @@
   import { writeClipboard } from '@/utils/clipboard';
   import usePermission from '@/hooks/permission';
   import {
-    getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus,
+    getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus, cloneProduct,
     batchProductStatus, batchDeleteProducts,
     getImportList, importProducts, getChannels, ChannelRow, ProductRow, ImportDraft,
   } from '@/api/channel';
@@ -962,6 +979,7 @@
   const canBatch = computed(() => perm.hasAny(['product.write', 'product.del']));
 
   const list = ref<ProductRow[]>([]);
+  const cloningId = ref(0);
   const channels = ref<ChannelRow[]>([]);
   const followFlows = ref<FollowFlowOption[]>([]);
   const followFlowOptions = computed(() =>
@@ -1476,6 +1494,26 @@
       okButtonProps: { status: 'danger' },
       onOk: () => remove(row),
     });
+  };
+
+  const rateText = (v: number | null | undefined) =>
+    v === null || v === undefined ? '—' : `${Number(v).toFixed(1)}%`;
+
+  const cloneOne = async (row: ProductRow) => {
+    if (cloningId.value) return;
+    cloningId.value = row.id;
+    try {
+      const res = await cloneProduct(row.id);
+      // 克隆结果是草稿：自动切到草稿筛选并回到第一页，保证新商品立即可见
+      queryForm.status = 0;
+      pagination.current = 1;
+      await load();
+      Message.success(`已克隆为草稿，已切换到草稿列表：${res.data.title}`);
+    } catch (e: any) {
+      Message.error(e?.message || '克隆失败');
+    } finally {
+      cloningId.value = 0;
+    }
   };
   /**
    * 打开产品详情
@@ -2474,6 +2512,26 @@
     .req-icon {
       color: rgb(var(--orange-6));
     }
+  }
+
+  /* 商品级累计表现：弱化展示，不抢标题/佣金 */
+  .prod-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-top: 6px;
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 17px;
+  }
+
+  .prod-metrics b {
+    color: var(--color-text-2);
+    font-weight: 500;
+  }
+
+  .prod-metrics b.is-warn {
+    color: rgb(var(--red-6));
   }
 
   /* ---------- 第二层：对接信息 + 卖点 ---------- */

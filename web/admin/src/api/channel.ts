@@ -111,6 +111,12 @@ export interface ProductRow {
   status: number;
   sort: number;
   sold_count: number;
+  /** 商品级累计表现 */
+  orders_total?: number;
+  visits_total?: number;
+  conversion_rate?: number | null;
+  refund_rate?: number | null;
+  exception_rate?: number | null;
   created_at: string;
   imported?: boolean;
   [key: string]: any;
@@ -133,6 +139,11 @@ export function saveProduct(data: Record<string, any>) {
 
 export function deleteProduct(id: number) {
   return axios.post('/admin/product/del', { id });
+}
+
+/** 克隆产品为草稿 */
+export function cloneProduct(id: number) {
+  return axios.post<{ id: number; title: string }>('/admin/product/clone', { id });
 }
 
 export function setProductStatus(id: number, status: number) {

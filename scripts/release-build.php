@@ -248,6 +248,7 @@ function validatePackage(string $zipPath, string $version): void
             'runtime/',
             'web/',
             'docs/',
+            'public/_',
             'public/storage/products/',
             'public/storage/photos/',
             'public/storage/photos_tmp/',

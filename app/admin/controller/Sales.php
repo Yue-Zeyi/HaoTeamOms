@@ -181,6 +181,42 @@ class Sales extends BaseController
         return json_ok(['list' => $rows]);
     }
 
+    /**
+     * GET /admin/sales/analytics?id=&start=&end=
+     * 销售渠道投放分析（访问 → 下单 → 支付 → 佣金）
+     */
+    public function analytics(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'sales.view')) {
+            return $deny;
+        }
+        $id = (int) $request->get('id', 0);
+        if ($id <= 0) {
+            return json_fail(404, '销售渠道不存在');
+        }
+        if (!DataScope::canAccessSales($id, $request)) {
+            return json_fail(403, '无权查看该销售渠道');
+        }
+        $channel = Db::name('sales_channels')->where('id', $id)->find();
+        if (!$channel) {
+            return json_fail(404, '销售渠道不存在');
+        }
+        $ownerId = (int) ($channel['owner_id'] ?? 0);
+        $channel['owner_name'] = $ownerId > 0
+            ? (string) (Db::name('admins')->where('id', $ownerId)->value('name') ?: '已删除用户')
+            : '未指定';
+        try {
+            $data = \app\service\sales\SalesAnalytics::report(
+                $channel,
+                (string) $request->get('start', ''),
+                (string) $request->get('end', ''),
+            );
+        } catch (\RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+        return json_ok($data);
+    }
+
     /** GET /admin/sales/detail?id= 编辑回填 */
     public function detail(Request $request)
     {

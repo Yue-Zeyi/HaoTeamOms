@@ -46,6 +46,12 @@ $changelog = $changelog !== '' ? $changelog : "版本 {$version} 更新";
 
 $versionDir = $root . '/version';
 @mkdir($versionDir, 0755, true);
+// 防止自检/调试临时脚本被打进公开更新包
+$tempScripts = glob($root . '/public/_*') ?: [];
+if ($tempScripts !== []) {
+    fwrite(STDERR, "public 下存在临时脚本，请先删除再打包：\n  " . implode("\n  ", $tempScripts) . "\n");
+    exit(1);
+}
 $zipName = "HaoTeamOMS_update_v{$version}_{$build}.zip";
 $zipPath = $versionDir . '/' . $zipName;
 $stage = rtrim(sys_get_temp_dir(), '/\\') . '/haoteam_update_' . $version . '_' . getmypid();
@@ -145,9 +151,10 @@ try {
         }
     }
     $seen = [];
-    $history = array_values(array_filter($history, static function ($h) use (&$seen): bool {
+    $history = array_values(array_filter($history, static function ($h) use (&$seen, $version): bool {
         $v = (string) ($h['version'] ?? '');
-        if ($v === '' || isset($seen[$v])) return false;
+        // 同版本重新打包时不要把上一版 manifest 里的同版本记录再并入历史
+        if ($v === '' || $v === $version || isset($seen[$v])) return false;
         $seen[$v] = true;
         return true;
     }));

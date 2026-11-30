@@ -33,6 +33,7 @@ class AdminRbac
 
         // 产品
         'product/save'          => 'product.write',
+        'product/clone'         => 'product.write',
         'product/status'        => 'product.write',
         'product/batchstatus'   => 'product.write',
         'product/del'           => 'product.del',
@@ -54,6 +55,9 @@ class AdminRbac
         'order/checkonline'     => 'order.view',
         'order/checkexpress'    => 'order.view',
         'order/querypay'        => 'order.view',
+        'order/batchpush'       => 'order.push',
+        'order/batchnote'       => 'order.note',
+        'order/batchreassign'   => 'follow.assign',
         'order/refund'          => 'order.refund',
         'order/export'          => 'order.export',
         'order/blacklist'       => 'order.blacklist',

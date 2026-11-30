@@ -325,6 +325,29 @@ export function queryOrderPay(id: number) {
   return axios.post<PayQueryResult>('/admin/order/queryPay', { id });
 }
 
+/** 批量重推上游 */
+export function batchPushOrders(ids: number[]) {
+  return axios.post<{
+    success: Array<{ id: number; order_no: string }>;
+    failed: Array<{ id: number; order_no?: string; msg: string }>;
+    skipped: Array<{ id: number; order_no?: string; msg: string }>;
+  }>('/admin/order/batchPush', { ids });
+}
+
+/** 批量追加内部备注（不覆盖已有备注） */
+export function batchNoteOrders(ids: number[], note: string) {
+  return axios.post<{ done: number; skipped: Array<{ id: number; msg: string }> }>('/admin/order/batchNote', { ids, note });
+}
+
+/** 批量转交当前未完成的人工跟进任务；adminId=0 表示公共池 */
+export function batchReassignOrders(ids: number[], adminId: number) {
+  return axios.post<{
+    orders: number;
+    runs: number;
+    skipped: Array<{ id: number; msg: string }>;
+  }>('/admin/order/batchReassign', { ids, admin_id: adminId });
+}
+
 /** 发起退款（amount 留空 = 全额） */
 export function refundOrder(id: number, amount?: number, reason?: string) {
   return axios.post<{ msg: string; amount: number }>('/admin/order/refund', {

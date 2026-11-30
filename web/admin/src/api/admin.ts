@@ -62,6 +62,112 @@ export function getAdminDetail(id: number) {
   return axios.get<never, { code: number; msg: string; data: AdminUser }>('/admin/admin/detail', { params: { id } });
 }
 
+/** 账户业绩分析（推广业绩 + 跟进业绩） */
+export interface AdminPerformanceSummary {
+  orders: number;
+  paid: number;
+  paid_rate: number;
+  pay_amount: number;
+  avg_amount: number;
+  commission: number;
+  pushed: number;
+  push_rate: number;
+  shipped: number;
+  ship_rate: number;
+  active: number;
+  active_rate: number;
+  pending: number;
+  submitted: number;
+  completed: number;
+  failed: number;
+  critical: number;
+  customers: number;
+}
+
+export interface AdminPerformance {
+  account: {
+    id: number;
+    username: string;
+    name: string;
+    shop_code: string;
+    status: number;
+    is_super: boolean;
+    created_at: string;
+    last_login_at: string;
+  };
+  range: {
+    start: string;
+    end: string;
+    prev_start: string;
+    prev_end: string;
+    days: number;
+    dimension: 'day' | 'month';
+  };
+  summary: AdminPerformanceSummary;
+  previous: AdminPerformanceSummary;
+  lifetime: AdminPerformanceSummary;
+  growth: {
+    orders: number;
+    paid: number;
+    pay_amount: number;
+    commission: number;
+    customers: number;
+  };
+  trend: Array<{
+    period: string;
+    orders: number;
+    paid: number;
+    pay_amount: number;
+    commission: number;
+    shipped: number;
+    active: number;
+  }>;
+  funnel: Array<{ key: string; label: string; value: number; rate: number }>;
+  products: Array<{
+    product_id: number;
+    title: string;
+    orders: number;
+    paid: number;
+    pay_amount: number;
+    commission: number;
+  }>;
+  channels: Array<{
+    channel_id: number;
+    name: string;
+    orders: number;
+    paid: number;
+    pay_amount: number;
+    commission: number;
+  }>;
+  follow: {
+    created: number;
+    done: number;
+    pending: number;
+    overdue: number;
+    completion_rate: number;
+    overdue_rate: number;
+    avg_minutes: number | null;
+  };
+  rank: {
+    orders_rank: number | null;
+    commission_rank: number | null;
+    account_count: number;
+    avg_orders: number;
+    avg_commission: number;
+    scope: string;
+  };
+  status_distribution: Array<{ key: string; label: string; value: number }>;
+}
+
+export function getAdminPerformance(
+  id: number,
+  params: { start?: string; end?: string; dimension?: 'day' | 'month' },
+) {
+  return axios.get<never, { code: number; msg: string; data: AdminPerformance }>('/admin/admin/performance', {
+    params: { id, ...params },
+  });
+}
+
 export function saveAdmin(data: Record<string, any>) {
   return axios.post('/admin/admin/save', data);
 }
@@ -126,6 +232,77 @@ export function getSalesAll() {
 
 export function getSalesDetail(id: number) {
   return axios.get<never, { code: number; msg: string; data: SalesChannel }>('/admin/sales/detail', { params: { id } });
+}
+
+export interface SalesAnalytics {
+  channel: {
+    id: number;
+    name: string;
+    code: string;
+    platform: string;
+    owner_name: string;
+    status: number;
+  };
+  range: { start: string; end: string };
+  visit: {
+    home_pv: number;
+    product_pv: number;
+    order_pv: number;
+    pay_pv: number;
+    result_pv: number;
+    home_to_product: number;
+    product_to_order: number;
+    order_to_pay: number;
+    order_to_result: number;
+    pay_to_result: number;
+    total_visits: number;
+  };
+  orders: {
+    orders: number;
+    paid: number;
+    pay_amount: number;
+    commission: number;
+    pushed: number;
+    shipped: number;
+    active: number;
+    failed: number;
+    critical: number;
+    customers: number;
+  };
+  conversion: {
+    browse_rate: number;
+    product_to_order_page: number;
+    order_page_result: number;
+    order_pay_rate: number;
+    order_ship_rate: number;
+    order_active_rate: number;
+  };
+  trend: Array<{
+    date: string;
+    home_pv: number;
+    product_pv: number;
+    order_pv: number;
+    pay_pv: number;
+    result_pv: number;
+    orders: number;
+    paid: number;
+    pay_amount: number;
+    commission: number;
+  }>;
+  products: Array<{
+    product_id: number;
+    title: string;
+    orders: number;
+    paid: number;
+    pay_amount: number;
+    commission: number;
+  }>;
+}
+
+export function getSalesAnalytics(id: number, params: { start?: string; end?: string }) {
+  return axios.get<never, { code: number; msg: string; data: SalesAnalytics }>('/admin/sales/analytics', {
+    params: { id, ...params },
+  });
 }
 
 export function saveSales(data: Record<string, any>) {

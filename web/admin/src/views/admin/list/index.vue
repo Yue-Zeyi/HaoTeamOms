@@ -156,15 +156,17 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="操作" :width="160" fixed="right" align="center">
+          <a-table-column title="操作" :width="200" fixed="right" align="center">
             <template #cell="{ record }">
               <a-space :size="6">
+                <button class="op-btn op-green" @click="openPerformance(record)">业绩</button>
                 <button v-if="perm.has('admin.write')" class="op-btn" @click="openEdit(record)">编辑</button>
                 <button v-if="perm.has('admin.write')" class="op-btn op-gray" @click="openReset(record)">改密</button>
                 <button
                   v-if="perm.has('admin.write')"
                   class="op-btn op-danger-btn"
-                  :disabled="record.id === myId"
+                  :disabled="record.id === myId || record.order_count > 0"
+                  :title="record.order_count > 0 ? '该账户有历史订单，只能禁用' : ''"
                   @click="removeUser(record)"
                 >
                   删除
@@ -403,6 +405,13 @@
       <a-spin v-else style="width: 100%; padding: 40px 0" />
     </a-modal>
 
+    <!-- ============ 账户业绩分析 ============ -->
+    <AdminPerformanceDrawer
+      v-model:visible="performanceVisible"
+      :admin-id="performanceId"
+      :account-name="performanceName"
+    />
+
     <!-- ============ 重置密码弹窗 ============ -->
     <a-modal v-model:visible="resetVisible" title="重置密码" :on-before-ok="doReset" :ok-loading="resetting">
       <a-form :model="resetFormModel" layout="vertical">
@@ -428,6 +437,7 @@
   } from '@/api/admin';
   import { useUserStore } from '@/store';
   import SharePoster from '@/components/share-poster/index.vue';
+  import AdminPerformanceDrawer from '@/components/admin-performance-drawer/index.vue';
   import { getShareConfig, ShareConfig } from '@/api/share';
   import { moneyShort, numShort } from '@/utils';
 
@@ -619,6 +629,15 @@
   };
 
   /* ---------------- 店铺海报 ---------------- */
+  const performanceVisible = ref(false);
+  const performanceId = ref(0);
+  const performanceName = ref('');
+  const openPerformance = (record: AdminUser) => {
+    performanceId.value = record.id;
+    performanceName.value = record.name || record.username;
+    performanceVisible.value = true;
+  };
+
   const shopPosterVisible = ref(false);
   const shopPosterCfg = ref<ShareConfig | null>(null);
   const shopPosterOwner = ref('');

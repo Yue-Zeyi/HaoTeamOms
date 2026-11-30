@@ -125,9 +125,10 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="操作" :width="150" fixed="right" align="center">
+          <a-table-column title="操作" :width="200" fixed="right" align="center">
             <template #cell="{ record }">
               <a-space :size="6">
+                <button class="op-btn op-green" @click="openAnalytics(record)">分析</button>
                 <button v-if="perm.has('sales.write')" class="op-btn" @click="openEdit(record)">编辑</button>
                 <button v-if="perm.has('sales.del')" class="op-btn op-danger-btn" @click="removeChannel(record)">删除</button>
               </a-space>
@@ -211,6 +212,12 @@
         </a-space>
       </template>
     </a-drawer>
+
+    <SalesAnalyticsDrawer
+      v-model:visible="analyticsVisible"
+      :sales-id="analyticsId"
+      :channel-name="analyticsName"
+    />
   </div>
 </template>
 
@@ -226,9 +233,19 @@
   } from '@/api/admin';
   import { getAdminList } from '@/api/admin';
   import { moneyShort } from '@/utils';
+  import SalesAnalyticsDrawer from '@/components/sales-analytics-drawer/index.vue';
 
   /* ---------------- 列表 ---------------- */
   const perm = usePermission();
+
+  const analyticsVisible = ref(false);
+  const analyticsId = ref(0);
+  const analyticsName = ref('');
+  const openAnalytics = (row: SalesChannel) => {
+    analyticsId.value = row.id;
+    analyticsName.value = row.name;
+    analyticsVisible.value = true;
+  };
 
   const loading = ref(false);
   const loadError = ref('');
@@ -627,6 +644,15 @@
 
     &:hover {
       background: rgba(var(--arcoblue-6), 0.16) !important;
+    }
+  }
+
+  .op-green {
+    color: rgb(var(--green-6)) !important;
+    background: rgba(var(--green-6), 0.09) !important;
+
+    &:hover {
+      background: rgba(var(--green-6), 0.16) !important;
     }
   }
 

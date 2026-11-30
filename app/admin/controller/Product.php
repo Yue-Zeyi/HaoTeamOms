@@ -165,23 +165,53 @@ class Product extends BaseController
         $pageSize = min(50, max(1, (int) $request->get('pageSize', 15)));
 
         $total = (clone $query)->count();
-        $list  = $query->order('sort', 'desc')->order('id', 'desc')
+        $rows  = $query->order('sort', 'desc')->order('id', 'desc')
             ->page($page, $pageSize)
             ->field($this->listFields())
-            ->select()
-            ->each(function (&$row) {
-                $row['selling_points'] = $this->decode($row['selling_points'] ?? null);
-                $row['cover_img']      = (string) ($row['cover_img'] ?? '');
-                $row['rebateText']     = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
-                $row['statusText']     = [0 => '草稿', 1 => '上架', 2 => '下架'][(int) $row['status']] ?? '';
-                $row['typeText']       = ($row['product_type'] ?? '') === 'sim' ? '号卡' : '宽带';
-                $row['sourceText']     = (int) $row['source_type'] === 2 ? '上游导入' : '本地创建';
-                $row['operatorText']   = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'][$row['operator'] ?? ''] ?? '';
-                $row['channelName']    = (int) $row['channel_id'] > 0
-                    ? (string) (Db::name('channels')->where('id', $row['channel_id'])->value('name') ?? '') : '';
-                unset($row['upstream_raw']);
-                return $row;
-            });
+            ->select();
+
+        // 整页批量补齐：渠道名 / 订单表现 / 访问量，避免逐行查询
+        $rowArray = $rows->toArray();
+        $ids = array_values(array_unique(array_filter(array_map(
+            static fn ($r) => (int) ($r['id'] ?? 0),
+            $rowArray
+        ))));
+        $channelIds = array_values(array_unique(array_filter(array_map(
+            static fn ($r) => (int) ($r['channel_id'] ?? 0),
+            $rowArray
+        ))));
+        $channelMap = $channelIds
+            ? Db::name('channels')->whereIn('id', $channelIds)->column('name', 'id')
+            : [];
+        $performanceMap = $this->productPerformanceMap($ids);
+
+        $list = $rows->each(function (&$row) use ($channelMap, $performanceMap) {
+            $id = (int) $row['id'];
+            $row['selling_points'] = $this->decode($row['selling_points'] ?? null);
+            $row['cover_img']      = (string) ($row['cover_img'] ?? '');
+            $row['rebateText']     = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
+            $row['statusText']     = [0 => '草稿', 1 => '上架', 2 => '下架'][(int) $row['status']] ?? '';
+            $row['typeText']       = ($row['product_type'] ?? '') === 'sim' ? '号卡' : '宽带';
+            $row['sourceText']     = (int) $row['source_type'] === 2 ? '上游导入' : '本地创建';
+            $row['operatorText']   = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'][$row['operator'] ?? ''] ?? '';
+            $channelId = (int) ($row['channel_id'] ?? 0);
+            $row['channelName'] = $channelId > 0 ? (string) ($channelMap[$channelId] ?? '') : '';
+
+            $perf = $performanceMap[$id] ?? [];
+            $orders = (int) ($perf['orders'] ?? 0);
+            $visits = (int) ($perf['visits'] ?? 0);
+            $trackedOrders = (int) ($perf['tracked_orders'] ?? 0);
+            $paidTotal = (int) ($perf['paid_total'] ?? 0);
+            $refunded = (int) ($perf['refunded'] ?? 0);
+            $exceptions = (int) ($perf['exceptions'] ?? 0);
+            $row['orders_total']   = $orders;
+            $row['visits_total']   = $visits;
+            $row['conversion_rate'] = $visits >= 5 ? min(100.0, round($trackedOrders / $visits * 100, 1)) : null;
+            $row['refund_rate']     = $paidTotal > 0 ? round($refunded / $paidTotal * 100, 1) : null;
+            $row['exception_rate']  = $orders > 0 ? round($exceptions / $orders * 100, 1) : null;
+            unset($row['upstream_raw']);
+            return $row;
+        });
 
         return json_ok(['list' => $list, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize]);
     }
@@ -211,6 +241,37 @@ class Product extends BaseController
             : '';
 
         return json_ok($row);
+    }
+
+    /**
+     * POST /admin/product/clone {id}
+     * 克隆产品为草稿：复制全部配置，标题追加「（副本）」，销量归零
+     */
+    public function clone(Request $request)
+    {
+        $id = (int) $request->post('id', 0);
+        $row = Db::name('products')->where('id', $id)->find();
+        if (!$row) {
+            return json_fail(404, '产品不存在');
+        }
+
+        $originalTitle = (string) $row['title'];
+        unset($row['id'], $row['created_at'], $row['updated_at']);
+        $row['title'] = mb_substr($originalTitle, 0, 96) . '（副本）';
+        $row['status'] = 0;
+        $row['sold_count'] = 0;
+        $row['take_down_time'] = null;
+        $row['created_at'] = date('Y-m-d H:i:s');
+        $row['updated_at'] = $row['created_at'];
+
+        $newId = (int) Db::name('products')->insertGetId($row);
+        \app\service\AuditLog::write($request, 'product.clone', '克隆产品', [
+            'source_id' => $id,
+            'source_title' => $originalTitle,
+            'new_id' => $newId,
+        ], ['category' => 'product', 'target_type' => 'product', 'target_id' => $newId]);
+
+        return json_ok(['id' => $newId, 'title' => $row['title']], '已克隆为草稿');
     }
 
     /** POST /admin/product/save 新增或编辑（编辑为部分更新：只改请求中携带的字段） */
@@ -807,6 +868,77 @@ class Product extends BaseController
             $merged['upstream_raw'] = [];
         }
         return $merged;
+    }
+
+    /**
+     * 商品级累计表现：订单/退款/异常/访问量
+     *
+     * 转化率 = 访问统计上线后的订单量 / 商品详情访问量（访问量 ≥ 5 才计算）
+     * 退款率 = 已退款订单 / 已支付订单（含已退款）
+     * 异常率 = 失败或异常订单 / 订单量
+     *
+     * @param int[] $ids
+     * @return array<int, array{orders:int,paid_total:int,refunded:int,exceptions:int,visits:int,tracked_orders:int}>
+     */
+    private function productPerformanceMap(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $map = [];
+        $orderRows = Db::name('orders')
+            ->whereIn('product_id', $ids)
+            ->field(
+                'product_id, COUNT(*) AS orders,'
+                . ' SUM(CASE WHEN pay_status IN (1,2) THEN 1 ELSE 0 END) AS paid_total,'
+                . ' SUM(CASE WHEN pay_status = 2 THEN 1 ELSE 0 END) AS refunded,'
+                . ' SUM(CASE WHEN status IN (4,5) THEN 1 ELSE 0 END) AS exceptions'
+            )
+            ->group('product_id')
+            ->select()->toArray();
+        foreach ($orderRows as $row) {
+            $id = (int) $row['product_id'];
+            $map[$id] = [
+                'orders' => (int) $row['orders'],
+                'paid_total' => (int) $row['paid_total'],
+                'refunded' => (int) $row['refunded'],
+                'exceptions' => (int) $row['exceptions'],
+                'visits' => 0,
+                'tracked_orders' => 0,
+            ];
+        }
+
+        $visitRows = Db::name('visit_daily_stats')
+            ->where('dimension_type', 'product')
+            ->whereIn('dimension_id', $ids)
+            ->field('dimension_id, SUM(product_pv) AS pv')
+            ->group('dimension_id')
+            ->select()->toArray();
+        foreach ($visitRows as $row) {
+            $id = (int) $row['dimension_id'];
+            $map[$id] ??= ['orders' => 0, 'paid_total' => 0, 'refunded' => 0, 'exceptions' => 0, 'visits' => 0, 'tracked_orders' => 0];
+            $map[$id]['visits'] = (int) $row['pv'];
+        }
+
+        // 转化率必须与访问统计同区间：访问埋点上线前的历史订单不能算进来
+        $visitSince = (string) (Db::name('visit_daily_stats')->min('stat_date') ?? '');
+        if ($visitSince !== '') {
+            $trackedRows = Db::name('orders')
+                ->whereIn('product_id', $ids)
+                ->where('created_at', '>=', $visitSince . ' 00:00:00')
+                ->field('product_id, COUNT(*) AS orders')
+                ->group('product_id')
+                ->select()->toArray();
+            foreach ($trackedRows as $row) {
+                $id = (int) $row['product_id'];
+                if (isset($map[$id])) {
+                    $map[$id]['tracked_orders'] = (int) $row['orders'];
+                }
+            }
+        }
+
+        return $map;
     }
 
     private function listFields(): string

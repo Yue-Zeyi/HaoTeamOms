@@ -54,10 +54,30 @@
         {{ loadError }}
         <a-button size="mini" type="text" @click="load">重新加载</a-button>
       </a-alert>
+
+      <div v-if="selectedKeys.length" class="batch-bar">
+        <span class="batch-count">已选 <b>{{ selectedKeys.length }}</b> 单</span>
+        <span v-if="selectedKeys.length > 30" class="batch-hint">单次最多操作 30 单，请分批处理</span>
+        <a-space :size="8">
+          <a-button v-if="perm.has('order.push')" size="small" :loading="batchPushing" :disabled="selectedKeys.length > 30" @click="confirmBatchPush">
+            批量重推
+          </a-button>
+          <a-button v-if="perm.has('follow.assign')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchReassign">
+            批量转交
+          </a-button>
+          <a-button v-if="perm.has('order.note')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchNote">
+            批量备注
+          </a-button>
+          <a-button size="small" type="text" @click="clearSelection">取消选择</a-button>
+        </a-space>
+      </div>
+
       <a-table
+        v-model:selected-keys="selectedKeys"
         :data="list"
         :loading="loading"
         row-key="id"
+        :row-selection="{ type: 'checkbox', showCheckedAll: true, onlyCurrent: true }"
         :pagination="pagination"
         :bordered="false"
         :size="tableSize"
@@ -974,6 +994,50 @@
       </a-form>
     </a-modal>
 
+    <!-- 批量备注 -->
+    <a-modal
+      v-model:visible="batchNoteVisible"
+      title="批量备注"
+      :mask-closable="false"
+      :ok-loading="batchNoteSaving"
+      @before-ok="submitBatchNote"
+    >
+      <a-alert class="mb12">
+        将为选中的 {{ selectedKeys.length }} 个订单<strong>追加</strong>内部备注，不覆盖已有备注。
+      </a-alert>
+      <a-textarea
+        v-model="batchNoteText"
+        :auto-size="{ minRows: 4, maxRows: 8 }"
+        :max-length="500"
+        show-word-limit
+        placeholder="如：客户要求周末联系，请勿上午致电"
+      />
+    </a-modal>
+
+    <!-- 批量转交跟进 -->
+    <a-modal
+      v-model:visible="batchReassignVisible"
+      title="批量转交跟进"
+      :mask-closable="false"
+      :ok-loading="batchReassignSaving"
+      @before-ok="submitBatchReassign"
+    >
+      <a-alert class="mb12" type="info">
+        只转交当前未完成的人工跟进任务，<strong>不改变订单推广归属</strong>。
+      </a-alert>
+      <a-form :model="{ target: batchReassignTarget }" layout="vertical">
+        <a-form-item label="转交给">
+          <a-select v-model="batchReassignTarget" placeholder="选择员工或公共池" allow-clear>
+            <a-option :value="0">公共池（不指定员工）</a-option>
+            <a-option v-for="u in ownerFilterOptions" :key="u.value" :value="u.value">
+              {{ u.label }}
+            </a-option>
+          </a-select>
+        </a-form-item>
+      </a-form>
+      <div class="hint">已选 {{ selectedKeys.length }} 个订单；没有待处理跟进任务的订单会跳过。</div>
+    </a-modal>
+
     <!-- 物流弹窗 -->
     <a-modal v-model:visible="expressVisible" title="填写物流" @before-ok="submitExpress">
       <a-form :model="expressForm" layout="vertical">
@@ -1198,6 +1262,7 @@
     getOrderList, getOrderDetail, getRelatedOrders, pushOrder, noteOrder, cancelOrder, setOrderExpress,
     markOrderActivated, uploadOrderPhoto, resendOrderPhotos, updateOrder,
     checkOrderOnline, checkOrderExpress, refundOrder,
+    batchPushOrders, batchNoteOrders, batchReassignOrders,
     queryOrderUpstream, confirmOrderUpstream, getOrderPhotoLink,
     OrderRow, OrderDetail, OrderEvent, OrderPush, CallbackLog, QueryPreview,
   } from '@/api/order';
@@ -1250,6 +1315,110 @@
   const salesFilterOptions = computed(() => salesOptions.value);
   /** 归属人下拉（仅 admin.view 权限可拉取；无权限时为空不影响筛选） */
   const ownerFilterOptions = ref<Array<{ label: string; value: number }>>([]);
+
+  /* ---------------- 批量操作 ---------------- */
+  const selectedKeys = ref<Array<string | number>>([]);
+  const batchPushing = ref(false);
+  const batchNoteVisible = ref(false);
+  const batchNoteSaving = ref(false);
+  const batchNoteText = ref('');
+  const batchReassignVisible = ref(false);
+  const batchReassignSaving = ref(false);
+  const batchReassignTarget = ref<number | undefined>(undefined);
+
+  const selectedIds = (): number[] =>
+    [...new Set(selectedKeys.value.map((v) => Number(v)).filter((v) => v > 0))];
+
+  const clearSelection = () => { selectedKeys.value = []; };
+
+  const confirmBatchPush = () => {
+    const ids = selectedIds();
+    if (!ids.length) return;
+    Modal.confirm({
+      title: '批量重推上游',
+      content: `确认重推选中的 ${ids.length} 个订单？订单失败、已完成或非待处理/异常状态的订单会自动跳过。`,
+      okText: '确认重推',
+      onOk: async () => {
+        batchPushing.value = true;
+        try {
+          const res = await batchPushOrders(ids);
+          const d = res.data || ({} as any);
+          const failed = Array.isArray(d.failed) ? d.failed : [];
+          const skipped = Array.isArray(d.skipped) ? d.skipped : [];
+          Message.success(`成功 ${d.success?.length || 0} 单，失败 ${failed.length} 单，跳过 ${skipped.length} 单`);
+          if (failed.length) {
+            Modal.info({
+              title: '以下订单推送失败',
+              content: failed.slice(0, 10).map((x: any) => `${x.order_no || '#' + x.id}：${x.msg}`).join('；'),
+            });
+          }
+          clearSelection();
+          await load();
+        } catch {
+          /* 拦截器已提示 */
+        } finally {
+          batchPushing.value = false;
+        }
+      },
+    });
+  };
+
+  const openBatchNote = () => {
+    if (!selectedIds().length) return;
+    batchNoteText.value = '';
+    batchNoteVisible.value = true;
+  };
+
+  const submitBatchNote = async (): Promise<boolean> => {
+    const ids = selectedIds();
+    const note = batchNoteText.value.trim();
+    if (!ids.length) return false;
+    if (note === '') {
+      Message.warning('请填写备注内容');
+      return false;
+    }
+    batchNoteSaving.value = true;
+    try {
+      const res = await batchNoteOrders(ids, note);
+      Message.success(`已为 ${res.data?.done || 0} 个订单追加备注`);
+      batchNoteVisible.value = false;
+      clearSelection();
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      batchNoteSaving.value = false;
+    }
+  };
+
+  const openBatchReassign = () => {
+    if (!selectedIds().length) return;
+    batchReassignTarget.value = undefined;
+    batchReassignVisible.value = true;
+  };
+
+  const submitBatchReassign = async (): Promise<boolean> => {
+    const ids = selectedIds();
+    if (!ids.length) return false;
+    if (batchReassignTarget.value === undefined || batchReassignTarget.value === null) {
+      Message.warning('请选择转交目标');
+      return false;
+    }
+    batchReassignSaving.value = true;
+    try {
+      const res = await batchReassignOrders(ids, Number(batchReassignTarget.value));
+      Message.success(`已转交 ${res.data?.orders || 0} 个订单，共 ${res.data?.runs || 0} 个跟进任务`);
+      batchReassignVisible.value = false;
+      clearSelection();
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      batchReassignSaving.value = false;
+    }
+  };
 
   const queryItems = computed(() => {
     const items = [
@@ -2105,12 +2274,14 @@
       badges.value = res.data.badges ?? {};
       total.value = res.data.total ?? 0;
       pagination.total = res.data.total ?? 0;
+      selectedKeys.value = [];
     } catch (e: any) {
       loadError.value = e?.message || '加载失败，请稍后重试';
       list.value = [];
       badges.value = {};
       total.value = 0;
       pagination.total = 0;
+      selectedKeys.value = [];
     } finally {
       loading.value = false;
     }
@@ -4330,6 +4501,33 @@
   .order-toolbar {
     flex-wrap: nowrap;
     margin-bottom: 12px;
+  }
+
+  .batch-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    background: rgba(var(--arcoblue-6), 0.06);
+    border: 1px solid rgba(var(--arcoblue-6), 0.18);
+    border-radius: 6px;
+  }
+
+  .batch-count {
+    color: var(--color-text-2);
+    font-size: 13px;
+  }
+
+  .batch-count b {
+    color: rgb(var(--arcoblue-6));
+    font-size: 15px;
+  }
+
+  .batch-hint {
+    color: rgb(var(--orange-6));
+    font-size: 12px;
   }
 
   .status-chips-col {

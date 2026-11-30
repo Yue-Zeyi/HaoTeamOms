@@ -205,6 +205,32 @@ class Admin extends BaseController
     }
 
     /**
+     * GET /admin/admin/performance?id=&start=&end=&dimension=day|month
+     * 单账户业绩分析（推广业绩 + 跟进业绩）
+     */
+    public function performance(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'admin.view')) {
+            return $deny;
+        }
+        $id = (int) $request->get('id', 0);
+        if ($id <= 0 || !Db::name('admins')->where('id', $id)->value('id')) {
+            return json_fail(404, '账户不存在');
+        }
+        try {
+            $data = \app\service\admin\AdminPerformance::report(
+                $id,
+                (string) $request->get('start', ''),
+                (string) $request->get('end', ''),
+                (string) $request->get('dimension', 'day'),
+            );
+        } catch (\RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+        return json_ok($data);
+    }
+
+    /**
      * GET /admin/admin/myShop
      * 当前登录账户自己的店铺设置（不要求 admin.view，任何账户都能改自己的）
      */
@@ -528,6 +554,10 @@ class Admin extends BaseController
         $row = Db::name('admins')->where('id', $id)->field('id, username, is_super')->find();
         if (!$row) {
             return json_fail(404, '账户不存在');
+        }
+        // 有历史推广订单的账户保留归属快照，只能禁用，不能删除
+        if (Db::name('orders')->where('promo_user_id', $id)->count() > 0) {
+            return json_fail(422, '该账户有历史订单，只能禁用，不能删除');
         }
         if ((int) $row['is_super'] === 1 && Db::name('admins')->where('is_super', 1)->count() <= 1) {
             return json_fail(422, '系统必须保留至少一个超级管理员');

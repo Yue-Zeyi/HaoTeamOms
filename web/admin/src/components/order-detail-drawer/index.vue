@@ -521,34 +521,45 @@
                 </div>
 
                 <div class="od-section-title">操作时间线（{{ events.length }} 条）</div>
-                <a-timeline class="event-timeline">
-                  <a-timeline-item v-for="ev in events" :key="ev.id" :dot-color="eventDotColor(ev.type)">
-                    <div class="event-head">
-                      <div class="event-title">{{ ev.title }}</div>
-                      <a-tag size="small" :color="eventTypeColor(ev.type)">{{ eventTypeLabel(ev.type) }}</a-tag>
-                      <span class="event-time">{{ ev.created_at }}</span>
-                    </div>
-                    <div class="event-meta">
-                      <span class="event-operator">
-                        <span class="event-avatar" :class="{ 'is-system': isSystemOperator(ev.operator) }">
-                          {{ operatorInitial(ev.operator) }}
+                <div v-for="group in eventGroups" :key="group.date" class="event-day">
+                  <div class="event-day-head">
+                    <span>{{ group.label }}</span>
+                    <em>{{ group.items.length }} 条</em>
+                  </div>
+                  <a-timeline class="event-timeline">
+                    <a-timeline-item v-for="ev in group.items" :key="ev.id" :dot-color="eventDotColor(ev.type)">
+                      <div class="event-head">
+                        <div class="event-title">{{ ev.title }}</div>
+                        <a-tag size="small" :color="eventTypeColor(ev.type)">{{ eventTypeLabel(ev.type) }}</a-tag>
+                        <span class="event-id">#{{ ev.id }}</span>
+                        <span class="event-time">
+                          {{ ev.created_at }}
+                          <em v-if="relativeTime(ev.created_at)">{{ relativeTime(ev.created_at) }}</em>
                         </span>
-                        操作人：{{ operatorLabel(ev.operator) }}
-                      </span>
-                    </div>
-                    <div v-if="eventDetails(ev).length" class="event-detail">
-                      <div
-                        v-for="(d, di) in eventDetails(ev)"
-                        :key="di"
-                        class="event-detail-row"
-                        :class="{ 'is-block': d.block }"
-                      >
-                        <span class="event-detail-label">{{ d.label }}：</span>
-                        <span class="event-detail-value" :class="d.tone ? `is-${d.tone}` : ''">{{ d.value }}</span>
                       </div>
-                    </div>
-                  </a-timeline-item>
-                </a-timeline>
+                      <div class="event-meta">
+                        <span class="event-operator">
+                          <span class="event-avatar" :class="{ 'is-system': isSystemOperator(ev.operator) }">
+                            {{ operatorInitial(ev.operator) }}
+                          </span>
+                          操作人：{{ operatorLabel(ev.operator) }}
+                        </span>
+                        <span class="event-source">{{ eventSourceLabel(ev.operator) }}</span>
+                      </div>
+                      <div v-if="eventDetails(ev).length" class="event-detail">
+                        <div
+                          v-for="(d, di) in eventDetails(ev)"
+                          :key="di"
+                          class="event-detail-row"
+                          :class="{ 'is-block': d.block }"
+                        >
+                          <span class="event-detail-label">{{ d.label }}：</span>
+                          <span class="event-detail-value" :class="d.tone ? `is-${d.tone}` : ''">{{ d.value }}</span>
+                        </div>
+                      </div>
+                    </a-timeline-item>
+                  </a-timeline>
+                </div>
                 <a-empty v-if="!events.length" description="暂无事件记录" />
               </div>
             </a-tab-pane>
@@ -808,6 +819,57 @@
       pay_late: 'red', order_close: 'gray', express: 'cyan',
       refund_request: 'orange', refund_review: 'red',
     } as Record<string, string>)[type] ?? 'gray';
+
+  /** 按自然日分组，最近日期在上 */
+  const eventGroups = computed(() => {
+    const groups: Array<{ date: string; label: string; items: OrderEvent[] }> = [];
+    const map: Record<string, number> = {};
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setDate(today.getDate() - 1);
+    const fmtDate = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    for (const ev of events.value) {
+      const date = String(ev.created_at || '').slice(0, 10);
+      if (!date) continue;
+      if (map[date] === undefined) {
+        map[date] = groups.length;
+        const label = date === fmtDate(today) ? '今天' : date === fmtDate(yesterday) ? '昨天' : date;
+        groups.push({ date, label, items: [] });
+      }
+      groups[map[date]].items.push(ev);
+    }
+    return groups;
+  });
+
+  /** 相对时间，仅作为绝对时间的补充；跨天按自然日计算，避免「11-28 显示 1 天前」 */
+  const relativeTime = (value: string): string => {
+    const then = new Date(String(value || '').replace(/-/g, '/'));
+    const ts = then.getTime();
+    if (!ts) return '';
+    const now = new Date();
+    const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    const dayDiff = Math.round((dayStart(now) - dayStart(then)) / 86400000);
+    if (dayDiff >= 1) return dayDiff < 7 ? `${dayDiff} 天前` : '';
+    const diff = Math.max(0, now.getTime() - ts);
+    const minutes = Math.floor(diff / 60000);
+    if (minutes < 1) return '刚刚';
+    if (minutes < 60) return `${minutes} 分钟前`;
+    const hours = Math.floor(minutes / 60);
+    return `${hours} 小时前`;
+  };
+
+  /** 事件来源：客户 / 后台 / 系统 / 回调 */
+  const eventSourceLabel = (operator: string): string => {
+    const raw = String(operator || '').trim();
+    const lower = raw.toLowerCase();
+    if (lower === 'h5' || raw === '客户自助上传') return '客户';
+    if (lower === 'pay') return '支付回调';
+    if (lower === 'callback') return '上游回调';
+    if (lower === 'cron') return '定时任务';
+    if (['system', 'auto', 'logistics'].includes(lower)) return '系统';
+    return '后台';
+  };
 
   /**
    * 操作人展示
@@ -1479,12 +1541,53 @@
     margin-top: 18px;
   }
 
+  .event-day + .event-day {
+    margin-top: 4px;
+  }
+
+  .event-day-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 10px 0 8px;
+    padding-bottom: 4px;
+    color: var(--color-text-2);
+    font-size: 12px;
+    font-weight: 600;
+    border-bottom: 1px dashed var(--color-border-1);
+  }
+
+  .event-day-head em {
+    color: var(--color-text-3);
+    font-size: 11px;
+    font-style: normal;
+    font-weight: 400;
+  }
+
   .event-timeline {
     padding-right: 8px;
   }
 
+  .event-id {
+    flex: 0 0 auto;
+    margin-top: 3px;
+    color: var(--color-text-4);
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    font-size: 10px;
+  }
+
+  .event-source {
+    padding: 0 5px;
+    color: var(--color-text-3);
+    font-size: 10px;
+    line-height: 16px;
+    background: var(--color-fill-1);
+    border-radius: 3px;
+  }
+
   .event-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     gap: 8px;
   }
@@ -1542,6 +1645,13 @@
     font-size: 12px;
     line-height: 18px;
     white-space: nowrap;
+  }
+
+  .event-time em {
+    margin-left: 5px;
+    color: var(--color-text-4);
+    font-size: 11px;
+    font-style: normal;
   }
 
   .event-head .arco-tag {

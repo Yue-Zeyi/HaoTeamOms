@@ -1705,6 +1705,210 @@ class Order extends BaseController
     }
 
     /**
+     * POST /admin/order/batchPush {ids:[]}
+     * 批量重推上游：仅处理待处理/异常订单，单次最多 30 单
+     */
+    public function batchPush(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.push')) {
+            return $deny;
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 30) {
+            return json_fail(422, '单次最多操作 30 个订单，请分批处理');
+        }
+
+        $baseUrl = rtrim((string) SettingService::get('site_url', ''), '/') ?: $request->domain();
+        $success = [];
+        $failed = [];
+        $skipped = [];
+        foreach ($ids as $id) {
+            if (!DataScope::canAccessOrder($id, $request)) {
+                $failed[] = ['id' => $id, 'msg' => '无权操作'];
+                continue;
+            }
+            $order = Db::name('orders')->where('id', $id)->field('id, order_no, status')->find();
+            if (!$order) {
+                $failed[] = ['id' => $id, 'msg' => '订单不存在'];
+                continue;
+            }
+            if ((int) $order['status'] === 4) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '订单失败，不可重提'];
+                continue;
+            }
+            if (!in_array((int) $order['status'], [1, 5], true)) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '当前状态不可重推'];
+                continue;
+            }
+            try {
+                $res = OrderService::pushToChannel($id, $baseUrl, (string) $request->adminName);
+            } catch (\Throwable $e) {
+                $res = ['ok' => false, 'msg' => $e->getMessage()];
+            }
+            if (!empty($res['ok'])) {
+                $success[] = ['id' => $id, 'order_no' => $order['order_no']];
+            } else {
+                $failed[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => (string) ($res['msg'] ?? '推送失败')];
+            }
+        }
+
+        \app\service\AuditLog::write($request, 'order.batch_push', '批量重推上游', [
+            'ids' => $ids,
+            'success' => count($success),
+            'failed' => count($failed),
+            'skipped' => count($skipped),
+        ], ['category' => 'order', 'level' => $failed ? 2 : 1]);
+
+        return json_ok(compact('success', 'failed', 'skipped'), '批量重推完成');
+    }
+
+    /**
+     * POST /admin/order/batchNote {ids:[], note}
+     * 批量追加内部备注（不覆盖已有备注）
+     */
+    public function batchNote(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.note')) {
+            return $deny;
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 30) {
+            return json_fail(422, '单次最多操作 30 个订单，请分批处理');
+        }
+        $note = trim((string) $request->post('note', ''));
+        if ($note === '') {
+            return json_fail(422, '备注不能为空');
+        }
+        $note = mb_substr($note, 0, 1000);
+
+        $done = 0;
+        $skipped = [];
+        foreach ($ids as $id) {
+            if (!DataScope::canAccessOrder($id, $request)) {
+                $skipped[] = ['id' => $id, 'msg' => '无权操作'];
+                continue;
+            }
+            $order = Db::name('orders')->where('id', $id)->field('id, admin_note')->find();
+            if (!$order) {
+                $skipped[] = ['id' => $id, 'msg' => '订单不存在'];
+                continue;
+            }
+            $old = trim((string) ($order['admin_note'] ?? ''));
+            if ($old === '') {
+                $new = $note;
+            } else {
+                // 保留本次追加内容，超出 2000 字时截断旧备注尾部
+                $room = max(0, 2000 - mb_strlen($note) - 1);
+                $oldKeep = $room > 0 ? mb_substr($old, 0, $room) : '';
+                $new = $oldKeep === '' ? $note : $oldKeep . "\n" . $note;
+            }
+            Db::name('orders')->where('id', $id)->update([
+                'admin_note' => $new,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            OrderService::addEvent($id, 'manual', '批量备注：' . mb_substr($note, 0, 40), ['note' => $note], (string) $request->adminName);
+            $done++;
+        }
+
+        \app\service\AuditLog::write($request, 'order.batch_note', '批量追加内部备注', [
+            'ids' => $ids,
+            'done' => $done,
+            'note' => $note,
+        ], ['category' => 'order']);
+
+        return json_ok(['done' => $done, 'skipped' => $skipped], "已为 {$done} 个订单追加备注");
+    }
+
+    /**
+     * POST /admin/order/batchReassign {ids:[], admin_id}
+     * 批量转交当前未完成的人工跟进任务（不改变订单推广归属）
+     */
+    public function batchReassign(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'follow.assign')) {
+            return $deny;
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 30) {
+            return json_fail(422, '单次最多操作 30 个订单，请分批处理');
+        }
+        $targetId = (int) $request->post('admin_id', 0);
+        if ($targetId > 0 && !Db::name('admins')->where('id', $targetId)->where('status', 1)->count()) {
+            return json_fail(422, '目标员工不存在或已禁用');
+        }
+
+        $done = 0;
+        $runs = 0;
+        $skipped = [];
+        foreach ($ids as $id) {
+            if (!DataScope::canAccessOrder($id, $request)) {
+                $skipped[] = ['id' => $id, 'msg' => '无权操作'];
+                continue;
+            }
+            $activeRuns = Db::name('order_follow_runs')
+                ->where('order_id', $id)
+                ->where('node_type', 'manual')
+                ->whereIn('status', [0, 1, 2])
+                ->field('id')
+                ->select()->toArray();
+            if ($activeRuns === []) {
+                $skipped[] = ['id' => $id, 'msg' => '无待处理人工跟进任务'];
+                continue;
+            }
+            $runOk = 0;
+            $lastMsg = '';
+            foreach ($activeRuns as $run) {
+                $res = \app\service\follow\FollowEngine::reassign(
+                    (int) $run['id'],
+                    $targetId,
+                    (int) $request->adminId,
+                    (string) $request->adminName
+                );
+                if (!empty($res['ok'])) {
+                    $runs++;
+                    $runOk++;
+                } else {
+                    $lastMsg = (string) ($res['msg'] ?? '转交失败');
+                }
+            }
+            if ($runOk > 0) {
+                $done++;
+            } else {
+                $skipped[] = ['id' => $id, 'msg' => $lastMsg ?: '转交失败'];
+            }
+        }
+
+        \app\service\AuditLog::write($request, 'order.batch_reassign', '批量转交跟进', [
+            'ids' => $ids,
+            'target_admin_id' => $targetId,
+            'orders' => $done,
+            'runs' => $runs,
+            'skipped' => count($skipped),
+        ], ['category' => 'order']);
+
+        return json_ok(['orders' => $done, 'runs' => $runs, 'skipped' => $skipped], "已转交 {$done} 个订单的跟进任务");
+    }
+
+    /** 批量接口 ids 参数规范化（上限由各接口校验） */
+    private function batchIds(Request $request): array
+    {
+        $ids = $request->post('ids', []);
+        if (!is_array($ids)) {
+            return [];
+        }
+        return array_values(array_unique(array_filter(array_map('intval', $ids), fn ($id) => $id > 0)));
+    }
+
+    /**
      * POST /admin/order/refund  发起退款（仅「已支付」订单）
      * body: {id, amount?, reason?}
      * amount 留空 = 全额退款
