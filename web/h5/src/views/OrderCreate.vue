@@ -159,8 +159,8 @@
         />
       </div>
       <p v-if="errors.receiver_address" class="f-err">{{ errors.receiver_address }}</p>
-      <p v-if="allowed" class="card-note warn">
-        <van-icon name="info-o" size="12" />仅可配送至 {{ allowedProvincesText }}，其他地区无法下单
+      <p v-if="regionSummary.limited" class="card-note warn">
+        <van-icon name="info-o" size="12" />{{ regionSummary.short }}
       </p>
     </section>
 
@@ -394,6 +394,7 @@
   import { promoOf, promoFromLocation } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
+  import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
 
   /**
    * 省市区数据：读 public/storage/regions.json
@@ -402,9 +403,7 @@
    * 不再各自引 china-division，避免「后台有、C 端没有」的错位。
    * 统一 6 位码：省 110000 / 市 110100 / 区县 110101。
    */
-  type RCity = { code: string; name: string; short?: string; children: { code: string; name: string }[] };
-  type RProvince = { code: string; name: string; short?: string; children: RCity[] };
-  const regions = ref<RProvince[]>([]);
+  const regions = ref<RegionNode[]>([]);
 
   const route = useRoute();
   const router = useRouter();
@@ -602,17 +601,6 @@
   /* ---------------- 地区 ---------------- */
   const showArea = ref(false);
 
-  /** 加载区划数据（与后台共用 public/storage/regions.json） */
-  const loadRegions = async () => {
-    try {
-      const res = await fetch('/storage/regions.json');
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      regions.value = await res.json();
-    } catch {
-      regions.value = [];
-    }
-  };
-
   const allowed = computed(() => {
     const r = p.value?.service_regions;
     if (!r || !Object.keys(r).length) return null;
@@ -622,14 +610,7 @@
   const allowedProvinces = computed(() =>
     allowed.value ? new Set(Object.keys(allowed.value)) : null,
   );
-  const allowedProvincesText = computed(() => {
-    const codes = Object.keys(allowed.value ?? {});
-    // 编码翻成省名展示
-    return codes
-      .slice(0, 4)
-      .map((c) => regions.value.find((p) => p.code === c)?.name ?? c)
-      .join('、');
-  });
+  const regionSummary = computed(() => summarizeServiceRegions(allowed.value, regions.value));
 
   /**
    * van-area 三级联动
@@ -673,7 +654,7 @@
       .filter((v) => v && v !== '市辖区')
       .join(' '),
   );
-  const regionHint = computed(() => (allowed.value ? '仅部分省市可发' : '全国可发'));
+  const regionHint = computed(() => regionSummary.value.hint);
 
   const onAreaConfirm = ({ selectedOptions }: any) => {
     const [pOpt, cOpt, dOpt] = selectedOptions ?? [];
@@ -874,10 +855,11 @@
   onMounted(async () => {
     // 示例图 / 区划数据 / 产品详情三者互不依赖，并行拉取
     loadPhotoDemo();
-    loadRegions();
+    const regionTask = loadRegions();
     try {
       const res = await getProductDetail(route.params.id as string);
       p.value = res.data;
+      regions.value = await regionTask;
       document.title = `办理 ${p.value.title}`;
       // 上次手机号只作为可点击提示，不自动填入（避免帮别人下单时误用）
       lastPhone.value = sessionStorage.getItem('lastOrderPhone') ?? '';

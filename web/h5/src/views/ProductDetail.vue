@@ -156,12 +156,14 @@
   import ProductShareSheet from './components/ProductShareSheet.vue';
   import { promoOf, withPromo } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
+  import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
 
   const route = useRoute();
   const router = useRouter();
   const p = ref<Detail | null>(null);
   const loadError = ref('');
   const cfg = ref<SiteConfig>({});
+  const regions = ref<RegionNode[]>([]);
 
   /** 推广渠道标识（?c=），随转透传到下单页 */
   const promo = computed(() => promoOf(route.query));
@@ -281,6 +283,12 @@
   /** 商品详情图文是否有内容（有才显示「商品详情 / 商品资料」切换） */
   const hasDetail = computed(() => Boolean(String(p.value?.detail_content ?? '').trim()));
 
+  /** service_regions 是结构化可发地区，统一成可读摘要（与下单页共用） */
+  const regionSummary = computed(() => summarizeServiceRegions(
+    (p.value?.service_regions ?? null) as Record<string, any[]> | null,
+    regions.value
+  ));
+
   /**
    * 商品资料：固定 8 行，字段缺失给兜底文案，保证结构一致。
    * 首充要求 / 开卡说明可能是富文本，用 html 标记走 v-html。
@@ -294,11 +302,14 @@
       return s !== '' ? s : fallback;
     };
 
-    // 上游 forbiddenArea 存在两种写法：省份黑名单，或「仅发某某」白名单
+    // 结构化可发地区优先；没有白名单时才使用上游自由文本
+    const summary = regionSummary.value;
     const forbidden = text(pv.forbidden_regions, '');
-    const forbiddenText = forbidden === ''
-      ? '全国可发'
-      : (forbidden.startsWith('仅发') ? `${forbidden}（其余地区不发）` : forbidden);
+    const forbiddenText = summary.limited
+      ? summary.text
+      : (forbidden === ''
+        ? '全国可发'
+        : (forbidden.startsWith('仅发') ? `${forbidden}（其余地区不发）` : forbidden));
 
     return [
       { label: '产品名称', value: text(pv.title) },
@@ -308,7 +319,7 @@
       { label: '号码归属', value: text(pv.location_desc) },
       { label: '首充要求', value: text(pv.first_charge_desc), html: true },
       { label: '开卡说明', value: text(pv.activation_desc), html: true },
-      { label: '禁发区域', value: forbiddenText },
+      { label: summary.limited ? '可发地区' : '禁发区域', value: forbiddenText },
     ];
   });
 
@@ -338,7 +349,11 @@
 
   onMounted(async () => {
     try {
-      const res = await getProductDetail(route.params.id as string);
+      const [res, regionList] = await Promise.all([
+        getProductDetail(route.params.id as string),
+        loadRegions(),
+      ]);
+      regions.value = regionList;
       p.value = res.data;
       if (p.value?.title) document.title = p.value.title;
       // 有详情图文时默认展示详情，切到资料由用户主动点
