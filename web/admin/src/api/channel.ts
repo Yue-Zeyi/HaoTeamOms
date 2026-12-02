@@ -110,9 +110,15 @@ export interface ProductRow {
   channel_product_code: string | null;
   status: number;
   sort: number;
+  /** C端置顶：1 是，0 否 */
+  is_top?: number;
   sold_count: number;
   /** 商品级累计表现 */
   orders_total?: number;
+  /** 已发货或已激活的订单数 */
+  shipped_total?: number;
+  /** 已激活订单数 */
+  active_total?: number;
   visits_total?: number;
   conversion_rate?: number | null;
   refund_rate?: number | null;
@@ -144,6 +150,11 @@ export function deleteProduct(id: number) {
 /** 克隆产品为草稿 */
 export function cloneProduct(id: number) {
   return axios.post<{ id: number; title: string }>('/admin/product/clone', { id });
+}
+
+/** 设置/取消 C 端置顶 */
+export function setProductTop(id: number, isTop: number) {
+  return axios.post<{ is_top: number }>('/admin/product/top', { id, is_top: isTop });
 }
 
 export function setProductStatus(id: number, status: number) {

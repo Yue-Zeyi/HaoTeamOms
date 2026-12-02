@@ -57,17 +57,37 @@
 
       <div v-if="selectedKeys.length" class="batch-bar">
         <span class="batch-count">已选 <b>{{ selectedKeys.length }}</b> 单</span>
-        <span v-if="selectedKeys.length > 30" class="batch-hint">单次最多操作 30 单，请分批处理</span>
+        <span v-if="isArchivedView && selectedKeys.length > 20" class="batch-hint">彻底删除单次最多 20 单</span>
+        <span v-else-if="!isArchivedView && selectedKeys.length > 30" class="batch-hint">重推 / 转交 / 备注单次最多 30 单</span>
         <a-space :size="8">
-          <a-button v-if="perm.has('order.push')" size="small" :loading="batchPushing" :disabled="selectedKeys.length > 30" @click="confirmBatchPush">
-            批量重推
-          </a-button>
-          <a-button v-if="perm.has('follow.assign')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchReassign">
-            批量转交
-          </a-button>
-          <a-button v-if="perm.has('order.note')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchNote">
-            批量备注
-          </a-button>
+          <template v-if="isArchivedView">
+            <a-button v-if="perm.has('order.archive')" size="small" :loading="batchUnarchiving" :disabled="selectedKeys.length > 100" @click="confirmUnarchive">
+              批量恢复
+            </a-button>
+            <a-button
+              v-if="perm.has('order.purge') && perm.has('order.view.all')"
+              size="small"
+              status="danger"
+              :disabled="selectedKeys.length > 20"
+              @click="openPurgeModal"
+            >
+              彻底删除
+            </a-button>
+          </template>
+          <template v-else>
+            <a-button v-if="perm.has('order.push')" size="small" :loading="batchPushing" :disabled="selectedKeys.length > 30" @click="confirmBatchPush">
+              批量重推
+            </a-button>
+            <a-button v-if="perm.has('follow.assign')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchReassign">
+              批量转交
+            </a-button>
+            <a-button v-if="perm.has('order.note')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchNote">
+              批量备注
+            </a-button>
+            <a-button v-if="perm.has('order.archive')" size="small" :disabled="selectedKeys.length > 100" @click="openArchiveModal">
+              批量归档
+            </a-button>
+          </template>
           <a-button size="small" type="text" @click="clearSelection">取消选择</a-button>
         </a-space>
       </div>
@@ -101,6 +121,9 @@
                     <a-tag :color="statusColor(record.status)" size="small">{{ record.statusText }}</a-tag>
                   </a-tooltip>
                   <a-tag v-else :color="statusColor(record.status)" size="small">{{ record.statusText }}</a-tag>
+                  <a-tooltip v-if="record.archived_at" :content="'归档时间：' + record.archived_at + (record.archive_reason ? '；原因：' + record.archive_reason : '')">
+                    <a-tag color="gray" size="small">已归档</a-tag>
+                  </a-tooltip>
                 </div>
                 <div class="cell-row">
                   <span class="cell-label">上游单号</span>
@@ -1038,6 +1061,80 @@
       <div class="hint">已选 {{ selectedKeys.length }} 个订单；没有待处理跟进任务的订单会跳过。</div>
     </a-modal>
 
+    <!-- 批量归档 -->
+    <a-modal
+      v-model:visible="archiveVisible"
+      title="批量归档"
+      :mask-closable="false"
+      :ok-loading="archiveSaving"
+      @before-ok="submitArchive"
+    >
+      <a-alert class="mb12">
+        仅「已完成 / 订单失败」可归档。归档只从默认列表隐藏，<strong>不影响统计与对账</strong>，可随时恢复。
+      </a-alert>
+      <a-form :model="{ reason: archiveReason }" layout="vertical">
+        <a-form-item label="归档原因（可选）">
+          <a-textarea
+            v-model="archiveReason"
+            :max-length="200"
+            show-word-limit
+            :auto-size="{ minRows: 3, maxRows: 6 }"
+            placeholder="如：历史订单整理、测试单清理"
+          />
+        </a-form-item>
+      </a-form>
+      <div class="hint">已选 {{ selectedKeys.length }} 单；有处理中的退款或跟进任务的订单会跳过。</div>
+    </a-modal>
+
+    <!-- 彻底删除（仅已归档 + 高危权限） -->
+    <a-modal
+      v-model:visible="purgeVisible"
+      title="彻底删除订单"
+      :width="640"
+      :footer="false"
+      :mask-closable="false"
+    >
+      <a-spin :loading="purgeLoading" style="width: 100%">
+        <template v-if="purgePreview">
+          <a-alert v-if="purgePreview.blocked > 0" type="error" class="mb12">
+            有 {{ purgePreview.blocked }} 单不满足彻底删除条件，请取消选择后重试。
+          </a-alert>
+          <div class="purge-summary">
+            可删除 <b>{{ purgePreview.eligible }}</b> 单
+            <span v-if="purgePreview.blocked">，不可删除 <b class="is-danger">{{ purgePreview.blocked }}</b> 单</span>
+          </div>
+          <div class="purge-list">
+            <div
+              v-for="item in purgePreview.items"
+              :key="item.id"
+              class="purge-item"
+              :class="{ 'is-blocked': !item.eligible }"
+            >
+              <span class="purge-no">{{ item.order_no || '#' + item.id }}</span>
+              <span class="purge-status">{{ item.statusText || '—' }}</span>
+              <span class="purge-result">{{ item.eligible ? '可删除' : item.reasons.join('；') }}</span>
+            </div>
+          </div>
+          <a-alert type="warning" class="mt12">
+            将同时删除推送记录、订单事件、跟进记录、通知、入站回调及本地材料照片；<strong>不可恢复</strong>。
+          </a-alert>
+          <a-input
+            v-model="purgeConfirmText"
+            class="mt12"
+            :disabled="purgePreview.blocked > 0"
+            placeholder="输入「永久删除」以确认"
+          />
+        </template>
+        <a-empty v-else-if="!purgeLoading" description="没有可删除的订单" />
+      </a-spin>
+      <div class="purge-footer">
+        <a-button @click="purgeVisible = false">取消</a-button>
+        <a-button status="danger" :loading="purgeSaving" :disabled="!canConfirmPurge" @click="submitPurge">
+          彻底删除
+        </a-button>
+      </div>
+    </a-modal>
+
     <!-- 物流弹窗 -->
     <a-modal v-model:visible="expressVisible" title="填写物流" @before-ok="submitExpress">
       <a-form :model="expressForm" layout="vertical">
@@ -1263,8 +1360,9 @@
     markOrderActivated, uploadOrderPhoto, resendOrderPhotos, updateOrder,
     checkOrderOnline, checkOrderExpress, refundOrder,
     batchPushOrders, batchNoteOrders, batchReassignOrders,
+    batchArchiveOrders, batchUnarchiveOrders, previewPurgeOrders, batchPurgeOrders,
     queryOrderUpstream, confirmOrderUpstream, getOrderPhotoLink,
-    OrderRow, OrderDetail, OrderEvent, OrderPush, CallbackLog, QueryPreview,
+    OrderRow, OrderDetail, OrderEvent, OrderPush, CallbackLog, QueryPreview, PurgePreview,
   } from '@/api/order';
   import { getFollowDetail, FollowDetail } from '@/api/follow';
 
@@ -1286,6 +1384,8 @@
     selectNumber: '',
     iccid: '',
     expressNo: '',
+    createIp: '',
+    archived: 0,
     status: undefined,
     pushStatus: undefined,
     shipStatus: undefined,
@@ -1294,6 +1394,7 @@
     numberStatus: undefined,
     financialStatus: undefined,
     payKind: undefined,
+    payMethod: undefined,
     productId: undefined,
     operator: undefined,
     channelId: undefined,
@@ -1325,6 +1426,16 @@
   const batchReassignVisible = ref(false);
   const batchReassignSaving = ref(false);
   const batchReassignTarget = ref<number | undefined>(undefined);
+  const batchUnarchiving = ref(false);
+  const archiveVisible = ref(false);
+  const archiveReason = ref('');
+  const archiveSaving = ref(false);
+  const purgeVisible = ref(false);
+  const purgeLoading = ref(false);
+  const purgeSaving = ref(false);
+  const purgePreview = ref<PurgePreview | null>(null);
+  const purgeConfirmText = ref('');
+  const isArchivedView = computed(() => Number(queryForm.archived) === 1);
 
   const selectedIds = (): number[] =>
     [...new Set(selectedKeys.value.map((v) => Number(v)).filter((v) => v > 0))];
@@ -1420,84 +1531,206 @@
     }
   };
 
+  /* ---------------- 归档 / 恢复 / 彻底删除 ---------------- */
+  const showSkipped = (title: string, skipped: Array<{ id: number; order_no?: string; msg: string }>) => {
+    if (!skipped.length) return;
+    Modal.info({
+      title,
+      content: skipped.slice(0, 10).map((x) => `${x.order_no || '#' + x.id}：${x.msg}`).join('；'),
+    });
+  };
+
+  const openArchiveModal = () => {
+    if (!selectedIds().length) return;
+    archiveReason.value = '';
+    archiveVisible.value = true;
+  };
+
+  const submitArchive = async (): Promise<boolean> => {
+    const ids = selectedIds();
+    if (!ids.length) return false;
+    if (ids.length > 100) {
+      Message.warning('单次最多归档 100 单');
+      return false;
+    }
+    archiveSaving.value = true;
+    try {
+      const res = await batchArchiveOrders(ids, archiveReason.value.trim());
+      Message.success(`已归档 ${res.data?.archived || 0} 个订单`);
+      showSkipped('部分订单未归档', res.data?.skipped || []);
+      archiveVisible.value = false;
+      clearSelection();
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      archiveSaving.value = false;
+    }
+  };
+
+  const confirmUnarchive = () => {
+    const ids = selectedIds();
+    if (!ids.length) return;
+    Modal.confirm({
+      title: '批量恢复订单',
+      content: `确认将选中的 ${ids.length} 个订单恢复到默认列表？`,
+      okText: '确认恢复',
+      onOk: async () => {
+        batchUnarchiving.value = true;
+        try {
+          const res = await batchUnarchiveOrders(ids);
+          Message.success(`已恢复 ${res.data?.restored || 0} 个订单`);
+          showSkipped('部分订单未恢复', res.data?.skipped || []);
+          clearSelection();
+          await load();
+        } finally {
+          batchUnarchiving.value = false;
+        }
+      },
+    });
+  };
+
+  const openPurgeModal = async () => {
+    const ids = selectedIds();
+    if (!ids.length) return;
+    if (ids.length > 20) {
+      Message.warning('单次最多彻底删除 20 单');
+      return;
+    }
+    purgeVisible.value = true;
+    purgeLoading.value = true;
+    purgePreview.value = null;
+    purgeConfirmText.value = '';
+    try {
+      const res = await previewPurgeOrders(ids);
+      purgePreview.value = res.data;
+    } catch {
+      purgeVisible.value = false;
+    } finally {
+      purgeLoading.value = false;
+    }
+  };
+
+  const canConfirmPurge = computed(() =>
+    !!purgePreview.value
+    && purgePreview.value.blocked === 0
+    && purgePreview.value.eligible > 0
+    && purgeConfirmText.value.trim() === '永久删除'
+  );
+
+  const submitPurge = async () => {
+    if (!canConfirmPurge.value || purgeSaving.value) return;
+    purgeSaving.value = true;
+    try {
+      const res = await batchPurgeOrders(selectedIds());
+      Message.success(`已彻底删除 ${res.data?.deleted || 0} 个订单`);
+      purgeVisible.value = false;
+      clearSelection();
+      await load();
+    } catch {
+      /* 拦截器已提示 */
+    } finally {
+      purgeSaving.value = false;
+    }
+  };
+
   const queryItems = computed(() => {
     const items = [
-    // ===== 常用（按钮行内联）=====
-    { field: 'orderNo', label: '订单号', type: 'input' as const, placeholder: '订单号', primary: true },
-    { field: 'receiverPhone', label: '客户手机号', type: 'input' as const, placeholder: '客户手机号', primary: true },
-    { field: 'receiverName', label: '客户姓名', type: 'input' as const, placeholder: '客户姓名', primary: true },
-    // ===== 单号类 =====
-    { field: 'channelOrderNo', label: '上游单号', type: 'input' as const, placeholder: '上游单号' },
-    { field: 'receiverIdcard', label: '身份证号', type: 'input' as const, placeholder: '18 位身份证号（完整）' },
-    { field: 'selectNumber', label: '生产号码', type: 'input' as const, placeholder: '生产号码' },
-    { field: 'iccid', label: 'ICCID', type: 'input' as const, placeholder: 'ICCID' },
-    { field: 'expressNo', label: '物流单号', type: 'input' as const, placeholder: '物流单号' },
-    // 地址关键词：跨省/市/区/详址匹配，用来确认某地区有没有发过货
-    { field: 'addressKeyword', label: '收货地址', type: 'input' as const, placeholder: '省/市/区/详址' },
-    // ===== 状态类（完整）=====
-    {
-      field: 'pushStatus', label: '推送状态', type: 'select' as const,
-      options: [{ label: '未推送', value: 0 }, { label: '已推送', value: 1 }, { label: '推送失败', value: 2 }],
-    },
-    {
-      field: 'shipStatus', label: '发货状态', type: 'select' as const,
-      options: [{ label: '未发货', value: 1 }, { label: '已发货', value: 2 }, { label: '已签收', value: 3 }],
-    },
-    {
-      field: 'activeStatus', label: '激活状态', type: 'select' as const,
-      options: [{ label: '未激活', value: 1 }, { label: '已激活', value: 2 }],
-    },
-    {
-      field: 'chargeStatus', label: '充值状态', type: 'select' as const,
-      options: [{ label: '未充值', value: 1 }, { label: '已充值', value: 2 }],
-    },
-    {
-      field: 'financialStatus', label: '财务状态', type: 'select' as const,
-      options: [
-        { label: '待结算', value: 1 }, { label: '已结算', value: 2 },
-        { label: '数据修正', value: 3 }, { label: '拒绝结算', value: 4 },
-      ],
-    },
-    {
-      field: 'payKind', label: '支付状态', type: 'select' as const,
-      options: [
-        { label: '未支付', value: 'unpaid' },
-        { label: '已支付（真实支付）', value: 'paid' },
-        { label: '已支付（免费单）', value: 'free' },
-        { label: '已退款', value: 'refunded' },
-        { label: '支付失败', value: 'failed' },
-      ],
-    },
-    {
-      field: 'hasReject', label: '异常原因', type: 'select' as const,
-      options: [{ label: '有异常', value: '1' }, { label: '无异常', value: '0' }],
-    },
-    // ===== 关联与来源 =====
-    { field: 'productId', label: '产品', type: 'select' as const, options: productOptions.value },
-    {
-      field: 'productType', label: '产品类型', type: 'select' as const,
-      options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }],
-    },
-    {
-      field: 'operator', label: '运营商', type: 'select' as const,
-      options: [
-        { label: '移动', value: 'mobile' }, { label: '联通', value: 'unicom' },
-        { label: '电信', value: 'telecom' }, { label: '广电', value: 'broadcast' },
-      ],
-    },
-    {
-      field: 'channelId', label: '上游渠道', type: 'select' as const,
-      options: channelOptions.value,
-    },
-    { field: 'channelProductCode', label: '上游产品编码', type: 'input' as const, placeholder: '上游商品编码' },
-    { field: 'channelNote', label: '渠道备注', type: 'input' as const, placeholder: '渠道备注关键词' },
-    { field: 'promoUserId', label: '推广用户', type: 'select' as const, placeholder: '推广用户', options: ownerFilterOptions },
-    { field: 'promoChannelId', label: '订单来源', type: 'select' as const, placeholder: '订单来源', options: salesFilterOptions },
-    // ===== 支付 / 备注 =====
-    { field: 'payTxnId', label: '支付单号', type: 'input' as const, placeholder: '支付单号' },
-    { field: 'noteKeyword', label: '内部备注', type: 'input' as const, placeholder: '备注内容关键词' },
-    // ===== 时间 =====
-    { field: 'dateRange', label: '下单时间', type: 'range' as const },
+      // ===== 常用（按钮行内联）=====
+      { field: 'orderNo', label: '订单号', type: 'input' as const, placeholder: '订单号', primary: true },
+      { field: 'receiverPhone', label: '客户手机号', type: 'input' as const, placeholder: '客户手机号', primary: true },
+      { field: 'receiverName', label: '客户姓名', type: 'input' as const, placeholder: '客户姓名', primary: true },
+
+      // ===== 单号与身份 =====
+      { field: 'channelOrderNo', label: '上游单号', type: 'input' as const, placeholder: '上游单号' },
+      { field: 'receiverIdcard', label: '身份证号', type: 'input' as const, placeholder: '18 位身份证号（完整）' },
+      { field: 'selectNumber', label: '生产号码', type: 'input' as const, placeholder: '生产号码' },
+      { field: 'iccid', label: 'ICCID', type: 'input' as const, placeholder: 'ICCID' },
+      { field: 'expressNo', label: '物流单号', type: 'input' as const, placeholder: '物流单号' },
+      { field: 'createIp', label: '下单 IP', type: 'input' as const, placeholder: '下单 IP' },
+      { field: 'addressKeyword', label: '收货地址', type: 'input' as const, placeholder: '省/市/区/详址' },
+
+      // ===== 产品与上游渠道 =====
+      { field: 'productId', label: '产品', type: 'select' as const, options: productOptions.value },
+      {
+        field: 'productType', label: '产品类型', type: 'select' as const,
+        options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }],
+      },
+      {
+        field: 'operator', label: '运营商', type: 'select' as const,
+        options: [
+          { label: '移动', value: 'mobile' }, { label: '联通', value: 'unicom' },
+          { label: '电信', value: 'telecom' }, { label: '广电', value: 'broadcast' },
+        ],
+      },
+      {
+        field: 'channelId', label: '上游渠道', type: 'select' as const,
+        options: channelOptions.value,
+      },
+      { field: 'channelProductCode', label: '上游产品编码', type: 'input' as const, placeholder: '上游商品编码' },
+      { field: 'channelNote', label: '渠道备注', type: 'input' as const, placeholder: '渠道备注关键词' },
+
+      // ===== 订单来源 =====
+      { field: 'promoUserId', label: '推广用户', type: 'select' as const, placeholder: '推广用户', options: ownerFilterOptions },
+      { field: 'promoChannelId', label: '订单来源', type: 'select' as const, placeholder: '订单来源', options: salesFilterOptions },
+
+      // ===== 状态与履约 =====
+      {
+        field: 'archived', label: '归档状态', type: 'select' as const,
+        options: [{ label: '未归档', value: 0 }, { label: '已归档', value: 1 }, { label: '全部', value: -1 }],
+      },
+      {
+        field: 'pushStatus', label: '推送状态', type: 'select' as const,
+        options: [{ label: '未推送', value: 0 }, { label: '已推送', value: 1 }, { label: '推送失败', value: 2 }],
+      },
+      {
+        field: 'shipStatus', label: '发货状态', type: 'select' as const,
+        options: [{ label: '未发货', value: 1 }, { label: '已发货', value: 2 }, { label: '已签收', value: 3 }],
+      },
+      {
+        field: 'activeStatus', label: '激活状态', type: 'select' as const,
+        options: [{ label: '未激活', value: 1 }, { label: '已激活', value: 2 }],
+      },
+      {
+        field: 'chargeStatus', label: '充值状态', type: 'select' as const,
+        options: [{ label: '未充值', value: 1 }, { label: '已充值', value: 2 }],
+      },
+      {
+        field: 'financialStatus', label: '财务状态', type: 'select' as const,
+        options: [
+          { label: '待结算', value: 1 }, { label: '已结算', value: 2 },
+          { label: '数据修正', value: 3 }, { label: '拒绝结算', value: 4 },
+        ],
+      },
+      {
+        field: 'hasReject', label: '异常原因', type: 'select' as const,
+        options: [{ label: '有异常', value: '1' }, { label: '无异常', value: '0' }],
+      },
+
+      // ===== 支付 =====
+      {
+        field: 'payKind', label: '支付状态', type: 'select' as const,
+        options: [
+          { label: '未支付', value: 'unpaid' },
+          { label: '已支付', value: 'paid' },
+          { label: '已退款', value: 'refunded' },
+          { label: '支付失败', value: 'failed' },
+        ],
+      },
+      {
+        field: 'payMethod', label: '支付方式', type: 'select' as const,
+        options: [
+          { label: '支付宝', value: 'alipay' },
+          { label: '微信支付', value: 'wxpay' },
+          { label: '免费', value: 'free' },
+        ],
+      },
+      { field: 'payTxnId', label: '支付单号', type: 'input' as const, placeholder: '支付单号' },
+
+      // ===== 备注与时间 =====
+      { field: 'noteKeyword', label: '内部备注', type: 'input' as const, placeholder: '备注内容关键词' },
+      { field: 'dateRange', label: '下单时间', type: 'range' as const },
     ];
 
     return items.filter((item) => {
@@ -1831,10 +2064,12 @@
     exporting.value = true;
     try {
       const params = new URLSearchParams();
-      ['orderNo','channelOrderNo','receiverPhone','receiverName','receiverIdcard','selectNumber','iccid','expressNo','source','channelProductCode','channelNote','payTxnId','noteKeyword','addressKeyword','operator','productType'].forEach((k) => {
+      ['orderNo','channelOrderNo','receiverPhone','receiverName','receiverIdcard','selectNumber','iccid','expressNo','source','channelProductCode','channelNote','payTxnId','noteKeyword','addressKeyword','operator','productType','createIp'].forEach((k) => {
         if (queryForm[k]) params.append(k, queryForm[k]);
       });
       if (queryForm.status !== undefined) params.append('status', queryForm.status);
+      if (queryForm.archived !== undefined) params.append('archived', String(queryForm.archived));
+      if (queryForm.payMethod !== undefined) params.append('payMethod', queryForm.payMethod);
       if (queryForm.pushStatus !== undefined) params.append('pushStatus', queryForm.pushStatus);
       if (queryForm.payKind !== undefined) params.append('payKind', queryForm.payKind);
       if (queryForm.shipStatus !== undefined) params.append('shipStatus', queryForm.shipStatus);
@@ -2238,6 +2473,7 @@
       const res = await getOrderList({
         page: pagination.current,
         pageSize: pagination.pageSize,
+        archived: queryForm.archived,
         status: queryForm.status,
         pushStatus: queryForm.pushStatus,
         shipStatus: queryForm.shipStatus,
@@ -2246,6 +2482,7 @@
         numberStatus: queryForm.numberStatus,
         financialStatus: queryForm.financialStatus,
         payKind: queryForm.payKind,
+        payMethod: queryForm.payMethod,
         orderNo: queryForm.orderNo || undefined,
         channelOrderNo: queryForm.channelOrderNo || undefined,
         receiverPhone: queryForm.receiverPhone || undefined,
@@ -2255,6 +2492,7 @@
         selectNumber: queryForm.selectNumber || undefined,
         iccid: queryForm.iccid || undefined,
         expressNo: queryForm.expressNo || undefined,
+        createIp: queryForm.createIp || undefined,
         productId: queryForm.productId,
         operator: queryForm.operator,
         channelId: queryForm.channelId,
@@ -2302,10 +2540,11 @@
   const resetQuery = () => {
     Object.assign(queryForm, {
       orderNo: '', channelOrderNo: '', receiverPhone: '', receiverName: '', receiverIdcard: '', addressKeyword: '',
-      selectNumber: '', iccid: '', expressNo: '',
+      selectNumber: '', iccid: '', expressNo: '', createIp: '',
+      archived: 0,
       status: undefined, pushStatus: undefined, shipStatus: undefined,
       activeStatus: undefined, chargeStatus: undefined, numberStatus: undefined,
-      financialStatus: undefined, payKind: undefined, productId: undefined, operator: undefined,
+      financialStatus: undefined, payKind: undefined, payMethod: undefined, productId: undefined, operator: undefined,
       channelId: undefined, channelProductCode: '', channelNote: '', payTxnId: '', noteKeyword: '',
       source: '', productType: undefined, promoChannelId: undefined, promoUserId: undefined, hasReject: undefined, dateRange: [],
     });
@@ -4528,6 +4767,70 @@
   .batch-hint {
     color: rgb(var(--orange-6));
     font-size: 12px;
+  }
+
+  .purge-summary {
+    margin-bottom: 8px;
+    color: var(--color-text-2);
+    font-size: 13px;
+  }
+
+  .purge-summary b {
+    color: rgb(var(--green-6));
+  }
+
+  .purge-summary b.is-danger {
+    color: rgb(var(--red-6));
+  }
+
+  .purge-list {
+    max-height: 300px;
+    overflow-y: auto;
+    border: 1px solid var(--color-border-1);
+    border-radius: 6px;
+  }
+
+  .purge-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 8px 10px;
+    font-size: 12px;
+    border-bottom: 1px solid var(--color-border-1);
+
+    &:last-child {
+      border-bottom: none;
+    }
+
+    &.is-blocked {
+      background: rgba(var(--red-6), 0.04);
+    }
+  }
+
+  .purge-no {
+    flex: 0 0 110px;
+    color: var(--color-text-1);
+    font-family: 'SF Mono', Menlo, Consolas, monospace;
+    white-space: nowrap;
+  }
+
+  .purge-status {
+    flex: 0 0 70px;
+    color: var(--color-text-2);
+    white-space: nowrap;
+  }
+
+  .purge-result {
+    flex: 1;
+    min-width: 0;
+    color: var(--color-text-3);
+  }
+
+  .purge-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 16px;
   }
 
   .status-chips-col {

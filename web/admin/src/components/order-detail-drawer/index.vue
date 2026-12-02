@@ -9,6 +9,11 @@
 
       <a-spin :loading="loading" style="width: 100%">
         <template v-if="detail">
+          <a-alert v-if="detail.archived_at" type="info" class="od-archive-alert">
+            该订单已归档于 {{ detail.archived_at }}
+            <span v-if="detail.archivedByName"> · {{ detail.archivedByName }}</span>
+            <span v-if="detail.archive_reason"> · 原因：{{ detail.archive_reason }}</span>
+          </a-alert>
           <!--
             状态总览：整个抽屉里**唯一**展示状态的地方。
             下面各 Tab 只放明细字段，不再重复「推送状态 / 支付状态 / 发货状态」，
@@ -1210,6 +1215,10 @@
   }
 
   /* 状态总览：全抽屉唯一的状态展示区 */
+  .od-archive-alert {
+    margin-bottom: 12px;
+  }
+
   .od-status {
     display: flex;
     flex-wrap: wrap;

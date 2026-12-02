@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\ImageGc;
 use app\service\ImageStore;
 use app\service\OrderPhotoService;
 use app\service\OrderService;
@@ -34,6 +35,8 @@ class Order extends BaseController
         $query = Db::name('orders');
         // 数据范围：无 order.view.all 时只看自己推广的订单
         DataScope::applyOrder($query, $request);
+        $archived = (string) $request->get('archived', '0');
+        $this->applyArchiveFilter($query, $archived);
 
         // 独立字段精确/模糊筛选（支持多条件 AND 组合，互不干扰）
         $textFilters = [
@@ -47,6 +50,7 @@ class Order extends BaseController
             // 支付/备注类
             'noteKeyword'     => ['admin_note', 'like'],
             'payTxnId'        => ['pay_transaction_id', 'like'],
+            'createIp'        => ['create_ip', 'like'],
         ];
         foreach ($textFilters as $param => [$field, $mode]) {
             $val = trim((string) $request->get($param, ''));
@@ -131,12 +135,19 @@ class Order extends BaseController
         if ($payKind !== '') {
             match ($payKind) {
                 'unpaid'   => $query->where('pay_status', 0),
-                'paid'     => $query->where('pay_status', 1)->where('pay_amount', '>', 0),
+                // paid 含免费单；需要只看真实支付时传 real_paid
+                'paid'     => $query->where('pay_status', 1),
+                'real_paid' => $query->where('pay_status', 1)->where('pay_amount', '>', 0),
                 'free'     => $query->where('pay_status', 1)->where('pay_amount', '<=', 0),
                 'refunded' => $query->where('pay_status', 2),
                 'failed'   => $query->where('pay_status', 3),
                 default    => null,
             };
+        }
+        // 支付方式：alipay / wxpay / free
+        $payMethod = trim((string) $request->get('payMethod', ''));
+        if ($payMethod !== '') {
+            $query->where('pay_method', $payMethod);
         }
         if ($request->get('productId', '') !== '') {
             $query->where('product_id', (int) $request->get('productId'));
@@ -240,7 +251,7 @@ class Order extends BaseController
                 promo_user_id, promo_user_name, promo_user_code,
                 admin_note, create_ip, create_ua,
                 pay_status, pay_amount, pay_method, pay_transaction_id, pay_time,
-                submitted_at, completed_at, created_at')
+                submitted_at, completed_at, archived_at, archived_by, archive_reason, created_at')
             ->select();
 
         // 同手机号 / 同身份证的历史下单数：整页批量聚合（最多两条 GROUP BY），不逐行 COUNT。
@@ -261,11 +272,13 @@ class Order extends BaseController
         if ($phones !== []) {
             $cq = Db::name('orders')->whereIn('receiver_phone', array_keys($phones));
             DataScope::applyOrder($cq, $request);
+            $this->applyArchiveFilter($cq, $archived);
             $phoneCounts = $cq->group('receiver_phone')->column('COUNT(*) AS n', 'receiver_phone');
         }
         if ($hashes !== []) {
             $cq = Db::name('orders')->whereIn('receiver_idcard_hash', array_keys($hashes));
             DataScope::applyOrder($cq, $request);
+            $this->applyArchiveFilter($cq, $archived);
             $hashCounts = $cq->group('receiver_idcard_hash')->column('COUNT(*) AS n', 'receiver_idcard_hash');
         }
 
@@ -407,6 +420,7 @@ class Order extends BaseController
 
         $maxQuery = Db::name('orders');
         DataScope::applyOrder($maxQuery, $request);
+        $maxQuery->whereNull('archived_at');
         $maxVisible = (int) $maxQuery->max('id');
 
         $afterId = (int) $request->get('afterId', 0);
@@ -425,6 +439,7 @@ class Order extends BaseController
             ->field('o.id,o.order_no,o.product_id,o.product_snapshot,o.receiver_name,o.receiver_phone,o.push_status,o.push_count,o.created_at,p.title AS product_title,p.cover_img AS cover_img')
             ->where('o.id', '>', $afterId)
             ->where('o.created_at', '>=', $recent)
+            ->whereNull('o.archived_at')
             ->order('o.id', 'asc')
             ->limit(5);
         if (!DataScope::orderAll($request)) {
@@ -514,6 +529,9 @@ class Order extends BaseController
         $row['financialText'] = $row['financial_status'] !== null ? (OrderService::FINANCIAL_STATUS_LABELS[(int) $row['financial_status']] ?? '') : '';
         $row['payText']       = \app\service\pay\PayService::STATUS_LABELS[(int) ($row['pay_status'] ?? 0)] ?? '';
         $row['payMethodText'] = \app\service\pay\PayService::methodLabel((string) ($row['pay_method'] ?? ''));
+        $row['archivedByName'] = (int) ($row['archived_by'] ?? 0) > 0
+            ? (string) (Db::name('admins')->where('id', (int) $row['archived_by'])->value('name') ?: '')
+            : '';
 
         // 上游渠道信息（详情抽屉展示用）
         $prod = Db::name('products')->where('id', (int) $row['product_id'])
@@ -618,6 +636,7 @@ class Order extends BaseController
             $query = Db::name('orders')->where('receiver_phone', (string) $order['receiver_phone']);
         }
         DataScope::applyOrder($query, $request);
+        $this->applyArchiveFilter($query, (string) $request->get('archived', '0'));
 
         $page     = max(1, (int) $request->get('page', 1));
         $pageSize = min(50, max(1, (int) $request->get('pageSize', 20)));
@@ -1898,6 +1917,424 @@ class Order extends BaseController
         return json_ok(['orders' => $done, 'runs' => $runs, 'skipped' => $skipped], "已转交 {$done} 个订单的跟进任务");
     }
 
+    /**
+     * POST /admin/order/batchArchive {ids:[], reason?}
+     * 批量归档终态订单（已完成 / 订单失败），只从默认列表隐藏，不删数据
+     */
+    public function batchArchive(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.archive')) {
+            return $deny;
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 100) {
+            return json_fail(422, '单次最多归档 100 个订单，请分批处理');
+        }
+        $reason = trim((string) $request->post('reason', ''));
+        $reason = $reason !== '' ? mb_substr($reason, 0, 255) : '';
+        $now = date('Y-m-d H:i:s');
+
+        // 有退款处理中 / 活跃跟进任务的订单先排除，避免把待处理事项藏起来
+        $refundBusy = array_flip(array_map('intval', Db::name('refund_requests')
+            ->whereIn('order_id', $ids)
+            ->whereIn('status', [1, 2])
+            ->column('order_id')));
+        $followBusy = array_flip(array_map('intval', Db::name('order_follow_runs')
+            ->whereIn('order_id', $ids)
+            ->whereIn('status', [0, 1, 2])
+            ->column('order_id')));
+        $instanceBusy = array_flip(array_map('intval', Db::name('order_follow_instances')
+            ->whereIn('order_id', $ids)
+            ->where('status', 1)
+            ->column('order_id')));
+
+        $done = 0;
+        $skipped = [];
+        foreach ($ids as $id) {
+            if (!DataScope::canAccessOrder($id, $request)) {
+                $skipped[] = ['id' => $id, 'msg' => '无权操作'];
+                continue;
+            }
+            $order = Db::name('orders')
+                ->where('id', $id)
+                ->field('id, order_no, status, archived_at')
+                ->find();
+            if (!$order) {
+                $skipped[] = ['id' => $id, 'msg' => '订单不存在'];
+                continue;
+            }
+            if (!empty($order['archived_at'])) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '订单已归档'];
+                continue;
+            }
+            if (!in_array((int) $order['status'], [3, 4], true)) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '仅已完成 / 订单失败可归档'];
+                continue;
+            }
+            if (isset($refundBusy[$id])) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '有处理中的退款'];
+                continue;
+            }
+            if (isset($followBusy[$id]) || isset($instanceBusy[$id])) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '有进行中的跟进任务'];
+                continue;
+            }
+
+            Db::name('orders')->where('id', $id)->update([
+                'archived_at'    => $now,
+                'archived_by'    => (int) $request->adminId,
+                'archive_reason' => $reason !== '' ? $reason : null,
+                'updated_at'     => $now,
+            ]);
+            OrderService::addEvent($id, 'manual', '订单已归档' . ($reason !== '' ? '：' . mb_substr($reason, 0, 40) : ''), [
+                'reason' => $reason,
+            ], (string) $request->adminName);
+            $done++;
+        }
+
+        \app\service\AuditLog::write($request, 'order.batch_archive', '批量归档订单', [
+            'ids' => $ids,
+            'archived' => $done,
+            'reason' => $reason,
+            'skipped' => count($skipped),
+        ], ['category' => 'order']);
+
+        return json_ok(['archived' => $done, 'skipped' => $skipped], "已归档 {$done} 个订单");
+    }
+
+    /**
+     * POST /admin/order/batchUnarchive {ids:[]}
+     * 批量恢复已归档订单
+     */
+    public function batchUnarchive(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.archive')) {
+            return $deny;
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 100) {
+            return json_fail(422, '单次最多恢复 100 个订单，请分批处理');
+        }
+
+        $done = 0;
+        $skipped = [];
+        foreach ($ids as $id) {
+            if (!DataScope::canAccessOrder($id, $request)) {
+                $skipped[] = ['id' => $id, 'msg' => '无权操作'];
+                continue;
+            }
+            $order = Db::name('orders')
+                ->where('id', $id)
+                ->field('id, order_no, archived_at')
+                ->find();
+            if (!$order) {
+                $skipped[] = ['id' => $id, 'msg' => '订单不存在'];
+                continue;
+            }
+            if (empty($order['archived_at'])) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '订单未归档'];
+                continue;
+            }
+
+            Db::name('orders')->where('id', $id)->update([
+                'archived_at'    => null,
+                'archived_by'    => null,
+                'archive_reason' => null,
+                'updated_at'     => date('Y-m-d H:i:s'),
+            ]);
+            OrderService::addEvent($id, 'manual', '订单已恢复（取消归档）', null, (string) $request->adminName);
+            $done++;
+        }
+
+        \app\service\AuditLog::write($request, 'order.batch_unarchive', '批量恢复归档订单', [
+            'ids' => $ids,
+            'restored' => $done,
+            'skipped' => count($skipped),
+        ], ['category' => 'order']);
+
+        return json_ok(['restored' => $done, 'skipped' => $skipped], "已恢复 {$done} 个订单");
+    }
+
+    /**
+     * POST /admin/order/purgePreview {ids:[]}
+     * 彻底删除前置校验：返回每单是否可删及阻止原因
+     */
+    public function purgePreview(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.purge')) {
+            return $deny;
+        }
+        if (!DataScope::orderAll($request)) {
+            return json_fail(403, '仅拥有全系统订单查看权限的账号可彻底删除订单');
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 20) {
+            return json_fail(422, '单次最多彻底删除 20 个订单，请分批处理');
+        }
+        return json_ok($this->analyzePurge($ids, $request));
+    }
+
+    /**
+     * POST /admin/order/batchPurge {ids:[]}
+     * 物理删除已归档订单及推送、事件、跟进、回调等关联记录（不可恢复）
+     */
+    public function batchPurge(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.purge')) {
+            return $deny;
+        }
+        if (!DataScope::orderAll($request)) {
+            return json_fail(403, '仅拥有全系统订单查看权限的账号可彻底删除订单');
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 20) {
+            return json_fail(422, '单次最多彻底删除 20 个订单，请分批处理');
+        }
+
+        $preview = $this->analyzePurge($ids, $request);
+        $blocked = array_values(array_filter($preview['items'], static fn ($item) => !$item['eligible']));
+        if ($blocked !== []) {
+            $first = $blocked[0];
+            return json_fail(422, '有 ' . count($blocked) . ' 个订单不满足彻底删除条件：'
+                . ($first['order_no'] ?: ('#' . $first['id'])) . '（' . implode('；', $first['reasons']) . '）');
+        }
+
+        $result = Db::transaction(function () use ($ids, $request) {
+            $now = date('Y-m-d H:i:s');
+            $orders = Db::name('orders')
+                ->whereIn('id', $ids)
+                ->lock(true)
+                ->select()->toArray();
+            $byId = [];
+            foreach ($orders as $order) {
+                $byId[(int) $order['id']] = $order;
+            }
+
+            $counts = [
+                'pushes' => 0, 'events' => 0, 'follow_logs' => 0, 'follow_runs' => 0,
+                'follow_instances' => 0, 'notifications' => 0, 'callbacks' => 0,
+            ];
+            $deleted = 0;
+            $orderNos = [];
+            $photoOrders = [];
+            $expressNos = [];
+
+            foreach ($ids as $id) {
+                $order = $byId[$id] ?? null;
+                if (!$order) {
+                    throw new RuntimeException('订单 #' . $id . ' 不存在，已取消本次删除');
+                }
+                // 事务内重新校验，避免预览后状态变化
+                $reasons = $this->purgeBlockReasons($order, $request);
+                if ($reasons !== []) {
+                    throw new RuntimeException('订单 ' . $order['order_no'] . ' 不满足彻底删除条件：' . implode('；', $reasons));
+                }
+
+                $orderNo = (string) $order['order_no'];
+                $orderNos[] = $orderNo;
+                $photoOrders[] = $order;
+                $expressNo = trim((string) ($order['express_no'] ?? ''));
+                if ($expressNo !== '') {
+                    $expressNos[$expressNo] = $expressNo;
+                }
+
+                // 通知（含投递明细）
+                $notifyIds = Db::name('notifications')
+                    ->where(function ($q) use ($id, $orderNo) {
+                        $q->where(['ref_type' => 'order', 'ref_id' => $id]);
+                        if ($orderNo !== '') {
+                            $q->whereOr('order_no', $orderNo);
+                        }
+                    })
+                    ->column('id');
+                if ($notifyIds !== []) {
+                    Db::name('notification_deliveries')->whereIn('notification_id', $notifyIds)->delete();
+                    Db::name('notifications')->whereIn('id', $notifyIds)->delete();
+                    $counts['notifications'] += count($notifyIds);
+                }
+
+                // 入站回调：channel_logs 没有 order_id，按请求 JSON 里的订单号匹配
+                if ($orderNo !== '') {
+                    $counts['callbacks'] += (int) Db::name('channel_logs')
+                        ->where('direction', 2)
+                        ->where('api_path', 'like', 'callback/%/order')
+                        ->whereRaw("JSON_SEARCH(`request`, 'one', ?) IS NOT NULL", [$orderNo])
+                        ->delete();
+                }
+
+                $counts['follow_logs'] += (int) Db::name('order_follow_logs')->where('order_id', $id)->delete();
+                $counts['follow_runs'] += (int) Db::name('order_follow_runs')->where('order_id', $id)->delete();
+                $counts['follow_instances'] += (int) Db::name('order_follow_instances')->where('order_id', $id)->delete();
+                $counts['pushes'] += (int) Db::name('order_pushes')->where('order_id', $id)->delete();
+                $counts['events'] += (int) Db::name('order_events')->where('order_id', $id)->delete();
+
+                Db::name('orders')->where('id', $id)->delete();
+                $deleted++;
+            }
+
+            // 物流订阅：同一运单号还被其他订单引用时保留，只解绑被删订单
+            foreach ($expressNos as $expressNo) {
+                $left = (int) Db::name('orders')->where('express_no', $expressNo)->count();
+                if ($left === 0) {
+                    Db::name('logistics_subscriptions')->where('express_no', $expressNo)->delete();
+                } else {
+                    Db::name('logistics_subscriptions')
+                        ->where('express_no', $expressNo)
+                        ->whereIn('first_order_id', $ids)
+                        ->update(['first_order_id' => null, 'updated_at' => $now]);
+                }
+            }
+
+            // 物理删除是不可恢复动作，审计级别用 3（错误级），不会被数据清理任务删除
+            \app\service\AuditLog::write($request, 'order.batch_purge', '彻底删除订单', [
+                'order_nos' => $orderNos,
+                'deleted' => $deleted,
+                'relations' => $counts,
+            ], ['category' => 'order', 'level' => 3, 'target_type' => 'order']);
+
+            return [
+                'deleted' => $deleted,
+                'order_nos' => $orderNos,
+                'relations' => $counts,
+                'photo_orders' => $photoOrders,
+            ];
+        });
+
+        // 订单行已删除后再清理照片：referenced() 不会再命中自己
+        $photosDeleted = 0;
+        foreach (($result['photo_orders'] ?? []) as $order) {
+            $photosDeleted += ImageGc::gcDeletedOrder($order);
+        }
+        unset($result['photo_orders']);
+        $result['photos_deleted'] = $photosDeleted;
+
+        return json_ok($result, '已彻底删除 ' . $result['deleted'] . ' 个订单');
+    }
+
+    /** 彻底删除前的逐单校验 */
+    private function purgeBlockReasons(array $order, Request $request): array
+    {
+        $reasons = [];
+        if (!$this->isOrderArchived($order)) {
+            $reasons[] = '请先归档';
+        }
+        if (!in_array((int) ($order['status'] ?? 0), [3, 4], true)) {
+            $reasons[] = '仅已完成 / 订单失败可彻底删除';
+        }
+        if (!empty($order['created_at']) && strtotime((string) $order['created_at']) >= strtotime(date('Y-m-d 00:00:00'))) {
+            $reasons[] = '当天订单不可彻底删除（防止订单号复用）';
+        }
+        if ((float) ($order['pay_amount'] ?? 0) > 0) {
+            $reasons[] = '有支付金额';
+        }
+        if ((int) ($order['pay_status'] ?? 0) === 2) {
+            $reasons[] = '订单已退款';
+        }
+        if (trim((string) ($order['pay_transaction_id'] ?? '')) !== '') {
+            $reasons[] = '有支付流水号';
+        }
+        if ((float) ($order['recharge_amount'] ?? 0) > 0) {
+            $reasons[] = '有首充金额';
+        }
+        if ((float) ($order['commission'] ?? 0) > 0) {
+            $reasons[] = '有佣金记录';
+        }
+        if (($order['financial_status'] ?? null) !== null && ($order['financial_status'] ?? '') !== '') {
+            $reasons[] = '有财务结算状态';
+        }
+        if (Db::name('refund_requests')->where('order_id', (int) $order['id'])->count() > 0) {
+            $reasons[] = '存在退款申请';
+        }
+        $hasActiveFollow = Db::name('order_follow_runs')
+            ->where('order_id', (int) $order['id'])
+            ->whereIn('status', [0, 1, 2])
+            ->count() > 0
+            || Db::name('order_follow_instances')
+                ->where('order_id', (int) $order['id'])
+                ->where('status', 1)
+                ->count() > 0;
+        if ($hasActiveFollow) {
+            $reasons[] = '有进行中的跟进任务';
+        }
+        return $reasons;
+    }
+
+    /** 为预览组装每单的可删状态 */
+    private function analyzePurge(array $ids, Request $request): array
+    {
+        $rows = Db::name('orders')->whereIn('id', $ids)
+            ->field('id, order_no, status, created_at, archived_at, archived_by, archive_reason,
+                pay_status, pay_amount, pay_transaction_id, recharge_amount,
+                financial_status, commission, express_no, photos')
+            ->select()->toArray();
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(int) $row['id']] = $row;
+        }
+
+        $items = [];
+        $eligible = 0;
+        foreach ($ids as $id) {
+            $order = $map[$id] ?? null;
+            if (!$order) {
+                $items[] = [
+                    'id' => $id, 'order_no' => '', 'statusText' => '',
+                    'eligible' => false, 'reasons' => ['订单不存在'],
+                ];
+                continue;
+            }
+            $reasons = $this->purgeBlockReasons($order, $request);
+            $ok = $reasons === [];
+            if ($ok) {
+                $eligible++;
+            }
+            $items[] = [
+                'id' => $id,
+                'order_no' => (string) $order['order_no'],
+                'statusText' => OrderService::STATUS_LABELS[(int) $order['status']] ?? '',
+                'eligible' => $ok,
+                'reasons' => $reasons,
+            ];
+        }
+
+        return [
+            'total' => count($ids),
+            'eligible' => $eligible,
+            'blocked' => count($ids) - $eligible,
+            'items' => $items,
+        ];
+    }
+
+    private function isOrderArchived(array $order): bool
+    {
+        return trim((string) ($order['archived_at'] ?? '')) !== '';
+    }
+
+    /** 默认只看未归档；archived=1 看已归档；archived=-1 看全部 */
+    private function applyArchiveFilter($query, string $archived): void
+    {
+        if ($archived === '1') {
+            $query->whereNotNull('archived_at');
+            return;
+        }
+        if ($archived === '-1' || strtolower($archived) === 'all') {
+            return;
+        }
+        $query->whereNull('archived_at');
+    }
+
     /** 批量接口 ids 参数规范化（上限由各接口校验） */
     private function batchIds(Request $request): array
     {
@@ -2207,6 +2644,7 @@ class Order extends BaseController
     {
         $query = Db::name('orders');
         DataScope::applyOrder($query, $request);
+        $this->applyArchiveFilter($query, (string) $request->get('archived', '0'));
 
         // 与列表页对齐的独立筛选项（导出必须尊重当前筛选，不能导出全量）
         foreach ([
@@ -2220,6 +2658,7 @@ class Order extends BaseController
             'source'         => ['source', 'like'],
             'payTxnId'       => ['pay_transaction_id', 'like'],
             'noteKeyword'    => ['admin_note', 'like'],
+            'createIp'       => ['create_ip', 'like'],
         ] as $param => [$field, $op]) {
             $val = trim((string) $request->get($param, ''));
             if ($val === '') {
@@ -2254,12 +2693,18 @@ class Order extends BaseController
         if ($payKind !== '') {
             match ($payKind) {
                 'unpaid'   => $query->where('pay_status', 0),
-                'paid'     => $query->where('pay_status', 1)->where('pay_amount', '>', 0),
+                // paid 含免费单；需要只看真实支付时传 real_paid
+                'paid'     => $query->where('pay_status', 1),
+                'real_paid' => $query->where('pay_status', 1)->where('pay_amount', '>', 0),
                 'free'     => $query->where('pay_status', 1)->where('pay_amount', '<=', 0),
                 'refunded' => $query->where('pay_status', 2),
                 'failed'   => $query->where('pay_status', 3),
                 default    => null,
             };
+        }
+        $payMethod = trim((string) $request->get('payMethod', ''));
+        if ($payMethod !== '') {
+            $query->where('pay_method', $payMethod);
         }
         $hasReject = (string) $request->get('hasReject', '');
         if ($hasReject === '1') {
@@ -2329,13 +2774,16 @@ class Order extends BaseController
             }
         }
 
-        $rows = $query->order('id', 'desc')->limit(10000)->select();
+        $rows = $query->order('id', 'desc')->limit(10000)->select()->toArray();
+        $orderIds = array_column($rows, 'id');
+        $followAssigneeMap = $this->exportFollowAssigneeMap($orderIds);
+        $lastOperatorMap = $this->exportLastOperatorMap($orderIds);
 
         $header = ['订单号', '产品', '客户姓名', '手机号', '身份证(打码)', '收货地区', '详细地址', '选号',
             '主状态', '推送状态', '推送次数', '驳回原因', '号码状态', '财务状态', '物流公司', '物流单号',
             'ICCID', '激活时间', '首充金额', '佣金', '结算规则', '来源', '下单IP',
             '支付状态', '支付金额', '支付方式', '支付平台交易号', '支付时间',
-            '下单时间'];
+            '下单时间', '跟进人', '最后操作人', '归档状态', '归档时间', '归档原因'];
 
         $csv = "\xEF\xBB\xBF" . implode(',', $header) . "\n"; // BOM 保证 Excel 中文不乱码
         foreach ($rows as $r) {
@@ -2378,6 +2826,11 @@ class Order extends BaseController
                 (string) ($r['pay_transaction_id'] ?? ''),
                 (string) ($r['pay_time'] ?? ''),
                 (string) $r['created_at'],
+                $followAssigneeMap[(int) $r['id']] ?? '',
+                $lastOperatorMap[(int) $r['id']] ?? '',
+                !empty($r['archived_at']) ? '已归档' : '未归档',
+                (string) ($r['archived_at'] ?? ''),
+                (string) ($r['archive_reason'] ?? ''),
             ];
             // CSV 转义：含逗号/引号/换行时加引号并转义内部引号
             // 同时防公式注入：以 = + - @ 开头的单元格前加单引号，避免 Excel 执行远程公式
@@ -2390,10 +2843,127 @@ class Order extends BaseController
             }, $line)) . "\n";
         }
 
+        $filterKeys = [];
+        foreach ($request->get() as $key => $value) {
+            if ($value === '' || $value === null || $value === []) {
+                continue;
+            }
+            $filterKeys[] = (string) $key;
+        }
+        \app\service\AuditLog::write($request, 'order.export', '导出订单 CSV', [
+            'rows' => count($rows),
+            'filter_keys' => $filterKeys,
+        ], ['category' => 'order']);
+
         return response($csv, 200, [
             'Content-Type'        => 'text/csv; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="orders_' . date('YmdHis') . '.csv"',
         ]);
+    }
+
+    /**
+     * 导出辅助：每单最后一次分配的跟进人
+     *
+     * @param int[] $orderIds
+     * @return array<int,string>
+     */
+    private function exportFollowAssigneeMap(array $orderIds): array
+    {
+        if ($orderIds === []) {
+            return [];
+        }
+        $latest = Db::name('order_follow_runs')
+            ->whereIn('order_id', $orderIds)
+            ->whereNotNull('assignee_id')
+            ->field('order_id, MAX(id) AS max_id')
+            ->group('order_id')
+            ->select()->toArray();
+        if ($latest === []) {
+            return [];
+        }
+        $latestIds = array_column($latest, 'max_id');
+        $runs = Db::name('order_follow_runs')
+            ->whereIn('id', $latestIds)
+            ->field('id, order_id, assignee_id')
+            ->select()->toArray();
+        $assigneeByRun = [];
+        foreach ($runs as $run) {
+            $assigneeByRun[(int) $run['id']] = (int) ($run['assignee_id'] ?? 0);
+        }
+        $adminIds = array_values(array_unique(array_filter($assigneeByRun)));
+        $adminMap = $adminIds === []
+            ? []
+            : Db::name('admins')->whereIn('id', $adminIds)->field('id, name, username')->select()->toArray();
+        $nameMap = [];
+        foreach ($adminMap as $admin) {
+            $nameMap[(int) $admin['id']] = (string) ($admin['name'] ?: $admin['username']);
+        }
+        $out = [];
+        foreach ($latest as $row) {
+            $orderId = (int) $row['order_id'];
+            $adminId = $assigneeByRun[(int) $row['max_id']] ?? 0;
+            $out[$orderId] = $adminId > 0 ? ($nameMap[$adminId] ?? ('管理员 #' . $adminId)) : '';
+        }
+        return $out;
+    }
+
+    /**
+     * 导出辅助：每单最后一条订单事件的操作人
+     *
+     * @param int[] $orderIds
+     * @return array<int,string>
+     */
+    private function exportLastOperatorMap(array $orderIds): array
+    {
+        if ($orderIds === []) {
+            return [];
+        }
+        $latest = Db::name('order_events')
+            ->whereIn('order_id', $orderIds)
+            ->field('order_id, MAX(id) AS max_id')
+            ->group('order_id')
+            ->select()->toArray();
+        if ($latest === []) {
+            return [];
+        }
+        $eventIds = array_column($latest, 'max_id');
+        $events = Db::name('order_events')
+            ->whereIn('id', $eventIds)
+            ->field('id, order_id, operator')
+            ->select()->toArray();
+        $operatorByOrder = [];
+        foreach ($events as $event) {
+            $operatorByOrder[(int) $event['order_id']] = (string) ($event['operator'] ?? '');
+        }
+
+        $systemLabels = [
+            'system' => '系统', 'auto' => '系统自动', 'h5' => '客户（H5）',
+            'pay' => '支付回调', 'callback' => '上游回调', 'cron' => '定时任务',
+            'logistics' => '物流订阅',
+        ];
+        $usernames = [];
+        foreach ($operatorByOrder as $operator) {
+            $lower = strtolower($operator);
+            if ($operator !== '' && !isset($systemLabels[$lower])) {
+                $usernames[$operator] = true;
+            }
+        }
+        $adminNames = $usernames === []
+            ? []
+            : Db::name('admins')->whereIn('username', array_keys($usernames))->column('name', 'username');
+
+        $out = [];
+        foreach ($operatorByOrder as $orderId => $operator) {
+            $lower = strtolower($operator);
+            if (isset($systemLabels[$lower])) {
+                $out[$orderId] = $systemLabels[$lower];
+            } elseif (isset($adminNames[$operator]) && (string) $adminNames[$operator] !== '') {
+                $out[$orderId] = (string) $adminNames[$operator];
+            } else {
+                $out[$orderId] = $operator;
+            }
+        }
+        return $out;
     }
 
     /** 身份证明文（后台列表展示，按业务要求不打码） */

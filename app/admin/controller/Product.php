@@ -165,7 +165,7 @@ class Product extends BaseController
         $pageSize = min(50, max(1, (int) $request->get('pageSize', 15)));
 
         $total = (clone $query)->count();
-        $rows  = $query->order('sort', 'desc')->order('id', 'desc')
+        $rows  = $query->order('is_top', 'desc')->order('sort', 'desc')->order('id', 'desc')
             ->page($page, $pageSize)
             ->field($this->listFields())
             ->select();
@@ -203,8 +203,12 @@ class Product extends BaseController
             $trackedOrders = (int) ($perf['tracked_orders'] ?? 0);
             $paidTotal = (int) ($perf['paid_total'] ?? 0);
             $refunded = (int) ($perf['refunded'] ?? 0);
+            $shipped = (int) ($perf['shipped'] ?? 0);
+            $active = (int) ($perf['active'] ?? 0);
             $exceptions = (int) ($perf['exceptions'] ?? 0);
             $row['orders_total']   = $orders;
+            $row['shipped_total']  = $shipped;
+            $row['active_total']   = $active;
             $row['visits_total']   = $visits;
             $row['conversion_rate'] = $visits >= 5 ? min(100.0, round($trackedOrders / $visits * 100, 1)) : null;
             $row['refund_rate']     = $paidTotal > 0 ? round($refunded / $paidTotal * 100, 1) : null;
@@ -260,6 +264,7 @@ class Product extends BaseController
         $row['title'] = mb_substr($originalTitle, 0, 96) . '（副本）';
         $row['status'] = 0;
         $row['sold_count'] = 0;
+        $row['is_top'] = 0;
         $row['take_down_time'] = null;
         $row['created_at'] = date('Y-m-d H:i:s');
         $row['updated_at'] = $row['created_at'];
@@ -272,6 +277,30 @@ class Product extends BaseController
         ], ['category' => 'product', 'target_type' => 'product', 'target_id' => $newId]);
 
         return json_ok(['id' => $newId, 'title' => $row['title']], '已克隆为草稿');
+    }
+
+    /**
+     * POST /admin/product/top {id, is_top}
+     * 设置/取消 C 端置顶
+     */
+    public function top(Request $request)
+    {
+        $id = (int) $request->post('id', 0);
+        $isTop = (int) $request->post('is_top', 0) === 1 ? 1 : 0;
+        $row = Db::name('products')->where('id', $id)->field('id, title')->find();
+        if (!$row) {
+            return json_fail(404, '产品不存在');
+        }
+        Db::name('products')->where('id', $id)->update([
+            'is_top' => $isTop,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        \app\service\AuditLog::write($request, 'product.top', $isTop ? '置顶产品' : '取消产品置顶', [
+            'title' => (string) $row['title'],
+            'is_top' => $isTop,
+        ], ['category' => 'product', 'target_type' => 'product', 'target_id' => $id]);
+
+        return json_ok(['is_top' => $isTop], $isTop ? '已置顶，C端将优先展示' : '已取消置顶');
     }
 
     /** POST /admin/product/save 新增或编辑（编辑为部分更新：只改请求中携带的字段） */
@@ -878,7 +907,7 @@ class Product extends BaseController
      * 异常率 = 失败或异常订单 / 订单量
      *
      * @param int[] $ids
-     * @return array<int, array{orders:int,paid_total:int,refunded:int,exceptions:int,visits:int,tracked_orders:int}>
+     * @return array<int, array{orders:int,paid_total:int,refunded:int,shipped:int,active:int,exceptions:int,visits:int,tracked_orders:int}>
      */
     private function productPerformanceMap(array $ids): array
     {
@@ -893,6 +922,8 @@ class Product extends BaseController
                 'product_id, COUNT(*) AS orders,'
                 . ' SUM(CASE WHEN pay_status IN (1,2) THEN 1 ELSE 0 END) AS paid_total,'
                 . ' SUM(CASE WHEN pay_status = 2 THEN 1 ELSE 0 END) AS refunded,'
+                . ' SUM(CASE WHEN ship_status >= 2 OR active_status = 2 THEN 1 ELSE 0 END) AS shipped,'
+                . ' SUM(CASE WHEN active_status = 2 THEN 1 ELSE 0 END) AS active,'
                 . ' SUM(CASE WHEN status IN (4,5) THEN 1 ELSE 0 END) AS exceptions'
             )
             ->group('product_id')
@@ -903,6 +934,8 @@ class Product extends BaseController
                 'orders' => (int) $row['orders'],
                 'paid_total' => (int) $row['paid_total'],
                 'refunded' => (int) $row['refunded'],
+                'shipped' => (int) $row['shipped'],
+                'active' => (int) $row['active'],
                 'exceptions' => (int) $row['exceptions'],
                 'visits' => 0,
                 'tracked_orders' => 0,
@@ -917,7 +950,7 @@ class Product extends BaseController
             ->select()->toArray();
         foreach ($visitRows as $row) {
             $id = (int) $row['dimension_id'];
-            $map[$id] ??= ['orders' => 0, 'paid_total' => 0, 'refunded' => 0, 'exceptions' => 0, 'visits' => 0, 'tracked_orders' => 0];
+            $map[$id] ??= ['orders' => 0, 'paid_total' => 0, 'refunded' => 0, 'shipped' => 0, 'active' => 0, 'exceptions' => 0, 'visits' => 0, 'tracked_orders' => 0];
             $map[$id]['visits'] = (int) $row['pv'];
         }
 
@@ -944,7 +977,7 @@ class Product extends BaseController
     private function listFields(): string
     {
         return 'id, product_type, title, subtitle, selling_points, operator, cover_img,
-            sort, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
+            sort, is_top, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, follow_flow_id, location_desc,
             need_select_number, select_number_code, need_idcard_photos, need_photo4,

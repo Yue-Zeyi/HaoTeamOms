@@ -48,6 +48,11 @@ export interface OrderRow {
   source: string | null;
   admin_note: string | null;
   created_at: string;
+  // ---- 归档 ----
+  archived_at?: string | null;
+  archived_by?: number | null;
+  archive_reason?: string | null;
+  archivedByName?: string;
   // ---- 支付信息 ----
   pay_status?: number;
   payText?: string;
@@ -346,6 +351,52 @@ export function batchReassignOrders(ids: number[], adminId: number) {
     runs: number;
     skipped: Array<{ id: number; msg: string }>;
   }>('/admin/order/batchReassign', { ids, admin_id: adminId });
+}
+
+/** 批量归档终态订单（已完成 / 订单失败） */
+export function batchArchiveOrders(ids: number[], reason = '') {
+  return axios.post<{
+    archived: number;
+    skipped: Array<{ id: number; order_no?: string; msg: string }>;
+  }>('/admin/order/batchArchive', { ids, reason });
+}
+
+/** 批量恢复已归档订单 */
+export function batchUnarchiveOrders(ids: number[]) {
+  return axios.post<{
+    restored: number;
+    skipped: Array<{ id: number; order_no?: string; msg: string }>;
+  }>('/admin/order/batchUnarchive', { ids });
+}
+
+export interface PurgePreviewItem {
+  id: number;
+  order_no: string;
+  statusText: string;
+  eligible: boolean;
+  reasons: string[];
+}
+
+export interface PurgePreview {
+  total: number;
+  eligible: number;
+  blocked: number;
+  items: PurgePreviewItem[];
+}
+
+/** 彻底删除前置校验 */
+export function previewPurgeOrders(ids: number[]) {
+  return axios.post<PurgePreview>('/admin/order/purgePreview', { ids });
+}
+
+/** 彻底删除已归档订单（不可恢复） */
+export function batchPurgeOrders(ids: number[]) {
+  return axios.post<{
+    deleted: number;
+    order_nos: string[];
+    relations: Record<string, number>;
+    photos_deleted: number;
+  }>('/admin/order/batchPurge', { ids });
 }
 
 /** 发起退款（amount 留空 = 全额） */

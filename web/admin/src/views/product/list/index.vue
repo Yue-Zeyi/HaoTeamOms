@@ -80,6 +80,18 @@
                 右第二行：资费描述（副标题）
                 右第三行：月返/秒返 · 照片需求 · 验证要求
             -->
+            <!-- 置顶：C 端和后台都排在最前；黄色实心表示已置顶 -->
+            <button
+              v-if="perm.has('product.write')"
+              type="button"
+              class="card-top-btn"
+              :class="{ 'is-top': Number(p.is_top) === 1 }"
+              :title="Number(p.is_top) === 1 ? '取消置顶' : '置顶（C端优先展示）'"
+              :disabled="togglingTopId === p.id"
+              @click.stop="toggleTop(p)"
+            >
+              <icon-pushpin />
+            </button>
             <!-- 上下架开关：卡片右上角，与标题行同高 -->
             <a-tooltip v-if="perm.has('product.write')" :content="p.status === 1 ? '已上架，点击下架' : '已下架，点击上架'" mini>
               <a-switch
@@ -114,7 +126,7 @@
 
                 <div class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
 
-                <!-- 卖点：浅灰底 + 细边框的标签，颜色保持中性 -->
+                <!-- 卖点：中性浅灰胶囊，弱化展示，不抢标题与佣金 -->
                 <div v-if="(p.selling_points || []).length" class="selling-tags">
                   <span v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" class="selling-tag">
                     {{ pt }}
@@ -183,11 +195,14 @@
               <!-- 商品级累计表现（访问统计上线后开始累计） -->
               <div
                 class="prod-metrics"
-                title="转化率=访问统计上线后的订单量/商品访问量（访问量≥5 才计算）；退款率=已退款/已支付；异常率=失败或异常/订单量（累计）"
+                title="订单=累计订单量；发货=已发货或已激活；激活=已激活订单；转化=访问统计上线后的订单量/商品访问量（访问量≥5 才计算）；异常=失败或异常/订单量；退款仅在产生退款时显示"
               >
+                <span title="累计订单量">订单 <b>{{ p.orders_total ?? 0 }}</b></span>
+                <span title="已发货或已激活">发货 <b>{{ p.shipped_total ?? 0 }}</b></span>
+                <span title="已激活">激活 <b>{{ p.active_total ?? 0 }}</b></span>
                 <span>转化 <b>{{ rateText(p.conversion_rate) }}</b></span>
-                <span>退款 <b>{{ rateText(p.refund_rate) }}</b></span>
                 <span>异常 <b :class="{ 'is-warn': Number(p.exception_rate) > 0 }">{{ rateText(p.exception_rate) }}</b></span>
+                <span v-if="Number(p.refund_rate) > 0">退款 <b class="is-warn">{{ rateText(p.refund_rate) }}</b></span>
               </div>
 
               <!-- 定时下架：已上架且设了时间的才提示 -->
@@ -197,11 +212,6 @@
               </div>
             </div>
 
-            <!--
-              第三层：金额 + 操作
-                左：佣金 / 售价（含销量）
-                右：详情 / 编辑 / 上下架
-            -->
             <!--
               第三层：金额 + 操作
                 金额去掉「佣金」「售价」标签（¥ 与颜色已能区分），
@@ -221,7 +231,6 @@
                   >{{ p.rebateText }}</span>
                   <span class="commission-amount">¥{{ moneyText(p.upstream_commission) }}</span>
                 </span>
-                <span class="money-sold">销量 {{ p.sold_count ?? 0 }}</span>
               </div>
 
               <!-- 详情已改为点击整张卡片触发，这里只保留动作按钮 -->
@@ -966,7 +975,7 @@
   import { writeClipboard } from '@/utils/clipboard';
   import usePermission from '@/hooks/permission';
   import {
-    getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus, cloneProduct,
+    getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus, cloneProduct, setProductTop,
     batchProductStatus, batchDeleteProducts,
     getImportList, importProducts, getChannels, ChannelRow, ProductRow, ImportDraft,
   } from '@/api/channel';
@@ -980,6 +989,7 @@
 
   const list = ref<ProductRow[]>([]);
   const cloningId = ref(0);
+  const togglingTopId = ref(0);
   const channels = ref<ChannelRow[]>([]);
   const followFlows = ref<FollowFlowOption[]>([]);
   const followFlowOptions = computed(() =>
@@ -1513,6 +1523,22 @@
       Message.error(e?.message || '克隆失败');
     } finally {
       cloningId.value = 0;
+    }
+  };
+
+  /** 置顶/取消置顶：置顶后后台和 C 端都排在最前 */
+  const toggleTop = async (row: ProductRow) => {
+    if (togglingTopId.value) return;
+    const next = Number(row.is_top) === 1 ? 0 : 1;
+    togglingTopId.value = row.id;
+    try {
+      await setProductTop(row.id, next);
+      Message.success(next === 1 ? '已置顶，C端将优先展示' : '已取消置顶');
+      await load();
+    } catch (e: any) {
+      Message.error(e?.message || '设置置顶失败');
+    } finally {
+      togglingTopId.value = 0;
     }
   };
   /**
@@ -2361,6 +2387,43 @@
     z-index: 2;
   }
 
+  /* 置顶按钮：上下架开关左侧 */
+  .card-top-btn {
+    position: absolute;
+    top: 14px;
+    right: 46px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    color: var(--color-text-3);
+    font-size: 15px;
+    line-height: 1;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: color 0.2s, background 0.2s;
+
+    &:hover {
+      color: rgb(var(--arcoblue-6));
+      background: var(--color-fill-1);
+    }
+
+    &.is-top {
+      color: rgb(var(--orange-6));
+      background: rgba(var(--orange-6), 0.1);
+    }
+
+    &:disabled {
+      cursor: wait;
+      opacity: 0.6;
+    }
+  }
+
   .card-cover {
     position: relative;
     flex-shrink: 0;
@@ -2409,8 +2472,8 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    /* 右侧留出上下架开关的位置，避免标题被遮挡 */
-    padding-right: 42px;
+    /* 右侧留出置顶按钮 + 上下架开关的位置，避免标题被遮挡 */
+    padding-right: 72px;
     min-width: 0;
   }
 
@@ -2441,7 +2504,7 @@
     text-overflow: ellipsis;
   }
 
-  /* 卖点：浅蓝底 + 中蓝文字，比原 arcoblue 标签更轻 */
+  /* 卖点：中性浅灰胶囊，弱化视觉权重，避免与标题/佣金抢注意力 */
   .selling-tags {
     display: flex;
     flex-wrap: wrap;
@@ -2455,14 +2518,14 @@
     max-width: 100%;
     padding: 0 6px;
     overflow: hidden;
-    color: rgb(var(--arcoblue-5));
+    color: rgb(var(--arcoblue-6));
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 400;
     line-height: 18px;
     white-space: nowrap;
     text-overflow: ellipsis;
-    background: rgb(var(--arcoblue-1));
-    border: 1px solid rgba(var(--arcoblue-4), 0.35);
+    background: rgba(var(--arcoblue-6), 0.07);
+    border: none;
     border-radius: 3px;
   }
 
@@ -2518,7 +2581,7 @@
   .prod-metrics {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px 12px;
+    gap: 4px 10px;
     margin-top: 6px;
     color: var(--color-text-3);
     font-size: 11px;
@@ -2715,12 +2778,6 @@
     color: rgb(var(--green-6));
     font-weight: 600;
     font-size: 13px;
-    white-space: nowrap;
-  }
-
-  .money-sold {
-    color: var(--color-text-3);
-    font-size: 12px;
     white-space: nowrap;
   }
 

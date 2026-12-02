@@ -160,17 +160,21 @@ class Product extends BaseController
             }
         }
 
-        // 排序：default 综合 / new 最新 / price 月租低到高 / data 流量大
+        // 排序：置顶商品始终优先；其余按 default 综合 / new 最新 / price 月租低到高 / data 流量大
         $sort = (string) $request->get('sort', 'default');
         if ($sort === 'new') {
-            $query->order('id', 'desc');
+            $query->order('is_top', 'desc')->order('id', 'desc');
         } elseif ($sort === 'price') {
-            $query->orderRaw('monthly_fee IS NULL ASC')->order('monthly_fee', 'asc')->order('sort', 'desc');
+            $query->order('is_top', 'desc')
+                ->orderRaw('monthly_fee IS NULL ASC')
+                ->order('monthly_fee', 'asc')
+                ->order('sort', 'desc');
         } elseif ($sort === 'data') {
-            $query->orderRaw("CAST(REPLACE(REPLACE(COALESCE(data_general,'0'), 'G', ''), ' ', '') AS UNSIGNED) DESC")
+            $query->order('is_top', 'desc')
+                ->orderRaw("CAST(REPLACE(REPLACE(COALESCE(data_general,'0'), 'G', ''), ' ', '') AS UNSIGNED) DESC")
                 ->order('sort', 'desc');
         } else {
-            $query->order('sort', 'desc')->order('id', 'desc');
+            $query->order('is_top', 'desc')->order('sort', 'desc')->order('id', 'desc');
         }
 
         $page     = max(1, (int) $request->get('page', 1));

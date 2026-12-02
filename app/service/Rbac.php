@@ -55,6 +55,8 @@ class Rbac
         'order.refund'          => ['group' => '订单管理', 'label' => '发起退款', 'high' => true],
         'order.export'          => ['group' => '订单管理', 'label' => '导出订单', 'high' => false],
         'order.blacklist'       => ['group' => '订单管理', 'label' => '从订单拉黑客户', 'high' => false],
+        'order.archive'         => ['group' => '订单管理', 'label' => '归档/恢复订单', 'high' => false],
+        'order.purge'           => ['group' => '订单管理', 'label' => '彻底删除订单（不可恢复）', 'high' => true],
 
         // 客服跟进
         'follow.view'           => ['group' => '客服跟进', 'label' => '查看客服工作台', 'high' => false],

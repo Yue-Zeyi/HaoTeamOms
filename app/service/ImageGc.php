@@ -225,6 +225,34 @@ class ImageGc
     }
 
     /**
+     * 彻底删除订单时清理其材料照片
+     *
+     * ⚠️ 调用时机：必须先删除 orders 记录，否则 referenced() 会命中自己。
+     *
+     * @param array $order 删除前的订单行（需含 photos / order_no）
+     */
+    public static function gcDeletedOrder(array $order): int
+    {
+        $photos = $order['photos'] ?? [];
+        if (is_string($photos)) {
+            $photos = json_decode($photos, true) ?: [];
+        }
+        if (!is_array($photos)) {
+            return 0;
+        }
+        $urls = [];
+        foreach ($photos as $photo) {
+            if (is_array($photo) && !empty($photo['file'])) {
+                $urls[] = (string) $photo['file'];
+            }
+        }
+        return self::deleteMany(
+            array_values(array_unique($urls)),
+            '彻底删除订单 ' . (string) ($order['order_no'] ?? ('#' . ($order['id'] ?? '')))
+        );
+    }
+
+    /**
      * 设置/装修保存时对比新旧值
      *
      * @param array $oldPairs ['字段名' => 旧值]
