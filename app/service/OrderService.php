@@ -1099,23 +1099,40 @@ class OrderService
     private static function genOrderNo(): string
     {
         $prefix = date('ymd'); // 261121
-        $todayStart = date('Y-m-d 00:00:00');
+        $prefixLen = strlen($prefix);
+        $seqExpr = 'CAST(SUBSTRING(order_no, ' . ($prefixLen + 1) . ') AS UNSIGNED) DESC';
 
-        // 取当日最大序号（按 order_no 长度降序，兼容 3/4 位混用）
+        // 取当日最大序号；同时参考物理删除墓碑，已删除的订单号永不复用
+        $maxSeq = 0;
+        $hasPurgeLog = true;
+        try {
+            $tomb = Db::name('order_purge_logs')
+                ->whereLike('order_no', $prefix . '%')
+                ->orderRaw($seqExpr)
+                ->value('order_no');
+            if ($tomb) {
+                $maxSeq = max($maxSeq, (int) substr((string) $tomb, $prefixLen));
+            }
+        } catch (\Throwable) {
+            // 老版本尚未建墓碑表时不影响下单
+            $hasPurgeLog = false;
+        }
         $maxNo = Db::name('orders')
-            ->where('order_no', 'like', $prefix . '%')
-            ->where('created_at', '>=', $todayStart)
-            ->order('order_no', 'desc')
+            ->whereLike('order_no', $prefix . '%')
+            ->orderRaw($seqExpr)
             ->value('order_no');
-
-        $seq = 1;
         if ($maxNo) {
-            $seq = (int) substr((string) $maxNo, strlen($prefix)) + 1;
+            $maxSeq = max($maxSeq, (int) substr((string) $maxNo, $prefixLen));
         }
 
-        for ($retry = 0; $retry < 10; $retry++) {
+        $seq = $maxSeq + 1;
+        for ($retry = 0; $retry < 100; $retry++) {
             $no = $prefix . str_pad((string) $seq, 3, '0', STR_PAD_LEFT);
-            if (!Db::name('orders')->where('order_no', $no)->count()) {
+            $exists = Db::name('orders')->where('order_no', $no)->count() > 0;
+            if (!$exists && $hasPurgeLog) {
+                $exists = Db::name('order_purge_logs')->where('order_no', $no)->count() > 0;
+            }
+            if (!$exists) {
                 return $no;
             }
             $seq++;

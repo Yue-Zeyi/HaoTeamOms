@@ -353,9 +353,19 @@ export function batchReassignOrders(ids: number[], adminId: number) {
   }>('/admin/order/batchReassign', { ids, admin_id: adminId });
 }
 
+/** 批量修改主状态 / 激活状态 */
+export function batchUpdateOrderStatus(
+  ids: number[],
+  data: { status?: number; active_status?: number; reason?: string }
+) {
+  return axios.post<{ updated: number; skipped: Array<{ id: number; order_no?: string; msg: string }> }>(
+    '/admin/order/batchUpdateStatus',
+    { ids, ...data }
+  );
+}
+
 /** 批量归档终态订单（已完成 / 订单失败） */
-export function batchArchiveOrders(ids: number[], reason = '') {
-  return axios.post<{
+export function batchArchiveOrders(ids: number[], reason = '') {  return axios.post<{
     archived: number;
     skipped: Array<{ id: number; order_no?: string; msg: string }>;
   }>('/admin/order/batchArchive', { ids, reason });
@@ -382,6 +392,22 @@ export interface PurgePreview {
   eligible: number;
   blocked: number;
   items: PurgePreviewItem[];
+  /** 彻底删除预览的关联数据量 */
+  summary?: {
+    orders: number;
+    refunds: number;
+    pushes: number;
+    events: number;
+    follow: number;
+    notifications: number;
+    channel_logs: number;
+    apizes: number;
+    risk_hits: number;
+    photos: number;
+    photos_local: number;
+    photos_cloud: number;
+    logistics: number;
+  };
 }
 
 /** 彻底删除前置校验 */

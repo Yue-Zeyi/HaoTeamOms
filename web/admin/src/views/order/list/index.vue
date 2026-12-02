@@ -59,6 +59,7 @@
         <span class="batch-count">已选 <b>{{ selectedKeys.length }}</b> 单</span>
         <span v-if="isArchivedView && selectedKeys.length > 20" class="batch-hint">彻底删除单次最多 20 单</span>
         <span v-else-if="!isArchivedView && selectedKeys.length > 30" class="batch-hint">重推 / 转交 / 备注单次最多 30 单</span>
+        <span v-if="!isArchivedView && selectedKeys.length > 20" class="batch-hint">彻底删除单次最多 20 单</span>
         <a-space :size="8">
           <template v-if="isArchivedView">
             <a-button v-if="perm.has('order.archive')" size="small" :loading="batchUnarchiving" :disabled="selectedKeys.length > 100" @click="confirmUnarchive">
@@ -84,8 +85,20 @@
             <a-button v-if="perm.has('order.note')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchNote">
               批量备注
             </a-button>
+            <a-button v-if="perm.has('order.edit')" size="small" :disabled="selectedKeys.length > 30" @click="openBatchStatus">
+              批量改状态
+            </a-button>
             <a-button v-if="perm.has('order.archive')" size="small" :disabled="selectedKeys.length > 100" @click="openArchiveModal">
               批量归档
+            </a-button>
+            <a-button
+              v-if="perm.has('order.purge') && perm.has('order.view.all')"
+              size="small"
+              status="danger"
+              :disabled="selectedKeys.length > 20"
+              @click="openPurgeModal"
+            >
+              彻底删除
             </a-button>
           </template>
           <a-button size="small" type="text" @click="clearSelection">取消选择</a-button>
@@ -1061,6 +1074,46 @@
       <div class="hint">已选 {{ selectedKeys.length }} 个订单；没有待处理跟进任务的订单会跳过。</div>
     </a-modal>
 
+    <!-- 批量修改状态 -->
+    <a-modal
+      v-model:visible="batchStatusVisible"
+      title="批量修改订单状态"
+      :mask-closable="false"
+      :ok-loading="batchStatusSaving"
+      @before-ok="submitBatchStatus"
+    >
+      <a-alert class="mb12" type="warning">
+        只修改本系统字段，<strong>不会自动重推上游或同步渠道</strong>。设为「已完成」时必须同时标记为已激活。
+      </a-alert>
+      <a-form :model="batchStatusForm" layout="vertical">
+        <a-form-item label="主状态">
+          <a-select v-model="batchStatusForm.status" placeholder="不修改" allow-clear>
+            <a-option :value="1">待处理</a-option>
+            <a-option :value="2">已提交</a-option>
+            <a-option :value="3">已完成</a-option>
+            <a-option :value="4">订单失败</a-option>
+            <a-option :value="5">异常</a-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="激活状态">
+          <a-select v-model="batchStatusForm.active_status" placeholder="不修改" allow-clear>
+            <a-option :value="1">未激活</a-option>
+            <a-option :value="2">已激活</a-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="操作原因（可选）">
+          <a-textarea
+            v-model="batchStatusForm.reason"
+            :max-length="200"
+            show-word-limit
+            :auto-size="{ minRows: 2, maxRows: 5 }"
+            placeholder="如：上游状态人工修正"
+          />
+        </a-form-item>
+      </a-form>
+      <div class="hint">已选 {{ selectedKeys.length }} 单；已归档订单会跳过，状态未变化的订单也会跳过。</div>
+    </a-modal>
+
     <!-- 批量归档 -->
     <a-modal
       v-model:visible="archiveVisible"
@@ -1097,33 +1150,34 @@
       <a-spin :loading="purgeLoading" style="width: 100%">
         <template v-if="purgePreview">
           <a-alert v-if="purgePreview.blocked > 0" type="error" class="mb12">
-            有 {{ purgePreview.blocked }} 单不满足彻底删除条件，请取消选择后重试。
+            有 {{ purgePreview.blocked }} 单不存在或已被删除，请重新选择。
           </a-alert>
-          <div class="purge-summary">
-            可删除 <b>{{ purgePreview.eligible }}</b> 单
-            <span v-if="purgePreview.blocked">，不可删除 <b class="is-danger">{{ purgePreview.blocked }}</b> 单</span>
-          </div>
-          <div class="purge-list">
-            <div
-              v-for="item in purgePreview.items"
-              :key="item.id"
-              class="purge-item"
-              :class="{ 'is-blocked': !item.eligible }"
-            >
-              <span class="purge-no">{{ item.order_no || '#' + item.id }}</span>
-              <span class="purge-status">{{ item.statusText || '—' }}</span>
-              <span class="purge-result">{{ item.eligible ? '可删除' : item.reasons.join('；') }}</span>
+          <template v-else>
+            <div class="purge-summary">
+              共删除 <b>{{ purgePreview.eligible }}</b> 单
             </div>
-          </div>
-          <a-alert type="warning" class="mt12">
-            将同时删除推送记录、订单事件、跟进记录、通知、入站回调及本地材料照片；<strong>不可恢复</strong>。
-          </a-alert>
-          <a-input
-            v-model="purgeConfirmText"
-            class="mt12"
-            :disabled="purgePreview.blocked > 0"
-            placeholder="输入「永久删除」以确认"
-          />
+            <div v-if="purgeStats.length" class="purge-stats">
+              <div
+                v-for="stat in purgeStats"
+                :key="stat.label"
+                class="purge-stat"
+                :class="{ 'is-zero': stat.value === 0 }"
+              >
+                <span>{{ stat.label }}</span>
+                <b>{{ stat.value }}</b>
+                <em v-if="stat.sub">{{ stat.sub }}</em>
+              </div>
+            </div>
+            <a-alert type="warning" class="purge-warning">
+              <div>将同时删除退款、推送、事件、跟进、通知、渠道日志、API/风控记录及材料照片。</div>
+              <div><strong>此操作不可恢复。</strong></div>
+            </a-alert>
+            <a-input
+              v-model="purgeConfirmText"
+              class="purge-confirm-input"
+              placeholder="输入「永久删除」以确认"
+            />
+          </template>
         </template>
         <a-empty v-else-if="!purgeLoading" description="没有可删除的订单" />
       </a-spin>
@@ -1360,7 +1414,7 @@
     markOrderActivated, uploadOrderPhoto, resendOrderPhotos, updateOrder,
     checkOrderOnline, checkOrderExpress, refundOrder,
     batchPushOrders, batchNoteOrders, batchReassignOrders,
-    batchArchiveOrders, batchUnarchiveOrders, previewPurgeOrders, batchPurgeOrders,
+    batchUpdateOrderStatus, batchArchiveOrders, batchUnarchiveOrders, previewPurgeOrders, batchPurgeOrders,
     queryOrderUpstream, confirmOrderUpstream, getOrderPhotoLink,
     OrderRow, OrderDetail, OrderEvent, OrderPush, CallbackLog, QueryPreview, PurgePreview,
   } from '@/api/order';
@@ -1427,6 +1481,13 @@
   const batchReassignSaving = ref(false);
   const batchReassignTarget = ref<number | undefined>(undefined);
   const batchUnarchiving = ref(false);
+  const batchStatusVisible = ref(false);
+  const batchStatusSaving = ref(false);
+  const batchStatusForm = reactive<{ status: number | undefined; active_status: number | undefined; reason: string }>({
+    status: undefined,
+    active_status: undefined,
+    reason: '',
+  });
   const archiveVisible = ref(false);
   const archiveReason = ref('');
   const archiveSaving = ref(false);
@@ -1531,6 +1592,43 @@
     }
   };
 
+  /* ---------------- 批量修改状态 ---------------- */
+  const openBatchStatus = () => {
+    if (!selectedIds().length) return;
+    batchStatusForm.status = undefined;
+    batchStatusForm.active_status = undefined;
+    batchStatusForm.reason = '';
+    batchStatusVisible.value = true;
+  };
+
+  const submitBatchStatus = async (): Promise<boolean> => {
+    const ids = selectedIds();
+    if (!ids.length) return false;
+    if (batchStatusForm.status === undefined && batchStatusForm.active_status === undefined) {
+      Message.warning('请选择主状态或激活状态');
+      return false;
+    }
+    batchStatusSaving.value = true;
+    try {
+      const payload: { status?: number; active_status?: number; reason?: string } = {
+        reason: batchStatusForm.reason.trim(),
+      };
+      if (batchStatusForm.status !== undefined) payload.status = batchStatusForm.status;
+      if (batchStatusForm.active_status !== undefined) payload.active_status = batchStatusForm.active_status;
+      const res = await batchUpdateOrderStatus(ids, payload);
+      Message.success(`已修改 ${res.data?.updated || 0} 个订单`);
+      showSkipped('部分订单未修改', res.data?.skipped || []);
+      batchStatusVisible.value = false;
+      clearSelection();
+      await load();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      batchStatusSaving.value = false;
+    }
+  };
+
   /* ---------------- 归档 / 恢复 / 彻底删除 ---------------- */
   const showSkipped = (title: string, skipped: Array<{ id: number; order_no?: string; msg: string }>) => {
     if (!skipped.length) return;
@@ -1611,6 +1709,27 @@
       purgeLoading.value = false;
     }
   };
+
+  const purgeStats = computed(() => {
+    const s = purgePreview.value?.summary;
+    if (!s) return [];
+    return [
+      { label: '退款申请', value: s.refunds },
+      { label: '推送记录', value: s.pushes },
+      { label: '订单事件', value: s.events },
+      { label: '跟进记录', value: s.follow },
+      { label: '通知', value: s.notifications },
+      { label: '渠道日志', value: s.channel_logs },
+      { label: 'API 日志', value: s.apizes },
+      { label: '风控记录', value: s.risk_hits },
+      {
+        label: '材料照片',
+        value: s.photos,
+        sub: s.photos > 0 ? `本地 ${s.photos_local} · 云端 ${s.photos_cloud}` : '',
+      },
+      { label: '物流订阅', value: s.logistics },
+    ];
+  });
 
   const canConfirmPurge = computed(() =>
     !!purgePreview.value
@@ -4770,60 +4889,73 @@
   }
 
   .purge-summary {
-    margin-bottom: 8px;
     color: var(--color-text-2);
-    font-size: 13px;
+    font-size: 14px;
+    line-height: 22px;
   }
 
   .purge-summary b {
     color: rgb(var(--green-6));
+    font-size: 18px;
   }
 
-  .purge-summary b.is-danger {
-    color: rgb(var(--red-6));
+  .purge-stats {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 12px;
   }
 
-  .purge-list {
-    max-height: 300px;
-    overflow-y: auto;
-    border: 1px solid var(--color-border-1);
+  .purge-stat {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 8px 10px;
+    background: var(--color-fill-1);
     border-radius: 6px;
   }
 
-  .purge-item {
-    display: flex;
-    align-items: flex-start;
-    gap: 10px;
-    padding: 8px 10px;
-    font-size: 12px;
-    border-bottom: 1px solid var(--color-border-1);
-
-    &:last-child {
-      border-bottom: none;
-    }
-
-    &.is-blocked {
-      background: rgba(var(--red-6), 0.04);
-    }
-  }
-
-  .purge-no {
-    flex: 0 0 110px;
-    color: var(--color-text-1);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
-    white-space: nowrap;
-  }
-
-  .purge-status {
-    flex: 0 0 70px;
-    color: var(--color-text-2);
-    white-space: nowrap;
-  }
-
-  .purge-result {
-    flex: 1;
-    min-width: 0;
+  .purge-stat span {
+    overflow: hidden;
     color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .purge-stat b {
+    color: var(--color-text-1);
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 24px;
+  }
+
+  .purge-stat em {
+    overflow: hidden;
+    color: var(--color-text-3);
+    font-size: 10px;
+    font-style: normal;
+    line-height: 14px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .purge-stat.is-zero b {
+    color: var(--color-text-4);
+    font-weight: 400;
+  }
+
+  .purge-warning {
+    margin-top: 12px;
+
+    :deep(.arco-alert-content) {
+      line-height: 20px;
+    }
+  }
+
+  .purge-confirm-input {
+    margin-top: 12px;
   }
 
   .purge-footer {

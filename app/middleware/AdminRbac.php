@@ -59,6 +59,7 @@ class AdminRbac
         'order/batchpush'       => 'order.push',
         'order/batchnote'       => 'order.note',
         'order/batchreassign'   => 'follow.assign',
+        'order/batchupdatestatus' => 'order.edit',
         'order/batcharchive'    => 'order.archive',
         'order/batchunarchive'  => 'order.archive',
         'order/purgepreview'    => 'order.purge',

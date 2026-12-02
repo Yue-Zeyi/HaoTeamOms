@@ -240,16 +240,37 @@ class ImageGc
         if (!is_array($photos)) {
             return 0;
         }
+        $reason = '彻底删除订单 ' . (string) ($order['order_no'] ?? ('#' . ($order['id'] ?? '')));
         $urls = [];
         foreach ($photos as $photo) {
             if (is_array($photo) && !empty($photo['file'])) {
                 $urls[] = (string) $photo['file'];
             }
         }
-        return self::deleteMany(
-            array_values(array_unique($urls)),
-            '彻底删除订单 ' . (string) ($order['order_no'] ?? ('#' . ($order['id'] ?? '')))
-        );
+
+        $deleted = 0;
+        foreach (array_values(array_unique($urls)) as $url) {
+            $url = trim($url);
+            if ($url === '' || in_array($url, self::PROTECTED, true) || self::referenced($url)) {
+                continue;
+            }
+            if (str_starts_with($url, '/storage/')) {
+                if (self::deleteIfOrphan($url, $reason)) {
+                    $deleted++;
+                }
+                continue;
+            }
+            if (preg_match('#^https?://#i', $url)) {
+                if (StorageManager::deleteByUrl($url)) {
+                    $deleted++;
+                    AuditLog::system('system.image_gc', '清理订单云端图片', [
+                        'url' => $url,
+                        'reason' => $reason,
+                    ], ['category' => 'system', 'level' => 1]);
+                }
+            }
+        }
+        return $deleted;
     }
 
     /**

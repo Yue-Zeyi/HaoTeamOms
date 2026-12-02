@@ -1918,6 +1918,133 @@ class Order extends BaseController
     }
 
     /**
+     * POST /admin/order/batchUpdateStatus {ids:[], status?, active_status?, reason?}
+     * 批量修改主状态 / 激活状态（本地字段，不自动重推上游）
+     */
+    public function batchUpdateStatus(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'order.edit')) {
+            return $deny;
+        }
+        $ids = $this->batchIds($request);
+        if ($ids === []) {
+            return json_fail(422, '请选择订单');
+        }
+        if (count($ids) > 30) {
+            return json_fail(422, '单次最多修改 30 个订单，请分批处理');
+        }
+
+        $statusRaw = $request->post('status', '');
+        $activeRaw = $request->post('active_status', '');
+        $hasStatus = $statusRaw !== '' && $statusRaw !== null;
+        $hasActive = $activeRaw !== '' && $activeRaw !== null;
+        if (!$hasStatus && !$hasActive) {
+            return json_fail(422, '请选择要修改的状态');
+        }
+        $status = $hasStatus ? (int) $statusRaw : null;
+        if ($hasStatus && !isset(OrderService::STATUS_LABELS[$status])) {
+            return json_fail(422, '主状态不正确');
+        }
+        $active = $hasActive ? (int) $activeRaw : null;
+        if ($hasActive && !in_array($active, [1, 2], true)) {
+            return json_fail(422, '激活状态不正确');
+        }
+        $reason = trim((string) $request->post('reason', ''));
+        $reason = $reason !== '' ? mb_substr($reason, 0, 255) : '';
+
+        $done = 0;
+        $skipped = [];
+        foreach ($ids as $id) {
+            if (!DataScope::canAccessOrder($id, $request)) {
+                $skipped[] = ['id' => $id, 'msg' => '无权操作'];
+                continue;
+            }
+            $order = Db::name('orders')->where('id', $id)->field(
+                'id, order_no, status, active_status, number_status, ship_status, archived_at, activation_time'
+            )->find();
+            if (!$order) {
+                $skipped[] = ['id' => $id, 'msg' => '订单不存在'];
+                continue;
+            }
+            if (!empty($order['archived_at'])) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '已归档订单请先恢复'];
+                continue;
+            }
+
+            $newStatus = $hasStatus ? (int) $status : (int) $order['status'];
+            $newActive = $hasActive ? (int) $active : ($order['active_status'] !== null ? (int) $order['active_status'] : null);
+            if ($newStatus === 3 && $newActive !== 2) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '设为已完成需同时标记已激活'];
+                continue;
+            }
+            if ($newStatus === 4 && $hasActive && $active === 2) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '订单失败不可标记激活'];
+                continue;
+            }
+            if ($newActive === 1 && $newStatus === 3) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '已完成订单不可取消激活'];
+                continue;
+            }
+
+            $update = ['updated_at' => date('Y-m-d H:i:s')];
+            $labels = [];
+            if ($hasStatus && (int) $order['status'] !== $status) {
+                $update['status'] = $status;
+                $labels[] = '主状态→' . (OrderService::STATUS_LABELS[$status] ?? $status);
+            }
+            if ($hasActive && (int) ($order['active_status'] ?? 0) !== $active) {
+                $update['active_status'] = $active;
+                if ($active === 2) {
+                    // 已激活同时同步号码状态；已有充值(3)不回退
+                    $update['number_status'] = max(2, (int) ($order['number_status'] ?? 0));
+                    if (empty($order['activation_time'])) {
+                        $update['activation_time'] = date('Y-m-d H:i:s');
+                    }
+                } else {
+                    $update['number_status'] = 1;
+                    $update['activation_time'] = null;
+                }
+                $labels[] = '激活状态→' . ($active === 2 ? '已激活' : '未激活');
+            }
+            // 已完成 + 已激活的订单补齐激活时间/号码状态，避免历史脏数据继续空着
+            if ($newStatus === 3 && $newActive === 2) {
+                if (empty($order['activation_time']) && empty($update['activation_time'])) {
+                    $update['activation_time'] = date('Y-m-d H:i:s');
+                }
+                if ((int) ($order['number_status'] ?? 0) < 2 && !isset($update['number_status'])) {
+                    $update['number_status'] = 2;
+                }
+            }
+            if ($labels === [] && count($update) > 1) {
+                $labels[] = '补全激活信息';
+            }
+            if (count($labels) === 0) {
+                $skipped[] = ['id' => $id, 'order_no' => $order['order_no'], 'msg' => '状态未变化'];
+                continue;
+            }
+
+            Db::name('orders')->where('id', $id)->update($update);
+            OrderService::addEvent($id, 'manual', '批量修改：' . implode('；', $labels), [
+                'status' => $status,
+                'active_status' => $active,
+                'reason' => $reason,
+            ], (string) $request->adminName);
+            $done++;
+        }
+
+        \app\service\AuditLog::write($request, 'order.batch_update_status', '批量修改订单状态', [
+            'ids' => $ids,
+            'status' => $status,
+            'active_status' => $active,
+            'reason' => $reason,
+            'updated' => $done,
+            'skipped' => count($skipped),
+        ], ['category' => 'order']);
+
+        return json_ok(['updated' => $done, 'skipped' => $skipped], "已修改 {$done} 个订单");
+    }
+
+    /**
      * POST /admin/order/batchArchive {ids:[], reason?}
      * 批量归档终态订单（已完成 / 订单失败），只从默认列表隐藏，不删数据
      */
@@ -2080,12 +2207,12 @@ class Order extends BaseController
         if (count($ids) > 20) {
             return json_fail(422, '单次最多彻底删除 20 个订单，请分批处理');
         }
-        return json_ok($this->analyzePurge($ids, $request));
+        return json_ok($this->analyzePurge($ids, $request, true));
     }
 
     /**
      * POST /admin/order/batchPurge {ids:[]}
-     * 物理删除已归档订单及推送、事件、跟进、回调等关联记录（不可恢复）
+     * 物理删除订单及推送、事件、跟进、退款、回调等关联记录（不可恢复）
      */
     public function batchPurge(Request $request)
     {
@@ -2102,6 +2229,8 @@ class Order extends BaseController
         if (count($ids) > 20) {
             return json_fail(422, '单次最多彻底删除 20 个订单，请分批处理');
         }
+        $purgeReason = trim((string) $request->post('reason', ''));
+        $purgeReason = $purgeReason !== '' ? mb_substr($purgeReason, 0, 255) : null;
 
         $preview = $this->analyzePurge($ids, $request);
         $blocked = array_values(array_filter($preview['items'], static fn ($item) => !$item['eligible']));
@@ -2111,7 +2240,7 @@ class Order extends BaseController
                 . ($first['order_no'] ?: ('#' . $first['id'])) . '（' . implode('；', $first['reasons']) . '）');
         }
 
-        $result = Db::transaction(function () use ($ids, $request) {
+        $result = Db::transaction(function () use ($ids, $request, $purgeReason) {
             $now = date('Y-m-d H:i:s');
             $orders = Db::name('orders')
                 ->whereIn('id', $ids)
@@ -2125,6 +2254,7 @@ class Order extends BaseController
             $counts = [
                 'pushes' => 0, 'events' => 0, 'follow_logs' => 0, 'follow_runs' => 0,
                 'follow_instances' => 0, 'notifications' => 0, 'callbacks' => 0,
+                'refunds' => 0, 'apizes' => 0, 'risk_hits' => 0,
             ];
             $deleted = 0;
             $orderNos = [];
@@ -2165,20 +2295,46 @@ class Order extends BaseController
                     $counts['notifications'] += count($notifyIds);
                 }
 
-                // 入站回调：channel_logs 没有 order_id，按请求 JSON 里的订单号匹配
+                // 渠道日志：出站/入站都按订单号搜索 request/response，一并清理
                 if ($orderNo !== '') {
                     $counts['callbacks'] += (int) Db::name('channel_logs')
-                        ->where('direction', 2)
-                        ->where('api_path', 'like', 'callback/%/order')
-                        ->whereRaw("JSON_SEARCH(`request`, 'one', ?) IS NOT NULL", [$orderNo])
+                        ->where(function ($q) use ($orderNo) {
+                            $q->whereRaw("JSON_SEARCH(`request`, 'one', ?) IS NOT NULL", [$orderNo])
+                                ->whereOrRaw("JSON_SEARCH(`response`, 'one', ?) IS NOT NULL", [$orderNo]);
+                        })
                         ->delete();
                 }
+
+                // 退款申请、ApiZes 调用、风控命中：按订单直接清理
+                $counts['refunds'] += (int) Db::name('refund_requests')->where('order_id', $id)->delete();
+                $counts['apizes'] += (int) Db::name('apizes_logs')->where('order_id', $id)->delete();
+                $counts['risk_hits'] += (int) Db::name('risk_hits')
+                    ->where(function ($q) use ($id, $orderNo) {
+                        $q->where('order_id', $id);
+                        if ($orderNo !== '') {
+                            $q->whereOr('order_no', $orderNo);
+                        }
+                    })
+                    ->delete();
 
                 $counts['follow_logs'] += (int) Db::name('order_follow_logs')->where('order_id', $id)->delete();
                 $counts['follow_runs'] += (int) Db::name('order_follow_runs')->where('order_id', $id)->delete();
                 $counts['follow_instances'] += (int) Db::name('order_follow_instances')->where('order_id', $id)->delete();
                 $counts['pushes'] += (int) Db::name('order_pushes')->where('order_id', $id)->delete();
                 $counts['events'] += (int) Db::name('order_events')->where('order_id', $id)->delete();
+
+                // 墓碑：保留最小信息，订单号永不复用
+                Db::name('order_purge_logs')->insert([
+                    'order_id' => $id,
+                    'order_no' => $orderNo,
+                    'status' => (int) ($order['status'] ?? 0),
+                    'product_id' => (int) ($order['product_id'] ?? 0) ?: null,
+                    'order_created_at' => $order['created_at'] ?? null,
+                    'purged_by' => (int) $request->adminId,
+                    'purged_by_name' => (string) $request->adminName,
+                    'reason' => $purgeReason,
+                    'purged_at' => $now,
+                ]);
 
                 Db::name('orders')->where('id', $id)->delete();
                 $deleted++;
@@ -2201,6 +2357,7 @@ class Order extends BaseController
             \app\service\AuditLog::write($request, 'order.batch_purge', '彻底删除订单', [
                 'order_nos' => $orderNos,
                 'deleted' => $deleted,
+                'reason' => $purgeReason,
                 'relations' => $counts,
             ], ['category' => 'order', 'level' => 3, 'target_type' => 'order']);
 
@@ -2224,55 +2381,17 @@ class Order extends BaseController
     }
 
     /** 彻底删除前的逐单校验 */
+    /**
+     * 彻底删除不再按业务状态拦截（自营场景，管理员自行判断）
+     * 只保留权限、数据范围、订单存在性由调用方校验。
+     */
     private function purgeBlockReasons(array $order, Request $request): array
     {
-        $reasons = [];
-        if (!$this->isOrderArchived($order)) {
-            $reasons[] = '请先归档';
-        }
-        if (!in_array((int) ($order['status'] ?? 0), [3, 4], true)) {
-            $reasons[] = '仅已完成 / 订单失败可彻底删除';
-        }
-        if (!empty($order['created_at']) && strtotime((string) $order['created_at']) >= strtotime(date('Y-m-d 00:00:00'))) {
-            $reasons[] = '当天订单不可彻底删除（防止订单号复用）';
-        }
-        if ((float) ($order['pay_amount'] ?? 0) > 0) {
-            $reasons[] = '有支付金额';
-        }
-        if ((int) ($order['pay_status'] ?? 0) === 2) {
-            $reasons[] = '订单已退款';
-        }
-        if (trim((string) ($order['pay_transaction_id'] ?? '')) !== '') {
-            $reasons[] = '有支付流水号';
-        }
-        if ((float) ($order['recharge_amount'] ?? 0) > 0) {
-            $reasons[] = '有首充金额';
-        }
-        if ((float) ($order['commission'] ?? 0) > 0) {
-            $reasons[] = '有佣金记录';
-        }
-        if (($order['financial_status'] ?? null) !== null && ($order['financial_status'] ?? '') !== '') {
-            $reasons[] = '有财务结算状态';
-        }
-        if (Db::name('refund_requests')->where('order_id', (int) $order['id'])->count() > 0) {
-            $reasons[] = '存在退款申请';
-        }
-        $hasActiveFollow = Db::name('order_follow_runs')
-            ->where('order_id', (int) $order['id'])
-            ->whereIn('status', [0, 1, 2])
-            ->count() > 0
-            || Db::name('order_follow_instances')
-                ->where('order_id', (int) $order['id'])
-                ->where('status', 1)
-                ->count() > 0;
-        if ($hasActiveFollow) {
-            $reasons[] = '有进行中的跟进任务';
-        }
-        return $reasons;
+        return [];
     }
 
-    /** 为预览组装每单的可删状态 */
-    private function analyzePurge(array $ids, Request $request): array
+    /** 为预览组装每单的可删状态；$withSummary=true 时附带关联数据量统计 */
+    private function analyzePurge(array $ids, Request $request, bool $withSummary = false): array
     {
         $rows = Db::name('orders')->whereIn('id', $ids)
             ->field('id, order_no, status, created_at, archived_at, archived_by, archive_reason,
@@ -2309,17 +2428,120 @@ class Order extends BaseController
             ];
         }
 
-        return [
+        $result = [
             'total' => count($ids),
             'eligible' => $eligible,
             'blocked' => count($ids) - $eligible,
             'items' => $items,
         ];
+        if ($withSummary) {
+            $result['summary'] = $this->purgeSummary(array_values($map));
+        }
+        return $result;
     }
 
-    private function isOrderArchived(array $order): bool
+    /**
+     * 彻底删除预览：统计将被清理的关联数据量
+     *
+     * @param array<int,array> $orders 存在的订单行（含 id/order_no/photos/express_no）
+     */
+    private function purgeSummary(array $orders): array
     {
-        return trim((string) ($order['archived_at'] ?? '')) !== '';
+        $ids = array_values(array_map(static fn ($o) => (int) $o['id'], $orders));
+        $orderNos = array_values(array_filter(array_map(static fn ($o) => (string) $o['order_no'], $orders)));
+        if ($ids === []) {
+            return [
+                'orders' => 0, 'refunds' => 0, 'pushes' => 0, 'events' => 0, 'follow' => 0,
+                'notifications' => 0, 'channel_logs' => 0, 'apizes' => 0, 'risk_hits' => 0,
+                'photos' => 0, 'photos_local' => 0, 'photos_cloud' => 0, 'logistics' => 0,
+            ];
+        }
+
+        $followLogs = (int) Db::name('order_follow_logs')->whereIn('order_id', $ids)->count();
+        $followRuns = (int) Db::name('order_follow_runs')->whereIn('order_id', $ids)->count();
+        $followInstances = (int) Db::name('order_follow_instances')->whereIn('order_id', $ids)->count();
+
+        $notifyQuery = Db::name('notifications');
+        $notifyQuery->where(function ($q) use ($ids, $orderNos) {
+            $q->where('ref_type', 'order')->whereIn('ref_id', $ids);
+            foreach ($orderNos as $orderNo) {
+                $q->whereOr('order_no', $orderNo);
+            }
+        });
+        $notifications = (int) $notifyQuery->count();
+
+        $riskQuery = Db::name('risk_hits');
+        $riskQuery->where(function ($q) use ($ids, $orderNos) {
+            $q->whereIn('order_id', $ids);
+            foreach ($orderNos as $orderNo) {
+                $q->whereOr('order_no', $orderNo);
+            }
+        });
+        $riskHits = (int) $riskQuery->count();
+
+        $channelLogs = 0;
+        foreach ($orderNos as $orderNo) {
+            $channelLogs += (int) Db::name('channel_logs')
+                ->where(function ($q) use ($orderNo) {
+                    $q->whereRaw("JSON_SEARCH(`request`, 'one', ?) IS NOT NULL", [$orderNo])
+                        ->whereOrRaw("JSON_SEARCH(`response`, 'one', ?) IS NOT NULL", [$orderNo]);
+                })
+                ->count();
+        }
+
+        $photosLocal = 0;
+        $photosCloud = 0;
+        foreach ($orders as $order) {
+            $photos = $order['photos'] ?? [];
+            if (is_string($photos)) {
+                $photos = json_decode($photos, true) ?: [];
+            }
+            if (!is_array($photos)) {
+                continue;
+            }
+            foreach ($photos as $photo) {
+                $file = trim((string) (is_array($photo) ? ($photo['file'] ?? '') : ''));
+                if ($file === '') {
+                    continue;
+                }
+                if (str_starts_with($file, '/storage/')) {
+                    $photosLocal++;
+                } else {
+                    $photosCloud++;
+                }
+            }
+        }
+
+        $logistics = 0;
+        $expressNos = array_values(array_unique(array_filter(array_map(
+            static fn ($o) => trim((string) ($o['express_no'] ?? '')),
+            $orders
+        ))));
+        foreach ($expressNos as $expressNo) {
+            $other = (int) Db::name('orders')
+                ->where('express_no', $expressNo)
+                ->whereNotIn('id', $ids)
+                ->count();
+            if ($other === 0) {
+                $logistics += (int) Db::name('logistics_subscriptions')->where('express_no', $expressNo)->count();
+            }
+        }
+
+        return [
+            'orders' => count($ids),
+            'refunds' => (int) Db::name('refund_requests')->whereIn('order_id', $ids)->count(),
+            'pushes' => (int) Db::name('order_pushes')->whereIn('order_id', $ids)->count(),
+            'events' => (int) Db::name('order_events')->whereIn('order_id', $ids)->count(),
+            'follow' => $followLogs + $followRuns + $followInstances,
+            'notifications' => $notifications,
+            'channel_logs' => $channelLogs,
+            'apizes' => (int) Db::name('apizes_logs')->whereIn('order_id', $ids)->count(),
+            'risk_hits' => $riskHits,
+            'photos' => $photosLocal + $photosCloud,
+            'photos_local' => $photosLocal,
+            'photos_cloud' => $photosCloud,
+            'logistics' => $logistics,
+        ];
     }
 
     /** 默认只看未归档；archived=1 看已归档；archived=-1 看全部 */

@@ -108,6 +108,50 @@ final class Manager
         return $base . '/' . ltrim($stored, '/');
     }
 
+    /**
+     * 按数据库里存的 URL 删除文件（仅显式清理场景使用，如彻底删除订单）
+     *
+     * - /storage/ 开头 → 本地文件
+     * - http(s) 开头 → 按当前云驱动的 prefix 反推 key 后删除
+     *
+     * 注意：不会做引用检查，调用方必须先确认没有其他业务在用这个 URL。
+     */
+    public static function deleteByUrl(string $url): bool
+    {
+        $url = trim($url);
+        if ($url === '') {
+            return false;
+        }
+        if (str_starts_with($url, '/storage/')) {
+            (new Local())->delete(substr($url, strlen('/storage/')));
+            return true;
+        }
+        if (!preg_match('#^https?://#i', $url)) {
+            return false;
+        }
+        $path = parse_url($url, PHP_URL_PATH);
+        if (!is_string($path) || $path === '') {
+            return false;
+        }
+        $key = rawurldecode(ltrim($path, '/'));
+        if ($key === '') {
+            return false;
+        }
+        $code = self::driverCode();
+        if ($code === 'local') {
+            return false;
+        }
+        $prefix = trim((string) (self::config()['providers'][$code]['prefix'] ?? ''), '/');
+        if ($prefix !== '' && str_starts_with($key, $prefix . '/')) {
+            $key = substr($key, strlen($prefix) + 1);
+        }
+        if ($key === '') {
+            return false;
+        }
+        self::driver()->delete($key);
+        return true;
+    }
+
     /** 读取配置（含默认值） */
     public static function config(): array
     {
