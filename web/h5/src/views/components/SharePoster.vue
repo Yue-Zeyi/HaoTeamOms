@@ -198,8 +198,8 @@
         }
       }
 
-      // 二维码
-      const qrSize = Math.round(Math.min(box.w * nat.w, box.h * nat.h) * 0.82);
+      // 二维码：严格按配置区域填满（与后台模板预览一致，不再额外缩放）
+      const qrSize = Math.round(Math.min(box.w * nat.w, box.h * nat.h));
       const qrCanvas = document.createElement('canvas');
       await QRCode.toCanvas(qrCanvas, link.value, {
         width: 640, margin: 1,

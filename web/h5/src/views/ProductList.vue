@@ -462,7 +462,6 @@
             :bg-url="posterUrl(shareCfg.poster.shop_bg)"
             :qr-box="shareCfg.poster.shop_qr"
             :base-link="storePosterBase"
-            storage-key="h5-poster-shop"
           />
           <div v-else class="share-loading">
             <p>海报配置加载失败</p>
@@ -490,12 +489,11 @@
           </div>
           <SharePoster
             v-else-if="shareCfg"
-            :bg-url="posterUrl(shareProduct.cover_img ? shareCfg.poster.product_bg : shareCfg.poster.shop_bg)"
-            :qr-box="shareProduct.cover_img ? shareCfg.poster.product_qr : shareCfg.poster.shop_qr"
-            :img-box="shareProduct.cover_img ? shareCfg.poster.product_img : null"
+            :bg-url="posterUrl(shareCfg.poster.product_bg)"
+            :qr-box="shareCfg.poster.product_qr"
+            :img-box="shareCfg.poster.product_img"
             :product-img="productPosterImage"
             :base-link="productPosterBase"
-            storage-key="h5-poster-product"
           />
         </div>
       </div>

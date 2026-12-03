@@ -19,12 +19,11 @@
 
         <SharePoster
           v-else-if="cfg && product"
-          :bg-url="posterUrl(product.cover_img ? cfg.poster.product_bg : cfg.poster.shop_bg)"
-          :qr-box="product.cover_img ? cfg.poster.product_qr : cfg.poster.shop_qr"
-          :img-box="product.cover_img ? cfg.poster.product_img : null"
+          :bg-url="posterUrl(cfg.poster.product_bg)"
+          :qr-box="cfg.poster.product_qr"
+          :img-box="cfg.poster.product_img"
           :product-img="productImage"
           :base-link="baseLink"
-          storage-key="h5-poster-product"
         />
 
         <div v-else class="pd-share-state">

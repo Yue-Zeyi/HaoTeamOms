@@ -21,7 +21,7 @@ class Share extends BaseController
     private const DEFAULTS = [
         'shop_bg'     => '/storage/poster/shop-default.png',
         'product_bg'  => '/storage/poster/product-default.png',
-        'shop_qr'     => ['x' => 0.2458, 'y' => 0.1429, 'w' => 0.4925, 'h' => 0.3544],
+        'shop_qr'     => ['x' => 0.262, 'y' => 0.146, 'w' => 0.480, 'h' => 0.350],
         'product_qr'  => ['x' => 0.011, 'y' => 0.742, 'w' => 0.354, 'h' => 0.250],
         'product_img' => ['x' => 0.0,  'y' => 0.0,  'w' => 1.0,  'h' => 0.7273],
     ];

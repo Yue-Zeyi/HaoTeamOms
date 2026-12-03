@@ -178,7 +178,7 @@
    *   新建模板 → 用「系统默认」的坐标（跟随底图预留位置，不用手调）
    */
   const SYS_QR: Box = props.type === 1
-    ? { x: 0.2458, y: 0.1429, w: 0.4925, h: 0.3544 }
+    ? { x: 0.262, y: 0.146, w: 0.480, h: 0.350 }
     : { x: 0.011, y: 0.742, w: 0.354, h: 0.250 };
 
   const qrBox = reactive<Box>({ ...(props.template?.qr_box ?? SYS_QR) });

@@ -26,7 +26,7 @@ class PosterTemplate extends BaseController
     private const SYS_DEFAULTS = [
         1 => [
             'shop_bg'    => '/storage/poster/shop-default.png',
-            'shop_qr'    => ['x' => 0.2458, 'y' => 0.1429, 'w' => 0.4925, 'h' => 0.3544],
+            'shop_qr'    => ['x' => 0.262, 'y' => 0.146, 'w' => 0.480, 'h' => 0.350],
         ],
         2 => [
             'product_bg'  => '/storage/poster/product-default.png',
