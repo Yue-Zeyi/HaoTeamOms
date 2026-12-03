@@ -264,7 +264,7 @@
       { label: '号码归属', value: view.value.locationText },
       { label: '首充要求', value: view.value.firstChargeHtml || '—', html: true },
       { label: '开卡说明', value: text(pv.activation_desc), html: true },
-      { label: '可发地区', value: summary.text },
+      { label: '配送范围', value: summary.text },
     ];
   });
 

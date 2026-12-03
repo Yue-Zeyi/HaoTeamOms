@@ -110,6 +110,8 @@ export interface ProductRow {
   channel_product_code: string | null;
   status: number;
   sort: number;
+  /** 配送范围配置方式：1 按可发地区，2 按禁发地区 */
+  region_mode?: number;
   /** C端置顶：1 是，0 否 */
   is_top?: number;
   sold_count: number;

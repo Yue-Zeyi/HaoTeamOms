@@ -329,6 +329,7 @@ class Product extends BaseController
             // 自定义照片示例图（三照示例图是系统级统一配置，不进产品表）
             'photo4_demo' => 'nstr255',
             'service_regions' => 'jsonObj',
+            'region_mode' => 'int',
             'activation_desc' => 'textNull', 'first_charge_desc' => 'textNull', 'delivery_desc' => 'textNull', 'detail_content' => 'textNull',
             'delivery_method' => 'nstr50', 'status' => 'int',
             'forbidden_regions' => 'nstr255',
@@ -359,6 +360,9 @@ class Product extends BaseController
         }
         if ($row === []) {
             return json_fail(422, '没有可保存的字段');
+        }
+        if (isset($row['region_mode']) && !in_array((int) $row['region_mode'], [1, 2], true)) {
+            return json_fail(422, '配送范围配置方式不正确');
         }
 
         if (array_key_exists('follow_flow_id', $row) && !empty($row['follow_flow_id'])) {
@@ -713,6 +717,18 @@ class Product extends BaseController
         ]);
     }
 
+    /** 根据白名单规模推断后台配置方式：覆盖大部分省份 → 禁发模式 */
+    private function inferRegionMode(mixed $regions): int
+    {
+        if (is_string($regions)) {
+            $regions = json_decode($regions, true) ?: [];
+        }
+        if (!is_array($regions) || $regions === []) {
+            return 2;
+        }
+        return count($regions) >= 15 ? 2 : 1;
+    }
+
     /** 把标准化草稿写入 products（可选图片转存与富文本拼装） */
     private function insertImportedDraft(array $draft, int $channelId, int $status, bool $transferImages = true): int
     {
@@ -775,6 +791,7 @@ class Product extends BaseController
             'delivery_method'     => $draft['delivery_method'],
             'service_regions'     => !empty($draft['service_regions'])
                 ? json_encode($draft['service_regions'], JSON_UNESCAPED_UNICODE) : null,
+            'region_mode'         => $this->inferRegionMode($draft['service_regions'] ?? null),
             'need_select_number'  => $draft['need_select_number'],
             'select_number_code'  => $draft['select_number_code'],
             // 上游要求短信验证 → 自动开启 C 端短信验证（verify_mode=1），避免两处语义打架
@@ -982,7 +999,7 @@ class Product extends BaseController
             source_type, channel_id, channel_product_code, follow_flow_id, location_desc,
             need_select_number, select_number_code, need_idcard_photos, need_photo4,
             photo4_title, photo4_prompt, photo4_demo,
-            service_regions, delivery_method,
+            service_regions, region_mode, delivery_method,
             activation_desc, first_charge_desc, delivery_desc, detail_content,
             status, take_down_time, created_at, updated_at';
     }

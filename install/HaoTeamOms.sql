@@ -127,6 +127,7 @@ CREATE TABLE `products` (
   `photo4_prompt`        VARCHAR(255)    NULL                   COMMENT '自定义照片提示',
   `photo4_demo`          VARCHAR(255)    NULL                   COMMENT '自定义照片示例图 URL（留空用系统默认）',
   `service_regions`      JSON            NULL                   COMMENT '可发地区 {省6位码:[市6位码...]}，空数组=全省，NULL=全国',
+  `region_mode`          TINYINT         NOT NULL DEFAULT 2     COMMENT '配送范围配置方式：1按可发地区 2按禁发地区（底层仍存 service_regions）',
   `activation_desc`      TEXT            NULL                   COMMENT '激活说明',
   `first_charge_desc`    TEXT            NULL                   COMMENT '首充说明',
   `delivery_desc`        TEXT            NULL                   COMMENT '发货/安装说明',

@@ -151,7 +151,7 @@
                 <span class="pd-cell-value is-wrap">{{ photo4Text(data) }}</span>
               </div>
               <div class="pd-cell is-wide">
-                <span class="pd-cell-label">可发地区</span>
+                <span class="pd-cell-label">配送范围</span>
                 <span class="pd-cell-value is-wrap">{{ regionText(data) }}</span>
               </div>
             </div>

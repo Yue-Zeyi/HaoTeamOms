@@ -723,18 +723,33 @@
               />
             </a-form-item>
 
-            <a-divider orientation="left">可发地区</a-divider>
+            <a-divider orientation="left">配送范围</a-divider>
+            <a-form-item
+              label="配置方式"
+              field="region_mode"
+              extra="新商品默认按禁发地区配置；只发少数地区的上游商品可切换为按可发地区"
+            >
+              <a-radio-group v-model="form.region_mode" type="button">
+                <a-radio :value="2">按禁发地区</a-radio>
+                <a-radio :value="1">按可发地区</a-radio>
+              </a-radio-group>
+            </a-form-item>
             <a-form-item
               field="service_regions"
-              extra="全部不选 = 全国可发；勾省 = 全省；展开勾市 = 精确到市"
+              :extra="form.region_mode === 2
+                ? '勾选表示禁发；全部不选 = 全国可发；勾省 = 全省禁发；展开勾市 = 只禁发这些市'
+                : '勾选表示可发；全部不选 = 全国可发；勾省 = 全省可发；展开勾市 = 只发这些市'"
               class="region-form-item"
             >
-              <RegionTreeSelect v-model="form.service_regions" />
+              <RegionTreeSelect
+                v-model="form.service_regions"
+                :mode="form.region_mode === 2 ? 'exclude' : 'allow'"
+              />
             </a-form-item>
             <a-form-item
               field="forbidden_regions"
-              label="上游禁发快照（仅内部参考）"
-              extra="上游原始文字，仅用于内部排查；不参与 C 端展示和下单校验。请在上方「可发地区」配置唯一生效范围。"
+              label="上游禁发原文（仅参考）"
+              extra="上游返回的原始文字，仅用于内部排查；不参与 C 端展示和下单校验。生效范围请在上方配送范围配置。"
             >
               <a-input
                 v-model="form.forbidden_regions"
@@ -1369,6 +1384,7 @@
     channel_id: null, channel_product_code: '', follow_flow_id: null,
     photo4_title: '', photo4_prompt: '', photo4_demo: '',
     service_regions: null as Record<string, string[]> | null,
+    region_mode: 2,
     activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '',
     status: 0,
     take_down_time: '',
@@ -1421,6 +1437,7 @@
         ...d,
         selling_points: Array.isArray(d.selling_points) ? d.selling_points : [],
         service_regions: d.service_regions && typeof d.service_regions === 'object' ? d.service_regions : null,
+        region_mode: formNum(d.region_mode) === 1 ? 1 : 2,
         // 所有数字字段统一归一化；只给 InputNumber 传 number
         sort: formNum(d.sort) ?? 0,
         monthly_fee: formNum(d.monthly_fee),

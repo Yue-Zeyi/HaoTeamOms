@@ -24,12 +24,12 @@
       </a-space>
 
       <span class="rt-count">
-        已选 <b>{{ selectedProvinceCount }}</b> 省
+        {{ isExclude ? '禁发' : '已选' }} <b>{{ selectedProvinceCount }}</b> 省
         <template v-if="selectedCityCount"> · <b>{{ selectedCityCount }}</b> 市</template>
       </span>
 
       <a-space :size="4" class="rt-actions">
-        <a-button size="mini" type="primary" @click="selectAll">全选</a-button>
+        <a-button v-if="!isExclude" size="mini" type="primary" @click="selectAll">全选</a-button>
         <a-button v-if="checkedKeys.length" size="mini" type="text" @click="clearAll">清空</a-button>
       </a-space>
     </div>
@@ -60,7 +60,7 @@
         v-for="t in selectedTags"
         :key="t.key"
         size="small"
-        color="arcoblue"
+        :color="isExclude ? 'orangered' : 'arcoblue'"
         closable
         @close="removeTag(t)"
       >
@@ -72,10 +72,15 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import { Message } from '@arco-design/web-vue';
 import { loadRegions } from '@/utils/region';
 
 /**
- * 可发地区选择器（最小粒度到「市」）
+ * 配送范围选择器（最小粒度到「市」）
+ *
+ * 两种展示模式共用同一个底层字段 service_regions：
+ *   allow   = 勾选可发地区（白名单）
+ *   exclude = 勾选禁发地区（界面反选，保存时仍落成可发白名单补集）
  *
  * ── 数据源 ──
  * 读 `public/storage/regions.json`（由 scripts/gen-regions.mjs 从国标库生成），
@@ -102,8 +107,14 @@ type RegionProvince = { code: string; name: string; short?: string; children: Re
 /** 存储值：省 6 位码 → 市 6 位码数组（空数组 = 全省可发） */
 export type ServiceRegions = Record<string, string[]> | null;
 
-const props = defineProps<{ modelValue: ServiceRegions }>();
+const props = withDefaults(defineProps<{
+  modelValue: ServiceRegions;
+  /** allow=勾选可发地区（白名单）；exclude=勾选禁发地区（底层仍存白名单补集） */
+  mode?: 'allow' | 'exclude';
+}>(), { mode: 'allow' });
 const emit = defineEmits<{ (e: 'update:modelValue', v: ServiceRegions): void }>();
+
+const isExclude = computed(() => props.mode === 'exclude');
 
 /* ---------------- 数据加载 ---------------- */
 
@@ -159,16 +170,53 @@ const treeData = computed(() => {
 const checkedKeys = ref<string[]>([]);
 const renderKey = ref(0);
 
-/** 已选结构：省码 → 市码数组 */
-const rows = computed<Array<{ pcode: string; pcodes: string[] }>>(() =>
-  Object.entries(props.modelValue ?? {})
+type RegionRow = { pcode: string; pcodes: string[] };
+
+/** 外部值（可发白名单）→ 列表 */
+const allowedRowsFrom = (val: ServiceRegions): RegionRow[] =>
+  Object.entries(val ?? {})
     .filter(([pcode]) => nameByCode.value.has(pcode))
     .map(([pcode, list]) => ({
       pcode,
-      // 兼容历史脏数据：值里可能混入非字符串
       pcodes: (Array.isArray(list) ? list : []).map(String),
-    }))
-);
+    }));
+
+/**
+ * 外部值（可发白名单）→ 禁发补集
+ *
+ * null / {} = 全国可发 → 无禁发
+ * 省 key 不存在 = 整省禁发
+ * 省 key + 部分市 = 其余市禁发
+ */
+const forbiddenRowsFrom = (val: ServiceRegions): RegionRow[] => {
+  if (!val || Object.keys(val).length === 0) {
+    return [];
+  }
+  const out: RegionRow[] = [];
+  for (const province of provinces.value) {
+    const has = Object.prototype.hasOwnProperty.call(val, province.code);
+    if (!has) {
+      out.push({ pcode: province.code, pcodes: [] });
+      continue;
+    }
+    const raw = val[province.code];
+    const allowedCities = (Array.isArray(raw) ? raw : []).map(String);
+    if (allowedCities.length === 0) {
+      continue; // 全省可发
+    }
+    const denied = (province.children ?? [])
+      .map((c) => String(c.code))
+      .filter((code) => !allowedCities.includes(code));
+    if (denied.length > 0) {
+      out.push({ pcode: province.code, pcodes: denied });
+    }
+  }
+  return out;
+};
+
+const allowedRows = computed(() => allowedRowsFrom(props.modelValue));
+const forbiddenRows = computed(() => forbiddenRowsFrom(props.modelValue));
+const rows = computed(() => (isExclude.value ? forbiddenRows.value : allowedRows.value));
 
 const selectedProvinceCount = computed(() => rows.value.length);
 const selectedCityCount = computed(() => rows.value.reduce((n, r) => n + r.pcodes.length, 0));
@@ -185,12 +233,21 @@ const selectedTags = computed<TagItem[]>(() => {
   rows.value.forEach((r) => {
     const pname = nameByCode.value.get(r.pcode) ?? r.pcode;
     if (r.pcodes.length === 0) {
-      out.push({ key: `p:${r.pcode}`, label: `${pname}（全省）`, pcode: r.pcode });
+      out.push({
+        key: `p:${r.pcode}`,
+        label: isExclude.value ? `${pname}（全省禁发）` : `${pname}（全省）`,
+        pcode: r.pcode,
+      });
       return;
     }
     r.pcodes.forEach((code) => {
       const cname = nameByCode.value.get(code) ?? code;
-      out.push({ key: `c:${code}`, label: `${pname} · ${cname}`, pcode: r.pcode, ccode: code });
+      out.push({
+        key: `c:${code}`,
+        label: isExclude.value ? `${pname} · ${cname}（禁发）` : `${pname} · ${cname}`,
+        pcode: r.pcode,
+        ccode: code,
+      });
     });
   });
   return out;
@@ -199,42 +256,108 @@ const selectedTags = computed<TagItem[]>(() => {
 /**
  * 外部值 → 勾选态
  *
- * 跳过「自己刚 emit 出去的值」：否则 watch 会立刻把我们设好的 checkedKeys
- * 重建一遍，极端情况下表现为「点全选完全没反应」。
+ * 跳过「自己刚 emit 出去的值」：否则 watch 会立刻把 checkedKeys 重建一遍。
+ * mode 变化时必须重新同步，否则 allow / exclude 会沿用另一套勾选。
  */
 let selfEmitting: ServiceRegions | undefined;
+let selfMode: 'allow' | 'exclude' | undefined;
+
+const checkedKeysFromModel = (val: ServiceRegions): string[] => {
+  if (isExclude.value) {
+    return forbiddenRowsFrom(val).flatMap((row) => (
+      row.pcodes.length > 0
+        ? row.pcodes.map((code) => `c:${code}`)
+        : [`p:${row.pcode}`]
+    ));
+  }
+  const keys: string[] = [];
+  Object.entries(val ?? {}).forEach(([pcode, list]) => {
+    const codes = (Array.isArray(list) ? list : []).map(String);
+    if (codes.length === 0) {
+      keys.push(`p:${pcode}`);
+    } else {
+      codes.forEach((c) => keys.push(`c:${c}`));
+    }
+  });
+  return keys;
+};
 
 watch(
-  () => props.modelValue,
-  (val) => {
-    if (val === selfEmitting) {
+  [() => props.modelValue, () => props.mode, () => provinces.value.length],
+  () => {
+    if (props.modelValue === selfEmitting && props.mode === selfMode) {
       selfEmitting = undefined;
+      selfMode = undefined;
       return;
     }
-    const keys: string[] = [];
-    Object.entries(val ?? {}).forEach(([pcode, list]) => {
-      const codes = (Array.isArray(list) ? list : []).map(String);
-      if (codes.length === 0) {
-        keys.push(`p:${pcode}`); // 整省
-      } else {
-        codes.forEach((c) => keys.push(`c:${c}`));
-      }
-    });
-    checkedKeys.value = keys;
+    checkedKeys.value = checkedKeysFromModel(props.modelValue);
     renderKey.value++;
   },
   { immediate: true }
 );
 
-/** 勾选态 → 存储值 */
+/** 勾选态 → 存储值（统一落成可发白名单） */
 const onCheck = (keys: Array<string | number>) => {
   const strKeys = keys.map(String);
-  checkedKeys.value = strKeys;
 
+  if (isExclude.value) {
+    const forbiddenProvinces = new Set(
+      strKeys.filter((k) => k.startsWith('p:')).map((k) => k.slice(2))
+    );
+    const forbiddenCities = new Map<string, Set<string>>();
+    strKeys.forEach((k) => {
+      if (!k.startsWith('c:')) return;
+      const ccode = k.slice(2);
+      const pcode = ccode.slice(0, 2) + '0000';
+      if (forbiddenProvinces.has(pcode)) return;
+      if (!forbiddenCities.has(pcode)) forbiddenCities.set(pcode, new Set());
+      forbiddenCities.get(pcode)!.add(ccode);
+    });
+
+    // 勾选态规范化：整省禁发时不再显示其下辖市的勾选
+    const normalized: string[] = [...forbiddenProvinces].map((pcode) => `p:${pcode}`);
+    forbiddenCities.forEach((codes, pcode) => {
+      if (forbiddenProvinces.has(pcode)) return;
+      codes.forEach((code) => normalized.push(`c:${code}`));
+    });
+
+    const allowed: Record<string, string[]> = {};
+    for (const province of provinces.value) {
+      if (forbiddenProvinces.has(province.code)) continue;
+      const denied = forbiddenCities.get(province.code) ?? new Set<string>();
+      const allowedCities = (province.children ?? [])
+        .map((c) => String(c.code))
+        .filter((code) => !denied.has(code));
+      if (allowedCities.length === 0) continue; // 整省禁发
+      allowed[province.code] = denied.size === 0 ? [] : allowedCities;
+    }
+
+    if (Object.keys(allowed).length === 0) {
+      Message.warning('不能把所有地区都设为禁发，请至少保留一个可发省份');
+      // 受控树回滚，避免视觉上停在「全部勾选」
+      checkedKeys.value = [...checkedKeys.value];
+      renderKey.value++;
+      return;
+    }
+
+    const allAllowed = provinces.value.every((province) => {
+      if (forbiddenProvinces.has(province.code)) return false;
+      return (forbiddenCities.get(province.code)?.size ?? 0) === 0;
+    });
+    const next = allAllowed ? null : allowed;
+
+    checkedKeys.value = normalized;
+    renderKey.value++;
+    selfEmitting = next;
+    selfMode = 'exclude';
+    emit('update:modelValue', next);
+    return;
+  }
+
+  checkedKeys.value = strKeys;
   const provinceChecked = new Set(
     strKeys.filter((k) => k.startsWith('p:')).map((k) => k.slice(2))
   );
-
   const result: Record<string, string[]> = {};
 
   // 整省：空数组表示全省可发
@@ -253,6 +376,7 @@ const onCheck = (keys: Array<string | number>) => {
 
   const next = Object.keys(result).length > 0 ? result : null;
   selfEmitting = next;
+  selfMode = 'allow';
   emit('update:modelValue', next);
 };
 
@@ -265,6 +389,7 @@ const clearAll = () => {
   checkedKeys.value = [];
   renderKey.value++;
   selfEmitting = null;
+  selfMode = props.mode;
   emit('update:modelValue', null);
 };
 
@@ -295,6 +420,7 @@ const selectAll = () => {
   checkedKeys.value = [...allProvinceKeys.value];
   renderKey.value++;
   selfEmitting = result;
+  selfMode = 'allow';
   emit('update:modelValue', result);
 };
 </script>
