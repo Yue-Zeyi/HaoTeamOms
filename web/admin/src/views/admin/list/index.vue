@@ -398,9 +398,7 @@
         :base-link="shopPosterLink"
         :channels="shopPosterCfg.channels"
         :show-channel="true"
-        :allow-adjust="true"
         :ai-shop-name="`${shopPosterOwner || '店铺'}的号卡小店`"
-        storage-key="poster-box-shop"
       />
       <a-spin v-else style="width: 100%; padding: 40px 0" />
     </a-modal>

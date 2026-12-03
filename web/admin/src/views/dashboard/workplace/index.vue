@@ -531,11 +531,9 @@
         :base-link="shopLink"
         :channels="posterCfg.channels"
         :show-channel="true"
-        :allow-adjust="true"
         :templates="shopTemplates"
         :allow-tpl-manage="true"
         :ai-shop-name="`${posterOwner || '店铺'}的号卡小店`"
-        storage-key="poster-box-shop"
         @edit-template="(t: any) => openTplEditor(t)"
         @delete-template="(t: any) => confirmDeleteTpl(t)"
       />
@@ -1133,13 +1131,11 @@
     tplEditorVisible.value = true;
   };
 
-  const onTplSaved = async () => {
+  const onTplSaved = async (id: number) => {
     tplEditorVisible.value = false;
     await loadTemplates();
-    // 新建后自动选中最新一套
-    if (shopTemplates.value.length > 1) {
-      currentTpl.value = shopTemplates.value[1];
-    }
+    // 新建或编辑后精准选中刚保存的那一套（列表顺序不保证它在第 2 位）
+    currentTpl.value = shopTemplates.value.find((t) => t.id === id) ?? currentTpl.value;
   };
 
   /** 删除海报模板（系统默认模板 id=0，不可删） */

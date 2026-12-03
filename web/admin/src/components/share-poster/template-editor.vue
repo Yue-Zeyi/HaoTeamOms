@@ -25,6 +25,13 @@
             :style="regionStyle(imgBox)"
             @pointerdown="startDrag($event, 'img', 'move')"
           >
+            <img
+              v-if="previewImage"
+              class="region-preview"
+              :src="previewImage"
+              :style="{ objectFit: fillMode === 'cover' ? 'cover' : 'contain' }"
+              alt="产品主图预览"
+            />
             <span class="region-label">产品主图</span>
             <span class="resize-dot" @pointerdown.stop="startDrag($event, 'img', 'resize')" />
           </div>
@@ -53,20 +60,61 @@
         </a-form-item>
 
         <a-form-item v-if="type === 2" label="产品主图填充方式">
-          <a-radio-group v-model="fillMode" type="button">
-            <a-radio value="contain">完整显示</a-radio>
-            <a-radio value="cover">填满裁切</a-radio>
-          </a-radio-group>
-          <p class="hint">完整显示：等比缩放不裁切；填满裁切：铺满区域但可能裁掉边缘</p>
+          <div class="fill-mode-field">
+            <a-radio-group v-model="fillMode" type="button" class="fill-mode-group">
+              <a-radio value="contain">完整显示</a-radio>
+              <a-radio value="cover">填满裁切</a-radio>
+            </a-radio-group>
+            <p class="hint">完整显示：等比缩放不裁切；填满裁切：铺满区域但可能裁掉边缘</p>
+          </div>
         </a-form-item>
 
         <a-form-item label="区域位置（可直接在左侧拖动）">
-          <div class="box-grid">
-            <div v-for="(label, key) in BOX_LABELS" :key="key" class="box-row">
-              <span class="box-label">{{ label }}</span>
-              <a-input-number v-model="qrEdit[key]" :min="0" :max="100" :precision="1" size="small">
-                <template #suffix>%</template>
-              </a-input-number>
+          <div class="box-list">
+            <div v-if="type === 2" class="box-section">
+              <div class="box-section-title">
+                <span class="dot dot-img" />
+                产品主图区域
+              </div>
+              <div class="box-grid">
+                <div v-for="(label, key) in BOX_LABELS" :key="key" class="box-row">
+                  <span class="box-label">{{ label }}</span>
+                  <a-input-number
+                    v-model="imgEdit[key]"
+                    :min="0"
+                    :max="100"
+                    :precision="1"
+                    size="small"
+                    @focus="activeRegion = 'img'"
+                    @change="applyEdit('img')"
+                  >
+                    <template #suffix>%</template>
+                  </a-input-number>
+                </div>
+              </div>
+            </div>
+
+            <div class="box-section" :class="{ 'box-section--divided': type === 2 }">
+              <div class="box-section-title">
+                <span class="dot dot-qr" />
+                二维码区域
+              </div>
+              <div class="box-grid">
+                <div v-for="(label, key) in BOX_LABELS" :key="key" class="box-row">
+                  <span class="box-label">{{ label }}</span>
+                  <a-input-number
+                    v-model="qrEdit[key]"
+                    :min="0"
+                    :max="100"
+                    :precision="1"
+                    size="small"
+                    @focus="activeRegion = 'qr'"
+                    @change="applyEdit('qr')"
+                  >
+                    <template #suffix>%</template>
+                  </a-input-number>
+                </div>
+              </div>
             </div>
           </div>
         </a-form-item>
@@ -86,7 +134,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref } from 'vue';
+  import { onMounted, reactive, ref } from 'vue';
   import { Message } from '@arco-design/web-vue';
   import { IconPlus } from '@arco-design/web-vue/es/icon';
 
@@ -106,6 +154,8 @@
     } | null;
     /** 新模板时可指定初始底图（如系统默认图） */
     initialBg?: string;
+    /** 产品主图预览（仅产品海报，便于判断裁切效果） */
+    previewImage?: string;
   }>();
 
   const emit = defineEmits<{
@@ -128,20 +178,26 @@
    *   新建模板 → 用「系统默认」的坐标（跟随底图预留位置，不用手调）
    */
   const SYS_QR: Box = props.type === 1
-    ? { x: 0.241, y: 0.343, w: 0.515, h: 0.362 }
+    ? { x: 0.2458, y: 0.1429, w: 0.4925, h: 0.3544 }
     : { x: 0.011, y: 0.742, w: 0.354, h: 0.250 };
 
   const qrBox = reactive<Box>({ ...(props.template?.qr_box ?? SYS_QR) });
   const imgBox = reactive<Box>({
-    ...(props.template?.img_box ?? { x: 0.05, y: 0.03, w: 0.9, h: 0.66 }),
+    ...(props.template?.img_box ?? { x: 0, y: 0, w: 1, h: 0.7273 }),
   });
 
-  /** 百分比编辑（与右侧数字输入联动） */
+  /** 百分比编辑（与左侧拖动双向联动） */
   const qrEdit = reactive<Record<string, number>>({
     x: Math.round(qrBox.x * 1000) / 10,
     y: Math.round(qrBox.y * 1000) / 10,
     w: Math.round(qrBox.w * 1000) / 10,
     h: Math.round(qrBox.h * 1000) / 10,
+  });
+  const imgEdit = reactive<Record<string, number>>({
+    x: Math.round(imgBox.x * 1000) / 10,
+    y: Math.round(imgBox.y * 1000) / 10,
+    w: Math.round(imgBox.w * 1000) / 10,
+    h: Math.round(imgBox.h * 1000) / 10,
   });
 
   const activeRegion = ref<'qr' | 'img' | null>(null);
@@ -234,11 +290,42 @@
   const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
   const syncEdit = () => {
-    qrEdit.x = Math.round(qrBox.x * 1000) / 10;
-    qrEdit.y = Math.round(qrBox.y * 1000) / 10;
-    qrEdit.w = Math.round(qrBox.w * 1000) / 10;
-    qrEdit.h = Math.round(qrBox.h * 1000) / 10;
+    const fill = (edit: Record<string, number>, box: Box) => {
+      edit.x = Math.round(box.x * 1000) / 10;
+      edit.y = Math.round(box.y * 1000) / 10;
+      edit.w = Math.round(box.w * 1000) / 10;
+      edit.h = Math.round(box.h * 1000) / 10;
+    };
+    fill(qrEdit, qrBox);
+    fill(imgEdit, imgBox);
   };
+
+  /** 数字输入 → 区域坐标（限制在底图范围内，最小 2%） */
+  const applyEdit = (region: 'qr' | 'img') => {
+    const edit = region === 'qr' ? qrEdit : imgEdit;
+    const box = region === 'qr' ? qrBox : imgBox;
+    const MIN = 0.02;
+    const toRatio = (v: unknown, fallback: number) => {
+      if (v === null || v === undefined || v === '') return fallback;
+      const n = Number(v);
+      return Number.isFinite(n) ? n / 100 : fallback;
+    };
+
+    box.x = clamp(toRatio(edit.x, box.x), 0, 1 - MIN);
+    box.y = clamp(toRatio(edit.y, box.y), 0, 1 - MIN);
+    box.w = clamp(toRatio(edit.w, box.w), MIN, 1 - box.x);
+    box.h = clamp(toRatio(edit.h, box.h), MIN, 1 - box.y);
+    syncEdit();
+  };
+
+  /** 保存前兜底校验 */
+  const boxInBounds = (b: Box) =>
+    b.w >= 0.02 &&
+    b.h >= 0.02 &&
+    b.x >= 0 &&
+    b.y >= 0 &&
+    b.x + b.w <= 1.001 &&
+    b.y + b.h <= 1.001;
 
   /* ---------------- 保存 ---------------- */
   const submit = async () => {
@@ -248,6 +335,10 @@
     }
     if (!bgImage.value) {
       Message.warning('请先上传底图');
+      return;
+    }
+    if (!boxInBounds(qrBox) || (props.type === 2 && !boxInBounds(imgBox))) {
+      Message.warning('区域超出底图范围或尺寸过小，请调整后再保存');
       return;
     }
     saving.value = true;
@@ -368,7 +459,13 @@
     box-shadow: 0 0 0 2px rgba(22, 93, 255, 0.25);
   }
 
+  .img-region.active {
+    box-shadow: 0 0 0 2px rgba(0, 180, 42, 0.25);
+  }
+
   .region-label {
+    position: relative;
+    z-index: 1;
     padding: 0 5px;
     color: #fff;
     font-size: 10px;
@@ -376,6 +473,15 @@
     background: rgba(0, 0, 0, 0.55);
     border-radius: 3px;
     white-space: nowrap;
+  }
+
+  .region-preview {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
   }
 
   .resize-dot {
@@ -408,11 +514,83 @@
     min-width: 260px;
   }
 
+  .fill-mode-field {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+
+    .hint {
+      margin-top: 0;
+    }
+  }
+
+  .fill-mode-group {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    width: auto;
+    max-width: 100%;
+
+    :deep(.arco-radio-button) {
+      flex: 0 0 auto;
+      white-space: nowrap;
+    }
+
+    :deep(.arco-radio-button-content) {
+      white-space: nowrap;
+    }
+  }
+
   .hint {
     margin: 6px 0 0;
     color: var(--color-text-3);
     font-size: 11.5px;
     line-height: 17px;
+  }
+
+  .box-list {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .box-section {
+    flex: 0 0 100%;
+    width: 100%;
+  }
+
+  .box-section + .box-section {
+    margin-top: 12px;
+  }
+
+  .box-section--divided {
+    padding-top: 12px;
+    border-top: 1px dashed var(--color-border-1);
+  }
+
+  .box-section-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+    color: var(--color-text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  .dot-img {
+    background: rgb(var(--green-6));
+  }
+
+  .dot-qr {
+    background: rgb(var(--arcoblue-6));
   }
 
   .box-grid {
@@ -425,6 +603,11 @@
     display: flex;
     align-items: center;
     gap: 6px;
+
+    :deep(.arco-input-number) {
+      flex: 1;
+      min-width: 0;
+    }
   }
 
   .box-label {

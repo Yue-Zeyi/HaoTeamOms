@@ -945,15 +945,13 @@
       <SharePoster
         v-if="shareCfg && shareProduct"
         :template="currentTpl"
-        :product-img="shareProduct.cover_img || ''"
+        :product-img="sharePosterImage"
         :base-link="shareProductLink"
         :channels="shareChannels"
         :show-channel="true"
-        :allow-adjust="true"
         :templates="productTemplates"
         :allow-tpl-manage="true"
         :ai-product="shareProduct"
-        storage-key="poster-box-product"
         @edit-template="(t: any) => openTplEditor(t)"
         @delete-template="(t: any) => confirmDeleteTpl(t)"
       />
@@ -973,6 +971,7 @@
         :type="2"
         :template="editingTpl"
         :initial-bg="shareCfg?.poster.product_bg"
+        :preview-image="sharePosterImage"
         @saved="onTplSaved"
         @cancel="tplEditorVisible = false"
       />
@@ -1841,6 +1840,14 @@
     return code ? `${base}/site/s/${code}/product/${shareProduct.value.id}` : '';
   });
 
+  /**
+   * 主图走同源代理，避免云存储未配 CORS 时 Canvas 绘制失败：
+   * 跨域图片即使能显示，也会污染画布导致 toDataURL 报错或被静默跳过。
+   */
+  const sharePosterImage = computed(() =>
+    shareProduct.value ? `/h5/share/productImage?id=${shareProduct.value.id}` : '',
+  );
+
   /* ---------------- 产品海报模板 ---------------- */
   const productTemplates = ref<PosterTemplate[]>([]);
   const currentTpl = ref<PosterTemplate | null>(null);
@@ -1862,12 +1869,11 @@
     tplEditorVisible.value = true;
   };
 
-  const onTplSaved = async () => {
+  const onTplSaved = async (id: number) => {
     tplEditorVisible.value = false;
     await loadProductTemplates();
-    if (productTemplates.value.length > 1) {
-      currentTpl.value = productTemplates.value[1];
-    }
+    // 新建或编辑后精准选中刚保存的那一套（列表顺序不保证它在第 2 位）
+    currentTpl.value = productTemplates.value.find((t) => t.id === id) ?? currentTpl.value;
   };
 
   /** 删除海报模板（系统默认模板 id=0，不可删） */

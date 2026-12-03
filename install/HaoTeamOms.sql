@@ -758,7 +758,7 @@ INSERT INTO `settings` (`s_key`, `s_value`) VALUES
 -- 文件在 public/storage/brand/demo/，后台「系统设置 → 基础信息」可替换
 ('photo_demo', '{"front":"\/storage\/brand\/demo\/idcard-front.jpg","back":"\/storage\/brand\/demo\/idcard-back.jpg","hand":"\/storage\/brand\/demo\/idcard-hand.jpg","custom":""}'),
 -- 海报底图与二维码位置（坐标用 0-1 比例，换底图不用改代码）
-('poster_config', '{"shop_bg":"\/storage\/poster\/shop-default.png","product_bg":"\/storage\/poster\/product-default.png","shop_qr":{"x":0.241,"y":0.343,"w":0.515,"h":0.362},"product_qr":{"x":0.011,"y":0.742,"w":0.354,"h":0.250},"product_img":{"x":0.05,"y":0.03,"w":0.9,"h":0.66}}'),
+('poster_config', '{"shop_bg":"\/storage\/poster\/shop-default.png","product_bg":"\/storage\/poster\/product-default.png","shop_qr":{"x":0.2458,"y":0.1429,"w":0.4925,"h":0.3544},"product_qr":{"x":0.011,"y":0.742,"w":0.354,"h":0.250},"product_img":{"x":0,"y":0,"w":1,"h":0.7273}}'),
 ('site_contact', '""'),
 -- ICP 备案号（登录页与后台页脚展示，点击跳工信部备案系统；留空不显示）
 ('site_icp', '""'),

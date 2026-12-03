@@ -23,7 +23,7 @@
           @change="onTplChange"
         >
           <a-option v-for="t in (templates ?? [])" :key="t.id" :value="t.id">
-            {{ t.name }}{{ t.is_system ? '（系统）' : '' }}
+            {{ t.name }}{{ t.is_system ? '（系统）' : t.is_default ? '（默认）' : '' }}
           </a-option>
         </a-select>
         <a-button v-if="allowTplManage" size="small" @click="emit('editTemplate', currentTpl)">
@@ -44,27 +44,18 @@
     <div class="main">
       <!-- 左：画布预览 -->
       <div class="stage-wrap">
-        <div ref="stageRef" class="stage">
-          <canvas ref="canvasRef" class="canvas" />
-          <div v-if="editable" class="qr-handle" :style="handleStyle" @pointerdown="onDragStart">
-            <span class="handle-tip">拖动二维码</span>
-            <span class="handle-resize" @pointerdown.stop="onResizeStart" />
-          </div>
+        <div class="stage">
+          <canvas ref="canvasRef" class="canvas" title="右键可直接复制海报图片" />
         </div>
         <div class="stage-foot">预览效果，下载后为 {{ stageSizeText }} 原图</div>
 
-        <section class="op-section stage-actions">
-          <h4 class="op-title">海报操作</h4>
+        <div class="poster-actions">
           <div class="btn-row">
-            <a-button type="primary" :loading="saving" @click="save">
-              {{ editable ? '保存位置' : '下载海报' }}
-            </a-button>
-            <a-button v-if="allowAdjust" @click="editable = !editable">
-              {{ editable ? '退出调整' : '调整二维码位置' }}
-            </a-button>
+            <a-button type="primary" :loading="saving" @click="download">下载海报</a-button>
+            <a-button @click="copyPoster">复制图片</a-button>
           </div>
-          <p class="tip">可拖动二维码调整位置，右下角小圆点等比缩放；位置保存在本机浏览器</p>
-        </section>
+          <p class="tip">也可以直接右键海报选择「复制图片」</p>
+        </div>
       </div>
 
       <!-- 右：操作 -->
@@ -74,13 +65,10 @@
           <div class="link-row">
             <input :value="link" class="link-input" readonly @click="copyLink" />
             <button class="copy-btn" @click="copyLink">复制</button>
+            <button class="copy-btn open-btn" @click="openLink">打开</button>
           </div>
           <p class="tip">客户扫码或点开即进入对应页面，渠道参数自动带入</p>
         </section>
-
-        <div v-if="editable" class="edit-hint">
-          <icon-edit /> 调整模式：拖动虚线框移动二维码，拖右下角圆点缩放
-        </div>
 
         <!-- 推广文案：产品/店铺推广时用 AI 生成；C 端海报仍显示使用建议 -->
         <section v-if="aiProduct || aiShopName" class="op-section ai-section">
@@ -126,8 +114,8 @@
 <script lang="ts" setup>
   import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { writeClipboard } from '@/utils/clipboard';
-import { Message } from '@arco-design/web-vue';
-  import { IconEdit, IconThunderbolt } from '@arco-design/web-vue/es/icon';
+  import { Message } from '@arco-design/web-vue';
+  import { IconThunderbolt } from '@arco-design/web-vue/es/icon';
   import QRCode from 'qrcode';
   import type { PosterTemplate } from '@/api/share';
   import { generateAiCopy, AiPlatform } from '@/api/ai';
@@ -144,8 +132,6 @@ import { Message } from '@arco-design/web-vue';
     baseLink: string;
     channels?: Array<{ id: number; code: string; name: string }>;
     showChannel?: boolean;
-    allowAdjust?: boolean;
-    storageKey?: string;
     /** 可选模板列表（含系统默认）；为空则不显示模板选择 */
     templates?: PosterTemplate[];
     /** 是否允许管理模板（新建/编辑） */
@@ -165,30 +151,45 @@ import { Message } from '@arco-design/web-vue';
 
   const currentTpl = computed<PosterTemplate | null>(() => {
     const list = props.templates ?? [];
-    return list.find((t) => t.id === tplId.value) ?? list[0] ?? null;
+    return list.find((t) => t.id === tplId.value) ?? list[0] ?? props.template ?? null;
   });
 
   const onTplChange = () => {
-    const t = currentTpl.value;
-    if (t) Object.assign(box, t.qr_box);
+    applyTemplateBox(currentTpl.value);
     redraw();
   };
 
-  /** 统一取值：模板优先，否则用旧参数 */
-  const bgUrl = computed(() => props.template?.bg_image || props.bgUrl || '');
-  const qrBox = computed<Box>(() => props.template?.qr_box || props.qrBox || { x: 0.2, y: 0.3, w: 0.4, h: 0.3 });
-  const imgBox = computed<Box | null>(() => (props.template ? props.template.img_box : (props.imgBox ?? null)));
-  const fillMode = computed<'contain' | 'cover'>(() => props.template?.fill_mode || 'contain');
+  /**
+   * 统一取值：当前选中的模板优先，否则回落旧参数
+   *
+   * 必须用 currentTpl 而不是 props.template：推广弹窗里切换模板下拉时，
+   * 父组件不会同步改 props.template；若只读 props，底图/主图区域/填充方式
+   * 会停留在打开弹窗时的那一套，只有二维码位置变了。
+   */
+  const bgUrl = computed(() => currentTpl.value?.bg_image || props.bgUrl || '');
+  const qrBox = computed<Box>(
+    () => currentTpl.value?.qr_box || props.qrBox || { x: 0.2, y: 0.3, w: 0.4, h: 0.3 },
+  );
+  const imgBox = computed<Box | null>(() =>
+    currentTpl.value ? currentTpl.value.img_box : (props.imgBox ?? null),
+  );
+  const fillMode = computed<'contain' | 'cover'>(
+    () => currentTpl.value?.fill_mode || 'contain',
+  );
 
-  const stageRef = ref<HTMLElement | null>(null);
   const canvasRef = ref<HTMLCanvasElement | null>(null);
   const channel = ref('');
-  const editable = ref(false);
   const saving = ref(false);
-  const formModel = reactive({});
 
   const box = reactive<Box>({ ...qrBox.value });
   const nat = reactive({ w: 800, h: 1100 });
+
+  /** 切模板：二维码位置直接取模板配置 */
+  const applyTemplateBox = (t: PosterTemplate | null) => {
+    if (!t) return;
+    tplId.value = t.id;
+    Object.assign(box, t.qr_box);
+  };
 
   const link = computed(() => {
     if (!channel.value) return props.baseLink;
@@ -231,56 +232,9 @@ import { Message } from '@arco-design/web-vue';
     else Message.warning('复制失败，请手动复制');
   };
 
-  /* ---------------- 拖拽 ---------------- */
+  /* ---------------- 画布尺寸 ---------------- */
   /** 画布实际输出尺寸文案 */
   const stageSizeText = computed(() => `${nat.w} × ${nat.h}`);
-
-  const handleStyle = computed(() => ({
-    left: `${box.x * 100}%`,
-    top: `${box.y * 100}%`,
-    width: `${box.w * 100}%`,
-    height: `${box.h * 100}%`,
-  }));
-
-  let dragMode: 'move' | 'resize' | null = null;
-  let start = { x: 0, y: 0, bx: 0, by: 0, bw: 0, bh: 0 };
-
-  const beginDrag = (e: PointerEvent, mode: 'move' | 'resize') => {
-    if (!editable.value) return;
-    dragMode = mode;
-    start = { x: e.clientX, y: e.clientY, bx: box.x, by: box.y, bw: box.w, bh: box.h };
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onEnd);
-  };
-
-  const onDragStart = (e: PointerEvent) => beginDrag(e, 'move');
-  const onResizeStart = (e: PointerEvent) => beginDrag(e, 'resize');
-
-  const onMove = (e: PointerEvent) => {
-    const stage = stageRef.value;
-    if (!stage || !dragMode) return;
-    const r = stage.getBoundingClientRect();
-    const dx = (e.clientX - start.x) / r.width;
-    const dy = (e.clientY - start.y) / r.height;
-    if (dragMode === 'move') {
-      box.x = clamp(start.bx + dx, 0, 1 - box.w);
-      box.y = clamp(start.by + dy, 0, 1 - box.h);
-    } else {
-      const ratio = start.bh / start.bw;
-      const w = clamp(start.bw + dx, 0.06, 1 - box.x);
-      box.w = w;
-      box.h = clamp(w * ratio, 0.06, 1 - box.y);
-    }
-  };
-
-  const onEnd = () => {
-    dragMode = null;
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onEnd);
-    redraw();
-  };
-
-  const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
   /** 渠道变化：链接是 computed 自动变，只需重绘二维码 */
   const onChannelChange = () => redraw();
@@ -372,16 +326,8 @@ import { Message } from '@arco-design/web-vue';
     }
   };
 
-  /* ---------------- 保存 ---------------- */
-  const save = async () => {
-    if (editable.value) {
-      if (props.storageKey) {
-        localStorage.setItem(props.storageKey, JSON.stringify({ ...box }));
-      }
-      editable.value = false;
-      Message.success('二维码位置已保存');
-      return;
-    }
+  /* ---------------- 下载 ---------------- */
+  const download = () => {
     const cv = canvasRef.value;
     if (!cv) return;
     saving.value = true;
@@ -391,8 +337,28 @@ import { Message } from '@arco-design/web-vue';
       a.href = cv.toDataURL('image/png');
       a.click();
       Message.success('海报已下载');
+    } catch {
+      Message.error('海报导出失败：底图或主图存在跨域限制，请配置存储 CORS 或改用本地上传底图');
     } finally {
       saving.value = false;
+    }
+  };
+
+  /** 复制海报图片到剪贴板；HTTP 非安全上下文会失败，提示改用右键复制 */
+  const copyPoster = async () => {
+    const cv = canvasRef.value;
+    if (!cv) return;
+    try {
+      if (!window.isSecureContext || !navigator.clipboard || typeof ClipboardItem === 'undefined') {
+        throw new Error('clipboard-unsupported');
+      }
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        cv.toBlob((b) => (b ? resolve(b) : reject(new Error('empty-canvas'))), 'image/png');
+      });
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+      Message.success('海报已复制，可直接粘贴发送');
+    } catch {
+      Message.warning('当前浏览器不能直接复制图片，请右键海报选择「复制图片」，或点下载保存');
     }
   };
 
@@ -401,12 +367,14 @@ import { Message } from '@arco-design/web-vue';
     else Message.warning('复制失败，请手动复制');
   };
 
+  const openLink = () => {
+    if (!link.value) return;
+    window.open(link.value, '_blank', 'noopener,noreferrer');
+  };
+
   // 切模板 / 换底图 → 重置框位置并重绘
   watch(() => props.template, (t) => {
-    if (t) {
-      tplId.value = t.id;
-      Object.assign(box, t.qr_box);
-    }
+    if (t) applyTemplateBox(t);
     redraw();
   }, { deep: true });
 
@@ -414,12 +382,12 @@ import { Message } from '@arco-design/web-vue';
   watch(() => props.templates, (list) => {
     if (!list?.length) return;
     if (!list.find((t) => t.id === tplId.value)) {
-      tplId.value = list[0].id;
-      Object.assign(box, list[0].qr_box);
+      applyTemplateBox(list[0]);
       redraw();
     }
   }, { deep: true });
   watch(bgUrl, redraw);
+  watch(fillMode, () => redraw());
   watch(() => props.productImg, () => redraw());
   watch(imgBox, () => redraw(), { deep: true });
 
@@ -430,15 +398,7 @@ import { Message } from '@arco-design/web-vue';
   });
 
   onMounted(async () => {
-    // 有自定义模板时以模板为准；否则读本机保存的微调位置
-    if (!props.template && props.storageKey) {
-      try {
-        const saved = localStorage.getItem(props.storageKey);
-        if (saved) Object.assign(box, JSON.parse(saved));
-      } catch {
-        /* 忽略 */
-      }
-    }
+    if (currentTpl.value) applyTemplateBox(currentTpl.value);
     await nextTick();
     redraw();
   });
@@ -552,39 +512,6 @@ import { Message } from '@arco-design/web-vue';
     text-align: center;
   }
 
-  .qr-handle {
-    position: absolute;
-    display: flex;
-    align-items: flex-start;
-    justify-content: center;
-    padding-top: 3px;
-    background: rgba(var(--arcoblue-6), 0.1);
-    border: 2px dashed rgb(var(--arcoblue-6));
-    cursor: move;
-  }
-
-  .handle-tip {
-    padding: 0 5px;
-    color: #fff;
-    font-size: 10px;
-    line-height: 16px;
-    background: rgb(var(--arcoblue-6));
-    border-radius: 3px;
-    white-space: nowrap;
-  }
-
-  .handle-resize {
-    position: absolute;
-    right: -6px;
-    bottom: -6px;
-    width: 12px;
-    height: 12px;
-    background: rgb(var(--arcoblue-6));
-    border: 2px solid #fff;
-    border-radius: 50%;
-    cursor: nwse-resize;
-  }
-
   // ===== 右侧操作区 =====
   .ops {
     display: flex;
@@ -655,6 +582,15 @@ import { Message } from '@arco-design/web-vue';
     }
   }
 
+  .open-btn {
+    color: rgb(var(--green-6));
+    background: rgba(var(--green-6), 0.09);
+
+    &:hover {
+      background: rgba(var(--green-6), 0.16);
+    }
+  }
+
   .btn-row {
     display: flex;
     gap: 8px;
@@ -675,11 +611,19 @@ import { Message } from '@arco-design/web-vue';
     flex: 1;
   }
 
-  /* ---------- AI 推广文案 ---------- */
-  .stage-actions {
-    margin-top: 6px;
+  /* ---------- 海报操作 ---------- */
+  .poster-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+
+    .tip {
+      text-align: center;
+    }
   }
 
+  /* ---------- AI 推广文案 ---------- */
   .ai-section {
     display: flex;
     flex: 1;
@@ -765,16 +709,5 @@ import { Message } from '@arco-design/web-vue';
 
   .usage-list li:last-child {
     margin-bottom: 0;
-  }
-
-  .edit-hint {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 8px 12px;
-    color: rgb(var(--arcoblue-6));
-    font-size: 12px;
-    background: rgba(var(--arcoblue-6), 0.08);
-    border-radius: 6px;
   }
 </style>
