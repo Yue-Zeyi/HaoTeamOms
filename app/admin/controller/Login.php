@@ -2,6 +2,7 @@
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\AuthPolicy;
 use app\service\captcha\Manager as CaptchaManager;
 use app\service\captcha\Ticket;
 use app\service\LoginGuard;
@@ -125,13 +126,17 @@ class Login extends BaseController
             'target_id'   => (int) $admin['id'],
         ]);
 
-        $ttl    = (int) Env::get('jwt.ttl', 86400);
-        $now    = time();
-        $token  = JWT::encode([
+        $remember = (bool) $request->post('remember', false);
+        $ttlInfo = AuthPolicy::ttlFor($remember);
+        $ttl = $ttlInfo['seconds'];
+        $now = time();
+        $token = JWT::encode([
             'sub'      => $admin['id'],
             'username' => $admin['username'],
             // token_version：改密/禁用/改权限时 +1，旧 Token 立即失效
             'tv'       => (int) ($admin['token_version'] ?? 0),
+            // 登录类型：1 = 免登录（仅用于审计/排查，不参与鉴权）
+            'rm'       => $ttlInfo['remember'] ? 1 : 0,
             'iat'      => $now,
             'exp'      => $now + $ttl,
         ], (string) Env::get('jwt.key', ''), 'HS256');
@@ -142,7 +147,16 @@ class Login extends BaseController
             'username'    => $admin['username'],
             'is_super'    => (int) ($admin['is_super'] ?? 0) === 1,
             'permissions' => \app\service\Rbac::of((int) $admin['id']),
+            'remember'    => $ttlInfo['remember'],
+            'expires_in'  => $ttl,
+            'expires_at'  => date('Y-m-d H:i:s', $now + $ttl),
         ]);
+    }
+
+    /** GET /admin/login/policy 登录页公开策略（免登录开关/天数） */
+    public function policy()
+    {
+        return json_ok(AuthPolicy::publicConfig());
     }
 
     /** GET /admin/login/me（当前登录管理员信息 + 权限点） */

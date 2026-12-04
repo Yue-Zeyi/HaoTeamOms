@@ -863,6 +863,50 @@
 
           <a-tab-pane v-if="canViewTab('security')" key="security" title="安全防护">
             <div class="pane-wrap">
+              <!-- 登录会话 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">登录会话</h3>
+                  <p class="section-desc">
+                    控制管理后台登录有效期；勾选「免登录」后 Token 会保存在浏览器中，关闭浏览器仍可继续使用。
+                  </p>
+                </header>
+                <a-form :model="authCfg" layout="vertical">
+                  <a-row :gutter="16">
+                    <a-col :xs="24" :md="6">
+                      <a-form-item label="普通登录有效期（小时）">
+                        <a-input-number v-model="authCfg.session_ttl_hours" :min="1" :max="720" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="6">
+                      <a-form-item label="允许免登录">
+                        <a-switch v-model="authCfg.remember_enabled" />
+                        <span class="inline-hint">显示免登录选项</span>
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="6">
+                      <a-form-item label="免登录天数">
+                        <a-input-number
+                          v-model="authCfg.remember_days"
+                          :min="1"
+                          :max="30"
+                          :disabled="!authCfg.remember_enabled"
+                          style="width: 100%"
+                        />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :md="6">
+                      <a-form-item label="默认勾选免登录">
+                        <a-switch v-model="authCfg.remember_default" :disabled="!authCfg.remember_enabled" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                </a-form>
+                <a-alert type="info">
+                  修改密码、禁用账号、修改权限会立即让旧 Token 失效；缩短有效期只影响之后的新登录。
+                </a-alert>
+              </section>
+
               <!-- 查单验证 -->
               <section class="setting-section">
                 <header class="section-head">
@@ -3122,6 +3166,13 @@
     ip_max_fail: 20,
   });
 
+  const authCfg = reactive({
+    session_ttl_hours: 24,
+    remember_enabled: true,
+    remember_days: 7,
+    remember_default: false,
+  });
+
   /* ---------------- 存储配置 ---------------- */
   const storage = reactive<Record<string, any>>({ driver: 'local' });
   const storageOptions = ref<Array<{ value: string; label: string }>>([]);
@@ -3268,6 +3319,14 @@
             storageCfg[`${code}.${k}`] = v;
           });
         });
+      }
+      if (d.auth_config) {
+        ['session_ttl_hours', 'remember_enabled', 'remember_days', 'remember_default']
+          .forEach((k) => {
+            if (d.auth_config[k] !== undefined) {
+              (authCfg as Record<string, any>)[k] = d.auth_config[k];
+            }
+          });
       }
       if (d.login_protect) {
         const lp = d.login_protect;
@@ -3510,6 +3569,7 @@
           enabled: !!queryCfg.enabled,
           token_days: Number(queryCfg.token_days || 30),
         };
+        payload.auth_config = { ...authCfg };
       } else if (tab.value === 'storage') {
         const providers: Record<string, Record<string, any>> = {};
         Object.entries(storageCfg).forEach(([flatKey, v]) => {

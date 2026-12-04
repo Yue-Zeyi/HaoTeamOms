@@ -45,9 +45,12 @@
         </div>
       </a-form-item>
 
-      <!-- 记住账号 + 剩余次数 -->
+      <!-- 记住账号 + 免登录 + 剩余次数 -->
       <div class="form-row">
         <a-checkbox v-model="remember">记住账号</a-checkbox>
+        <a-checkbox v-if="policy?.remember_enabled" v-model="rememberLogin">
+          {{ policy.remember_days }} 天免登录
+        </a-checkbox>
         <em v-if="remainFail > 0" class="remain">还可尝试 {{ remainFail }} 次</em>
       </div>
 
@@ -82,6 +85,7 @@
   import { useUserStore } from '@/store';
   import useLoading from '@/hooks/loading';
   import { getCaptchaConfig, solveCaptcha, CaptchaConfig } from '@/utils/captcha';
+  import { getLoginPolicy, LoginPolicy } from '@/api/user';
   import { DEFAULT_ROUTE_NAME } from '@/router/constants';
 
   const router = useRouter();
@@ -96,6 +100,8 @@
   /** 记住账号：只存用户名，**绝不存密码** */
   const REMEMBER_KEY = 'login_remember_username';
   const remember = ref(false);
+  const rememberLogin = ref(false);
+  const policy = ref<LoginPolicy | null>(null);
 
   /** 人机验证配置：进页面就取，避免提交时才发现需要验证 */
   const captcha = ref<CaptchaConfig | null>(null);
@@ -111,6 +117,13 @@
     if (saved) {
       form.username = saved;
       remember.value = true;
+    }
+
+    try {
+      policy.value = (await getLoginPolicy()).data;
+      rememberLogin.value = !!policy.value.remember_enabled && policy.value.remember_default;
+    } catch {
+      policy.value = null;
     }
 
     try {
@@ -152,6 +165,7 @@
         username: form.username,
         password: form.password,
         captcha_token: captchaToken,
+        remember: Boolean(policy.value?.remember_enabled && rememberLogin.value),
       });
 
       // 记住账号（只存用户名）
@@ -238,12 +252,14 @@
 
   .form-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
+    gap: 6px 12px;
     margin: -4px 0 14px;
   }
 
   .remain {
+    margin-left: auto;
     color: var(--color-text-3);
     font-style: normal;
     font-size: 12px;

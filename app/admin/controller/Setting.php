@@ -38,6 +38,7 @@ class Setting extends BaseController
         'order_query_config',
         'sms_config',
         'login_protect',
+        'auth_config',
         'storage_config',
         'update_config',
     ];
@@ -88,6 +89,7 @@ class Setting extends BaseController
         if ($key === 'wechat_config') return ['setting.wechat'];
         if ($key === 'storage_config') return ['setting.storage'];
         if ($key === 'login_protect') return ['setting.security'];
+        if ($key === 'auth_config') return ['setting.security'];
         if ($key === 'sms_config') return ['setting.api', 'setting.security'];
         if ($key === 'order_limit_rules') return ['setting.risk'];
         if ($key === 'order_query_config') return ['setting.security'];
@@ -247,7 +249,7 @@ class Setting extends BaseController
             if (!Rbac::canAny((int) $request->adminId, self::permissionsForKey($key))) {
                 return json_fail(403, '没有权限修改该设置项');
             }
-            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'storage_config', 'update_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'auth_config', 'storage_config', 'update_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             // 敏感字段：空值或固定掩码「********」一律视为不修改
@@ -770,6 +772,7 @@ class Setting extends BaseController
             // 登录防护 + 人机验证：默认值集中在 CaptchaManager::defaults()，
             // 避免后台默认值与运行时回退逻辑各写一份导致不一致
             'login_protect' => \app\service\captcha\Manager::defaults(),
+            'auth_config' => \app\service\AuthPolicy::defaults(),
             // 存储驱动默认值集中在 StorageManager，避免两处不一致
             'storage_config' => \app\service\storage\Manager::defaults(),
             // 材料示例图默认值集中在 PhotoDemo，前后端与 C 端共用同一份

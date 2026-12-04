@@ -22,6 +22,8 @@ class AdminAuth
     private array $allowPaths = [
         'admin/login/login',
         'login/login',
+        'admin/login/policy',
+        'login/policy',
         // 品牌信息（系统名称/Logo），登录页也要用
         'admin/setting/brand',
         'setting/brand',
