@@ -35,10 +35,13 @@ class Pay extends BaseController
         }
 
         $order = Db::name('orders')->where('order_no', $orderNo)
-            ->field('order_no, status, pay_status, pay_amount, pay_method, pay_time, created_at')->find();
+            ->field('order_no, status, pay_status, pay_amount, pay_method, pay_time, created_at, product_snapshot')->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
+        $snapshot = is_string($order['product_snapshot'] ?? null)
+            ? (json_decode((string) $order['product_snapshot'], true) ?: [])
+            : [];
         $expired = OrderAccess::isPayExpired($order);
         $canPay = (int) $order['pay_status'] === 0
             && !$expired
@@ -50,6 +53,7 @@ class Pay extends BaseController
             'order'   => [
                 'order_no'   => $order['order_no'],
                 'status'     => (int) $order['status'],
+                'product_type' => (string) ($snapshot['product_type'] ?? 'sim'),
                 'pay_status' => (int) $order['pay_status'],
                 'pay_amount' => (float) $order['pay_amount'],
                 'pay_method' => PayService::methodLabel((string) $order['pay_method']),

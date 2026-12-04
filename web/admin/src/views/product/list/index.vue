@@ -136,7 +136,7 @@
 
                 <div v-if="!isDeviceRow(p)" class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
 
-                <!-- 卖点：中性浅灰胶囊，弱化展示；设备卡片不展示 -->
+                <!-- 卖点：中性浅灰胶囊，弱化展示；设备同样展示 -->
                 <div v-if="(p.selling_points || []).length" class="selling-tags">
                   <span v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" class="selling-tag">
                     {{ pt }}
@@ -193,7 +193,14 @@
                 </span>
                 <template v-if="isDeviceRow(p)">
                   <span class="req-item">
-                    <span class="req-icon"><icon-truck /></span>发货 {{ p.delivery_method || '—' }}
+                    <span class="req-icon">
+                      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M3 7h11v9H3z" />
+                        <path d="M14 10h3.2l2.8 3.2V16h-6z" />
+                        <circle cx="7" cy="18" r="1.6" />
+                        <circle cx="17.2" cy="18" r="1.6" />
+                      </svg>
+                    </span>{{ p.delivery_method || '—' }}
                   </span>
                   <span class="req-item">
                     <span class="req-icon"><icon-apps /></span>支持 {{ p.operatorText || '—' }}
@@ -317,7 +324,7 @@
                 <a-form-item v-if="isDeviceForm" label="支持运营商（多选）" field="supported_operators">
                   <a-select
                     v-model="form.supported_operators"
-                    mode="multiple"
+                    multiple
                     allow-clear
                     placeholder="请选择设备支持的运营商"
                   >
@@ -412,6 +419,18 @@
                 <a-col :span="8">
                   <a-form-item label="推广佣金（元）" field="upstream_commission">
                     <a-input-number v-model="form.upstream_commission" :min="0" :precision="2" style="width: 100%" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+              <a-row :gutter="16">
+                <a-col :span="12">
+                  <a-form-item label="购买年龄下限" field="age_min" extra="留空表示不限；C 端展示「适用年龄」">
+                    <a-input-number v-model="form.age_min" :min="0" :max="120" style="width: 100%" placeholder="如 18" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="12">
+                  <a-form-item label="购买年龄上限" field="age_max">
+                    <a-input-number v-model="form.age_max" :min="0" :max="120" style="width: 100%" placeholder="如 70" />
                   </a-form-item>
                 </a-col>
               </a-row>
@@ -2717,6 +2736,10 @@
     align-items: center;
     color: var(--color-text-3);
     font-size: 13px;
+
+    svg {
+      display: block;
+    }
   }
 
   /* 支付方式用颜色区分：免费=绿、付费=橙，扫一眼就能分辨 */

@@ -232,7 +232,7 @@ class Order extends BaseController
             ->where('receiver_phone', $phone)
             ->order('id', 'desc')
             ->limit(20)
-            ->field('id, order_no, product_snapshot, select_number, status, express_company, express_no, '
+            ->field('id, order_no, product_snapshot, select_number, status, ship_status, express_company, express_no, '
                 . 'receiver_name, receiver_phone, '
                 . 'number_status, activation_time, reject_reason, pay_status, pay_amount, pay_method, '
                 . 'created_at, submitted_at, completed_at')
@@ -248,6 +248,7 @@ class Order extends BaseController
         $rows->each(function (&$row) use ($refundMap, $priorRefundMap, $logisticsMap) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title'] = (string) ($snapshot['title'] ?? '');
+                $row['product_type']  = (string) ($snapshot['product_type'] ?? 'sim');
                 // 卡片展示用的产品快照字段（历史单不受产品改价/换图影响）
                 $row['cover_img']        = (string) ($snapshot['cover_img'] ?? '');
                 $row['monthly_fee']      = $snapshot['monthly_fee'] ?? null;
@@ -311,7 +312,7 @@ class Order extends BaseController
             $query->where('receiver_phone', $phone);
         }
         $order = $query
-            ->field('id, order_no, status, select_number, receiver_name, receiver_phone, express_company, express_no, number_status, '
+            ->field('id, order_no, status, ship_status, select_number, device_no, receiver_name, receiver_phone, express_company, express_no, number_status, '
                 . 'activation_time, recharge_amount, reject_reason, created_at, submitted_at, completed_at, product_snapshot, '
                 . 'pay_status, pay_amount, pay_method, pay_time')
             ->find();
@@ -323,6 +324,7 @@ class Order extends BaseController
         $snapshot = is_string($order['product_snapshot']) ? (json_decode($order['product_snapshot'], true) ?: []) : [];
         unset($order['product_snapshot']);
         $order['product_title'] = (string) ($snapshot['title'] ?? '');
+        $order['product_type']  = (string) ($snapshot['product_type'] ?? 'sim');
         $order['statusText']    = OrderService::STATUS_LABELS[(int) $order['status']] ?? '';
         $order['numberText']    = $order['number_status'] !== null
             ? (OrderService::NUMBER_STATUS_LABELS[(int) $order['number_status']] ?? '') : '';

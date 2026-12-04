@@ -3,7 +3,7 @@
     <van-nav-bar title="订单支付" left-arrow @click-left="onBack" />
     <div class="pay-page">
       <div v-if="!authError" class="amount-box">
-        <div class="amount-label">应付金额</div>
+        <div class="amount-label">{{ amountLabel }}</div>
         <div class="amount-value"><span class="yuan">¥</span>{{ amountText }}</div>
         <div class="order-no">订单号 {{ orderNo }}</div>
         <div v-if="!paid && !refunded && !expired && countdownText" class="pay-countdown">
@@ -47,7 +47,7 @@
       <div v-else-if="paid" class="paid-box">
         <van-icon name="checked" color="#07c160" size="64" />
         <div class="paid-title">支付成功</div>
-        <div class="paid-sub">订单已提交运营商审核</div>
+        <div class="paid-sub">{{ isDevice ? '支付成功，等待商家发货' : '订单已提交运营商审核' }}</div>
         <div class="pay-actions">
           <van-button type="danger" round block @click="$router.replace({ name: 'result', params: { orderNo } })">
             查看订单
@@ -102,7 +102,7 @@
 
         <div class="pay-note">
           <van-icon name="shield-o" size="13" />
-          支付完成后订单将自动提交运营商审核
+          支付完成后{{ isDevice ? '订单将进入发货流程' : '订单将自动提交运营商审核' }}
         </div>
 
         <div v-if="methods.length" class="pay-actions">
@@ -153,6 +153,8 @@
   const methods = ref<PayMethod[]>([]);
   const method = ref('');
   const amount = ref(0);
+  const productType = ref('sim');
+  const isDevice = computed(() => productType.value === 'device');
   const paid = ref(false);
   const refunded = ref(false);
   const paying = ref(false);
@@ -174,6 +176,11 @@
   let countdownTimer: number | undefined;
 
   const amountText = computed(() => Number(amount.value || 0).toFixed(2));
+  const amountLabel = computed(() => {
+    if (refunded.value) return '已退款金额';
+    if (paid.value) return '已付金额';
+    return '应付金额';
+  });
   const qrChannelName = computed(() => (qrChannel.value === 'wxpay' ? '微信' : '支付宝'));
 
 
@@ -259,6 +266,7 @@
       env.value = res.data.env ?? 'mobile';
       if (res.data.order) {
         amount.value = res.data.order.pay_amount;
+        productType.value = res.data.order.product_type || 'sim';
         paid.value = res.data.order.pay_status === 1;
         refunded.value = res.data.order.pay_status === 2;
         expired.value = !!res.data.order.pay_expired;

@@ -45,6 +45,10 @@
         <span>下单手机号</span>
         <b>{{ detail.order.receiver_phone || maskedPhone }}</b>
       </div>
+      <div v-if="paymentAmount > 0" class="info-row">
+        <span>{{ paymentLabel }}</span>
+        <b>¥{{ paymentAmount.toFixed(2) }}</b>
+      </div>
       <div class="info-row">
         <span>当前状态</span>
         <b>{{ detail.order.statusText }}</b>
@@ -69,7 +73,7 @@
         </div>
         <div class="service-copy">
           <b>{{ siteCfg.site_service_qr ? '扫码添加店铺客服' : '联系店铺客服' }}</b>
-          <p>订单、物流、激活等问题都可以咨询</p>
+          <p>{{ isDevice ? '订单、物流、售后等问题都可以咨询' : '订单、物流、激活等问题都可以咨询' }}</p>
           <span class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</span>
         </div>
       </div>
@@ -80,19 +84,20 @@
         立即支付 ¥{{ Number(detail?.order?.pay_amount || 0).toFixed(2) }}
       </van-button>
       <van-button v-else-if="payExpired" type="danger" round block class="act-main" @click="$router.push(homeRoute())">
-        重新挑选号卡
+        重新挑选产品
       </van-button>
       <van-button v-else type="danger" round block class="act-main" @click="$router.push({ name: 'query', query: phone ? { phone } : {} })">
         查看办理进度
       </van-button>
       <van-button plain round block class="act-ghost" @click="$router.push(homeRoute())">
-        继续挑选号卡
+        继续挑选产品
       </van-button>
     </div>
 
     <footer class="foot">
       <p>请保持电话畅通，快递员派送时会与您联系</p>
-      <p>号卡激活后的资费与网络由运营商提供</p>
+      <p v-if="isDevice">设备签收后请按说明书使用，如有问题请联系店铺客服</p>
+      <p v-else>号卡激活后的资费与网络由运营商提供</p>
     </footer>
   </div>
 </template>
@@ -117,6 +122,16 @@
     const o = detail.value?.order;
     return !!o && Number(o.pay_status) === 0 && Number(o.pay_amount) > 0 && Number(o.status) !== 4;
   });
+
+  const isDevice = computed(() => detail.value?.order?.product_type === 'device');
+
+  const paymentAmount = computed(() => {
+    const o = detail.value?.order;
+    if (!o) return 0;
+    return Number(o.pay_status) === 1 || Number(o.pay_status) === 2 ? Number(o.pay_amount || 0) : 0;
+  });
+
+  const paymentLabel = computed(() => (Number(detail.value?.order?.pay_status) === 2 ? '已退款金额' : '已付金额'));
 
   const payExpired = computed(() => {
     const o = detail.value?.order;
@@ -164,16 +179,28 @@
     if (unpaid.value) return '订单尚未支付，请尽快完成支付';
     if (Number(o.status) === 5) return '订单已提交，待客服协助处理';
     if (Number(o.status) === 3) return '订单已完成，感谢您的信任';
+    if (isDevice.value) {
+      return Number(o.status) === 2 ? '订单已确认，正在备货' : '订单已提交，我们将尽快为您安排发货';
+    }
     return '订单将尽快审核，审核通过后为您快马加鞭发出';
   });
 
   const maskedPhone = computed(() => (phone.value ? `${phone.value.slice(0, 3)}****${phone.value.slice(-4)}` : '—'));
 
-  const nextSteps = [
-    { title: '运营商审核', desc: '核验实名信息与办理资格，请保持电话畅通' },
-    { title: '发货配送', desc: '审核通过后安排发货，可在订单查询中查看物流单号' },
-    { title: '激活使用', desc: '签收后激活使用，如有问题请及时点击下方联系客服咨询' },
-  ];
+  const nextSteps = computed(() => {
+    if (isDevice.value) {
+      return [
+        { title: '订单确认', desc: '客服核对收货信息后安排备货' },
+        { title: '仓库发货', desc: '发货后可在订单查询中查看物流单号' },
+        { title: '签收使用', desc: '签收后请按说明书使用，如有问题请联系店铺客服' },
+      ];
+    }
+    return [
+      { title: '运营商审核', desc: '核验实名信息与办理资格，请保持电话畅通' },
+      { title: '发货配送', desc: '审核通过后安排发货，可在订单查询中查看物流单号' },
+      { title: '激活使用', desc: '签收后激活使用，如有问题请及时点击下方联系客服咨询' },
+    ];
+  });
 
   const copyNo = async () => {
     try {

@@ -43,6 +43,15 @@ export interface PeriodStat {
   active: number;
   failed: number;
   critical: number;
+  /** 上游漏斗基数（仅有渠道订单；设备/本地订单不计入） */
+  upstream_orders: number;
+  upstream_paid: number;
+  upstream_shipped: number;
+  upstream_active: number;
+  /** 本地/设备订单履约 */
+  local_orders: number;
+  local_shipped: number;
+  local_completed: number;
   pay_amount: number;
   commission: number;
   pay_rate: number;

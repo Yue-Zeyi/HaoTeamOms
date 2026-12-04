@@ -13,7 +13,7 @@
             <div class="brand-name">{{ cfg.site_name || 'HaoTeam OMS' }}</div>
             <div class="brand-slogan">
               <template v-if="cfg.shop_owner_name">{{ cfg.shop_owner_name }} · </template>
-              {{ cfg.h5_slogan || '正规运营商号卡 · 官方直发 · 全程售后' }}
+              {{ cfg.h5_slogan || '正规号卡 · 宽带 · 设备 · 官方直发 · 全程售后' }}
             </div>
           </div>
         </div>
@@ -174,6 +174,9 @@
               </div>
             </template>
             <template v-else-if="isBroadband(p)">
+              <div v-if="monthlySpecOf(p)" class="spec">
+                <b>{{ monthlySpecOf(p) }}</b><span>月租</span>
+              </div>
               <div v-if="hasSpecValue(bandwidthOf(p))" class="spec">
                 <b>{{ bandwidthOf(p) }}</b><span>宽带速率</span>
               </div>
@@ -185,6 +188,9 @@
               </div>
             </template>
             <template v-else>
+              <div v-if="monthlySpecOf(p)" class="spec">
+                <b>{{ monthlySpecOf(p) }}</b><span>月租</span>
+              </div>
               <div v-if="hasSpecValue(flowOf(p))" class="spec">
                 <b>{{ flowOf(p) }}</b><span>通用流量</span>
               </div>
@@ -199,9 +205,13 @@
 
           <div class="p-foot">
             <div class="p-price">
-              <span class="p-price-num">{{ isDevice(p) ? devicePriceOf(p) : monthlyOf(p) }}</span>
-              <span v-if="!isDevice(p)" class="p-price-unit">/月</span>
-              <span v-if="!isDevice(p) && ageOf(p)" class="p-age-inline">{{ ageOf(p) }}</span>
+              <template v-if="isFreeProduct(p)">
+                <span class="p-price-free">免费领取</span>
+              </template>
+              <template v-else>
+                <span class="p-price-num">{{ paidPriceText(p) }}</span>
+              </template>
+              <span v-if="ageOf(p)" class="p-age-inline">{{ ageOf(p) }}</span>
             </div>
             <div class="p-actions">
               <button
@@ -903,13 +913,13 @@
     const v = productVoiceText(p);
     return hasSpecValue(v) ? v : '0分钟';
   };
-  const monthlyOf = (p: ProductCard) => {
+  const monthlySpecOf = (p: ProductCard) => {
     const v = productMonthlyText(p);
-    return v === '—' ? '¥—' : v;
+    return v === '—' ? '' : v;
   };
-  const devicePriceOf = (p: ProductCard) => {
+  const isFreeProduct = (p: ProductCard) => Number(p.sale_price ?? 0) <= 0;
+  const paidPriceText = (p: ProductCard) => {
     const price = Number(p.sale_price ?? 0);
-    if (price <= 0) return '免费';
     return `¥${price.toFixed(2).replace(/\.?0+$/, '')}`;
   };
   const deliveryOf = (p: ProductCard) => productDeliveryText(p);
@@ -936,14 +946,9 @@
   const cardTags = (p: ProductCard): string[] =>
     (p.selling_points ?? []).filter(Boolean);
 
-  /** 免费单按钮显示「免费办理」，付费单直接把金额放进按钮；设备显示「立即购买」 */
-  const ctaText = (p: ProductCard): string => {
-    if (isDevice(p)) return '立即购买';
-    const price = Number(p.sale_price ?? 0);
-    if (price <= 0) return '免费办理';
-    const text = price.toFixed(2).replace(/\.?0+$/, '');
-    return `¥${text}办理`;
-  };
+  /** 付费单「立即购买」，免费单「立即领取」；金额统一在价格区展示 */
+  const ctaText = (p: ProductCard): string =>
+    isFreeProduct(p) ? '立即领取' : '立即购买';
 
   /* ---------------- 交互 ---------------- */
   const showService = ref(false);
@@ -1722,6 +1727,13 @@
   align-items: baseline;
   gap: 2px;
   min-width: 0;
+}
+
+.p-price-free {
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
 }
 
 .p-price-num {

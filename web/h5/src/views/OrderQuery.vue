@@ -109,7 +109,7 @@
           </div>
           <div class="o-main">
             <div class="o-title-row">
-              <h3 class="o-title">{{ o.product_title || '号卡办理' }}</h3>
+              <h3 class="o-title">{{ o.product_title || (o.product_type === 'device' ? '设备订单' : '号卡办理') }}</h3>
               <span class="o-tag" :class="tagClass(o)">{{ payTag(o) }}</span>
             </div>
             <div v-if="o.receiver_name || o.receiver_phone_masked" class="o-person">
@@ -461,15 +461,20 @@
   const logisticsLoading = ref(false);
   const logisticsData = ref<any>(null);
   const logisticsError = ref('');
-  const refundReasons = [
-    { code: 'not_wanted', label: '不想要了' },
-    { code: 'info_error', label: '信息填写错误' },
-    { code: 'long_wait', label: '长时间未发货' },
-    { code: 'audit_failed', label: '运营商审核不通过' },
-    { code: 'duplicate', label: '重复下单' },
-    { code: 'agreed', label: '客服协商一致' },
-    { code: 'other', label: '其他' },
-  ];
+  const refundReasons = computed(() => {
+    const base = [
+      { code: 'not_wanted', label: '不想要了' },
+      { code: 'info_error', label: '信息填写错误' },
+      { code: 'long_wait', label: '长时间未发货' },
+      { code: 'audit_failed', label: '运营商审核不通过' },
+      { code: 'duplicate', label: '重复下单' },
+      { code: 'agreed', label: '客服协商一致' },
+      { code: 'other', label: '其他' },
+    ];
+    return refundOrder.value?.product_type === 'device'
+      ? base.filter((r) => r.code !== 'audit_failed')
+      : base;
+  });
   const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
 
   /** 全国移动电话卡「一证通查」（中国信通院） */
@@ -491,9 +496,10 @@
   };
 
   const statusHint = (o: any) => {
+    const device = o.product_type === 'device';
     if (o.status === 1) return '订单已提交，等待处理';
-    if (o.status === 2) return '运营商审核中，请保持电话畅通';
-    if (o.status === 3) return '订单已完成，可查看物流与激活状态';
+    if (o.status === 2) return device ? '订单已确认，正在备货' : '运营商审核中，请保持电话畅通';
+    if (o.status === 3) return device ? '订单已完成，可查看物流信息' : '订单已完成，可查看物流与激活状态';
     if (o.status === 4) return '订单未通过，请联系客服';
     if (o.status === 5) return '订单异常，请联系客服处理';
     return '';
@@ -772,6 +778,31 @@
     const o = progress.value?.order;
     if (!o) return [];
     const failed = o.status === 4 || o.status === 5;
+    const device = o.product_type === 'device';
+
+    if (device) {
+      const confirm = failed
+        ? { state: 'bad', desc: '订单未通过，请联系客服' }
+        : o.status >= 2
+          ? { state: 'done', desc: '订单已确认，正在备货' }
+          : { state: 'wait', desc: '等待订单确认' };
+      const ship = o.express_no
+        ? { state: 'done', desc: `${o.express_company || '快递'} ${o.express_no}` }
+        : o.completed_at
+          ? { state: 'done', desc: '已发货，等待签收' }
+          : { state: 'wait', desc: '确认后安排发货' };
+      const used = Number(o.ship_status) >= 3
+        ? { state: 'done', desc: '已签收' }
+        : o.express_no || o.completed_at
+          ? { state: 'wait', desc: '签收后即可使用' }
+          : { state: 'wait', desc: '发货后签收使用' };
+      return [
+        { title: '提交申请', state: 'done', desc: o.created_at },
+        { title: '订单确认', ...confirm },
+        { title: '发货配送', ...ship },
+        { title: '签收使用', ...used },
+      ];
+    }
 
     const audit = failed
       ? { state: 'bad', desc: '审核未通过，请联系客服' }
@@ -1432,8 +1463,14 @@
 .refund-field {
   margin: 8px 16px 0;
   overflow: hidden;
+  border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--surface);
+  transition: border-color 0.15s;
+
+  &:focus-within {
+    border-color: var(--brand);
+  }
 }
 
 .refund-actions {

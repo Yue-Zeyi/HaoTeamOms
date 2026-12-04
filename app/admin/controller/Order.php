@@ -1193,6 +1193,13 @@ class Order extends BaseController
                 return json_fail(422, $label . '不能为空');
             }
             $val = $val === '' ? ($notNull ? '' : null) : mb_substr($val, 0, $maxLen);
+            // 设备号用于售后定位，不允许重复（空值除外）
+            if ($field === 'device_no' && $val !== null && $val !== '') {
+                $dup = Db::name('orders')->where('device_no', $val)->where('id', '<>', $id)->field('order_no')->find();
+                if ($dup) {
+                    return json_fail(422, '设备号已被订单 ' . $dup['order_no'] . ' 使用');
+                }
+            }
             if ((string) $order[$field] !== (string) $val) {
                 $update[$field] = $val;
                 $changed[] = $label;
@@ -1276,11 +1283,16 @@ class Order extends BaseController
         if (isset($update['ship_status']) && (int) $update['ship_status'] >= 2 && empty($order['completed_at'])) {
             $update['completed_at'] = date('Y-m-d H:i:s');
         }
-        // 发货 + 激活齐 → 自动推进到已完成
+        // 发货 + 激活齐 → 自动推进到已完成；设备订单发货即完成（无激活环节）
+        $orderSnapshot = is_string($order['product_snapshot'] ?? null)
+            ? (json_decode((string) $order['product_snapshot'], true) ?: [])
+            : [];
+        $isDeviceOrder = ProductType::isDevice((string) ($orderSnapshot['product_type'] ?? ''));
         $effShip2 = isset($update['ship_status']) ? (int) $update['ship_status'] : (int) ($order['ship_status'] ?? 0);
         $effActive2 = isset($update['active_status']) ? (int) $update['active_status'] : (int) ($order['active_status'] ?? 0);
-        if ($effShip2 >= 2 && $effActive2 === 2 && !isset($update['status'])) {
+        if ($effShip2 >= 2 && ($isDeviceOrder || $effActive2 === 2) && !isset($update['status'])) {
             $update['status'] = 3;
+            $changed[] = '主状态→' . (OrderService::STATUS_LABELS[3] ?? 3);
         }
         if (array_key_exists('commission', $request->post())) {
             $v = $request->post('commission');
@@ -1581,12 +1593,28 @@ class Order extends BaseController
         $deviceNo = $request->post('device_no', null);
         if ($deviceNo !== null) {
             $deviceNo = trim((string) $deviceNo);
-            $updateExpress['device_no'] = $deviceNo === '' ? null : mb_substr($deviceNo, 0, 64);
+            $deviceNo = $deviceNo === '' ? null : mb_substr($deviceNo, 0, 64);
+            if ($deviceNo !== null) {
+                $dup = Db::name('orders')->where('device_no', $deviceNo)->where('id', '<>', $id)->field('order_no')->find();
+                if ($dup) {
+                    return json_fail(422, '设备号已被订单 ' . $dup['order_no'] . ' 使用');
+                }
+            }
+            $updateExpress['device_no'] = $deviceNo;
         }
         $orderSnapshot = is_string($order['product_snapshot'] ?? null)
             ? (json_decode((string) $order['product_snapshot'], true) ?: [])
             : [];
         $isDeviceOrder = ProductType::isDevice((string) ($orderSnapshot['product_type'] ?? ''));
+        // 设备发货必须登记设备号 / SN（已在库里的旧值也算）
+        if ($isDeviceOrder) {
+            $effectiveDeviceNo = array_key_exists('device_no', $updateExpress)
+                ? $updateExpress['device_no']
+                : ($order['device_no'] ?? null);
+            if (trim((string) $effectiveDeviceNo) === '') {
+                return json_fail(422, '设备订单请填写设备号 / SN');
+            }
+        }
         // 设备订单：发货即完成；号卡/宽带：发货 + 已激活才推进到「已完成」
         if ($isDeviceOrder || (($updateExpress['ship_status'] >= 2) && (int) ($order['active_status'] ?? 1) === 2)) {
             $updateExpress['status'] = 3;

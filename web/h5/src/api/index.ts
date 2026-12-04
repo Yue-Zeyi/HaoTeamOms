@@ -339,6 +339,7 @@ export interface PayMethod {
 
 export interface PayOrderBrief {
   order_no: string;
+  product_type?: string;
   pay_status: number;
   pay_amount: number;
   pay_method: string | null;

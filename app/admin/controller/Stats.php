@@ -108,9 +108,20 @@ class Stats extends BaseController
 
         $orders = (int) $q()->count();
         $paid   = (int) $q()->where('pay_status', 1)->count();
-        $pushed = (int) $q()->where('push_status', 1)->count();
-        $shipped = (int) $q()->where('ship_status', '>=', 2)->count();
+        // 上游漏斗只统计有渠道的订单：设备/纯本地订单不推上游，
+        // 若混入分母会造成「待推送」永久挂账、发货率 > 100%。
+        $upstreamOrders  = (int) $q()->whereNotNull('channel_id')->count();
+        $upstreamPaid    = (int) $q()->whereNotNull('channel_id')->where('pay_status', 1)->count();
+        $pushed          = (int) $q()->whereNotNull('channel_id')->where('push_status', 1)->count();
+        $upstreamShipped = (int) $q()->whereNotNull('channel_id')->where('ship_status', '>=', 2)->count();
         // 已激活 = 已发货且已激活（与漏斗口径一致，避免出现「激活数 > 发货数」）
+        $upstreamActive  = (int) $q()->whereNotNull('channel_id')
+            ->where('ship_status', '>=', 2)->where('active_status', 2)->count();
+        // 本地/设备订单单独统计履约，不参与上游转化率
+        $localOrders     = (int) $q()->whereNull('channel_id')->count();
+        $localShipped    = (int) $q()->whereNull('channel_id')->where('ship_status', '>=', 2)->count();
+        $localCompleted  = (int) $q()->whereNull('channel_id')->where('status', 3)->count();
+        $shipped = (int) $q()->where('ship_status', '>=', 2)->count();
         $active  = (int) $q()->where('ship_status', '>=', 2)->where('active_status', 2)->count();
         $failed  = (int) $q()->where('status', 4)->count();
         $critical = (int) $q()->where('status', 5)->count();
@@ -123,17 +134,26 @@ class Stats extends BaseController
             'active'    => $active,
             'failed'    => $failed,
             'critical'  => $critical,
+            // 上游漏斗基数（前端转化链使用）
+            'upstream_orders'  => $upstreamOrders,
+            'upstream_paid'    => $upstreamPaid,
+            'upstream_shipped' => $upstreamShipped,
+            'upstream_active'  => $upstreamActive,
+            // 本地/设备履约
+            'local_orders'     => $localOrders,
+            'local_shipped'    => $localShipped,
+            'local_completed'  => $localCompleted,
             // 金额
             'pay_amount' => round((float) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->sum('pay_amount'), 2),
             'commission' => round((float) $q()
                 ->where('pay_status', 1)
                 ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
                 ->sum('commission'), 2),
-            // 转化率（口径见 docs：推送成功率=推送成功/订单总数，发货率=发货/推送成功，激活率=激活/发货）
+            // 上游转化率：分母只取有渠道的订单，设备/本地订单不参与
             'pay_rate'   => $orders > 0 ? round($paid / $orders * 100, 1) : 0,
-            'push_rate'  => $orders > 0 ? round($pushed / $orders * 100, 1) : 0,
-            'ship_rate'  => $pushed > 0 ? round($shipped / $pushed * 100, 1) : 0,
-            'active_rate' => $shipped > 0 ? round($active / $shipped * 100, 1) : 0,
+            'push_rate'  => $upstreamPaid > 0 ? round($pushed / $upstreamPaid * 100, 1) : 0,
+            'ship_rate'  => $pushed > 0 ? round($upstreamShipped / $pushed * 100, 1) : 0,
+            'active_rate' => $upstreamShipped > 0 ? round($upstreamActive / $upstreamShipped * 100, 1) : 0,
             // 客单价
             'avg_amount' => $paid > 0 ? round((float) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->sum('pay_amount') / max(1, (int) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->count()), 2) : 0,
         ];
@@ -207,12 +227,15 @@ class Stats extends BaseController
         // 今日 / 昨日「已提交」订单：只算真正进了运营商生产的
         //   status=2 已提交（履约中） / status=3 已完成  ← 这两个才是推上游成功的
         //   排除 1 待处理（未推）、4 订单失败（上游驳回）、5 异常（推送失败）
+        //   排除设备/纯本地订单：它们没有 submitted_at 与上游提交动作
         // 用 submitted_at 判定「今天提交的」：昨天下单、今天推成功的也应计入今日
         $todaySubmitted = (int) $this->orders()
+            ->whereNotNull('channel_id')
             ->where('submitted_at', '>=', $todayStart)
             ->whereIn('status', [2, 3])
             ->count();
         $yestSubmitted = (int) $this->orders()
+            ->whereNotNull('channel_id')
             ->whereBetween('submitted_at', [$yestStart, $yestEnd])
             ->whereIn('status', [2, 3])
             ->count();
@@ -325,12 +348,13 @@ class Stats extends BaseController
             'customers'   => (int) $this->orders()->distinct(true)->count('receiver_phone'),
         ];
 
-        // ---------- 上游状态（全量）----------
+        // ---------- 上游状态（全量，仅统计有渠道的订单）----------
         $upstream = [
-            'pushed'   => (int) $this->orders()->where('push_status', 1)->count(),
-            'failed'   => (int) $this->orders()->where('push_status', 2)->count(),
-            // 待推送 = 已支付但未推送；未支付订单不应进入推送队列
-            'pending'  => (int) $this->orders()->where('push_status', 0)->where('pay_status', 1)->count(),
+            'pushed'   => (int) $this->orders()->whereNotNull('channel_id')->where('push_status', 1)->count(),
+            'failed'   => (int) $this->orders()->whereNotNull('channel_id')->where('push_status', 2)->count(),
+            // 待推送 = 已支付但未推送；设备/纯本地订单没有上游，不能计入
+            'pending'  => (int) $this->orders()->whereNotNull('channel_id')
+                ->where('push_status', 0)->where('pay_status', 1)->count(),
             'critical' => (int) $this->orders()->where('status', 5)->count(),
         ];
 

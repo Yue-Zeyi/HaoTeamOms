@@ -114,9 +114,9 @@
           <div class="analysis-gap" />
 
           <div class="funnel-title">
-            <span>订单转化链路</span>
+            <span>订单转化链路（上游渠道）</span>
             <span class="funnel-hint">
-              推送成功率=已推上游/下单 · 发货率=已发货/已推上游 · 激活率=已激活/已发货
+              支付率=上游已支付/上游下单 · 推送成功率=已推上游/上游已支付 · 发货率=上游发货/已推上游 · 激活率=上游激活/上游发货
             </span>
           </div>
           <div class="funnel-scroll">
@@ -135,6 +135,9 @@
               </div>
             </div>
           </div>
+          </div>
+          <div v-if="cur.local_orders" class="funnel-local">
+            本地/设备订单：{{ cur.local_orders }} 单，已发货 {{ cur.local_shipped }} 单，已完成 {{ cur.local_completed }} 单（无上游环节，不计入上方转化率）
           </div>
           <a-divider style="margin: 18px 0 14px" />
 
@@ -603,6 +606,8 @@
 
   const emptyPeriod = (): PeriodStat => ({
     orders: 0, paid: 0, pushed: 0, shipped: 0, active: 0, failed: 0, critical: 0,
+    upstream_orders: 0, upstream_paid: 0, upstream_shipped: 0, upstream_active: 0,
+    local_orders: 0, local_shipped: 0, local_completed: 0,
     pay_amount: 0, commission: 0, pay_rate: 0, push_rate: 0, ship_rate: 0, active_rate: 0, avg_amount: 0,
   });
 
@@ -757,7 +762,7 @@
         full: `¥${moneyFull(p.commission)}`,
         growth: cmp?.commission, growthLabel: cmpLabel, sub: '已支付，排除失败/异常',
       },
-      { label: '已激活', value: p.active, cls: '', sub: `激活率 ${p.active_rate}%` },
+      { label: '已激活', value: p.active, cls: '', sub: `仅号卡/宽带 · 激活率 ${p.active_rate}%` },
       {
         label: '异常 / 失败',
         value: `${p.critical} / ${p.failed}`,
@@ -768,20 +773,24 @@
   });
 
   /**
-   * 转化链路（口径与上游渠道分析一致）：
-   *   已推送 / 订单总数      = 推送成功率
-   *   已发货 / 已推送        = 发货率
-   *   已激活 / 已发货        = 激活率
-   * 支付环节用「支付率」单独标注（它是资金链路，不属于上游生产链路）
+   * 转化链路（仅上游渠道订单）：
+   *   上游已支付 / 上游下单  = 支付率
+   *   已推送 / 上游已支付    = 推送成功率
+   *   上游发货 / 已推送      = 发货率
+   *   上游激活 / 上游发货    = 激活率
+   * 设备/纯本地订单没有上游环节，单独在链路下方展示，不参与任何上游转化率。
    */
   const funnelSteps = computed(() => {
     const p = cur.value;
+    const upstreamPayRate = p.upstream_orders > 0
+      ? Math.round((p.upstream_paid / p.upstream_orders) * 1000) / 10
+      : 0;
     return [
-      { label: '下单', count: p.orders, rate: 100, rateLabel: '' },
-      { label: '已支付', count: p.paid, rate: p.pay_rate, rateLabel: '支付率' },
+      { label: '下单', count: p.upstream_orders, rate: 100, rateLabel: '' },
+      { label: '已支付', count: p.upstream_paid, rate: upstreamPayRate, rateLabel: '支付率' },
       { label: '已推上游', count: p.pushed, rate: p.push_rate, rateLabel: '推送成功率' },
-      { label: '已发货', count: p.shipped, rate: p.ship_rate, rateLabel: '发货率' },
-      { label: '已激活', count: p.active, rate: p.active_rate, rateLabel: '激活率' },
+      { label: '已发货', count: p.upstream_shipped, rate: p.ship_rate, rateLabel: '发货率' },
+      { label: '已激活', count: p.upstream_active, rate: p.active_rate, rateLabel: '激活率' },
     ];
   });
 
@@ -1777,6 +1786,13 @@
     color: var(--color-text-3);
     font-weight: normal;
     font-size: 12px;
+  }
+
+  .funnel-local {
+    margin-top: 10px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
   }
 
   /**

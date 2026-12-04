@@ -75,6 +75,17 @@
       <div class="pd-rich pd-detail-rich" v-html="p.detail_content" />
     </section>
 
+    <!-- 设备未配置详情图文时的兜底说明，避免详情页主体过空 -->
+    <section v-if="isDevice && !hasDetail" class="pd-card">
+      <div class="pd-head">
+        <h2>商品说明</h2>
+      </div>
+      <p v-if="p.subtitle" class="pd-device-desc">{{ p.subtitle }}</p>
+      <p class="pd-device-desc">
+        发货方式：{{ view.deliveryText }}；支持运营商：{{ supportedOperatorsText || '—' }}。如需更多参数或售后说明，请联系店铺客服。
+      </p>
+    </section>
+
     <!-- ============ 商品详情 / 商品资料 ============ -->
     <section v-if="!isDevice" class="pd-card">
       <div v-if="hasDetail" class="pd-segment">
@@ -118,7 +129,7 @@
       </div>
     </section>
 
-    <!-- ============ 底部操作栏：只保留一个办理按钮 ============ -->
+    <!-- ============ 底部操作栏：全宽按钮，金额直接写在按钮上 ============ -->
     <div class="pd-bottom">
       <van-button type="danger" block round class="pd-cta" @click="toOrder">
         {{ ctaText }}
@@ -231,7 +242,7 @@
     if (isDevice.value) {
       const price = Number(pv.sale_price ?? 0);
       return [
-        { value: price > 0 ? `¥${price.toFixed(2).replace(/\.?0+$/, '')}` : '免费', label: '售价', price: true },
+        { value: price > 0 ? `¥${price.toFixed(2).replace(/\.?0+$/, '')}` : '免费领取', label: '价格', price: true },
         { value: view.value.deliveryText, label: '发货方式' },
         { value: supportedOperatorsText.value || '—', label: '支持运营商' },
       ];
@@ -297,21 +308,25 @@
     ];
   });
 
-  /** 底部唯一 CTA：免费 / 付费金额 */
-  const ctaText = computed(() => {
-    if (isDevice.value) return '立即购买';
-    const price = Number(p.value?.sale_price ?? 0);
-    if (!(price > 0)) return '免费办理';
+  /** 支付金额与底部 CTA：付费显示需支付金额，免费显示免费领取 */
+  const salePriceAmount = computed(() => Number(p.value?.sale_price ?? 0));
+  const isFreeProduct = computed(() => salePriceAmount.value <= 0);
+  const salePriceText = computed(() => {
+    const price = salePriceAmount.value;
     const num = price.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
-    return `¥${num}办理`;
+    return `¥${num}`;
   });
-
-  /** 办理流程：一行四步，放标题（号卡/宽带文案不同） */
-  const flowSteps = computed(() =>
-    isBroadband.value
-      ? ['提交申请', '审核派单', '上门安装', '开通使用']
-      : ['提交申请', '运营商审核', '快递寄送', '激活使用']
+  const ctaText = computed(() =>
+    isFreeProduct.value ? '免费领取' : `${salePriceText.value} 立即购买`,
   );
+
+  /** 办理流程：一行四步（号卡 / 宽带 / 设备文案不同） */
+  const flowSteps = computed(() => {
+    if (isDevice.value) return ['提交申请', '订单确认', '快递寄送', '签收使用'];
+    return isBroadband.value
+      ? ['提交申请', '审核派单', '上门安装', '开通使用']
+      : ['提交申请', '运营商审核', '快递寄送', '激活使用'];
+  });
 
   const goHome = () => router.replace(homeRoute());
   const toQuery = () => router.push({ name: 'query' });
@@ -649,6 +664,18 @@
   word-break: break-word;
 }
 
+.pd-device-desc {
+  margin: 0;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.85;
+  word-break: break-word;
+}
+
+.pd-device-desc + .pd-device-desc {
+  margin-top: 8px;
+}
+
 /* ---------- 富文本 ---------- */
 .pd-rich {
   color: var(--text);
@@ -661,8 +688,13 @@
   display: block;
   max-width: 100%;
   height: auto;
-  margin: 8px 0;
-  border-radius: 8px;
+  margin: 0;
+}
+
+/* 图片单独成段时不额外留白，避免多图之间出现空白 */
+.pd-rich :deep(p:has(> img:only-child)) {
+  margin: 0;
+  line-height: 0;
 }
 
 .pd-rich :deep(p) {
@@ -741,6 +773,8 @@
   bottom: 0;
   left: 0;
   z-index: 30;
+  display: flex;
+  align-items: center;
   padding: 9px 14px calc(9px + env(safe-area-inset-bottom));
   background: rgba(255, 255, 255, 0.97);
   box-shadow: 0 -4px 18px rgba(21, 33, 56, 0.06);
@@ -748,6 +782,8 @@
 }
 
 .pd-cta {
+  flex: 1;
+  width: 100%;
   height: 46px;
   border: 0;
   font-size: 15px;

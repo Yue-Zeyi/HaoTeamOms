@@ -67,7 +67,8 @@ class NotifyReport extends Command
 
         $created = (int) $q()->count();
         $paid    = (int) $q()->where('pay_status', 1)->count();
-        $pushed  = (int) $q()->where('push_status', 1)->count();
+        $upstreamPaid = (int) $q()->whereNotNull('channel_id')->where('pay_status', 1)->count();
+        $pushed  = (int) $q()->whereNotNull('channel_id')->where('push_status', 1)->count();
         $shipped = (int) $q()->where('ship_status', '>=', 2)->count();
         // 已激活 = 已发货且已激活（与漏斗口径一致）
         $active  = (int) $q()->where('ship_status', '>=', 2)->where('active_status', 2)->count();
@@ -78,8 +79,9 @@ class NotifyReport extends Command
             ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
             ->sum('commission'), 2);
 
-        $pending     = (int) Db::name('orders')->where('status', 1)->count();
-        $pushFailed  = (int) $q()->where('push_status', 2)->count();
+        // 待推送只看有渠道的已支付订单：设备/纯本地订单没有上游，不能挂账
+        $pending     = (int) Db::name('orders')->whereNotNull('channel_id')->where('status', 1)->count();
+        $pushFailed  = (int) $q()->whereNotNull('channel_id')->where('push_status', 2)->count();
 
         return [
             'date'        => '',
@@ -93,7 +95,7 @@ class NotifyReport extends Command
             'pending'     => $pending,
             'push_failed' => $pushFailed,
             'pay_rate'    => $created > 0 ? round($paid / $created * 100, 1) . '%' : '-',
-            'push_rate'   => $paid > 0 ? round($pushed / $paid * 100, 1) . '%' : '-',
+            'push_rate'   => $upstreamPaid > 0 ? round($pushed / $upstreamPaid * 100, 1) . '%' : '-',
         ];
     }
 }

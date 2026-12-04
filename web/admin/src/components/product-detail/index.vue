@@ -84,6 +84,7 @@
               <div class="pd-grid">
                 <div class="pd-cell"><span class="pd-cell-label">售价</span><span class="pd-cell-value">{{ Number(data.sale_price) > 0 ? `¥${moneyText(data.sale_price)}` : '免费' }}</span></div>
                 <div class="pd-cell"><span class="pd-cell-label">发货方式</span><span class="pd-cell-value">{{ data.delivery_method || '—' }}</span></div>
+                <div class="pd-cell"><span class="pd-cell-label">适用年龄</span><span class="pd-cell-value">{{ ageText(data) }}</span></div>
                 <div class="pd-cell is-wide"><span class="pd-cell-label">支持运营商</span><span class="pd-cell-value">{{ supportedOperatorsText(data) || '—' }}</span></div>
                 <div class="pd-cell is-wide"><span class="pd-cell-label">配送范围</span><span class="pd-cell-value is-wrap">{{ regionText(data) }}</span></div>
               </div>

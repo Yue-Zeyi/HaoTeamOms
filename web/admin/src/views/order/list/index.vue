@@ -246,9 +246,9 @@
                     :class="{ copyable: record.idcardRevealed }"
                     @click="record.idcardRevealed && copyText(record.receiverIdcard, '身份证')"
                   >
-                    {{ record.receiverIdcard || '—' }}
+                    {{ record.receiverIdcard && record.receiverIdcard !== '-' ? record.receiverIdcard : '—' }}
                     <a-link
-                      v-if="record.receiverIdcard && !record.idcardRevealed"
+                      v-if="!isDeviceRecord(record) && record.receiverIdcard && record.receiverIdcard !== '-' && !record.idcardRevealed"
                       class="idcard-reveal"
                       :loading="revealingId === record.id"
                       @click.stop="revealRowIdcard(record)"
@@ -440,7 +440,8 @@
               <div class="op-actions">
                 <a-button size="mini" class="op-btn op-green" @click="openDetail(record)">详情</a-button>
                 <a-button v-if="perm.has('order.edit')" size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
-                <a-button v-if="perm.has('order.push')" size="mini" class="op-btn op-orange" @click="openRepush(record)">重提</a-button>
+                <a-button v-if="isDeviceRecord(record) && perm.has('order.express')" size="mini" class="op-btn op-orange" @click="openExpress(record)">发货</a-button>
+                <a-button v-else-if="perm.has('order.push') && !isDeviceRecord(record)" size="mini" class="op-btn op-orange" @click="openRepush(record)">重提</a-button>
                 <a-button v-if="perm.has('order.note')" size="mini" class="op-btn op-gray" @click="openNote(record)">备注</a-button>
               </div>
             </template>
@@ -642,7 +643,7 @@
                     </a-select>
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col v-if="!editForm.isDeviceOrder" :span="8">
                   <a-form-item label="号码状态">
                     <a-select v-model="editForm.number_status" allow-clear>
                       <a-option :value="1">未激活</a-option>
@@ -651,7 +652,7 @@
                     </a-select>
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col :span="editForm.isDeviceOrder ? 16 : 8">
                   <a-form-item label="财务状态">
                     <a-select v-model="editForm.financial_status" allow-clear>
                       <a-option :value="1">待结算</a-option>
@@ -669,12 +670,12 @@
                     <a-input-number v-model="editForm.commission" :precision="2" :min="0" style="width: 100%" />
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col v-if="!editForm.isDeviceOrder" :span="8">
                   <a-form-item label="首充金额（元）">
                     <a-input-number v-model="editForm.recharge_amount" :precision="2" :min="0" style="width: 100%" />
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col :span="editForm.isDeviceOrder ? 16 : 8">
                   <a-form-item label="销售渠道">
                     <a-select v-model="editForm.promo_channel_id" placeholder="选择销售渠道" allow-clear>
                       <a-option v-for="sc in salesOptions" :key="sc.value" :value="sc.value">{{ sc.label }}</a-option>
@@ -696,7 +697,7 @@
             </a-form>
             <a-divider orientation="left">发货信息</a-divider>
             <a-form :model="editForm" layout="vertical">
-              <a-form-item label="生产号码">
+              <a-form-item v-if="!editForm.isDeviceOrder" label="生产号码">
                 <a-input v-model="editForm.select_number" placeholder="生产号码 / 选号，留空表示不选号" />
               </a-form-item>
 
@@ -730,7 +731,7 @@
                 </a-col>
               </a-row>
 
-              <a-row :gutter="16">
+              <a-row v-if="!editForm.isDeviceOrder" :gutter="16">
                 <a-col :span="12">
                   <a-form-item label="激活状态">
                     <a-select v-model="editForm.active_status" allow-clear>
@@ -750,7 +751,12 @@
               </a-row>
 
               <a-alert type="info">
-                发货状态改为「已发货」会记录首次发货时间；发货 + 激活同时完成时，主状态自动推进为「已完成」。
+                <template v-if="editForm.isDeviceOrder">
+                  设备订单发货状态改为「已发货」会记录首次发货时间，并自动推进为「已完成」。
+                </template>
+                <template v-else>
+                  发货状态改为「已发货」会记录首次发货时间；发货 + 激活同时完成时，主状态自动推进为「已完成」。
+                </template>
               </a-alert>
             </a-form>
           </a-tab-pane>
@@ -759,17 +765,17 @@
           <a-tab-pane key="customer" title="客户信息">
             <a-form :model="editForm" layout="vertical">
               <a-row :gutter="16">
-                <a-col :span="8">
+                <a-col :span="editForm.isDeviceOrder ? 12 : 8">
                   <a-form-item label="收件人姓名">
                     <a-input v-model="editForm.receiver_name" :max-length="50" />
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col :span="editForm.isDeviceOrder ? 12 : 8">
                   <a-form-item label="手机号">
                     <a-input v-model="editForm.receiver_phone" maxlength="11" />
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col v-if="!editForm.isDeviceOrder" :span="8">
                   <a-form-item label="身份证号（留空不改）">
                     <a-input v-model="editForm.receiver_idcard" maxlength="18" placeholder="18 位" />
                   </a-form-item>
@@ -1151,17 +1157,29 @@
       </div>
     </a-modal>
 
-    <!-- 物流弹窗 -->
-    <a-modal v-model:visible="expressVisible" title="填写物流" @before-ok="submitExpress">
+    <!-- 物流弹窗：设备订单即「快速发货」，设备号必填 -->
+    <a-modal
+      v-model:visible="expressVisible"
+      :title="expressForm.isDevice ? '设备发货' : '填写物流'"
+      @before-ok="submitExpress"
+    >
       <a-form :model="expressForm" layout="vertical">
-        <a-form-item label="快递公司" required field="company">
-          <a-input v-model="expressForm.company" placeholder="如 京东 / 顺丰 / 邮政" />
-        </a-form-item>
-        <a-form-item label="运单号" required field="no">
-          <a-input v-model="expressForm.no" />
-        </a-form-item>
-        <a-form-item v-if="expressForm.isDevice" label="设备号" field="device_no">
+        <a-form-item v-if="expressForm.isDevice" label="设备号 / SN" required field="device_no">
           <a-input v-model="expressForm.deviceNo" placeholder="填写本次发出的设备号 / SN" />
+        </a-form-item>
+        <a-form-item label="物流公司" required field="company">
+          <a-select
+            v-model="expressForm.company"
+            allow-search
+            allow-create
+            placeholder="选择或输入快递公司"
+            style="width: 100%"
+          >
+            <a-option v-for="c in EXPRESS_COMPANIES" :key="c" :value="c">{{ c }}</a-option>
+          </a-select>
+        </a-form-item>
+        <a-form-item label="物流单号" required field="no">
+          <a-input v-model="expressForm.no" placeholder="填写运单号" />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -2074,6 +2092,13 @@
       return false;
     }
   };
+
+  /** 常用快递公司（仍允许手动输入其它公司） */
+  const EXPRESS_COMPANIES = [
+    '顺丰速运', '京东物流', '中通快递', '圆通速递', '韵达快递', '申通快递',
+    '极兔速递', '邮政EMS', '邮政快递包裹', '德邦快递', '菜鸟速递', '跨越速运',
+    '丰网速运', '宅急送', '安能物流', '百世快递',
+  ];
 
   const expressVisible = ref(false);
   const expressForm = reactive({ id: 0, company: '', no: '', deviceNo: '', isDevice: false });
@@ -3166,12 +3191,24 @@
     productType: detail.value?.productType || detail.value?.product_snapshot?.product_type,
   } as unknown as OrderRow);
   const submitExpress = async () => {
+    if (expressForm.isDevice && !expressForm.deviceNo.trim()) {
+      Message.warning('请填写设备号 / SN');
+      return false;
+    }
+    if (!expressForm.company.trim()) {
+      Message.warning('请选择或填写物流公司');
+      return false;
+    }
+    if (!expressForm.no.trim()) {
+      Message.warning('请填写物流单号');
+      return false;
+    }
     try {
       await setOrderExpress(
         expressForm.id,
-        expressForm.company,
-        expressForm.no,
-        expressForm.isDevice ? expressForm.deviceNo : undefined,
+        expressForm.company.trim(),
+        expressForm.no.trim(),
+        expressForm.isDevice ? expressForm.deviceNo.trim() : undefined,
       );
       afterAction('物流已保存');
       return true;

@@ -63,8 +63,8 @@
           </div>
 
           <a-tabs v-model:active-key="detailTab" type="line" class="detail-tabs" @change="onDetailTabChange">
-            <!-- ============ 1. 客户信息 ============ -->
-            <a-tab-pane key="customer" title="客户信息">
+            <!-- ============ 1. 基本信息 ============ -->
+            <a-tab-pane key="customer" title="基本信息">
               <div class="od-pane">
                 <div class="od-section-title">收件人</div>
                 <div class="od-grid">
@@ -115,6 +115,13 @@
                     <span class="od-value is-wrap copyable" title="点击复制详细地址" @click="copyText(detail.receiver_address, '详细地址')">{{ detail.receiver_address || '—' }}</span>
                   </div>
                 </div>
+
+                <template v-if="detail.reject_reason">
+                  <div class="od-section-title">异常原因</div>
+                  <a-alert type="error" class="od-alert">
+                    {{ detail.reject_reason }}
+                  </a-alert>
+                </template>
 
                 <div class="od-section-title">订单来源</div>
                 <div class="od-grid">
@@ -297,10 +304,6 @@
                     <span class="od-value">{{ detail.submitted_at || '—' }}</span>
                   </div>
                 </div>
-
-                <a-alert v-if="detail.reject_reason" type="error" class="od-alert">
-                  异常原因：{{ detail.reject_reason }}
-                </a-alert>
 
                 <template v-if="pushes.length">
                   <div class="od-section-title">推送记录（{{ pushes.length }} 次）</div>
@@ -567,26 +570,22 @@
                   <a-timeline class="event-timeline">
                     <a-timeline-item v-for="ev in group.items" :key="ev.id" :dot-color="eventDotColor(ev.type)">
                       <div class="event-head">
-                        <div class="event-title">{{ ev.title }}</div>
+                        <div class="event-title">{{ eventTitle(ev) }}</div>
                         <a-tag size="small" :color="eventTypeColor(ev.type)">{{ eventTypeLabel(ev.type) }}</a-tag>
-                        <span class="event-id">#{{ ev.id }}</span>
-                        <span class="event-time">
-                          {{ ev.created_at }}
-                          <em v-if="relativeTime(ev.created_at)">{{ relativeTime(ev.created_at) }}</em>
-                        </span>
+                        <span class="event-time" :title="ev.created_at">{{ eventClock(ev.created_at) }}</span>
                       </div>
                       <div class="event-meta">
                         <span class="event-operator">
                           <span class="event-avatar" :class="{ 'is-system': isSystemOperator(ev.operator) }">
                             {{ operatorInitial(ev.operator) }}
                           </span>
-                          操作人：{{ operatorLabel(ev.operator) }}
+                          {{ operatorLabel(ev.operator) }}
                         </span>
                         <span class="event-source">{{ eventSourceLabel(ev.operator) }}</span>
                       </div>
-                      <div v-if="eventDetails(ev).length" class="event-detail">
+                      <div v-if="eventDetailMap[ev.id]?.length" class="event-detail">
                         <div
-                          v-for="(d, di) in eventDetails(ev)"
+                          v-for="(d, di) in visibleEventDetails(ev)"
                           :key="di"
                           class="event-detail-row"
                           :class="{ 'is-block': d.block }"
@@ -594,6 +593,15 @@
                           <span class="event-detail-label">{{ d.label }}：</span>
                           <span class="event-detail-value" :class="d.tone ? `is-${d.tone}` : ''">{{ d.value }}</span>
                         </div>
+                        <a-button
+                          v-if="eventHasMore(ev)"
+                          type="text"
+                          size="mini"
+                          class="event-more"
+                          @click="toggleEventDetails(ev.id)"
+                        >
+                          {{ expandedEvents.has(ev.id) ? '收起' : `展开全部 ${eventDetailMap[ev.id].length} 项` }}
+                        </a-button>
                       </div>
                     </a-timeline-item>
                   </a-timeline>
@@ -609,7 +617,7 @@
             type="warning"
             class="need-photo-alert"
           >
-            上游要求补传材料照片（状态：{{ detail.upstream_status_text }}），请到「客户信息 → 材料照片」点「修改照片」重新上传
+            上游要求补传材料照片（状态：{{ detail.upstream_status_text }}），请到「基本信息 → 材料照片」点「修改照片」重新上传
           </a-alert>
 
           <!-- 操作按钮区（固定在底部） -->
@@ -617,7 +625,7 @@
             <a-button v-if="!detailIsDevice && [1, 5].includes(detail.status) && perm.has('order.push')" type="primary" @click="pushCurrent">
               {{ detail.push_count > 0 ? '重推上游' : '推送上游' }}
             </a-button>
-            <a-button v-if="(detailIsDevice ? detail.status === 1 : [2, 3].includes(detail.status)) && perm.has('order.express')" @click="openExpressCurrent">填物流</a-button>
+            <a-button v-if="(detailIsDevice ? detail.status === 1 : [2, 3].includes(detail.status)) && perm.has('order.express')" @click="openExpressCurrent">{{ detailIsDevice ? '发货' : '填物流' }}</a-button>
             <a-button v-if="!detailIsDevice && [2, 3].includes(detail.status) && perm.has('order.activate')" @click="markActivatedCurrent">标记已激活</a-button>
             <a-popconfirm v-if="[1, 2, 5].includes(detail.status) && perm.has('order.cancel')" content="确认将该订单置为失败？置为失败后不可恢复。" @ok="cancelCurrent">
               <a-button status="danger">置为订单失败</a-button>
@@ -674,6 +682,10 @@
   const followLoadedId = ref(0);
   const currentId = computed(() => props.orderId);
   let loadedId = 0;
+
+  /** 时间线默认只展示前 4 项变更，避免一条编辑事件铺满整屏 */
+  const EVENT_DETAIL_PREVIEW = 4;
+  const expandedEvents = ref<Set<number>>(new Set());
 
   const photoLabels: Record<string, string> = {
     idcard_front: '身份证人像面', idcard_back: '身份证国徽面', idcard_hand: '手持身份证', photo4: '第四照',
@@ -892,23 +904,6 @@
     return groups;
   });
 
-  /** 相对时间，仅作为绝对时间的补充；跨天按自然日计算，避免「11-28 显示 1 天前」 */
-  const relativeTime = (value: string): string => {
-    const then = new Date(String(value || '').replace(/-/g, '/'));
-    const ts = then.getTime();
-    if (!ts) return '';
-    const now = new Date();
-    const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    const dayDiff = Math.round((dayStart(now) - dayStart(then)) / 86400000);
-    if (dayDiff >= 1) return dayDiff < 7 ? `${dayDiff} 天前` : '';
-    const diff = Math.max(0, now.getTime() - ts);
-    const minutes = Math.floor(diff / 60000);
-    if (minutes < 1) return '刚刚';
-    if (minutes < 60) return `${minutes} 分钟前`;
-    const hours = Math.floor(minutes / 60);
-    return `${hours} 小时前`;
-  };
-
   /** 事件来源：客户 / 后台 / 系统 / 回调 */
   const eventSourceLabel = (operator: string): string => {
     const raw = String(operator || '').trim();
@@ -1085,6 +1080,65 @@
     return out;
   };
 
+  /** 解析事件 content（对象），供标题压缩与详情渲染复用 */
+  const parseEventContent = (ev: OrderEvent): Record<string, any> | null => {
+    let raw: any = ev.content;
+    if (!raw) return null;
+    if (typeof raw === 'string') {
+      try {
+        raw = JSON.parse(raw);
+      } catch {
+        return null;
+      }
+    }
+    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
+  };
+
+  /** 手工编辑事件标题压缩为「编辑订单（N 项变更）」，具体变更放详情行 */
+  const eventTitle = (ev: OrderEvent): string => {
+    const raw = parseEventContent(ev);
+    const changes = raw?.changes;
+    if (
+      ev.type === 'manual'
+      && String(ev.title || '').startsWith('编辑订单')
+      && Array.isArray(changes)
+      && changes.length > 0
+    ) {
+      return `编辑订单（${changes.length} 项变更）`;
+    }
+    return ev.title;
+  };
+
+  /** 每个事件的明细只解析一次 */
+  const eventDetailMap = computed<Record<number, TimelineDetail[]>>(() => {
+    const map: Record<number, TimelineDetail[]> = {};
+    for (const ev of events.value) {
+      map[ev.id] = eventDetails(ev);
+    }
+    return map;
+  });
+
+  const visibleEventDetails = (ev: OrderEvent): TimelineDetail[] => {
+    const list = eventDetailMap.value[ev.id] ?? [];
+    return expandedEvents.value.has(ev.id) ? list : list.slice(0, EVENT_DETAIL_PREVIEW);
+  };
+
+  const eventHasMore = (ev: OrderEvent): boolean =>
+    (eventDetailMap.value[ev.id]?.length ?? 0) > EVENT_DETAIL_PREVIEW;
+
+  const toggleEventDetails = (id: number) => {
+    const next = new Set(expandedEvents.value);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    expandedEvents.value = next;
+  };
+
+  /** 时间线按天分组，事件行只显示时分，完整时间放 title */
+  const eventClock = (value: string): string => {
+    const m = String(value || '').match(/\s(\d{2}:\d{2})/);
+    return m ? m[1] : String(value || '');
+  };
+
   const prettyJson = (v: unknown): string => {
     if (v === null || v === undefined || v === '') return '—';
     let obj: unknown = v;
@@ -1125,6 +1179,7 @@
       const res = await getOrderDetail(props.orderId);
       detail.value = res.data.order;
       events.value = res.data.events || [];
+      expandedEvents.value = new Set();
       pushes.value = res.data.pushes || [];
       callbackLogs.value = res.data.callbackLogs || [];
       logisticsDetail.value = res.data.logistics || null;
@@ -1622,14 +1677,6 @@
     padding-right: 8px;
   }
 
-  .event-id {
-    flex: 0 0 auto;
-    margin-top: 3px;
-    color: var(--color-text-4);
-    font-family: 'SF Mono', Menlo, Consolas, monospace;
-    font-size: 10px;
-  }
-
   .event-source {
     padding: 0 5px;
     color: var(--color-text-3);
@@ -1698,14 +1745,8 @@
     color: var(--color-text-3);
     font-size: 12px;
     line-height: 18px;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
-  }
-
-  .event-time em {
-    margin-left: 5px;
-    color: var(--color-text-4);
-    font-size: 11px;
-    font-style: normal;
   }
 
   .event-head .arco-tag {
@@ -1714,9 +1755,9 @@
   }
 
   .event-detail {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-    gap: 5px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     margin-top: 6px;
     padding: 8px 11px;
     background: var(--color-fill-1);
@@ -1733,7 +1774,15 @@
   }
 
   .event-detail-row.is-block {
-    grid-column: 1 / -1;
+    display: flex;
+  }
+
+  .event-more {
+    align-self: flex-start;
+    height: 20px;
+    padding: 0;
+    color: rgb(var(--arcoblue-6));
+    font-size: 11px;
   }
 
   .event-detail-label {
