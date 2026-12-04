@@ -2,12 +2,12 @@
   <div v-if="p" class="detail">
     <van-nav-bar
       :title="p.title"
-      left-arrow
+      :left-arrow="showBack"
       :fixed="true"
       placeholder
       :border="false"
       class="nav-bar"
-      @click-left="$router.back()"
+      @click-left="goBackOrShop(router)"
     >
       <template #right>
         <van-icon name="service-o" size="18" class="nav-service" @click="showService = true" />
@@ -151,7 +151,8 @@
           <van-icon name="service-o" size="40" />
           <p>客服二维码未配置</p>
         </div>
-        <p class="service-contact">{{ cfg.site_contact || '请在后台「系统设置 → 基础信息」配置客服方式' }}</p>
+        <p class="service-contact is-copy" @click="copyServiceContact(cfg.site_contact)">{{ cfg.site_contact || '请在后台「系统设置 → 基础信息」配置客服方式' }}</p>
+        <p v-if="cfg.site_service_qr || cfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
       </div>
     </van-popup>
   </div>
@@ -173,13 +174,15 @@
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
-  import { homeRoute, promoOf, shopRoute } from '../utils/promo';
+  import { homeRoute, promoOf, shopRoute, canShowBack, goBackOrShop } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
   import { loadRegions, type RegionNode } from '../utils/region';
   import { buildProductView } from '../utils/productView';
+  import { copyServiceContact } from '../utils/service';
 
   const route = useRoute();
   const router = useRouter();
+  const showBack = canShowBack();
   const p = ref<Detail | null>(null);
   const loadError = ref('');
   const cfg = ref<SiteConfig>({});
@@ -240,9 +243,7 @@
     if (!pv) return [] as Array<{ value: string; label: string; price?: boolean }>;
 
     if (isDevice.value) {
-      const price = Number(pv.sale_price ?? 0);
       return [
-        { value: price > 0 ? `¥${price.toFixed(2).replace(/\.?0+$/, '')}` : '免费领取', label: '价格', price: true },
         { value: view.value.deliveryText, label: '发货方式' },
         { value: supportedOperatorsText.value || '—', label: '支持运营商' },
       ];
@@ -308,7 +309,7 @@
     ];
   });
 
-  /** 支付金额与底部 CTA：付费显示需支付金额，免费显示免费领取 */
+  /** 支付金额与底部 CTA：付费显示需支付金额，免费显示免费 */
   const salePriceAmount = computed(() => Number(p.value?.sale_price ?? 0));
   const isFreeProduct = computed(() => salePriceAmount.value <= 0);
   const salePriceText = computed(() => {
@@ -317,7 +318,7 @@
     return `¥${num}`;
   });
   const ctaText = computed(() =>
-    isFreeProduct.value ? '免费领取' : `${salePriceText.value} 立即购买`,
+    isFreeProduct.value ? '免费' : `${salePriceText.value} 立即购买`,
   );
 
   /** 办理流程：一行四步（号卡 / 宽带 / 设备文案不同） */

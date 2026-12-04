@@ -1,6 +1,6 @@
 <template>
   <div class="query">
-    <van-nav-bar title="订单查询" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()">
+    <van-nav-bar title="订单查询" :left-arrow="showBack" :fixed="true" placeholder :border="false" @click-left="goBackOrShop(router)">
       <template #right>
         <van-icon name="service-o" size="18" class="nav-service" @click="showService = true" />
       </template>
@@ -299,7 +299,8 @@
           <van-icon name="service-o" size="40" />
           <p>客服二维码未配置</p>
         </div>
-        <p class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</p>
+        <p class="service-contact is-copy" @click="copyServiceContact(siteCfg.site_contact)">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</p>
+        <p v-if="siteCfg.site_service_qr || siteCfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
       </div>
     </van-popup>
 
@@ -432,12 +433,16 @@
     getOrderAccess, applyRefund, orderLogistics,
   } from '../api';
   import { getCaptchaToken } from '../utils/captcha';
+  import { canShowBack, goBackOrShop, savedShopNav } from '../utils/promo';
+  import { copyServiceContact } from '../utils/service';
+  import { writeClipboard } from '../utils/clipboard';
   import {
     getQueryToken, saveQueryAuth, readQueryAuth, getOrderToken, saveOrderToken,
   } from '../utils/orderAuth';
 
   const route = useRoute();
   const router = useRouter();
+  const showBack = canShowBack();
   const phone = ref('');
   const code = ref('');
   const list = ref<any[]>([]);
@@ -497,6 +502,7 @@
 
   const statusHint = (o: any) => {
     const device = o.product_type === 'device';
+    if (Number(o.pay_status) === 3) return '支付失败，请重新下单或联系客服';
     if (o.status === 1) return '订单已提交，等待处理';
     if (o.status === 2) return device ? '订单已确认，正在备货' : '运营商审核中，请保持电话畅通';
     if (o.status === 3) return device ? '订单已完成，可查看物流信息' : '订单已完成，可查看物流与激活状态';
@@ -534,18 +540,20 @@
   const payTag = (o: any) => {
     const rs = o.refund?.status;
     if (rs === 'pending') return '退款审核中';
-    if (rs === 'processing' || rs === 'failed') return '退款中';
+    if (rs === 'processing') return '退款中';
+    if (rs === 'failed') return '退款失败';
     if (rs === 'rejected') return '退款被拒';
     if (Number(o.pay_status) === 2) return '已退款';
+    if (Number(o.pay_status) === 3) return '支付失败';
     if (!isUnpaid(o)) return o.statusText || '';
     return canPay(o) ? '待付款' : '支付超时';
   };
 
   const tagClass = (o: any) => {
     const rs = o.refund?.status;
-    if (rs === 'rejected') return 'bad';
-    if (rs === 'pending' || rs === 'processing' || rs === 'failed') return 'ing';
-    if (Number(o.pay_status) === 2) return 'bad';
+    if (rs === 'rejected' || rs === 'failed') return 'bad';
+    if (rs === 'pending' || rs === 'processing') return 'ing';
+    if (Number(o.pay_status) === 2 || Number(o.pay_status) === 3) return 'bad';
     if (isUnpaid(o)) return canPay(o) ? 'pay' : 'bad';
     return statusClass(o.status);
   };
@@ -557,6 +565,7 @@
     if (rs === 'failed') return '退款处理失败，请联系客服';
     if (rs === 'rejected') return '退款申请未通过';
     if (Number(o.pay_status) === 2) return '该订单已退款';
+    if (Number(o.pay_status) === 3) return '支付失败，请重新下单或联系客服';
     const s = remainSeconds(o);
     if (s === null) return statusHint(o);
     if (s <= 0) return '支付已超时，请重新下单';
@@ -564,42 +573,37 @@
   };
 
   const goPay = async (o: any) => {
-    let token = getOrderToken(o.order_no);
-    if (!token) {
-      const auth = readQueryAuth();
-      if (!auth || auth.phone !== phone.value) {
-        needSms.value = smsEnabled.value;
-        showToast('请先验证手机号后再支付');
-        return;
-      }
-      try {
-        const r = await getOrderAccess(o.order_no, phone.value, auth.token);
-        saveOrderToken(o.order_no, r.data.order_token, r.data.expires_at);
-        token = r.data.order_token;
-      } catch (e: any) {
-        showToast(e.message || '获取支付权限失败');
-        return;
-      }
-    }
+    const token = await ensureOrderToken(o);
+    if (!token) return;
     router.push({ name: 'pay', params: { orderNo: o.order_no } });
   };
 
-  /** 获取单订单访问令牌（支付/退款共用） */
+  /**
+   * 获取单订单访问令牌（支付/退款共用）
+   *
+   * 查单验证关闭时，后端允许只凭手机号换 token；不能因为本地没有
+   * readQueryAuth 就阻断支付/退款。
+   */
   const ensureOrderToken = async (o: any): Promise<string> => {
-    let token = getOrderToken(o.order_no);
-    if (token) return token;
-    const auth = readQueryAuth();
-    if (!auth || auth.phone !== phone.value) {
-      needSms.value = smsEnabled.value;
-      showToast('请先验证手机号');
+    const existing = getOrderToken(o.order_no);
+    if (existing) return existing;
+    if (!/^1[3-9]\d{9}$/.test(phone.value)) {
+      showToast('请输入下单手机号');
       return '';
     }
+    const auth = readQueryAuth();
+    const queryToken = auth && auth.phone === phone.value ? auth.token : getQueryToken(phone.value);
     try {
-      const r = await getOrderAccess(o.order_no, phone.value, auth.token);
+      const r = await getOrderAccess(o.order_no, phone.value, queryToken || '');
       saveOrderToken(o.order_no, r.data.order_token, r.data.expires_at);
       return r.data.order_token;
     } catch (e: any) {
-      showToast(e.message || '获取订单权限失败');
+      if (e?.code === 401 || e?.data?.need_sms) {
+        needSms.value = smsEnabled.value;
+        showToast('请先验证手机号');
+      } else {
+        showToast(e.message || '获取订单权限失败');
+      }
       return '';
     }
   };
@@ -671,12 +675,8 @@
   };
 
   const copyNo = async (no: string) => {
-    try {
-      await navigator.clipboard.writeText(no);
-      showToast('订单号已复制');
-    } catch {
-      showToast('复制失败，请长按选择');
-    }
+    const ok = await writeClipboard(no);
+    showToast(ok ? '订单号已复制' : '复制失败，请长按选择');
   };
 
   const previewQr = () => {
@@ -839,7 +839,7 @@
       now.value = Date.now();
     }, 1000);
     try {
-      const cfg = await fetchSiteConfig();
+      const cfg = await fetchSiteConfig(savedShopNav().user || undefined);
       if (cfg) {
         siteCfg.value = cfg;
         smsEnabled.value = !!cfg.order_query?.enabled;

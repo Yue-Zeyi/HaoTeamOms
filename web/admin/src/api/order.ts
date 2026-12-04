@@ -244,8 +244,20 @@ export function cancelOrder(id: number, reason?: string) {
   return axios.post('/admin/order/cancel', { id, reason });
 }
 
-export function setOrderExpress(id: number, company: string, no: string, deviceNo?: string) {
-  return axios.post('/admin/order/setExpress', { id, company, no, ...(deviceNo !== undefined ? { device_no: deviceNo } : {}) });
+export function setOrderExpress(
+  id: number,
+  company: string,
+  no: string,
+  deviceNo?: string,
+  deliveryMode: 'express' | 'none' = 'express',
+) {
+  return axios.post('/admin/order/setExpress', {
+    id,
+    company,
+    no,
+    delivery_mode: deliveryMode,
+    ...(deviceNo !== undefined ? { device_no: deviceNo } : {}),
+  });
 }
 
 export function markOrderActivated(id: number) {

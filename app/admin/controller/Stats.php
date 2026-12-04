@@ -106,25 +106,43 @@ class Stats extends BaseController
             return $x;
         };
 
-        $orders = (int) $q()->count();
-        $paid   = (int) $q()->where('pay_status', 1)->count();
-        // 上游漏斗只统计有渠道的订单：设备/纯本地订单不推上游，
-        // 若混入分母会造成「待推送」永久挂账、发货率 > 100%。
-        $upstreamOrders  = (int) $q()->whereNotNull('channel_id')->count();
-        $upstreamPaid    = (int) $q()->whereNotNull('channel_id')->where('pay_status', 1)->count();
-        $pushed          = (int) $q()->whereNotNull('channel_id')->where('push_status', 1)->count();
-        $upstreamShipped = (int) $q()->whereNotNull('channel_id')->where('ship_status', '>=', 2)->count();
-        // 已激活 = 已发货且已激活（与漏斗口径一致，避免出现「激活数 > 发货数」）
-        $upstreamActive  = (int) $q()->whereNotNull('channel_id')
-            ->where('ship_status', '>=', 2)->where('active_status', 2)->count();
-        // 本地/设备订单单独统计履约，不参与上游转化率
-        $localOrders     = (int) $q()->whereNull('channel_id')->count();
-        $localShipped    = (int) $q()->whereNull('channel_id')->where('ship_status', '>=', 2)->count();
-        $localCompleted  = (int) $q()->whereNull('channel_id')->where('status', 3)->count();
-        $shipped = (int) $q()->where('ship_status', '>=', 2)->count();
-        $active  = (int) $q()->where('ship_status', '>=', 2)->where('active_status', 2)->count();
-        $failed  = (int) $q()->where('status', 4)->count();
-        $critical = (int) $q()->where('status', 5)->count();
+        // 一次聚合完成所有指标，避免每个时间维度重复十几条 COUNT
+        $row = $q()->fieldRaw(
+            'COUNT(*) AS orders,'            . ' SUM(CASE WHEN pay_status = 1 THEN 1 ELSE 0 END) AS paid,'
+            . ' SUM(CASE WHEN channel_id IS NOT NULL THEN 1 ELSE 0 END) AS upstream_orders,'
+            . ' SUM(CASE WHEN channel_id IS NOT NULL AND pay_status = 1 THEN 1 ELSE 0 END) AS upstream_paid,'
+            . ' SUM(CASE WHEN channel_id IS NOT NULL AND push_status = 1 THEN 1 ELSE 0 END) AS pushed,'
+            . ' SUM(CASE WHEN channel_id IS NOT NULL AND ship_status >= 2 THEN 1 ELSE 0 END) AS upstream_shipped,'
+            . ' SUM(CASE WHEN channel_id IS NOT NULL AND ship_status >= 2 AND active_status = 2 THEN 1 ELSE 0 END) AS upstream_active,'
+            . ' SUM(CASE WHEN channel_id IS NULL THEN 1 ELSE 0 END) AS local_orders,'
+            . ' SUM(CASE WHEN channel_id IS NULL AND ship_status >= 2 THEN 1 ELSE 0 END) AS local_shipped,'
+            . ' SUM(CASE WHEN channel_id IS NULL AND status = 3 THEN 1 ELSE 0 END) AS local_completed,'
+            . ' SUM(CASE WHEN ship_status >= 2 THEN 1 ELSE 0 END) AS shipped,'
+            . ' SUM(CASE WHEN ship_status >= 2 AND active_status = 2 THEN 1 ELSE 0 END) AS active,'
+            . ' SUM(CASE WHEN status = 4 THEN 1 ELSE 0 END) AS failed,'
+            . ' SUM(CASE WHEN status = 5 THEN 1 ELSE 0 END) AS critical,'
+            . ' SUM(CASE WHEN pay_status = 1 AND pay_amount > 0 THEN pay_amount ELSE 0 END) AS pay_amount,'
+            . ' SUM(CASE WHEN pay_status = 1 AND pay_amount > 0 THEN 1 ELSE 0 END) AS paid_amount_count,'
+            . ' ' . OrderService::commissionSumSql() . ' AS commission'
+        )->select()->toArray()[0] ?? [];
+
+        $orders = (int) ($row['orders'] ?? 0);
+        $paid = (int) ($row['paid'] ?? 0);
+        $upstreamOrders = (int) ($row['upstream_orders'] ?? 0);
+        $upstreamPaid = (int) ($row['upstream_paid'] ?? 0);
+        $pushed = (int) ($row['pushed'] ?? 0);
+        $upstreamShipped = (int) ($row['upstream_shipped'] ?? 0);
+        $upstreamActive = (int) ($row['upstream_active'] ?? 0);
+        $localOrders = (int) ($row['local_orders'] ?? 0);
+        $localShipped = (int) ($row['local_shipped'] ?? 0);
+        $localCompleted = (int) ($row['local_completed'] ?? 0);
+        $shipped = (int) ($row['shipped'] ?? 0);
+        $active = (int) ($row['active'] ?? 0);
+        $failed = (int) ($row['failed'] ?? 0);
+        $critical = (int) ($row['critical'] ?? 0);
+        $payAmount = round((float) ($row['pay_amount'] ?? 0), 2);
+        $commission = round((float) ($row['commission'] ?? 0), 2);
+        $paidAmountCount = (int) ($row['paid_amount_count'] ?? 0);
 
         return [
             'orders'    => $orders,
@@ -144,18 +162,15 @@ class Stats extends BaseController
             'local_shipped'    => $localShipped,
             'local_completed'  => $localCompleted,
             // 金额
-            'pay_amount' => round((float) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->sum('pay_amount'), 2),
-            'commission' => round((float) $q()
-                ->where('pay_status', 1)
-                ->whereNotIn('status', OrderService::COMMISSION_EXCLUDE_STATUS)
-                ->sum('commission'), 2),
+            'pay_amount' => $payAmount,
+            'commission' => $commission,
             // 上游转化率：分母只取有渠道的订单，设备/本地订单不参与
             'pay_rate'   => $orders > 0 ? round($paid / $orders * 100, 1) : 0,
             'push_rate'  => $upstreamPaid > 0 ? round($pushed / $upstreamPaid * 100, 1) : 0,
             'ship_rate'  => $pushed > 0 ? round($upstreamShipped / $pushed * 100, 1) : 0,
             'active_rate' => $upstreamShipped > 0 ? round($upstreamActive / $upstreamShipped * 100, 1) : 0,
             // 客单价
-            'avg_amount' => $paid > 0 ? round((float) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->sum('pay_amount') / max(1, (int) $q()->where('pay_status', 1)->where('pay_amount', '>', 0)->count()), 2) : 0,
+            'avg_amount' => $paidAmountCount > 0 ? round($payAmount / $paidAmountCount, 2) : 0,
         ];
     }
 

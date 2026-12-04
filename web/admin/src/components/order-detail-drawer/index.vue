@@ -969,6 +969,15 @@
     RETENTION: '滞留件', DAMAGE: '破损', STA_INBOUND: '已入柜/驿站',
   };
 
+  /** 历史人工编辑事件里可能落的是字段 key，时间线统一翻成中文 */
+  const CHANGE_FIELD_LABELS: Record<string, string> = {
+    pay_time: '支付时间',
+    pay_status: '支付状态',
+    pay_method: '支付方式',
+    pay_amount: '支付金额',
+    pay_transaction_id: '支付交易号',
+  };
+
   const onlineStatusText = (v: any): { text: string; tone?: 'ok' | 'danger' } => {
     const s = String(v ?? '').trim();
     if (['1', '正常', '在网', 'normal', 'online'].includes(s)) return { text: '在网', tone: 'ok' };
@@ -1016,7 +1025,7 @@
         const oldText = hasOld ? (String(c.old).trim() || '空') : '';
         const newText = String(c.new ?? '').trim() || '空';
         const text = hasOld ? `${oldText} → ${newText}` : `改为 ${newText}`;
-        add(String(c.field), text, undefined, text.length > 40);
+        add(CHANGE_FIELD_LABELS[String(c.field)] ?? String(c.field), text, undefined, text.length > 40);
       });
     }
     add('产品', raw.product);

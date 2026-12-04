@@ -85,7 +85,8 @@ class Pay extends BaseController
             return json_fail(404, '订单不存在');
         }
         if ((int) $order['pay_status'] !== 0) {
-            return json_fail(422, (int) $order['pay_status'] === 1 ? '订单已支付' : '订单已退款，不能再次支付');
+            $payStatus = (int) $order['pay_status'];
+            return json_fail(422, $payStatus === 1 ? '订单已支付' : ($payStatus === 3 ? '支付失败，请重新下单' : '订单已退款，不能再次支付'));
         }
         if (in_array((int) $order['status'], [4], true)) {
             return json_fail(422, '订单已终止，不能支付');

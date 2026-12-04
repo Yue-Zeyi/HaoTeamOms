@@ -12,7 +12,6 @@
           <div class="brand-text">
             <div class="brand-name">{{ cfg.site_name || 'HaoTeam OMS' }}</div>
             <div class="brand-slogan">
-              <template v-if="cfg.shop_owner_name">{{ cfg.shop_owner_name }} · </template>
               {{ cfg.h5_slogan || '正规号卡 · 宽带 · 设备 · 官方直发 · 全程售后' }}
             </div>
           </div>
@@ -150,7 +149,7 @@
             <div class="p-main">
               <div class="p-top">
                 <h3 class="p-title">{{ p.title }}</h3>
-                <span v-if="isBroadband(p) || isDevice(p)" class="p-type">{{ typeLabel(p) }}</span>
+                <span class="p-type">{{ typeLabel(p) }}</span>
               </div>
               <p v-if="!isDevice(p)" class="p-sub">{{ p.subtitle || '—' }}</p>
               <div v-if="cardTags(p).length" class="p-tags">
@@ -174,7 +173,7 @@
               </div>
             </template>
             <template v-else-if="isBroadband(p)">
-              <div v-if="monthlySpecOf(p)" class="spec">
+              <div v-if="monthlySpecOf(p)" class="spec spec--price">
                 <b>{{ monthlySpecOf(p) }}</b><span>月租</span>
               </div>
               <div v-if="hasSpecValue(bandwidthOf(p))" class="spec">
@@ -188,7 +187,7 @@
               </div>
             </template>
             <template v-else>
-              <div v-if="monthlySpecOf(p)" class="spec">
+              <div v-if="monthlySpecOf(p)" class="spec spec--price">
                 <b>{{ monthlySpecOf(p) }}</b><span>月租</span>
               </div>
               <div v-if="hasSpecValue(flowOf(p))" class="spec">
@@ -206,7 +205,7 @@
           <div class="p-foot">
             <div class="p-price">
               <template v-if="isFreeProduct(p)">
-                <span class="p-price-free">免费领取</span>
+                <span class="p-price-free">免费</span>
               </template>
               <template v-else>
                 <span class="p-price-num">{{ paidPriceText(p) }}</span>
@@ -260,7 +259,7 @@
       </div>
       <div class="region-body">
         <div class="region-col">
-          <button class="region-row" :class="{ active: !draftProvince }" @click="pickProvince('', '')">
+          <button class="region-row" :class="{ active: !draftProvince }" @click="pickNationwide()">
             全国
           </button>
           <button
@@ -268,31 +267,28 @@
             :key="pv.name"
             class="region-row"
             :class="{ active: draftProvince === pv.name }"
-            @click="pickProvince(pv.name, '')"
+            @click="pickProvince(pv.name)"
           >
             {{ pv.name }}
           </button>
         </div>
         <div class="region-col cities">
           <button
-            v-if="draftProvince"
-            class="region-row"
-            :class="{ active: !draftCity }"
-            @click="pickProvince(draftProvince, '')"
-          >
-            全省
-          </button>
-          <button
             v-for="ct in draftCities"
             :key="ct"
             class="region-row"
             :class="{ active: draftCity === ct }"
-            @click="pickProvince(draftProvince, ct)"
+            @click="pickCity(ct)"
           >
             {{ ct }}
           </button>
           <div v-if="!draftProvince" class="region-tip">先选择省份</div>
+          <div v-else-if="!draftCities.length" class="region-tip">该省份暂无城市数据</div>
         </div>
+      </div>
+      <div class="region-actions">
+        <button type="button" class="region-cancel" @click="showRegion = false">取消</button>
+        <button type="button" class="region-confirm" @click="confirmRegion">确定</button>
       </div>
     </van-popup>
 
@@ -465,8 +461,8 @@
           <van-icon name="service-o" size="40" />
           <p>客服二维码未配置</p>
         </div>
-        <p class="service-contact">{{ cfg.site_contact || '请在后台「系统设置 → 基础信息」配置客服方式' }}</p>
-        <p class="service-tip">长按二维码识别，或复制联系方式添加</p>
+        <p class="service-contact is-copy" @click="copyServiceContact(cfg.site_contact)">{{ cfg.site_contact || '请在后台「系统设置 → 基础信息」配置客服方式' }}</p>
+        <p v-if="cfg.site_service_qr || cfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
       </div>
     </van-popup>
 
@@ -542,6 +538,7 @@
   import NoticePopup from './components/NoticePopup.vue';
   import SharePoster from './components/SharePoster.vue';
   import { promoOf, shopPath, shopRoute } from '../utils/promo';
+  import { copyServiceContact } from '../utils/service';
   import { tagTone } from '../utils/tagTone';
 
   interface ProductPosterData {
@@ -880,7 +877,26 @@
     showRegion.value = true;
   };
 
-  const pickProvince = (province: string, city: string) => {
+  /** 点省份只切换右侧城市列表，不关闭弹窗 */
+  const pickNationwide = () => {
+    draftProvince.value = '';
+    draftCity.value = '';
+  };
+
+  const pickProvince = (province: string) => {
+    draftProvince.value = province;
+    draftCity.value = '';
+  };
+
+  const pickCity = (city: string) => {
+    draftCity.value = city;
+  };
+
+  const confirmRegion = () => {
+    applyRegion(draftProvince.value, draftCity.value);
+  };
+
+  const applyRegion = (province: string, city: string) => {
     draftProvince.value = province;
     draftCity.value = city;
     region.value = province ? { province, city } : null;
@@ -1689,6 +1705,10 @@
   text-overflow: ellipsis;
 }
 
+.spec--price b {
+  color: var(--brand);
+}
+
 .spec span {
   margin-top: 1px;
   color: var(--muted);
@@ -1848,7 +1868,34 @@
 /* ==================== 弹层 ==================== */
 .region-body {
   display: flex;
-  height: calc(100% - 53px);
+  height: calc(100% - 105px);
+}
+
+.region-actions {
+  display: flex;
+  gap: 10px;
+  padding: 6px 16px calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.region-cancel,
+.region-confirm {
+  flex: 1;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.region-cancel {
+  color: var(--text);
+  background: #f2f3f5;
+}
+
+.region-confirm {
+  color: #fff;
+  background: var(--brand);
 }
 
 .region-col {

@@ -1166,6 +1166,16 @@
     }
   }
 
+  .op-green {
+    color: rgb(var(--green-6)) !important;
+    background: rgba(var(--green-6), 0.09) !important;
+
+    &:hover {
+      color: rgb(var(--green-7)) !important;
+      background: rgba(var(--green-6), 0.16) !important;
+    }
+  }
+
   .op-gray {
     color: rgb(var(--gray-9)) !important;
     background: var(--color-fill-2) !important;

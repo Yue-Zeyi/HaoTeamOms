@@ -31,11 +31,20 @@ final class Manager
     /** 是否发生了回退（便于接口层提示「配置未生效」） */
     private bool $fellBack = false;
 
-    public function __construct()
+    /**
+     * @param bool $forcePow H5 端没有接入第三方 SDK，强制使用 PoW，
+     *                       避免后台配置滑块/图形码后 C 端短信永久 428
+     */
+    public function __construct(bool $forcePow = false)
     {
         $cfg      = self::config();
         $provider = (string) ($cfg['captcha_provider'] ?? 'pow');
         $subs     = (array) ($cfg['providers'] ?? []);
+
+        if ($forcePow) {
+            $this->adapter = new Pow((array) ($subs['pow'] ?? []));
+            return;
+        }
 
         $instance = $this->make($provider, (array) ($subs[$provider] ?? []));
 

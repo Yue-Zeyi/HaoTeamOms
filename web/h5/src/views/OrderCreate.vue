@@ -1,6 +1,6 @@
 <template>
   <div v-if="p" class="order-page">
-    <van-nav-bar :title="isDevice ? '填写收货信息' : '填写办理信息'" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()">
+    <van-nav-bar :title="isDevice ? '填写收货信息' : '填写办理信息'" :left-arrow="showBack" :fixed="true" placeholder :border="false" @click-left="goBackOrShop(router)">
       <template #right>
         <van-icon name="service-o" size="18" class="nav-service" @click="showService = true" />
       </template>
@@ -29,13 +29,13 @@
         <div class="recap-meta">
           <template v-if="isDevice">
             <span v-if="needsPay" class="recap-chip is-price"><b>{{ salePriceText }}</b></span>
-            <span v-else class="recap-chip is-free">免费领取</span>
+            <span v-else class="recap-chip is-free">免费</span>
             <span v-if="deliveryText !== '—'" class="recap-chip">{{ deliveryText }}</span>
             <span v-if="supportedOperatorsText" class="recap-chip">支持 {{ supportedOperatorsText }}</span>
           </template>
           <template v-else>
             <span v-if="needsPay" class="recap-chip is-price"><b>{{ salePriceText }}</b></span>
-            <span v-else class="recap-chip is-free">免费领取</span>
+            <span v-else class="recap-chip is-free">免费</span>
             <span class="recap-chip"><b>{{ monthlyText }}</b>月租</span>
             <span class="recap-chip"><b>{{ flowText }}</b>通用</span>
             <span class="recap-chip"><b>{{ directionalText }}</b>定向</span>
@@ -412,7 +412,8 @@
           <van-icon name="service-o" size="40" />
           <p>客服二维码未配置</p>
         </div>
-        <p class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</p>
+        <p class="service-contact is-copy" @click="copyServiceContact(siteCfg.site_contact)">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</p>
+        <p v-if="siteCfg.site_service_qr || siteCfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
       </div>
     </van-popup>
   </div>
@@ -428,9 +429,10 @@
     ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
-  import { homeRoute, promoOf } from '../utils/promo';
+  import { homeRoute, promoOf, canShowBack, goBackOrShop } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
+  import { copyServiceContact } from '../utils/service';
   import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
   import { productFirstChargeText, isDeviceProduct, productSupportedOperatorsText, productDeliveryText } from '../utils/productView';
 
@@ -445,6 +447,7 @@
 
   const route = useRoute();
   const router = useRouter();
+  const showBack = canShowBack();
   const p = ref<Detail | null>(null);
   const submitting = ref(false);
   const agreed = ref(false);
@@ -580,6 +583,23 @@
   const threePassed = ref(false);
   const checkingThree = ref(false);
   const verifyToken = ref('');
+
+  // 姓名/身份证/手机号变化后，旧的短信验证码与三要素票据都失效
+  watch(
+    () => [form.value.receiver_name, form.value.receiver_idcard, form.value.receiver_phone],
+    () => {
+      if (!threePassed.value && !smsCode.value) return;
+      threePassed.value = false;
+      verifyToken.value = '';
+      smsCode.value = '';
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = undefined;
+      }
+      codeCountdown.value = 0;
+      showToast('信息已修改，请重新核验 / 获取验证码');
+    },
+  );
 
   const doSendSms = async () => {
     if (!p.value) return;
@@ -848,15 +868,34 @@
       if (p.value?.need_photo4 === 1 && photoTokens.value.photo4) {
         photos.photo4 = photoTokens.value.photo4;
       }
-      const res = await submitOrder({
+      const payload = {
         product_id: (p.value as Detail).id,
         ...form.value,
         receiver_idcard: form.value.receiver_idcard.toUpperCase(),
         photos,
         sms_code: needSms.value ? smsCode.value : undefined,
         verify_token: needThree.value ? verifyToken.value : undefined,
-      });
-      sessionStorage.setItem('lastOrderPhone', form.value.receiver_phone);
+      };
+      let res;
+      try {
+        res = await submitOrder(payload);
+      } catch (e: any) {
+        // 风控要求人机验证：换取票据后自动重试一次
+        if (e?.code === 428 && e?.data?.action === 'captcha') {
+          const captchaToken = await getCaptchaToken();
+          if (!captchaToken) throw e;
+          res = await submitOrder({ ...payload, captcha_token: captchaToken });
+        } else {
+          throw e;
+        }
+      }
+      submitted = true;
+      try {
+        sessionStorage.setItem('lastOrderPhone', form.value.receiver_phone);
+        sessionStorage.removeItem(draftKey());
+      } catch {
+        /* 隐私模式/容量异常不影响订单已创建 */
+      }
       saveOrderToken(
         res.data.order_no,
         res.data.order_token || '',
@@ -869,15 +908,17 @@
           res.data.query_token_expires_at || '',
         );
       }
-      sessionStorage.removeItem(draftKey());
-      submitted = true;
       if (res.data.need_pay) {
         router.replace({ name: 'pay', params: { orderNo: res.data.order_no } });
       } else {
         router.replace({ name: 'result', params: { orderNo: res.data.order_no } });
       }
     } catch (e: any) {
-      showToast(e.message || '提交失败');
+      if (e?.code === 428 && e?.data?.action === 'sms') {
+        showToast('该手机号下单需要短信验证，请联系店铺客服');
+      } else {
+        showToast(e.message || '提交失败');
+      }
     } finally {
       submitting.value = false;
     }

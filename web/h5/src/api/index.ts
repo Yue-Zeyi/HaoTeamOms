@@ -279,6 +279,7 @@ export interface OrderSubmitInput {
   source?: string;
   sms_code?: string;
   verify_token?: string;
+  captcha_token?: string;
 }
 
 export interface SubmitResult {

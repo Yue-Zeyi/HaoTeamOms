@@ -1,6 +1,6 @@
 <template>
   <div>
-    <van-nav-bar title="订单支付" left-arrow @click-left="onBack" />
+    <van-nav-bar title="订单支付" :left-arrow="showBack" @click-left="onBack" />
     <div class="pay-page">
       <div v-if="!authError" class="amount-box">
         <div class="amount-label">{{ amountLabel }}</div>
@@ -30,6 +30,17 @@
         <van-button type="danger" round block style="margin-top: 16px" @click="$router.replace({ name: 'result', params: { orderNo } })">
           查看订单
         </van-button>
+      </div>
+
+      <!-- 支付失败 -->
+      <div v-else-if="payFailed" class="pay-empty">
+        <van-icon name="close-circle-o" size="38" />
+        <b>支付失败</b>
+        <p>本次支付未成功，请重新下单或联系店铺客服</p>
+        <div class="pay-empty-actions">
+          <van-button type="danger" round block @click="$router.push(homeRoute())">重新挑选</van-button>
+          <van-button plain round block @click="$router.push({ name: 'query' })">查询订单</van-button>
+        </div>
       </div>
 
       <!-- 支付超时 -->
@@ -135,7 +146,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { homeRoute } from '../utils/promo';
+  import { homeRoute, canShowBack, goBackOrShop } from '../utils/promo';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast, showLoadingToast, closeToast } from 'vant';
@@ -145,6 +156,7 @@
 
   const route = useRoute();
   const router = useRouter();
+  const showBack = canShowBack();
   const orderNo = route.params.orderNo as string;
 
   type Stage = 'methods' | 'qrcode';
@@ -157,6 +169,7 @@
   const isDevice = computed(() => productType.value === 'device');
   const paid = ref(false);
   const refunded = ref(false);
+  const payFailed = ref(false);
   const paying = ref(false);
   const env = ref('mobile');
   const token = ref(getOrderToken(orderNo));
@@ -194,22 +207,33 @@
   const startPoll = () => {
     stopPoll();
     pollTimer = window.setInterval(async () => {
-      // 页面切到后台/已支付/已超时/没有支付方式时不轮询
-      if (document.hidden || paid.value || refunded.value || expired.value || !token.value || !methods.value.length) {
+      // 页面切到后台/已支付/已退款/支付失败/已超时/没有支付方式时不轮询
+      if (document.hidden || paid.value || refunded.value || payFailed.value || expired.value || !token.value || !methods.value.length) {
         return;
       }
       try {
         const res = await payStatus(orderNo, token.value);
-        if (res.data.paid) {
+        if (res.data.pay_status === 1 || res.data.paid) {
           paid.value = true;
+          stopPoll();
+        }
+        if (res.data.pay_status === 2) {
+          refunded.value = true;
+          stopPoll();
+        }
+        if (res.data.pay_status === 3) {
+          payFailed.value = true;
           stopPoll();
         }
         if (res.data.pay_expired) {
           expired.value = true;
           stopPoll();
         }
-      } catch {
-        /* 静默 */
+      } catch (e: any) {
+        if (e?.code === 401 || e?.data?.need_token) {
+          authError.value = true;
+          stopPoll();
+        }
       }
     }, 2000);
   };
@@ -269,10 +293,9 @@
         productType.value = res.data.order.product_type || 'sim';
         paid.value = res.data.order.pay_status === 1;
         refunded.value = res.data.order.pay_status === 2;
+        payFailed.value = res.data.order.pay_status === 3;
         expired.value = !!res.data.order.pay_expired;
-        canPay.value = res.data.order.pay_status !== 0
-          ? true
-          : res.data.order.can_pay !== false;
+        canPay.value = res.data.order.pay_status === 0 && res.data.order.can_pay !== false;
         expireAt.value = res.data.order.pay_expire_at || '';
         payTimeoutMinutes.value = Number(res.data.order.pay_timeout_minutes || 15);
       }
@@ -306,6 +329,12 @@
       const res = await payCreate(orderNo, method.value, token.value, env.value);
       closeToast();
       const d = res.data;
+      try {
+        // 支付回跳结果页据此短轮询，避免回调延迟时显示“待支付”
+        sessionStorage.setItem(`hz_pay_return_${orderNo}`, '1');
+      } catch {
+        /* 隐私模式忽略 */
+      }
 
       switch (d.pay_type) {
         case 'redirect':
@@ -358,7 +387,12 @@
       }
     } catch (e: any) {
       closeToast();
-      showToast(e.message || '支付创建失败');
+      const msg = String(e?.message || '');
+      if (/openid/i.test(msg)) {
+        showToast('微信内支付未完成授权，请改用支付宝或联系客服');
+      } else {
+        showToast(msg || '支付创建失败');
+      }
     } finally {
       paying.value = false;
     }
@@ -369,7 +403,7 @@
     router.push({ name: 'query', query: auth?.phone ? { phone: auth.phone } : {} });
   };
 
-  const onBack = () => router.back();
+  const onBack = () => goBackOrShop(router);
 
   onMounted(async () => {
     document.title = '订单支付';

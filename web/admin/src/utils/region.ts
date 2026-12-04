@@ -64,15 +64,35 @@ export function regionName(code: string): string {
 }
 
 /**
- * 可发地区 → 可读文本
+ * 配送范围 → 可读文本
  *
- * 存储：{ "510000": [] } = 四川省全省
- *       { "510000": ["510100","510300"] } = 成都、自贡
+ * allow / exclude 两种模式共用 service_regions（按可发存储）：
+ *   mode=1 直接列可发地区；mode=2 反推被排除的省份，避免显示一长串允许省份。
  */
-export function serviceRegionsText(value: unknown): string {
-  if (!value || typeof value !== 'object') return '';
+export function serviceRegionsText(value: unknown, mode = 1): string {
+  if (!value || typeof value !== 'object') return mode === 2 ? '全国可发' : '';
   const entries = Object.entries(value as Record<string, unknown>);
-  if (!entries.length) return '';
+  if (!entries.length) return mode === 2 ? '全国可发' : '';
+
+  if (mode === 2) {
+    const all = regionsSync();
+    const allowedCodes = new Set(entries.map(([code]) => String(code)));
+    if (!all.length) {
+      return `已限制 ${entries.length} 个省份的可发范围（详见产品编辑页）`;
+    }
+    const excluded = all.filter((p) => !allowedCodes.has(String(p.code)));
+    const partial = entries.filter(([, cities]) => Array.isArray(cities) && cities.length > 0);
+    if (!excluded.length) {
+      return partial.length
+        ? `已限制 ${partial.length} 个省份的部分城市（详见产品编辑页）`
+        : '全国可发';
+    }
+    if (excluded.length <= 6 && partial.length === 0) {
+      const names = excluded.map((p) => p.name).filter(Boolean);
+      return `全国大部分地区可发（${names.join('、')}除外）`;
+    }
+    return `已限制 ${excluded.length} 个省份${partial.length ? `、${partial.length} 个省份部分城市` : ''}（详见产品编辑页）`;
+  }
 
   return entries
     .map(([pcode, cities]) => {

@@ -229,7 +229,8 @@ CREATE TABLE `orders` (
   KEY `idx_charge_status` (`charge_status`),
   KEY `idx_receiver_name` (`receiver_name`),
   KEY `idx_region` (`receiver_province`, `receiver_city`, `receiver_district`),
-  KEY `idx_region_code` (`receiver_province_code`, `receiver_city_code`)
+  KEY `idx_region_code` (`receiver_province_code`, `receiver_city_code`),
+  UNIQUE KEY `uk_orders_device_no` (`device_no`)
 ) ENGINE = InnoDB AUTO_INCREMENT = 10000 DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单';
 
 -- ------------------------------------------------------------------

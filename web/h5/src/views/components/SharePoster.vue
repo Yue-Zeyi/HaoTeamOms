@@ -1,8 +1,10 @@
 <template>
   <div class="poster">
     <!-- 画布预览区 -->
-    <div ref="stageRef" class="stage">
-      <canvas ref="canvasRef" class="canvas" />
+    <div ref="stageRef" class="stage" :class="{ 'is-editing': editable }">
+      <canvas ref="canvasRef" class="canvas" :class="{ 'is-hidden': !!previewUrl }" />
+      <!-- 合成后输出成图片，手机端才能长按保存到相册 -->
+      <img v-if="previewUrl" :src="previewUrl" class="poster-img" alt="分享海报" />
       <!-- 可拖拽的二维码占位（仅编辑模式显示） -->
       <div
         v-if="editable"
@@ -14,6 +16,7 @@
         <span class="handle-resize" @pointerdown.stop="onResizeStart" />
       </div>
     </div>
+    <p class="save-tip">长按海报图片保存到相册；电脑端可点下方「保存海报」下载</p>
 
     <!-- 操作区 -->
     <div class="ops">
@@ -47,6 +50,7 @@
   import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
   import { showToast } from 'vant';
   import QRCode from 'qrcode';
+  import { writeClipboard } from '../../utils/clipboard';
 
   type Box = { x: number; y: number; w: number; h: number };
 
@@ -73,6 +77,7 @@
 
   const stageRef = ref<HTMLElement | null>(null);
   const canvasRef = ref<HTMLCanvasElement | null>(null);
+  const previewUrl = ref('');
   const channel = ref('');
   const editable = ref(false);
   const saving = ref(false);
@@ -166,6 +171,7 @@
   const redraw = async () => {
     const cv = canvasRef.value;
     if (!cv) return;
+    previewUrl.value = '';
     try {
       const bg = await loadImage(props.bgUrl);
       nat.w = bg.naturalWidth;
@@ -208,6 +214,13 @@
       const qx = box.x * nat.w + (box.w * nat.w - qrSize) / 2;
       const qy = box.y * nat.h + (box.h * nat.h - qrSize) / 2;
       ctx.drawImage(qrCanvas, qx, qy, qrSize, qrSize);
+      // 输出图片用于长按保存；canvas 本身在手机上无法长按保存
+      try {
+        previewUrl.value = cv.toDataURL('image/png');
+      } catch {
+        // 图片跨域且 CDN 未配置 CORS 时无法导出，保留 canvas 预览
+        previewUrl.value = '';
+      }
     } catch (e: any) {
       showToast(e.message || '海报生成失败');
     }
@@ -226,25 +239,26 @@
     }
     const cv = canvasRef.value;
     if (!cv) return;
+    // 手机端 download 属性支持不完整，直接引导长按保存
+    if (/Android|iPhone|iPad|iPod|Mobile|MicroMessenger/i.test(navigator.userAgent)) {
+      showToast('请长按图片保存');
+      return;
+    }
     saving.value = true;
     try {
       const a = document.createElement('a');
       a.download = `poster-${Date.now()}.png`;
-      a.href = cv.toDataURL('image/png');
+      a.href = previewUrl.value || cv.toDataURL('image/png');
       a.click();
-      showToast('海报已保存');
+      showToast('海报已生成；如未自动保存，请长按图片保存');
     } finally {
       saving.value = false;
     }
   };
 
   const copyLink = async () => {
-    try {
-      await navigator.clipboard.writeText(link.value);
-      showToast('链接已复制');
-    } catch {
-      showToast('复制失败，请长按选择');
-    }
+    const ok = await writeClipboard(link.value);
+    showToast(ok ? '链接已复制' : '复制失败，请长按选择');
   };
 
   watch(() => props.bgUrl, redraw);
@@ -274,10 +288,32 @@
   border-radius: 10px;
   overflow: hidden;
   background: #f2f3f5;
+  touch-action: auto;
+}
+
+/* 只有进入拖拽调整时才拦截手势，平时保留长按图片的保存菜单 */
+.stage.is-editing {
   touch-action: none;
 }
 
 .canvas { display: block; width: 100%; height: auto; }
+.canvas.is-hidden { display: none; }
+
+.poster-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  -webkit-touch-callout: default;
+  user-select: auto;
+}
+
+.save-tip {
+  margin: -2px 0 0;
+  color: #969799;
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
 
 .qr-handle {
   position: absolute;

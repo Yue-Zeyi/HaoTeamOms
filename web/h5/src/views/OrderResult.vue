@@ -1,6 +1,6 @@
 <template>
   <div class="result">
-    <van-nav-bar title="提交结果" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.push(homeRoute())" />
+    <van-nav-bar title="提交结果" :left-arrow="showBack" :fixed="true" placeholder :border="false" @click-left="$router.push(homeRoute())" />
 
     <section class="hero">
       <div class="hero-icon">
@@ -59,31 +59,42 @@
     <section class="service-card">
       <h2 class="next-title">联系客服</h2>
       <div class="service-row">
-        <button
+        <img
           v-if="siteCfg.site_service_qr"
-          type="button"
-          class="service-qr-btn"
-          aria-label="查看客服二维码"
+          :src="siteCfg.site_service_qr"
+          class="service-qr-img"
+          alt="客服二维码"
           @click="previewQr"
-        >
-          <img :src="siteCfg.site_service_qr" alt="客服二维码" />
-        </button>
+        />
         <div v-else class="service-qr-empty">
           <van-icon name="service-o" size="30" />
         </div>
         <div class="service-copy">
           <b>{{ siteCfg.site_service_qr ? '扫码添加店铺客服' : '联系店铺客服' }}</b>
           <p>{{ isDevice ? '订单、物流、售后等问题都可以咨询' : '订单、物流、激活等问题都可以咨询' }}</p>
-          <span class="service-contact">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</span>
+          <span class="service-contact is-copy" @click="copyServiceContact(siteCfg.site_contact)">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</span>
+          <p v-if="siteCfg.site_service_qr || siteCfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
         </div>
       </div>
     </section>
 
     <div class="actions">
-      <van-button v-if="unpaid && !payExpired" type="danger" round block class="act-main" @click="goPay">
-        立即支付 ¥{{ Number(detail?.order?.pay_amount || 0).toFixed(2) }}
+      <van-button
+        v-if="unpaid && !payExpired"
+        type="danger"
+        round
+        block
+        class="act-main"
+        :loading="payConfirming"
+        :disabled="payConfirming"
+        @click="goPay"
+      >
+        {{ payConfirming ? '正在确认支付结果…' : `立即支付 ¥${Number(detail?.order?.pay_amount || 0).toFixed(2)}` }}
       </van-button>
       <van-button v-else-if="payExpired" type="danger" round block class="act-main" @click="$router.push(homeRoute())">
+        重新挑选产品
+      </van-button>
+      <van-button v-else-if="payFailed" type="danger" round block class="act-main" @click="$router.push(homeRoute())">
         重新挑选产品
       </van-button>
       <van-button v-else type="danger" round block class="act-main" @click="$router.push({ name: 'query', query: phone ? { phone } : {} })">
@@ -103,19 +114,23 @@
 </template>
 
 <script lang="ts" setup>
-  import { homeRoute } from '../utils/promo';
-  import { computed, onMounted, ref } from 'vue';
+  import { homeRoute, canShowBack, savedShopNav } from '../utils/promo';
+  import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showImagePreview, showToast } from 'vant';
   import { orderProgress, fetchSiteConfig, SiteConfig, getOrderAccess } from '../api';
   import { getOrderToken, getQueryToken, readQueryAuth, saveOrderToken } from '../utils/orderAuth';
+  import { copyServiceContact } from '../utils/service';
+  import { writeClipboard } from '../utils/clipboard';
 
   const route = useRoute();
   const router = useRouter();
+  const showBack = canShowBack();
   const orderNo = route.params.orderNo as string;
   const detail = ref<any>(null);
   const phone = ref('');
   const missingAuth = ref(false);
+  const payConfirming = ref(false);
   const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
 
   const unpaid = computed(() => {
@@ -124,6 +139,7 @@
   });
 
   const isDevice = computed(() => detail.value?.order?.product_type === 'device');
+  const payFailed = computed(() => Number(detail.value?.order?.pay_status) === 3);
 
   const paymentAmount = computed(() => {
     const o = detail.value?.order;
@@ -140,12 +156,55 @@
     return Number.isFinite(end) && end <= Date.now();
   });
 
+  /**
+   * 支付回跳后异步回调可能还没落库：短轮询确认支付结果，
+   * 避免用户看到“待支付”后重复发起支付。
+   */
+  let payPollTimer: number | undefined;
+  let payPollTries = 0;
+  const payReturnKey = () => `hz_pay_return_${orderNo}`;
+  const stopPayPoll = () => {
+    if (payPollTimer) {
+      window.clearInterval(payPollTimer);
+      payPollTimer = undefined;
+    }
+    payConfirming.value = false;
+    try {
+      sessionStorage.removeItem(payReturnKey());
+    } catch {
+      /* 隐私模式忽略 */
+    }
+  };
+  const startPayPoll = () => {
+    if (payPollTimer || !unpaid.value || payExpired.value) return;
+    payPollTries = 0;
+    payConfirming.value = true;
+    payPollTimer = window.setInterval(async () => {
+      payPollTries += 1;
+      if (payPollTries > 20 || payExpired.value) {
+        stopPayPoll();
+        return;
+      }
+      try {
+        const orderToken = getOrderToken(orderNo);
+        const res = await orderProgress(orderNo, phone.value, orderToken || getQueryToken(phone.value));
+        detail.value = res.data;
+        if (Number(res.data?.order?.pay_status) !== 0 || Number(res.data?.order?.status) === 4) {
+          stopPayPoll();
+        }
+      } catch (e: any) {
+        if (e?.code === 401) stopPayPoll();
+      }
+    }, 2000);
+  };
+
   const heroIcon = computed(() => {
     if (missingAuth.value) return 'clock-o';
     const o = detail.value?.order;
     if (!o) return 'passed';
     if (Number(o.status) === 4) return 'close';
     if (Number(o.pay_status) === 2) return 'revoke';
+    if (payFailed.value) return 'close';
     if (payExpired.value || unpaid.value) return 'clock-o';
     return 'passed';
   });
@@ -156,15 +215,16 @@
     if (!o) return '订单已创建';
     if (Number(o.status) === 4) return '订单未通过';
     if (Number(o.pay_status) === 2) return '订单已退款';
+    if (payFailed.value) return '支付失败';
     if (payExpired.value) return '支付已超时';
-    if (unpaid.value) return '订单待支付';
+    if (unpaid.value) return payConfirming.value ? '支付确认中' : '订单待支付';
     if (Number(o.status) === 5) return '订单处理中';
     if (Number(o.status) === 3) return '订单已完成';
     return '申请提交成功';
   });
 
   const showNext = computed(() => {
-    if (missingAuth.value || unpaid.value) return false;
+    if (missingAuth.value || unpaid.value || payFailed.value) return false;
     const o = detail.value?.order;
     return !o || (Number(o.status) !== 4 && Number(o.pay_status) !== 2);
   });
@@ -175,8 +235,9 @@
     if (!o) return '订单已创建，请妥善保存订单号';
     if (Number(o.status) === 4) return '订单未通过审核，请联系店铺客服协助处理';
     if (Number(o.pay_status) === 2) return '支付款项已退回，如有疑问请联系店铺客服';
+    if (payFailed.value) return '本次支付未成功，请重新下单或联系店铺客服';
     if (payExpired.value) return '订单已超过支付时限，请重新下单或联系店铺客服';
-    if (unpaid.value) return '订单尚未支付，请尽快完成支付';
+    if (unpaid.value) return payConfirming.value ? '正在确认支付结果，请稍候…' : '订单尚未支付，请尽快完成支付';
     if (Number(o.status) === 5) return '订单已提交，待客服协助处理';
     if (Number(o.status) === 3) return '订单已完成，感谢您的信任';
     if (isDevice.value) {
@@ -203,12 +264,8 @@
   });
 
   const copyNo = async () => {
-    try {
-      await navigator.clipboard.writeText(orderNo);
-      showToast('订单号已复制');
-    } catch {
-      showToast('复制失败，请手动记录');
-    }
+    const ok = await writeClipboard(orderNo);
+    showToast(ok ? '订单号已复制' : '复制失败，请手动记录');
   };
 
   const previewQr = () => {
@@ -260,13 +317,22 @@
         missingAuth.value = true;
       }
     }
+    let fromPay = false;
     try {
-      const cfg = await fetchSiteConfig();
+      fromPay = sessionStorage.getItem(payReturnKey()) === '1';
+    } catch {
+      /* 隐私模式忽略 */
+    }
+    if (unpaid.value && fromPay) startPayPoll();
+    try {
+      const cfg = await fetchSiteConfig(savedShopNav().user || undefined);
       if (cfg) siteCfg.value = cfg;
     } catch {
       /* 静默：客服信息拿不到不影响结果页 */
     }
   });
+
+  onBeforeUnmount(stopPayPoll);
 </script>
 
 <style scoped>
@@ -470,7 +536,7 @@
   gap: 12px;
 }
 
-.service-qr-btn,
+.service-qr-img,
 .service-qr-empty {
   flex: 0 0 92px;
   width: 92px;
@@ -480,17 +546,11 @@
   background: #f7f8fa;
 }
 
-.service-qr-btn {
-  padding: 0;
+.service-qr-img {
+  display: block;
+  object-fit: contain;
   border: 1px solid var(--line);
   cursor: zoom-in;
-}
-
-.service-qr-btn img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
 }
 
 .service-qr-empty {
@@ -531,6 +591,13 @@
   font-size: 11px;
   font-weight: 500;
   line-height: 16px;
+}
+
+.service-copy .service-tip {
+  margin-top: 5px;
+  color: var(--faint);
+  font-size: 9.5px;
+  line-height: 14px;
 }
 
 .actions {

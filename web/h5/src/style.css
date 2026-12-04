@@ -397,3 +397,18 @@ button {
 }
 .empty-tip { padding: 40px 0; color: var(--muted); font-size: 13px; text-align: center; }
 .notice-block { color: #646566; font-size: 13px; white-space: pre-wrap; word-break: break-all; }
+
+/* 客服联系方式：可点击复制；客服二维码下方操作提示 */
+.service-contact.is-copy {
+  cursor: pointer;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+  -webkit-user-select: all;
+  user-select: all;
+}
+.service-tip {
+  margin: 8px 0 0;
+  color: #969799;
+  font-size: 11px;
+  line-height: 16px;
+}

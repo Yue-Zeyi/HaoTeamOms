@@ -406,7 +406,7 @@ class Product extends BaseController
             $row['need_idcard_photos'] = 0;
             $row['need_photo4'] = 0;
             $row['verify_mode'] = 0;
-            $row['region_mode'] = 1;
+            // 配送范围与号卡/宽带一致：支持「按禁发」「按可发」两种配置方式
         } elseif (array_key_exists('product_type', $row)) {
             // 从设备切回号卡/宽带时清空设备多选运营商
             $row['supported_operators'] = null;

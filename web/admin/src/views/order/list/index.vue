@@ -1167,7 +1167,14 @@
         <a-form-item v-if="expressForm.isDevice" label="设备号 / SN" required field="device_no">
           <a-input v-model="expressForm.deviceNo" placeholder="填写本次发出的设备号 / SN" />
         </a-form-item>
-        <a-form-item label="物流公司" required field="company">
+        <a-form-item v-if="expressForm.isDevice" label="发货方式" field="delivery_mode">
+          <a-radio-group v-model="expressForm.deliveryMode" type="button">
+            <a-radio value="express">快递发货</a-radio>
+            <a-radio value="none">自提 / 无需物流</a-radio>
+          </a-radio-group>
+        </a-form-item>
+        <template v-if="expressForm.deliveryMode !== 'none'">
+          <a-form-item label="物流公司" required field="company">
           <a-select
             v-model="expressForm.company"
             allow-search
@@ -1181,6 +1188,10 @@
         <a-form-item label="物流单号" required field="no">
           <a-input v-model="expressForm.no" placeholder="填写运单号" />
         </a-form-item>
+        </template>
+        <a-alert v-else type="info" :show-icon="false">
+          自提 / 无需物流：保存后直接完成发货，不生成物流轨迹。
+        </a-alert>
       </a-form>
     </a-modal>
 
@@ -2101,7 +2112,10 @@
   ];
 
   const expressVisible = ref(false);
-  const expressForm = reactive({ id: 0, company: '', no: '', deviceNo: '', isDevice: false });
+  const expressForm = reactive({
+    id: 0, company: '', no: '', deviceNo: '', isDevice: false,
+    deliveryMode: 'express' as 'express' | 'none',
+  });
 
   // ---- 材料照片修改 ----
   const photoVisible = ref(false);
@@ -3116,6 +3130,14 @@
   };
 
   const submitEdit = async () => {
+    if (
+      editForm.value.isDeviceOrder
+      && Number(editForm.value.ship_status) >= 2
+      && !String(editForm.value.device_no || '').trim()
+    ) {
+      Message.warning('设备订单请填写设备号 / SN 后再发货');
+      return;
+    }
     editSaving.value = true;
     try {
       const payload: Record<string, any> = { id: editForm.value.id };
@@ -3181,6 +3203,7 @@
     expressForm.no = row.express_no ?? '';
     expressForm.deviceNo = (row as any).device_no ?? '';
     expressForm.isDevice = (row.productType || (row as any).product_snapshot?.product_type) === 'device';
+    expressForm.deliveryMode = expressForm.isDevice && expressForm.company === '自提/无需物流' ? 'none' : 'express';
     expressVisible.value = true;
   };
   const openExpressCurrent = () => openExpress({
@@ -3195,22 +3218,24 @@
       Message.warning('请填写设备号 / SN');
       return false;
     }
-    if (!expressForm.company.trim()) {
+    const noLogistics = expressForm.isDevice && expressForm.deliveryMode === 'none';
+    if (!noLogistics && !expressForm.company.trim()) {
       Message.warning('请选择或填写物流公司');
       return false;
     }
-    if (!expressForm.no.trim()) {
+    if (!noLogistics && !expressForm.no.trim()) {
       Message.warning('请填写物流单号');
       return false;
     }
     try {
       await setOrderExpress(
         expressForm.id,
-        expressForm.company.trim(),
-        expressForm.no.trim(),
+        noLogistics ? '自提/无需物流' : expressForm.company.trim(),
+        noLogistics ? '' : expressForm.no.trim(),
         expressForm.isDevice ? expressForm.deviceNo.trim() : undefined,
+        noLogistics ? 'none' : 'express',
       );
-      afterAction('物流已保存');
+      afterAction(noLogistics ? '已确认发货（自提/无需物流）' : '物流已保存');
       return true;
     } catch {
       return false;

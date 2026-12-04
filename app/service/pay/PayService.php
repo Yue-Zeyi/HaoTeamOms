@@ -97,9 +97,10 @@ class PayService
             throw new RuntimeException('订单不存在');
         }
         if ((int) $order['pay_status'] !== 0) {
-            throw new RuntimeException((int) $order['pay_status'] === 1
+            $payStatus = (int) $order['pay_status'];
+            throw new RuntimeException($payStatus === 1
                 ? '订单已支付，无需重复支付'
-                : '订单已退款，不能再次支付');
+                : ($payStatus === 3 ? '支付失败，请重新下单' : '订单已退款，不能再次支付'));
         }
         if (in_array((int) $order['status'], [4], true)) {
             throw new RuntimeException('订单已终止，不能支付');

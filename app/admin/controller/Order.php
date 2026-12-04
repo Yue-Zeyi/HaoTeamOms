@@ -1288,6 +1288,15 @@ class Order extends BaseController
             ? (json_decode((string) $order['product_snapshot'], true) ?: [])
             : [];
         $isDeviceOrder = ProductType::isDevice((string) ($orderSnapshot['product_type'] ?? ''));
+        // 编辑订单把设备订单改为已发货时，同样必须登记设备号（与「发货」入口一致）
+        if ($isDeviceOrder && isset($update['ship_status']) && (int) $update['ship_status'] >= 2) {
+            $effectiveDeviceNo = array_key_exists('device_no', $update)
+                ? $update['device_no']
+                : ($order['device_no'] ?? null);
+            if (trim((string) $effectiveDeviceNo) === '') {
+                return json_fail(422, '设备订单请填写设备号 / SN 后再发货');
+            }
+        }
         $effShip2 = isset($update['ship_status']) ? (int) $update['ship_status'] : (int) ($order['ship_status'] ?? 0);
         $effActive2 = isset($update['active_status']) ? (int) $update['active_status'] : (int) ($order['active_status'] ?? 0);
         if ($effShip2 >= 2 && ($isDeviceOrder || $effActive2 === 2) && !isset($update['status'])) {
@@ -1387,6 +1396,7 @@ class Order extends BaseController
             'commission' => '佣金', 'recharge_amount' => '首充金额',
             'pay_status' => '支付状态', 'pay_amount' => '支付金额',
             'pay_transaction_id' => '支付交易号', 'pay_method' => '支付方式',
+            'pay_time' => '支付时间',
             'completed_at' => '发货时间',
         ];
     }
@@ -1577,16 +1587,25 @@ class Order extends BaseController
         }
         $company = trim((string) $request->post('company', ''));
         $no      = trim((string) $request->post('no', ''));
-        if ($company === '' || $no === '') {
-            return json_fail(422, '快递公司和物流单号都要填');
-        }
         $order = Db::name('orders')->where('id', $id)->find();
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
+        $orderSnapshot = is_string($order['product_snapshot'] ?? null)
+            ? (json_decode((string) $order['product_snapshot'], true) ?: [])
+            : [];
+        $isDeviceOrder = ProductType::isDevice((string) ($orderSnapshot['product_type'] ?? ''));
+        // 设备支持「自提 / 无需物流」：只登记设备和发货状态，不要求快递单号
+        $noLogistics = $isDeviceOrder && (string) $request->post('delivery_mode', '') === 'none';
+        if ($noLogistics) {
+            $company = '自提/无需物流';
+            $no = '';
+        } elseif ($company === '' || $no === '') {
+            return json_fail(422, '快递公司和物流单号都要填');
+        }
         $updateExpress = [
             'express_company' => mb_substr($company, 0, 50),
-            'express_no'      => mb_substr($no, 0, 50),
+            'express_no'      => $no === '' ? null : mb_substr($no, 0, 50),
             'ship_status'     => max((int) ($order['ship_status'] ?? 1), 2), // 至少已发货
             'updated_at'      => date('Y-m-d H:i:s'),
         ];
@@ -1602,10 +1621,6 @@ class Order extends BaseController
             }
             $updateExpress['device_no'] = $deviceNo;
         }
-        $orderSnapshot = is_string($order['product_snapshot'] ?? null)
-            ? (json_decode((string) $order['product_snapshot'], true) ?: [])
-            : [];
-        $isDeviceOrder = ProductType::isDevice((string) ($orderSnapshot['product_type'] ?? ''));
         // 设备发货必须登记设备号 / SN（已在库里的旧值也算）
         if ($isDeviceOrder) {
             $effectiveDeviceNo = array_key_exists('device_no', $updateExpress)
@@ -1624,16 +1639,21 @@ class Order extends BaseController
             $updateExpress['completed_at'] = date('Y-m-d H:i:s');
         }
         Db::name('orders')->where('id', $id)->update($updateExpress);
-        OrderService::addEvent($id, 'manual', "人工填入物流：{$company} {$no}", null, (string) $request->adminName);
-        \app\service\AuditLog::write($request, 'order.set_express', '填写物流信息', [
-            'company' => $company, 'express_no' => $no,
+        $eventText = $noLogistics
+            ? '人工确认发货（自提/无需物流）'
+            : "人工填入物流：{$company} {$no}";
+        OrderService::addEvent($id, 'manual', $eventText, null, (string) $request->adminName);
+        \app\service\AuditLog::write($request, 'order.set_express', $noLogistics ? '确认自提/无需物流' : '填写物流信息', [
+            'company' => $company, 'express_no' => $no, 'delivery_mode' => $noLogistics ? 'none' : 'express',
         ], [
             'category'    => 'order',
             'target_type' => 'order',
             'target_id'   => $id,
             'order_no'    => (string) ($order['order_no'] ?? ''),
         ]);
-        $this->ensureLogisticsSubscription($id);
+        if (!$noLogistics) {
+            $this->ensureLogisticsSubscription($id);
+        }
         return json_ok();
     }
 

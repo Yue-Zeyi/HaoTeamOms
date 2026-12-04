@@ -10,6 +10,7 @@
  * 需要这些厂商时，后端会回退到 pow（Manager 已实现），体验不受影响。
  */
 import axios from 'axios';
+import { sha256Hex } from './sha256';
 
 interface CaptchaCfg {
   enabled: boolean;
@@ -23,7 +24,7 @@ interface CaptchaCfg {
 /** 取当前配置 */
 async function getCfg(): Promise<CaptchaCfg | null> {
   try {
-    const r = await axios.get('/admin/captcha/config');
+    const r = await axios.get('/admin/captcha/config', { params: { client: 'h5' } });
     return (r.data?.data ?? null) as CaptchaCfg | null;
   } catch {
     return null;
@@ -33,7 +34,7 @@ async function getCfg(): Promise<CaptchaCfg | null> {
 /** 交换一次性 token */
 async function exchange(payload: Record<string, any>): Promise<string> {
   try {
-    const r = await axios.post('/admin/captcha/verify', { payload });
+    const r = await axios.post('/admin/captcha/verify', { payload }, { params: { client: 'h5' } });
     const token = r.data?.data?.token;
     if (!token) throw new Error('人机验证失败，请重试');
     return String(token);
@@ -43,16 +44,26 @@ async function exchange(payload: Record<string, any>): Promise<string> {
   }
 }
 
-/** PoW 求解（同后台实现，改用 textEncoder + subtle） */
+/** PoW 求解（HTTPS 走 WebCrypto，HTTP 回退纯 JS SHA-256） */
 async function solvePow(salt: string, difficulty: number): Promise<number> {
   const target = '0'.repeat(Math.max(2, Math.min(6, difficulty)));
   const enc = new TextEncoder();
+  let useSubtle = typeof globalThis.crypto !== 'undefined' && !!globalThis.crypto?.subtle;
   let nonce = 0;
   for (;;) {
-    const buf = await crypto.subtle.digest('SHA-256', enc.encode(salt + nonce));
-    const hex = Array.from(new Uint8Array(buf))
-      .map((b) => b.toString(16).padStart(2, '0'))
-      .join('');
+    let hex = '';
+    if (useSubtle) {
+      try {
+        const buf = await globalThis.crypto.subtle.digest('SHA-256', enc.encode(salt + nonce));
+        hex = Array.from(new Uint8Array(buf))
+          .map((b) => b.toString(16).padStart(2, '0'))
+          .join('');
+      } catch {
+        // HTTP 非安全上下文或浏览器限制：后续全部走纯 JS，避免反复抛错
+        useSubtle = false;
+      }
+    }
+    if (!useSubtle) hex = sha256Hex(salt + nonce);
     if (hex.startsWith(target)) return nonce;
     nonce += 1;
     if (nonce % 2000 === 0) await new Promise((r) => setTimeout(r, 0));

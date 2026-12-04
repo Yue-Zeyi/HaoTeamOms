@@ -98,3 +98,43 @@ export function homeRoute(): { name: string; params?: Record<string, any> } {
   if (!promo.user) return { name: 'gate' };
   return shopRoute('home', {}, promo);
 }
+
+/** 当前页面是否有站内上一页（直接打开分享链接时通常没有） */
+export function hasInAppBack(): boolean {
+  const state = window.history.state as { back?: string | null } | null;
+  return typeof state?.back === 'string' && state.back !== '';
+}
+
+/** 当前是否能找到一个可返回的店铺（路径优先，其次最近访问的店铺） */
+export function hasShopContext(): boolean {
+  return !!promoFromLocation().user || !!savedShopNav().user;
+}
+
+/**
+ * 是否显示左上角返回按钮
+ *
+ * 有站内上一页，或能回到某个店铺时才显示；直接打开无店铺上下文的
+ * 公共页面（如 /site/query）不显示返回，避免点了没有反应。
+ */
+export function canShowBack(): boolean {
+  return hasInAppBack() || hasShopContext();
+}
+
+/**
+ * 返回上一页；没有站内上一页时直接回店铺首页
+ *
+ * 分享链接直接打开商品详情/下单页时，浏览器没有站内历史，
+ * 不能让返回键落到外部页面，统一回当前店铺（或最近访问的店铺）。
+ */
+export function goBackOrShop(router: { back: () => void; replace: (to: any) => void }): void {
+  if (hasInAppBack()) {
+    router.back();
+    return;
+  }
+  const current = promoFromLocation();
+  if (current.user) {
+    router.replace(shopRoute('home', {}, current));
+    return;
+  }
+  router.replace(homeRoute());
+}

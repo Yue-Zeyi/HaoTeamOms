@@ -33,7 +33,7 @@ class Captcha extends BaseController
             ]);
         }
 
-        $mgr = new CaptchaManager();
+        $mgr = new CaptchaManager($request->get('client') === 'h5');
         return json_ok(array_merge(
             ['enabled' => true],
             $mgr->clientConfig(),
@@ -57,7 +57,7 @@ class Captcha extends BaseController
             return json_fail(422, '缺少验证参数');
         }
 
-        $mgr = new CaptchaManager();
+        $mgr = new CaptchaManager($request->get('client') === 'h5');
         $ok  = $mgr->verify($payload, (string) $request->ip());
 
         if (!$ok) {
@@ -79,7 +79,7 @@ class Captcha extends BaseController
     /** GD 图形码图片（仅 provider=gd 时可用） */
     public function image(Request $request)
     {
-        $mgr = new CaptchaManager();
+        $mgr = new CaptchaManager($request->get('client') === 'h5');
         $adapter = $mgr->adapter();
         if (!($adapter instanceof GdCaptcha)) {
             return json_fail(404, '当前未启用图形验证码');

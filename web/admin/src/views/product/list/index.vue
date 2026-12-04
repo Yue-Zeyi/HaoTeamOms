@@ -435,12 +435,27 @@
                 </a-col>
               </a-row>
               <a-form-item
+                label="配置方式"
+                field="region_mode"
+                extra="按禁发：只排除勾选地区；按可发：只配送勾选地区"
+              >
+                <a-radio-group v-model="form.region_mode" type="button">
+                  <a-radio :value="2">按禁发地区</a-radio>
+                  <a-radio :value="1">按可发地区</a-radio>
+                </a-radio-group>
+              </a-form-item>
+              <a-form-item
                 field="service_regions"
-                label="配送范围"
-                extra="勾选表示可发；全部不选 = 全国可发"
+                :label="form.region_mode === 2 ? '禁发地区' : '可发地区'"
+                :extra="form.region_mode === 2
+                  ? '勾选表示禁发；全部不选 = 全国可发；勾省 = 全省禁发；展开勾市 = 只禁发这些市'
+                  : '勾选表示可发；全部不选 = 全国可发；勾省 = 全省可发；展开勾市 = 只发这些市'"
                 class="region-form-item"
               >
-                <RegionTreeSelect v-model="form.service_regions" mode="allow" />
+                <RegionTreeSelect
+                  v-model="form.service_regions"
+                  :mode="form.region_mode === 2 ? 'exclude' : 'allow'"
+                />
               </a-form-item>
             </template>
 
@@ -1305,7 +1320,6 @@
 
   const onProductTypeChange = () => {
     if (!isDeviceForm.value) return;
-    form.value.region_mode = 1;
     if (!['basic', 'detail'].includes(formTab.value)) formTab.value = 'basic';
   };
 
@@ -1364,7 +1378,7 @@
    * service_regions 的 key 是省 6 位码、值是市 6 位码数组，
    * 需要翻成名称展示（转换逻辑见 utils/region.ts，与 C 端同源）。
    */
-  const regionText = (record: any): string => serviceRegionsText(record.service_regions);
+  const regionText = (record: any): string => serviceRegionsText(record.service_regions, Number(record.region_mode) === 2 ? 2 : 1);
 
   const opLabel = (v: string) => ({ mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' } as Record<string, string>)[v] ?? v;
   const opColor = (v: string) => ({ mobile: 'blue', unicom: 'red', telecom: 'green', broadcast: 'purple' } as Record<string, string>)[v] ?? 'gray';
@@ -1563,7 +1577,6 @@
         // 首充说明已改为纯文本输入；历史数据可能存的是富文本，这里剥掉标签
         first_charge_desc: stripHtml(d.first_charge_desc),
       };
-      if (form.value.product_type === 'device') form.value.region_mode = 1;
     } else {
       form.value = blankForm();
     }
