@@ -54,6 +54,13 @@ export interface SiteConfig {
   };
   /** 未支付订单支付窗口（分钟） */
   pay_timeout_minutes?: number;
+  /** 微信分享卡片（仅展示开关与文案，不含密钥） */
+  wechat_share?: {
+    enabled: boolean;
+    title: string;
+    desc: string;
+    image: string;
+  };
   /** 店铺主人名字（后端按店铺标识码解析） */
   shop_owner_name?: string;
   /** 店铺标识码 */
@@ -144,6 +151,8 @@ export interface ProductDetail extends ProductCard {
   service_regions: Record<string, any[]> | null;
   /** 详情图文 HTML */
   detail_content: string;
+  /** 进入详情页弹窗提示 HTML（留空不显示） */
+  popup_content?: string;
 }
 
 export interface ProductListQuery {
@@ -404,6 +413,36 @@ export function payStatus(orderNo: string, token: string) {
       pay_expired: boolean;
     }>
   >('/h5/pay/status', { params: { orderNo, token } });
+}
+
+/** 微信网页授权状态（仅 JSAPI 支付用） */
+export function wechatOauthStatus() {
+  return http.get<
+    never,
+    HttpResponse<{ in_wechat: boolean; oauth_ready: boolean; authorized: boolean }>
+  >('/h5/wechat/status');
+}
+
+/** 获取公众号静默授权地址 */
+export function wechatOauthStart(returnPath: string) {
+  return http.get<never, HttpResponse<{ url: string }>>('/h5/wechat/oauthStart', {
+    params: { return: returnPath },
+  });
+}
+
+/** 微信 JS-SDK 分享签名 */
+export function wechatJssdkConfig(url: string) {
+  return http.get<
+    never,
+    HttpResponse<{
+      enabled: boolean;
+      appId?: string;
+      timestamp?: number;
+      nonceStr?: string;
+      signature?: string;
+      jsApiList?: string[];
+    }>
+  >('/h5/wechat/jssdkConfig', { params: { url } });
 }
 
 /** 发送查单验证码（需人机验证票据） */

@@ -276,6 +276,8 @@ class Product extends BaseController
             'sale_price'           => (float) ($row['sale_price'] ?? 0),
             // 详情图文（富文本）
             'detail_content'       => (string) ($row['detail_content'] ?? ''),
+            // 进入详情页弹窗提示（富文本，留空不展示）
+            'popup_content'        => (string) ($row['popup_content'] ?? ''),
             // 可发地区（C 端地址选择联动）
             'service_regions'      => is_string($row['service_regions']) ? (json_decode($row['service_regions'], true) ?: []) : [],
         ];

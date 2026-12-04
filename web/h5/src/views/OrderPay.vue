@@ -151,7 +151,7 @@
   import { useRoute, useRouter } from 'vue-router';
   import { showToast, showLoadingToast, closeToast } from 'vant';
   import QRCode from 'qrcode';
-  import { payMethods, payCreate, payStatus, getOrderAccess, PayMethod } from '../api';
+  import { payMethods, payCreate, payStatus, getOrderAccess, PayMethod, wechatOauthStart, wechatOauthStatus } from '../api';
   import { getOrderToken, saveOrderToken, readQueryAuth } from '../utils/orderAuth';
 
   const route = useRoute();
@@ -323,6 +323,25 @@
       showToast('请选择支付方式');
       return;
     }
+    const selected = methods.value.find((m) => m.code === method.value);
+    // 官方微信 JSAPI 必须先在公众号网页授权中拿 openid
+    if (env.value === 'wechat' && selected?.provider === 'wxpay' && selected.scene === 'jsapi') {
+      try {
+        const st = await wechatOauthStatus();
+        if (!st.data.authorized) {
+          if (!st.data.oauth_ready) {
+            showToast('微信内支付未配置公众号授权，请改用支付宝');
+            return;
+          }
+          const r = await wechatOauthStart(route.path);
+          window.location.href = r.data.url;
+          return;
+        }
+      } catch {
+        showToast('微信授权检查失败，请稍后重试');
+        return;
+      }
+    }
     paying.value = true;
     showLoadingToast({ message: '正在创建支付…', forbidClick: true });
     try {
@@ -407,6 +426,11 @@
 
   onMounted(async () => {
     document.title = '订单支付';
+    if (route.query.wx === '1') {
+      showToast('微信授权成功，请继续支付');
+    } else if (route.query.wx_error) {
+      showToast('微信授权失败，请重试或使用支付宝');
+    }
     const ok = await ensureToken();
     if (!ok) return;
     await load();

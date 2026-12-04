@@ -537,8 +537,9 @@
   } from '../api';
   import NoticePopup from './components/NoticePopup.vue';
   import SharePoster from './components/SharePoster.vue';
-  import { promoOf, shopPath, shopRoute } from '../utils/promo';
+  import { promoOf, shopPath, shopRoute, shopUrl } from '../utils/promo';
   import { copyServiceContact } from '../utils/service';
+  import { initWechatShare } from '../utils/wechatShare';
   import { tagTone } from '../utils/tagTone';
 
   interface ProductPosterData {
@@ -1075,6 +1076,13 @@
     const c = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
     cfg.value = c;
     if (c.site_name) document.title = String(c.site_name);
+
+    void initWechatShare({
+      title: c.wechat_share?.title || c.site_name || '',
+      desc: c.wechat_share?.desc || c.h5_slogan || '',
+      link: shopUrl('home', promo.value),
+      imgUrl: c.wechat_share?.image || c.site_logo || '/storage/brand/logo.png',
+    }, c.wechat_share?.enabled);
 
     loading.value = true;
     onLoad();

@@ -99,6 +99,7 @@ class Rbac
         'setting.site'          => ['group' => '系统设置', 'label' => '修改基础信息/品牌展示', 'high' => false],
         'setting.api'           => ['group' => '系统设置', 'label' => '修改接口服务（ApiZes/AI/物流订阅）', 'high' => false],
         'setting.pay'           => ['group' => '系统设置', 'label' => '修改支付配置与支付密钥', 'high' => true],
+        'setting.wechat'        => ['group' => '系统设置', 'label' => '修改微信配置（公众号/分享）', 'high' => true],
         'setting.risk'          => ['group' => '系统设置', 'label' => '修改风控规则', 'high' => false],
         'setting.security'      => ['group' => '系统设置', 'label' => '修改安全防护/短信/查单策略', 'high' => true],
         'setting.storage'       => ['group' => '系统设置', 'label' => '修改存储配置与存储凭证', 'high' => true],

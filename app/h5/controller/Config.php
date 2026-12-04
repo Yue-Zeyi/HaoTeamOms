@@ -83,6 +83,9 @@ class Config extends BaseController
         $config['order_query'] = \app\service\OrderAccess::queryConfig();
         $config['pay_timeout_minutes'] = \app\service\OrderAccess::payTimeoutMinutes();
 
+        // 微信分享卡片（只暴露开关与展示文案，不暴露 AppID/Secret）
+        $config['wechat_share'] = \app\service\wechat\Config::publicShare();
+
         return json_ok($config);
     }
 }

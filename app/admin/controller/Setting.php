@@ -20,6 +20,7 @@ class Setting extends BaseController
         'express_subscribe_config',
         'ai_config',
         'pay_config',
+        'wechat_config',
         'site_url',
         'site_name',
         'site_logo',
@@ -57,8 +58,12 @@ class Setting extends BaseController
             ['wxpay', 'api_key'],
             ['wxpay', 'api_v3_key'],
             ['wxpay', 'private_key'],
+            ['wxpay', 'app_secret'],
             ['epay', 'key'],
             ['epay', 'private_key'],
+        ],
+        'wechat_config' => [
+            ['app_secret'],
         ],
         'login_protect' => [
             ['providers', 'geetest', 'captcha_key'],
@@ -80,6 +85,7 @@ class Setting extends BaseController
     private static function permissionsForKey(string $key): array
     {
         if ($key === 'pay_config') return ['setting.pay'];
+        if ($key === 'wechat_config') return ['setting.wechat'];
         if ($key === 'storage_config') return ['setting.storage'];
         if ($key === 'login_protect') return ['setting.security'];
         if ($key === 'sms_config') return ['setting.api', 'setting.security'];
@@ -458,6 +464,7 @@ class Setting extends BaseController
             'wxpay'  => [
                 'version', 'app_id', 'mch_id', 'api_key', 'api_v3_key',
                 'serial_no', 'private_key', 'platform_public_key', 'methods',
+                'app_secret',
             ],
             'epay'   => [
                 'version', 'api_base', 'gateway', 'pid', 'key',
@@ -814,9 +821,9 @@ class Setting extends BaseController
                 'enabled' => false, 'base_url' => '', 'api_key' => '', 'model' => '',
                 'format' => 'chat', 'timeout' => 30,
             ],
+            'wechat_config' => \app\service\wechat\Config::defaults(),
             'pay_config' => [
-                // 未支付订单的支付窗口（分钟）
-                'order_timeout_minutes' => 15,
+                // 未支付订单的支付窗口（分钟）                'order_timeout_minutes' => 15,
                 // 支付方式 → 网关（'' 关闭 / 官方通道 / epay）
                 'gateways' => ['alipay' => '', 'wxpay' => ''],
                 'alipay'  => [
@@ -829,6 +836,7 @@ class Setting extends BaseController
                     'enabled' => false, 'version' => 'v3',
                     'app_id' => '', 'mch_id' => '', 'api_key' => '',
                     'api_v3_key' => '', 'serial_no' => '', 'private_key' => '', 'platform_public_key' => '',
+                    'app_secret' => '',
                     'methods' => ['native' => true, 'h5' => true, 'jsapi' => false, 'app' => false],
                 ],
                 // 易支付无能力勾选：上游按设备自动适配

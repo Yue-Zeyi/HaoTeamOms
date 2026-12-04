@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace app\h5\controller;
 
 use app\BaseController;
+use app\service\h5\WechatSession;
+use app\service\wechat\Config as WechatConfig;
 use app\service\OrderAccess;
 use app\service\pay\PayService;
 use RuntimeException;
@@ -67,7 +69,7 @@ class Pay extends BaseController
     }
 
     /**
-     * POST /h5/pay/create  {orderNo, method:"alipay", auth_code?, openid?, env?}
+     * POST /h5/pay/create  {orderNo, method:"alipay", auth_code?, env?}
      *
      * @return {ok, pay_type, pay_url?, qr_content?, jsapi_params?, app_params?}
      */
@@ -112,8 +114,11 @@ class Pay extends BaseController
         if ($request->post('auth_code')) {
             $extra['auth_code'] = (string) $request->post('auth_code');
         }
-        if ($request->post('openid')) {
-            $extra['openid'] = (string) $request->post('openid');
+        // openid 只信任网页授权写入的 HttpOnly 会话，不接受前端传入
+        $wxCfg = WechatConfig::pay();
+        $openid = WechatSession::openid($request, 'pay', $wxCfg['appid']);
+        if ($openid !== '') {
+            $extra['openid'] = $openid;
         }
 
         try {

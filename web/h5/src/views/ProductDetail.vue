@@ -136,6 +136,21 @@
       </van-button>
     </div>
 
+    <!-- 进入详情页弹窗提示（产品级富文本，留空不显示） -->
+    <van-popup
+      v-model:show="showPopupNotice"
+      position="center"
+      round
+      class="product-popup"
+      :style="{ width: '86%', maxWidth: '520px', maxHeight: '72%' }"
+    >
+      <div class="product-popup-head">
+        <b>温馨提示</b>
+        <van-icon name="cross" size="16" @click="showPopupNotice = false" />
+      </div>
+      <div class="pd-rich product-popup-content" v-html="popupHtml" />
+    </van-popup>
+
     <!-- 商品分享海报 -->
     <ProductShareSheet v-model:show="showProductShare" :product-id="p.id" />
 
@@ -174,11 +189,12 @@
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
-  import { homeRoute, promoOf, shopRoute, canShowBack, goBackOrShop } from '../utils/promo';
+  import { homeRoute, promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
   import { loadRegions, type RegionNode } from '../utils/region';
   import { buildProductView } from '../utils/productView';
   import { copyServiceContact } from '../utils/service';
+  import { initWechatShare } from '../utils/wechatShare';
 
   const route = useRoute();
   const router = useRouter();
@@ -193,7 +209,16 @@
   const promo = computed(() => promoOf(route.params));
   const showService = ref(false);
   const showProductShare = ref(false);
+  const showPopupNotice = ref(false);
   const activeDetailTab = ref<'detail' | 'info'>('detail');
+
+  const popupHtml = computed(() => String(p.value?.popup_content ?? '').trim());
+  const hasPopupContent = computed(() => {
+    const html = popupHtml.value;
+    if (!html) return false;
+    const text = html.replace(/<[^>]*>/g, '').replace(/&nbsp;/gi, '').replace(/\s/g, '');
+    return text !== '' || /<img\b/i.test(html);
+  });
 
   /* ---------------------------------------------------------------- 展示字段
    * 这些 computed 是模板直接引用的。少了它们整棵组件树渲染会抛错，
@@ -344,11 +369,27 @@
       if (p.value?.title) document.title = p.value.title;
       // 有详情图文时默认展示详情，切到资料由用户主动点
       activeDetailTab.value = 'detail';
+      showPopupNotice.value = hasPopupContent.value;
     } catch (e: any) {
       loadError.value = e.message || '产品不存在或已下架';
       return;
     }
     cfg.value = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
+    const product = p.value;
+    if (product) {
+      void initWechatShare({
+        title: product.title || cfg.value.wechat_share?.title || '',
+        desc: product.subtitle
+          || (product.selling_points ?? []).slice(0, 2).join(' · ')
+          || cfg.value.wechat_share?.desc
+          || '',
+        link: shopUrl('detail', promo.value, product.id),
+        imgUrl: product.cover_img
+          || cfg.value.wechat_share?.image
+          || cfg.value.site_logo
+          || '/storage/brand/logo.png',
+      }, cfg.value.wechat_share?.enabled);
+    }
   });
 </script>
 
@@ -793,6 +834,28 @@
 }
 
 /* ---------- 弹层 ---------- */
+.product-popup {
+  overflow: hidden;
+}
+
+.product-popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.product-popup-content {
+  max-height: calc(72vh - 53px);
+  padding: 16px 18px calc(18px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 .sheet-head {
   display: flex;
   align-items: center;

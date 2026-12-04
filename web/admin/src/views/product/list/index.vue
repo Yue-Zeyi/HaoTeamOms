@@ -869,6 +869,10 @@
               extra="C 端详情页正文，可插入图片、表格等富文本内容">
               <RichEditor v-model="form.detail_content" :height="editorFillHeight" />
             </a-form-item>
+            <a-form-item label="进入详情弹窗提示" field="popup_content"
+              extra="客户进入该产品详情页时自动弹出；留空不显示。支持富文本与图片">
+              <RichEditor v-model="form.popup_content" :height="280" />
+            </a-form-item>
           </a-form>
         </a-tab-pane>
 
@@ -1504,7 +1508,7 @@
     photo4_title: '', photo4_prompt: '', photo4_demo: '',
     service_regions: null as Record<string, string[]> | null,
     region_mode: 2,
-    activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '',
+    activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '', popup_content: '',
     status: 0,
     take_down_time: '',
   });

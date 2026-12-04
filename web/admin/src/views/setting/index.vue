@@ -479,7 +479,7 @@
                   </div>
                   <a-row :gutter="16">
                     <a-col :xs="24" :md="8">
-                      <a-form-item label="APPID">
+                      <a-form-item label="APPID" extra="商户号绑定的 AppID；JSAPI 支付也使用该 AppID">
                         <a-input v-model="pay.wxpay.app_id" allow-clear  />
                       </a-form-item>
                     </a-col>
@@ -529,7 +529,15 @@
                       </a-checkbox>
                     </a-checkbox-group>
                   </a-form-item>
-                  <div class="pay-callback">回调地址：<code>{{ callbackBase }}/callback/pay/wxpayNotify</code></div>
+                  <a-row v-if="pay.wxpay.methodList.includes('jsapi')" :gutter="16">
+                    <a-col :xs="24" :md="12">
+                      <a-form-item label="公众号 AppSecret" extra="仅 JSAPI 支付获取 openid 时需要；H5 / 扫码支付不需要">
+                        <a-input-password v-model="pay.wxpay.app_secret" placeholder="保存后留空表示不修改" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                  <div class="pay-callback">支付回调：<code>{{ callbackBase }}/callback/pay/wxpayNotify</code></div>
+                  <div v-if="pay.wxpay.methodList.includes('jsapi')" class="pay-callback">授权回调：<code>{{ callbackBase }}/h5/wechat/oauthCallback</code></div>
                 </div>
 
                 <!-- 易支付 -->
@@ -588,6 +596,59 @@
                   </template>
                   <div class="pay-callback">回调地址：<code>{{ callbackBase }}/callback/pay/epayNotify</code></div>
                 </div>
+              </section>
+            </div>
+          </a-tab-pane>
+
+          <!-- ================= 微信配置 ================= -->
+          <a-tab-pane v-if="canViewTab('wechat')" key="wechat" title="微信配置">
+            <div class="pane-wrap">
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">公众号基础</h3>
+                  <p class="section-desc">
+                    用于微信内分享卡片，可独立于支付公众号配置。
+                  </p>
+                </header>
+                <a-alert type="info" class="mb16">
+                  支付公众号请到「支付配置 → 微信支付官方」单独配置。两边 AppID 可以相同，也可以不同。
+                </a-alert>
+                <a-row :gutter="16">
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="公众号 AppID">
+                      <a-input v-model="wechatCfg.app_id" placeholder="wx..." allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="公众号 AppSecret" extra="保存后留空表示不修改">
+                      <a-input-password v-model="wechatCfg.app_secret" placeholder="保存后留空表示不修改" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+              </section>
+
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">分享卡片</h3>
+                  <p class="section-desc">
+                    微信内分享链接时自定义卡片标题、描述和缩略图；未配置或失败时自动使用微信默认卡片。
+                  </p>
+                </header>
+                <a-alert type="warning" class="mb16">
+                  还需要在公众号后台配置「JS 接口安全域名」，否则分享配置不会生效。生产环境建议 HTTPS。
+                </a-alert>
+                <a-form-item label="启用微信分享卡片">
+                  <a-switch v-model="wechatCfg.share_enabled" />
+                </a-form-item>
+                <a-form-item label="默认分享标题" extra="留空时使用店铺名/产品标题">
+                  <a-input v-model="wechatCfg.share_title" :max-length="100" allow-clear />
+                </a-form-item>
+                <a-form-item label="默认分享描述" extra="留空时使用店铺标语/产品副标题">
+                  <a-input v-model="wechatCfg.share_desc" :max-length="200" allow-clear />
+                </a-form-item>
+                <a-form-item label="默认分享图片" extra="留空时使用产品封面/店铺 Logo；建议正方形、HTTPS 可访问">
+                  <a-input v-model="wechatCfg.share_image" placeholder="/storage/brand/logo.png" allow-clear />
+                </a-form-item>
               </section>
             </div>
           </a-tab-pane>
@@ -2056,6 +2117,7 @@
     site: 'setting.site',
     api: 'setting.api',
     pay: 'setting.pay',
+    wechat: 'setting.wechat',
     risk: 'setting.risk',
     security: 'setting.security',
     storage: 'setting.storage',
@@ -2071,7 +2133,7 @@
     return !!need && perm.has(need);
   };
   const tab = ref(
-    ['site', 'api', 'pay', 'risk', 'security', 'storage', 'cleanup', 'notify', 'about'].find(canViewTab) || 'about'
+    ['site', 'api', 'pay', 'wechat', 'risk', 'security', 'storage', 'cleanup', 'notify', 'about'].find(canViewTab) || 'about'
   );
   const canEditCurrent = computed(() => {
     if (tab.value === 'about') return false;
@@ -2154,6 +2216,15 @@
     ],
   };
 
+  const wechatCfg = reactive({
+    app_id: '',
+    app_secret: '',
+    share_enabled: false,
+    share_title: '',
+    share_desc: '',
+    share_image: '',
+  });
+
   const pay = reactive<Record<string, any>>({
     // 未支付订单的支付窗口（分钟）
     order_timeout_minutes: 15,
@@ -2168,6 +2239,7 @@
       version: 'v3',
       app_id: '', mch_id: '', api_key: '',
       api_v3_key: '', serial_no: '', private_key: '', platform_public_key: '',
+      app_secret: '',
       methodList: ['native', 'h5'],
     },
     epay: {
@@ -3231,6 +3303,14 @@
           }
         });
       }
+      if (d.wechat_config) {
+        ['app_id', 'app_secret', 'share_enabled', 'share_title', 'share_desc', 'share_image']
+          .forEach((k) => {
+            if (d.wechat_config[k] !== undefined) {
+              (wechatCfg as Record<string, any>)[k] = d.wechat_config[k];
+            }
+          });
+      }
     } finally {
       loading.value = false;
     }
@@ -3405,6 +3485,8 @@
           wxpay: build('wxpay'),
           epay: { ...pay.epay },
         };
+      } else if (tab.value === 'wechat') {
+        payload.wechat_config = { ...wechatCfg };
       } else if (tab.value === 'security') {
         // 各厂商配置按 code 归组回 providers
         const providers: Record<string, Record<string, any>> = {};
