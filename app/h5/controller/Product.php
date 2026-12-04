@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\h5\controller;
 
 use app\BaseController;
+use app\service\ProductType;
 use think\facade\Db;
 use think\Request;
 
@@ -13,7 +14,7 @@ use think\Request;
 class Product extends BaseController
 {
     /** 卡片列表透出的字段（列表与详情同源，避免两处不一致） */
-    private const CARD_FIELDS = 'id, product_type, title, subtitle, selling_points, operator, cover_img, '
+    private const CARD_FIELDS = 'id, product_type, title, subtitle, selling_points, operator, supported_operators, cover_img, '
         . 'monthly_fee, data_general, data_directional, voice_minutes, contract_period, delivery_method, '
         . 'age_min, age_max, sale_price, sold_count, location_desc, '
         . 'need_select_number, need_idcard_photos, need_photo4, verify_mode';
@@ -23,10 +24,13 @@ class Product extends BaseController
     {
         $query = Db::name('products')->where('status', 1);
 
-        // 运营商
+        // 运营商：号卡/宽带按单值匹配，设备按支持运营商数组匹配
         $operator = (string) $request->get('operator', '');
-        if ($operator !== '') {
-            $query->where('operator', $operator);
+        if ($operator !== '' && isset(ProductType::OPERATORS[$operator])) {
+            $query->where(function ($q) use ($operator) {
+                $q->where('operator', $operator)
+                  ->whereOrRaw('JSON_CONTAINS(`supported_operators`, ?)', [json_encode($operator)]);
+            });
         }
 
         // 产品类型：sim 号卡 / broadband 宽带 / 空=全部
@@ -187,6 +191,13 @@ class Product extends BaseController
             ->each(function (&$row) {
                 $row['selling_points'] = is_string($row['selling_points'])
                     ? (json_decode($row['selling_points'], true) ?: []) : [];
+                $row['supported_operators'] = ProductType::normalizeOperators($row['supported_operators'] ?? null);
+                if (ProductType::isDevice((string) ($row['product_type'] ?? ''))) {
+                    $row['need_select_number'] = 0;
+                    $row['need_idcard_photos'] = 0;
+                    $row['need_photo4'] = 0;
+                    $row['verify_mode'] = 0;
+                }
                 $row['age_min']   = $row['age_min'] === null ? null : (int) $row['age_min'];
                 $row['age_max']   = $row['age_max'] === null ? null : (int) $row['age_max'];
                 $row['sale_price'] = (float) $row['sale_price'];
@@ -198,6 +209,7 @@ class Product extends BaseController
         $typeCounts = [
             'sim'       => (int) Db::name('products')->where('status', 1)->where('product_type', 'sim')->count(),
             'broadband' => (int) Db::name('products')->where('status', 1)->where('product_type', 'broadband')->count(),
+            'device'    => (int) Db::name('products')->where('status', 1)->where('product_type', 'device')->count(),
         ];
 
         return json_ok([
@@ -226,6 +238,7 @@ class Product extends BaseController
             'subtitle'         => $row['subtitle'],
             'selling_points'   => is_string($row['selling_points']) ? (json_decode($row['selling_points'], true) ?: []) : [],
             'operator'         => $row['operator'],
+            'supported_operators' => ProductType::normalizeOperators($row['supported_operators'] ?? null),
             'cover_img'        => $row['cover_img'],
             'monthly_fee'      => $row['monthly_fee'],
             'data_general'     => $row['data_general'],
@@ -242,9 +255,9 @@ class Product extends BaseController
             'first_charge_desc' => $row['first_charge_desc'],
             'forbidden_text'   => $row['settlement_note'], // 备注/限制说明透出
             // 办理材料开关（C 端表单动态渲染）
-            'need_select_number'   => (int) $row['need_select_number'],
-            'need_idcard_photos'   => (int) $row['need_idcard_photos'],
-            'need_photo4'          => (int) $row['need_photo4'],
+            'need_select_number'   => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_select_number'],
+            'need_idcard_photos'   => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_idcard_photos'],
+            'need_photo4'          => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_photo4'],
             'photo4_title'         => $row['photo4_title'],
             'photo4_prompt'        => $row['photo4_prompt'],
             // 材料示例图：三照为系统统一配置（PhotoDemo），自定义照片产品级可覆盖
@@ -258,7 +271,7 @@ class Product extends BaseController
             'demo_back'            => \app\service\storage\Manager::resolveUrl($photoDemo['back']),
             'demo_hand'            => \app\service\storage\Manager::resolveUrl($photoDemo['hand']),
             // 下单验证方式：0 无 / 1 短信 / 2 三要素 / 3 两者
-            'verify_mode'          => (int) ($row['verify_mode'] ?? 0),
+            'verify_mode'          => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) ($row['verify_mode'] ?? 0),
             // 商品价格（>0 时需支付）
             'sale_price'           => (float) ($row['sale_price'] ?? 0),
             // 详情图文（富文本）

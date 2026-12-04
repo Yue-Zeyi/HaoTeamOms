@@ -85,17 +85,28 @@
             {{ op.name }}
           </button>
         </div>
-
-        <button
-          class="type-toggle"
-          :class="{ active: productType !== '' }"
-          type="button"
-          title="点击切换：全部 / 号卡 / 宽带"
-          @click="cycleType"
+        <van-popover
+          v-model:show="typeMenuOpen"
+          class="type-popover"
+          placement="bottom-end"
+          theme="light"
+          :show-arrow="false"
+          :actions="typeActions"
+          @select="onTypeSelect"
         >
-          <span>{{ typeSwitchLabel }}</span>
-          <van-icon name="exchange" size="14" />
-        </button>
+          <template #reference>
+            <button type="button" class="type-select" :class="{ active: productType !== '' }" aria-label="产品类型">
+              <span>{{ currentTypeLabel }}</span>
+              <van-icon name="arrow-down" size="12" />
+            </button>
+          </template>
+          <template #action="{ action }">
+            <div class="type-menu-item" :class="{ active: productType === action.value }">
+              <van-icon v-if="productType === action.value" name="success" size="14" />
+              <span>{{ action.text }}</span>
+            </div>
+          </template>
+        </van-popover>
       </div>
 
       <div class="catalog-meta">
@@ -131,17 +142,17 @@
             <div class="p-media" :class="{ 'has-img': !!p.cover_img }">
               <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="p-media-img" />
               <template v-else>
-                <b class="p-media-flow">{{ isBroadband(p) ? bandwidthOf(p) : flowOf(p) }}</b>
-                <span class="p-media-label">{{ isBroadband(p) ? '宽带速率' : '通用流量' }}</span>
+                <b class="p-media-flow">{{ isDevice(p) ? '设备' : isBroadband(p) ? bandwidthOf(p) : flowOf(p) }}</b>
+                <span class="p-media-label">{{ isDevice(p) ? '实物商品' : isBroadband(p) ? '宽带速率' : '通用流量' }}</span>
               </template>
             </div>
 
             <div class="p-main">
               <div class="p-top">
                 <h3 class="p-title">{{ p.title }}</h3>
-                <span v-if="isBroadband(p)" class="p-type">宽带</span>
+                <span v-if="isBroadband(p) || isDevice(p)" class="p-type">{{ typeLabel(p) }}</span>
               </div>
-              <p class="p-sub">{{ p.subtitle || '—' }}</p>
+              <p v-if="!isDevice(p)" class="p-sub">{{ p.subtitle || '—' }}</p>
               <div v-if="cardTags(p).length" class="p-tags">
                 <span
                   v-for="tag in cardTags(p)"
@@ -154,7 +165,15 @@
           </div>
 
           <div v-if="hasSpecs(p)" class="p-specs">
-            <template v-if="isBroadband(p)">
+            <template v-if="isDevice(p)">
+              <div v-if="hasSpecValue(deliveryOf(p))" class="spec">
+                <b>{{ deliveryOf(p) }}</b><span>发货方式</span>
+              </div>
+              <div v-if="hasSpecValue(supportedOf(p))" class="spec">
+                <b>{{ supportedOf(p) }}</b><span>支持运营商</span>
+              </div>
+            </template>
+            <template v-else-if="isBroadband(p)">
               <div v-if="hasSpecValue(bandwidthOf(p))" class="spec">
                 <b>{{ bandwidthOf(p) }}</b><span>宽带速率</span>
               </div>
@@ -180,9 +199,9 @@
 
           <div class="p-foot">
             <div class="p-price">
-              <span class="p-price-num">{{ monthlyOf(p) }}</span>
-              <span class="p-price-unit">/月</span>
-              <span v-if="ageOf(p)" class="p-age-inline">{{ ageOf(p) }}</span>
+              <span class="p-price-num">{{ isDevice(p) ? devicePriceOf(p) : monthlyOf(p) }}</span>
+              <span v-if="!isDevice(p)" class="p-price-unit">/月</span>
+              <span v-if="!isDevice(p) && ageOf(p)" class="p-age-inline">{{ ageOf(p) }}</span>
             </div>
             <div class="p-actions">
               <button
@@ -213,7 +232,7 @@
 
     <footer class="site-foot">
       <p v-if="cfg.h5_footer">{{ cfg.h5_footer }}</p>
-      <p class="foot-note">本平台仅办理正规运营商号卡，严禁转售 · 请本人实名办理</p>
+      <p class="foot-note">本平台仅销售正规号卡、宽带与设备，严禁转售 · 号卡/宽带需本人实名办理</p>
       <a
         v-if="cfg.site_icp"
         class="foot-icp"
@@ -503,7 +522,7 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
-  import { isBroadbandProduct, productAgeText, productBandwidthText, productFlowText, productDirectionalText, productVoiceText, productMonthlyText, productDeliveryText } from '../utils/productView';
+  import { isBroadbandProduct, isDeviceProduct, productAgeText, productBandwidthText, productFlowText, productDirectionalText, productVoiceText, productMonthlyText, productDeliveryText, productSupportedOperatorsText } from '../utils/productView';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
   import {
@@ -549,10 +568,16 @@
   const region = ref<{ province: string; city: string } | null>(null);
 
   const operatorTabs = [{ code: '', name: '全部', color: '' }, ...OPERATOR_LIST];
-
-  /** 类型按钮：只显示当前值，点右侧切换图标按 全部 → 号卡 → 宽带 循环 */
-  const typeSwitchLabel = computed(() =>
-    productType.value === 'sim' ? '号卡' : productType.value === 'broadband' ? '宽带' : '全部'
+  const typeTabs = [
+    { code: '', name: '全部' },
+    { code: 'sim', name: '号卡' },
+    { code: 'broadband', name: '宽带' },
+    { code: 'device', name: '设备' },
+  ];
+  const typeMenuOpen = ref(false);
+  const typeActions = computed(() => typeTabs.map((t) => ({ text: t.name, value: t.code })));
+  const currentTypeLabel = computed(
+    () => typeTabs.find((t) => t.code === productType.value)?.name ?? '全部',
   );
   const sortTabs = [
     { code: 'default', name: '综合' },
@@ -778,11 +803,9 @@
     onLoad();
   };
 
-  /** 类型按钮：点一下在 全部 → 号卡 → 宽带 之间循环 */
-  const cycleType = () => {
-    const order = ['', 'sim', 'broadband'];
-    const idx = order.indexOf(productType.value);
-    productType.value = order[(idx + 1) % order.length];
+  const onTypeSelect = (action: { value?: string }) => {
+    productType.value = String(action?.value ?? '');
+    typeMenuOpen.value = false;
     reload();
   };
 
@@ -866,7 +889,10 @@
 
   /* ---------------- 展示辅助（统一产品展示模型） ---------------- */
   const isBroadband = (p: ProductCard) => isBroadbandProduct(p);
+  const isDevice = (p: ProductCard) => isDeviceProduct(p);
+  const typeLabel = (p: ProductCard) => (isDevice(p) ? '设备' : isBroadband(p) ? '宽带' : '号卡');
   const bandwidthOf = (p: ProductCard) => productBandwidthText(p);
+  const supportedOf = (p: ProductCard) => productSupportedOperatorsText(p);
   const flowOf = (p: ProductCard) => productFlowText(p);
   const ageOf = (p: ProductCard) => productAgeText(p);
   const directionalOf = (p: ProductCard) => {
@@ -881,6 +907,11 @@
     const v = productMonthlyText(p);
     return v === '—' ? '¥—' : v;
   };
+  const devicePriceOf = (p: ProductCard) => {
+    const price = Number(p.sale_price ?? 0);
+    if (price <= 0) return '免费';
+    return `¥${price.toFixed(2).replace(/\.?0+$/, '')}`;
+  };
   const deliveryOf = (p: ProductCard) => productDeliveryText(p);
 
   /** 空值 / 无意义占位值不渲染规格 */
@@ -891,6 +922,9 @@
 
   /** 只显示有值的规格；空字段不再占一列显示「—」 */
   const hasSpecs = (p: ProductCard): boolean => {
+    if (isDevice(p)) {
+      return hasSpecValue(deliveryOf(p)) || hasSpecValue(supportedOf(p));
+    }
     if (isBroadband(p)) {
       return hasSpecValue(bandwidthOf(p)) || hasSpecValue(p.contract_period) || hasSpecValue(deliveryOf(p));
     }
@@ -898,12 +932,13 @@
     return true;
   };
 
-  /** 卡片展示全部产品卖点；核验方式、年龄等条件放到详情页 */
+  /** 卡片展示全部产品卖点；设备同样展示运营配置的卖点 */
   const cardTags = (p: ProductCard): string[] =>
     (p.selling_points ?? []).filter(Boolean);
 
-  /** 免费单按钮显示「免费办理」，付费单直接把金额放进按钮 */
+  /** 免费单按钮显示「免费办理」，付费单直接把金额放进按钮；设备显示「立即购买」 */
   const ctaText = (p: ProductCard): string => {
+    if (isDevice(p)) return '立即购买';
     const price = Number(p.sale_price ?? 0);
     if (price <= 0) return '免费办理';
     const text = price.toFixed(2).replace(/\.?0+$/, '');
@@ -1360,20 +1395,15 @@
 }
 
 /**
- * 类型切换
- *
- * 和运营商同高、同一条垂直中线，只显示当前值；
- * 点右侧切换图标按「全部 → 号卡 → 宽带」循环，选中非「全部」时用品牌色强调。
+ * 产品类型下拉：放在运营商同行右侧
  */
-.type-toggle {
+.type-select {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  justify-content: center;
   gap: 4px;
-  min-width: 64px;
   height: 34px;
-  padding: 0 9px;
+  padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
@@ -1384,19 +1414,53 @@
   white-space: nowrap;
 }
 
-.type-toggle.active {
-  border-color: rgba(43, 92, 255, 0.24);
+.type-select .van-icon {
+  color: var(--muted);
+}
+
+.type-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1;
+}
+
+.type-menu-item.active {
   background: var(--blue-soft);
   color: var(--blue);
   font-weight: 600;
 }
 
-.type-toggle .van-icon {
-  color: var(--muted);
+:global(.type-popover) {
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.1);
 }
 
-.type-toggle.active .van-icon {
+:global(.type-popover .van-popover__content) {
+  width: 104px;
+  padding: 4px;
+}
+
+:global(.type-popover .van-popover__action) {
+  height: 32px;
+  padding: 0;
+}
+
+.type-select.active {
+  border-color: rgba(43, 92, 255, 0.24);
+  background: var(--blue-soft);
   color: var(--blue);
+  font-weight: 600;
+
+  .van-icon {
+    color: var(--blue);
+  }
 }
 
 /* 360 / 375 等窄屏：略收内边距，保证 5 个运营商完整可见 */

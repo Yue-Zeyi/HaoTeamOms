@@ -9,6 +9,7 @@ use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use app\service\ImageStore;
+use app\service\ProductType;
 use think\facade\Db;
 use think\Request;
 
@@ -50,11 +51,19 @@ class Product extends BaseController
                   ->whereOr('selling_points', 'like', $like);
             });
         }
-        foreach (['status' => 0, 'product_type' => 1, 'operator' => 1, 'channel_id' => 0] as $field => $isString) {
+        foreach (['status' => 0, 'product_type' => 1, 'channel_id' => 0] as $field => $isString) {
             $val = $request->get($field);
             if ($val !== null && $val !== '') {
                 $query->where($field, $isString ? (string) $val : (int) $val);
             }
+        }
+        // 运营商：号卡/宽带按单值匹配，设备按支持运营商数组匹配
+        $operator = (string) $request->get('operator', '');
+        if ($operator !== '' && isset(ProductType::OPERATORS[$operator])) {
+            $query->where(function ($q) use ($operator) {
+                $q->where('operator', $operator)
+                  ->whereOrRaw('JSON_CONTAINS(`supported_operators`, ?)', [json_encode($operator)]);
+            });
         }
         // 结算模式 / 是否需三照 / 是否需选号 / 来源类型
         foreach (['rebateType' => 'rebate_type', 'needPhoto' => 'need_idcard_photos',
@@ -188,12 +197,15 @@ class Product extends BaseController
         $list = $rows->each(function (&$row) use ($channelMap, $performanceMap) {
             $id = (int) $row['id'];
             $row['selling_points'] = $this->decode($row['selling_points'] ?? null);
+            $row['supported_operators'] = ProductType::normalizeOperators($row['supported_operators'] ?? null);
             $row['cover_img']      = (string) ($row['cover_img'] ?? '');
             $row['rebateText']     = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
             $row['statusText']     = [0 => '草稿', 1 => '上架', 2 => '下架'][(int) $row['status']] ?? '';
-            $row['typeText']       = ($row['product_type'] ?? '') === 'sim' ? '号卡' : '宽带';
+            $row['typeText']       = ProductType::label((string) ($row['product_type'] ?? ''));
             $row['sourceText']     = (int) $row['source_type'] === 2 ? '上游导入' : '本地创建';
-            $row['operatorText']   = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'][$row['operator'] ?? ''] ?? '';
+            $row['operatorText']   = ProductType::isDevice((string) ($row['product_type'] ?? ''))
+                ? ProductType::operatorsText($row['supported_operators'])
+                : (ProductType::OPERATORS[$row['operator'] ?? ''] ?? '');
             $channelId = (int) ($row['channel_id'] ?? 0);
             $row['channelName'] = $channelId > 0 ? (string) ($channelMap[$channelId] ?? '') : '';
 
@@ -230,16 +242,19 @@ class Product extends BaseController
         if (!$row) {
             return json_fail(404, '产品不存在');
         }
-        foreach (['selling_points', 'service_regions', 'upstream_raw'] as $f) {
+        foreach (['selling_points', 'service_regions', 'supported_operators', 'upstream_raw'] as $f) {
             $row[$f] = $this->decode($row[$f] ?? null);
         }
+        $row['supported_operators'] = ProductType::normalizeOperators($row['supported_operators'] ?? null);
 
         // 派生展示字段：详情弹窗直接消费，产品页/订单页不用各自再拼一遍
         $row['rebateText']   = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
         $row['statusText']   = [0 => '草稿', 1 => '上架', 2 => '下架'][(int) ($row['status'] ?? 0)] ?? '';
-        $row['typeText']     = ($row['product_type'] ?? '') === 'broadband' ? '宽带' : '号卡';
+        $row['typeText']     = ProductType::label((string) ($row['product_type'] ?? ''));
         $row['sourceText']   = (int) ($row['source_type'] ?? 0) === 2 ? '上游导入' : '本地创建';
-        $row['operatorText'] = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'][$row['operator'] ?? ''] ?? '';
+        $row['operatorText'] = ProductType::isDevice((string) ($row['product_type'] ?? ''))
+            ? ProductType::operatorsText($row['supported_operators'])
+            : (ProductType::OPERATORS[$row['operator'] ?? ''] ?? '');
         $row['channelName']  = (int) ($row['channel_id'] ?? 0) > 0
             ? (string) (Db::name('channels')->where('id', (int) $row['channel_id'])->value('name') ?? '')
             : '';
@@ -313,7 +328,7 @@ class Product extends BaseController
         // 字段名 → 转换类型：str 文本截断 / nstr 空转NULL / int / int01 布尔转0/1 / jsonArr / jsonObj / dec
         $fieldMap = [
             'product_type' => 'str100', 'title' => 'str100', 'subtitle' => 'str200',
-            'operator' => 'nstr', 'cover_img' => 'nstr',
+            'operator' => 'nstr', 'supported_operators' => 'jsonStrArr', 'cover_img' => 'nstr',
             'selling_points' => 'jsonStrArr', 'sort' => 'int',
             'monthly_fee' => 'dec', 'data_general' => 'nstr50', 'data_directional' => 'nstr50',
             'voice_minutes' => 'nstr50', 'contract_period' => 'nstr50',
@@ -363,6 +378,38 @@ class Product extends BaseController
         }
         if (isset($row['region_mode']) && !in_array((int) $row['region_mode'], [1, 2], true)) {
             return json_fail(422, '配送范围配置方式不正确');
+        }
+
+        $effType = array_key_exists('product_type', $row)
+            ? (string) $row['product_type']
+            : ($id > 0 ? (string) Db::name('products')->where('id', $id)->value('product_type') : '');
+        if ($effType !== '' && !in_array($effType, [ProductType::SIM, ProductType::BROADBAND, ProductType::DEVICE], true)) {
+            return json_fail(422, 'product_type 仅支持 sim/broadband/device');
+        }
+
+        if ($effType === ProductType::DEVICE) {
+            $ops = array_key_exists('supported_operators', $row)
+                ? ProductType::normalizeOperators($row['supported_operators'])
+                : ProductType::normalizeOperators(
+                    $id > 0 ? Db::name('products')->where('id', $id)->value('supported_operators') : null
+                );
+            if ($ops === []) {
+                return json_fail(422, '设备商品至少选择一个支持运营商');
+            }
+            $row['supported_operators'] = json_encode($ops, JSON_UNESCAPED_UNICODE);
+            $row['operator'] = null;
+            // 设备为纯本地商品：不绑定上游、不选号、不要照片、不做实名核验
+            $row['source_type'] = 1;
+            $row['channel_id'] = null;
+            $row['channel_product_code'] = null;
+            $row['need_select_number'] = 0;
+            $row['need_idcard_photos'] = 0;
+            $row['need_photo4'] = 0;
+            $row['verify_mode'] = 0;
+            $row['region_mode'] = 1;
+        } elseif (array_key_exists('product_type', $row)) {
+            // 从设备切回号卡/宽带时清空设备多选运营商
+            $row['supported_operators'] = null;
         }
 
         if (array_key_exists('follow_flow_id', $row) && !empty($row['follow_flow_id'])) {
@@ -422,8 +469,8 @@ class Product extends BaseController
             \app\service\ImageGc::gcProductImages($oldProduct, $row);
         } else {
             // 新建必填项
-            if (!isset($row['product_type']) || !in_array($row['product_type'], ['sim', 'broadband'], true)) {
-                return json_fail(422, 'product_type 必填（sim/broadband）');
+            if (!isset($row['product_type']) || !in_array($row['product_type'], [ProductType::SIM, ProductType::BROADBAND, ProductType::DEVICE], true)) {
+                return json_fail(422, 'product_type 必填（sim/broadband/device）');
             }
             $row['source_type'] = $row['source_type'] ?? 1;
             $row['status']      = $row['status'] ?? 0;
@@ -993,7 +1040,7 @@ class Product extends BaseController
 
     private function listFields(): string
     {
-        return 'id, product_type, title, subtitle, selling_points, operator, cover_img,
+        return 'id, product_type, title, subtitle, selling_points, operator, supported_operators, cover_img,
             sort, is_top, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, follow_flow_id, location_desc,

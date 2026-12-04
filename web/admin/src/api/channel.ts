@@ -98,6 +98,7 @@ export interface ProductRow {
   title: string;
   subtitle: string;
   operator: string | null;
+  supported_operators?: string[];
   cover_img: string;
   selling_points: string[];
   monthly_fee: string | null;

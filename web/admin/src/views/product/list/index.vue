@@ -9,48 +9,57 @@
         @reset="resetQuery"
       />
       <a-divider style="margin: 4px 0 12px 0" />
-      <a-row style="margin-bottom: 12px">
-        <a-col :span="12">
-          <a-space>
-            <a-button v-if="perm.has('product.write')" type="primary" @click="openEdit()">
-              <template #icon><icon-plus /></template>
-              新建产品
+      <div class="product-toolbar">
+        <div class="type-tabs" role="tablist" aria-label="产品类型">
+          <button
+            v-for="t in productTypeTabs"
+            :key="t.value"
+            type="button"
+            class="type-tab"
+            :class="{ active: currentProductType === t.value }"
+            role="tab"
+            :aria-selected="currentProductType === t.value"
+            @click="switchProductType(t.value)"
+          >
+            {{ t.label }}
+          </button>
+        </div>
+
+        <a-space :size="12" class="toolbar-actions">
+          <a-button v-if="perm.has('product.write')" type="primary" @click="openEdit()">
+            <template #icon><icon-plus /></template>
+            新建产品
+          </a-button>
+          <a-button v-if="perm.has('product.import')" @click="openImport">
+            <template #icon><icon-cloud-download /></template>
+            从上游导入
+          </a-button>
+          <template v-if="canBatch">
+            <span v-if="selectedIds.length" class="sel-count">已选 {{ selectedIds.length }}</span>
+            <a-checkbox
+              :model-value="allSelected"
+              :indeterminate="someSelected"
+              @change="toggleSelectAll"
+            >
+              全选当页
+            </a-checkbox>
+          </template>
+          <a-dropdown v-if="canBatch" :disabled="!selectedIds.length" @select="onBatchAction">
+            <a-button :disabled="!selectedIds.length">
+              批量操作
+              <icon-down style="margin-left: 4px" />
             </a-button>
-            <a-button v-if="perm.has('product.import')" @click="openImport">
-              <template #icon><icon-cloud-download /></template>
-              从上游导入
-            </a-button>
-          </a-space>
-        </a-col>
-        <a-col :span="12" style="display: flex; align-items: center; justify-content: end">
-          <a-space :size="12">
-            <template v-if="canBatch">
-              <span v-if="selectedIds.length" class="sel-count">已选 {{ selectedIds.length }}</span>
-              <a-checkbox
-                :model-value="allSelected"
-                :indeterminate="someSelected"
-                @change="toggleSelectAll"
-              >
-                全选当页
-              </a-checkbox>
+            <template #content>
+              <a-doption v-if="perm.has('product.write')" value="online">批量上架</a-doption>
+              <a-doption v-if="perm.has('product.write')" value="offline">批量下架</a-doption>
+              <a-doption v-if="perm.has('product.del')" value="delete" class="batch-danger">批量删除</a-doption>
             </template>
-            <a-dropdown v-if="canBatch" :disabled="!selectedIds.length" @select="onBatchAction">
-              <a-button :disabled="!selectedIds.length">
-                批量操作
-                <icon-down style="margin-left: 4px" />
-              </a-button>
-              <template #content>
-                <a-doption v-if="perm.has('product.write')" value="online">批量上架</a-doption>
-                <a-doption v-if="perm.has('product.write')" value="offline">批量下架</a-doption>
-                <a-doption v-if="perm.has('product.del')" value="delete" class="batch-danger">批量删除</a-doption>
-              </template>
-            </a-dropdown>
-            <a-tooltip content="刷新">
-              <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
-            </a-tooltip>
-          </a-space>
-        </a-col>
-      </a-row>
+          </a-dropdown>
+          <a-tooltip content="刷新">
+            <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
+          </a-tooltip>
+        </a-space>
+      </div>
       <!-- ===== 卡片网格布局 ===== -->
       <a-alert v-if="loadError" type="error" class="mb12">
         {{ loadError }}
@@ -117,16 +126,17 @@
               <div class="card-head-main">
                 <!-- 标题行：运营商标签跟在标题后面（与标题同排，不再占描述行） -->
                 <div class="head-line1">
-                  <a-tag v-if="p.operatorText" size="small" :color="opColor(p.operator || '')" class="head-tag">
+                  <a-tag v-if="isDeviceRow(p)" size="small" color="purple" class="head-tag">设备</a-tag>
+                  <a-tag v-else-if="p.operatorText" size="small" :color="opColor(p.operator || '')" class="head-tag">
                     {{ p.operatorText }}
                   </a-tag>
                   <span class="card-title" :title="p.title">{{ p.title }}</span>
                   <a-tag v-if="p.status !== 1" color="gray" size="small" class="head-tag">{{ p.statusText }}</a-tag>
                 </div>
 
-                <div class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
+                <div v-if="!isDeviceRow(p)" class="head-line2" :title="p.subtitle">{{ p.subtitle || '—' }}</div>
 
-                <!-- 卖点：中性浅灰胶囊，弱化展示，不抢标题与佣金 -->
+                <!-- 卖点：中性浅灰胶囊，弱化展示；设备卡片不展示 -->
                 <div v-if="(p.selling_points || []).length" class="selling-tags">
                   <span v-for="pt in (p.selling_points || []).slice(0, 4)" :key="pt" class="selling-tag">
                     {{ pt }}
@@ -145,7 +155,7 @@
                 对接信息：对接：渠道 编码 [备注]
                 编码可点击复制（运营经常要把编码贴到上游后台查单）
               -->
-              <div class="mid-row">
+              <div v-if="!isDeviceRow(p)" class="mid-row">
                 <span class="mid-origin">
                   <span class="mid-dim">对接渠道：</span>
                   <span class="mid-channel" :title="p.channelName || '本地'">{{ p.channelName || '本地' }}</span>
@@ -181,15 +191,25 @@
                   </span>
                   {{ Number(p.sale_price) > 0 ? `付费¥${moneyText(p.sale_price)}` : '免费下单' }}
                 </span>
-                <span class="req-item" :class="{ 'is-none': Number(p.need_select_number) !== 1 }">
-                  <span class="req-icon"><icon-apps /></span>{{ Number(p.need_select_number) === 1 ? '可选号' : '无需选号' }}
-                </span>
-                <span class="req-item" :class="{ 'is-none': photoText(p) === '无需照片' }">
-                  <span class="req-icon"><icon-camera /></span>{{ photoText(p) }}
-                </span>
-                <span class="req-item" :class="{ 'is-none': Number(p.verify_mode) === 0 }">
-                  <span class="req-icon"><icon-safe /></span>{{ verifyLabel(p.verify_mode) }}
-                </span>
+                <template v-if="isDeviceRow(p)">
+                  <span class="req-item">
+                    <span class="req-icon"><icon-truck /></span>发货 {{ p.delivery_method || '—' }}
+                  </span>
+                  <span class="req-item">
+                    <span class="req-icon"><icon-apps /></span>支持 {{ p.operatorText || '—' }}
+                  </span>
+                </template>
+                <template v-else>
+                  <span class="req-item" :class="{ 'is-none': Number(p.need_select_number) !== 1 }">
+                    <span class="req-icon"><icon-apps /></span>{{ Number(p.need_select_number) === 1 ? '可选号' : '无需选号' }}
+                  </span>
+                  <span class="req-item" :class="{ 'is-none': photoText(p) === '无需照片' }">
+                    <span class="req-icon"><icon-camera /></span>{{ photoText(p) }}
+                  </span>
+                  <span class="req-item" :class="{ 'is-none': Number(p.verify_mode) === 0 }">
+                    <span class="req-icon"><icon-safe /></span>{{ verifyLabel(p.verify_mode) }}
+                  </span>
+                </template>
               </div>
 
               <!-- 商品级累计表现（访问统计上线后开始累计） -->
@@ -199,7 +219,7 @@
               >
                 <span title="累计订单量">订单 <b>{{ p.orders_total ?? 0 }}</b></span>
                 <span title="已发货或已激活">发货 <b>{{ p.shipped_total ?? 0 }}</b></span>
-                <span title="已激活">激活 <b>{{ p.active_total ?? 0 }}</b></span>
+                <span v-if="!isDeviceRow(p)" title="已激活">激活 <b>{{ p.active_total ?? 0 }}</b></span>
                 <span>转化 <b>{{ rateText(p.conversion_rate) }}</b></span>
                 <span>异常 <b :class="{ 'is-warn': Number(p.exception_rate) > 0 }">{{ rateText(p.exception_rate) }}</b></span>
                 <span v-if="Number(p.refund_rate) > 0">退款 <b class="is-warn">{{ rateText(p.refund_rate) }}</b></span>
@@ -286,14 +306,28 @@
             <a-row :gutter="16">
               <a-col :span="12">
                 <a-form-item label="产品类型" required field="product_type">
-                  <a-radio-group v-model="form.product_type" type="button">
+                  <a-radio-group v-model="form.product_type" type="button" @change="onProductTypeChange">
                     <a-radio value="sim">号卡</a-radio>
                     <a-radio value="broadband">宽带</a-radio>
+                    <a-radio value="device">设备</a-radio>
                   </a-radio-group>
                 </a-form-item>
               </a-col>
               <a-col :span="12">
-                <a-form-item label="运营商" field="operator">
+                <a-form-item v-if="isDeviceForm" label="支持运营商（多选）" field="supported_operators">
+                  <a-select
+                    v-model="form.supported_operators"
+                    mode="multiple"
+                    allow-clear
+                    placeholder="请选择设备支持的运营商"
+                  >
+                    <a-option value="mobile">移动</a-option>
+                    <a-option value="unicom">联通</a-option>
+                    <a-option value="telecom">电信</a-option>
+                    <a-option value="broadcast">广电</a-option>
+                  </a-select>
+                </a-form-item>
+                <a-form-item v-else label="运营商" field="operator">
                   <a-select v-model="form.operator" allow-clear placeholder="宽带可不选">
                     <a-option value="mobile">移动</a-option>
                     <a-option value="unicom">联通</a-option>
@@ -304,12 +338,12 @@
               </a-col>
             </a-row>
             <a-form-item label="产品标题" required field="title">
-              <a-input v-model="form.title" :max-length="100" show-word-limit placeholder="如：电信太原白虹卡39元包150G" />
+              <a-input v-model="form.title" :max-length="100" show-word-limit :placeholder="isDeviceForm ? '如：随身 WiFi 4G 版' : '如：电信太原白虹卡39元包150G'" />
             </a-form-item>
-            <a-form-item label="资费摘要（卡片副标题）" field="subtitle">
-              <a-input v-model="form.subtitle" :max-length="200" show-word-limit placeholder="如：39元包150G通用+300分钟" />
+            <a-form-item :label="isDeviceForm ? '副标题（详情页可选）' : '资费摘要（卡片副标题）'" field="subtitle">
+              <a-input v-model="form.subtitle" :max-length="200" show-word-limit :placeholder="isDeviceForm ? '可留空，不参与设备卡片展示' : '如：39元包150G通用+300分钟'" />
             </a-form-item>
-            <a-form-item label="归属地说明" field="location_desc" extra="展示在 C 端商品卡与详情，如「成都」；上游导入时会自动填充">
+            <a-form-item v-if="!isDeviceForm" label="归属地说明" field="location_desc" extra="展示在 C 端商品卡与详情，如「成都」；上游导入时会自动填充">
               <a-input v-model="form.location_desc" :max-length="100" show-word-limit placeholder="如：成都" />
             </a-form-item>
             <a-form-item label="卖点标签（回车添加，最多 6 个）" field="selling_points">
@@ -362,6 +396,36 @@
               </a-col>
             </a-row>
 
+            <template v-if="isDeviceForm">
+              <a-divider orientation="left">设备销售</a-divider>
+              <a-row :gutter="16">
+                <a-col :span="8">
+                  <a-form-item label="销售价格（元）" field="sale_price">
+                    <a-input-number v-model="form.sale_price" :min="0" :precision="2" style="width: 100%" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="发货方式" field="delivery_method">
+                    <a-input v-model="form.delivery_method" placeholder="如：快递包邮 / 顺丰到付 / 上门自提" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="推广佣金（元）" field="upstream_commission">
+                    <a-input-number v-model="form.upstream_commission" :min="0" :precision="2" style="width: 100%" />
+                  </a-form-item>
+                </a-col>
+              </a-row>
+              <a-form-item
+                field="service_regions"
+                label="配送范围"
+                extra="勾选表示可发；全部不选 = 全国可发"
+                class="region-form-item"
+              >
+                <RegionTreeSelect v-model="form.service_regions" mode="allow" />
+              </a-form-item>
+            </template>
+
+            <template v-if="!isDeviceForm">
             <a-divider orientation="left">来源与上游</a-divider>
             <a-alert v-if="!channelOptions.length" class="mb16" type="warning">
               还没有可用的上游渠道账户，请先到「对接渠道」新增并启用
@@ -413,6 +477,7 @@
                 placeholder="如：对接人 庞小玲；仅工作日发货"
               />
             </a-form-item>
+            </template>
 
             <a-divider orientation="left">客服跟进</a-divider>
             <a-row :gutter="16">
@@ -458,27 +523,29 @@
               </div>
             </a-form-item>
 
-            <a-divider orientation="left">说明文案</a-divider>
-            <a-form-item
-              label="首充说明"
-              field="first_charge_desc"
-              extra="一句话即可，C 端详情页「首充说明」区块直接展示"
-            >
-              <a-input
-                v-model="form.first_charge_desc"
-                :max-length="200"
-                show-word-limit
-                placeholder="如：快递员处充值 100 元即可享受优惠"
-              />
-            </a-form-item>
-            <a-form-item label="激活说明" field="activation_desc" extra="C 端详情页「激活说明」区块">
-              <RichEditor v-model="form.activation_desc" :height="260" />
-            </a-form-item>
+            <template v-if="!isDeviceForm">
+              <a-divider orientation="left">说明文案</a-divider>
+              <a-form-item
+                label="首充说明"
+                field="first_charge_desc"
+                extra="一句话即可，C 端详情页「首充说明」区块直接展示"
+              >
+                <a-input
+                  v-model="form.first_charge_desc"
+                  :max-length="200"
+                  show-word-limit
+                  placeholder="如：快递员处充值 100 元即可享受优惠"
+                />
+              </a-form-item>
+              <a-form-item label="激活说明" field="activation_desc" extra="C 端详情页「激活说明」区块">
+                <RichEditor v-model="form.activation_desc" :height="260" />
+              </a-form-item>
+            </template>
           </a-form>
         </a-tab-pane>
 
         <!-- ========== Tab2 套餐与价格 ========== -->
-        <a-tab-pane key="package" title="套餐与价格">
+        <a-tab-pane v-if="!isDeviceForm" key="package" title="套餐与价格">
           <a-form :model="form" layout="vertical" class="form-block">
             <a-divider orientation="left">套餐参数</a-divider>
             <!--
@@ -581,7 +648,7 @@
         </a-tab-pane>
 
         <!-- ========== Tab3 办理要求 ========== -->
-        <a-tab-pane key="require" title="办理要求">
+        <a-tab-pane v-if="!isDeviceForm" key="require" title="办理要求">
           <a-form :model="form" layout="vertical" class="form-block">
             <a-divider orientation="left">办理年龄</a-divider>
             <a-row :gutter="16">
@@ -1095,6 +1162,22 @@
     hasTakeDown: undefined,
   });
 
+  const productTypeTabs = [
+    { value: '', label: '全部产品' },
+    { value: 'sim', label: '号卡产品' },
+    { value: 'broadband', label: '宽带产品' },
+    { value: 'device', label: '设备产品' },
+  ];
+
+  const currentProductType = computed(() => String(queryForm.productType ?? ''));
+
+  const switchProductType = (type: string) => {
+    if (currentProductType.value === type) return;
+    queryForm.productType = type || undefined;
+    pagination.current = 1;
+    load();
+  };
+
   /** 省份下拉（用于「可发省份」筛选） */
   const PROVINCES = [
     '北京市', '天津市', '河北省', '山西省', '内蒙古自治区', '辽宁省', '吉林省', '黑龙江省',
@@ -1120,10 +1203,6 @@
     },
 
     // ---- 产品属性 ----
-    {
-      field: 'productType', label: '产品类型', type: 'select' as const,
-      options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }],
-    },
     {
       field: 'operator', label: '运营商', type: 'select' as const, primary: true,
       options: [
@@ -1203,6 +1282,13 @@
 
   /** 当前编辑的是否为宽带（决定套餐参数/办理材料的字段语义） */
   const isBbForm = computed(() => form.value.product_type === 'broadband');
+  const isDeviceForm = computed(() => form.value.product_type === 'device');
+
+  const onProductTypeChange = () => {
+    if (!isDeviceForm.value) return;
+    form.value.region_mode = 1;
+    if (!['basic', 'detail'].includes(formTab.value)) formTab.value = 'basic';
+  };
 
   const importVisible = ref(false);
   const importChannelId = ref<number>();
@@ -1263,6 +1349,7 @@
 
   const opLabel = (v: string) => ({ mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' } as Record<string, string>)[v] ?? v;
   const opColor = (v: string) => ({ mobile: 'blue', unicom: 'red', telecom: 'green', broadcast: 'purple' } as Record<string, string>)[v] ?? 'gray';
+  const isDeviceRow = (p: Record<string, any>) => p.product_type === 'device';
   const rebateLabel = (v: number | null) => (v === 1 ? '月返' : v === 2 ? '秒返' : '-');
   const statusLabel = (v: number) => ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[v] ?? v;
   const statusColor = (v: number) => ({ 0: 'gray', 1: 'green', 2: 'orange' } as Record<number, string>)[v] ?? 'gray';
@@ -1373,7 +1460,7 @@
   };
 
   const blankForm = () => ({
-    product_type: 'sim', title: '', subtitle: '', operator: null, cover_img: '', location_desc: '',
+    product_type: 'sim', title: '', subtitle: '', operator: null, supported_operators: [] as string[], cover_img: '', location_desc: '',
     forbidden_regions: '',
     selling_points: [] as string[], sort: 0,
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
@@ -1435,6 +1522,7 @@
         ...blankForm(),
         ...d,
         selling_points: Array.isArray(d.selling_points) ? d.selling_points : [],
+        supported_operators: Array.isArray(d.supported_operators) ? d.supported_operators : [],
         service_regions: d.service_regions && typeof d.service_regions === 'object' ? d.service_regions : null,
         region_mode: formNum(d.region_mode) === 1 ? 1 : 2,
         // 所有数字字段统一归一化；只给 InputNumber 传 number
@@ -1456,6 +1544,7 @@
         // 首充说明已改为纯文本输入；历史数据可能存的是富文本，这里剥掉标签
         first_charge_desc: stripHtml(d.first_charge_desc),
       };
+      if (form.value.product_type === 'device') form.value.region_mode = 1;
     } else {
       form.value = blankForm();
     }
@@ -1467,6 +1556,11 @@
     const td = String(form.value.take_down_time || '').trim();
     if (td !== '' && new Date(td.replace(/-/g, '/')).getTime() <= Date.now()) {
       Message.error('定时下架时间必须晚于当前时间');
+      formTab.value = 'basic';
+      return;
+    }
+    if (isDeviceForm.value && !(form.value.supported_operators ?? []).length) {
+      Message.error('设备商品至少选择一个支持运营商');
       formTab.value = 'basic';
       return;
     }
@@ -1575,7 +1669,7 @@
       detailData.value = {
         ...d,
         // 派生字段列表接口有、详情接口没有，补回来
-        typeText: d.product_type === 'broadband' ? '宽带' : '号卡',
+        typeText: d.product_type === 'broadband' ? '宽带' : d.product_type === 'device' ? '设备' : '号卡',
         statusText: { 0: '草稿', 1: '上架', 2: '下架' }[Number(d.status)] ?? '',
         rebateText: { 1: '月返', 2: '秒返' }[Number(d.rebate_type)] ?? '',
         sourceText: Number(d.source_type) === 2 ? '上游导入' : '本地创建',
@@ -1940,6 +2034,48 @@
 </script>
 
 <style scoped lang="less">
+
+  .product-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .type-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .type-tab {
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--color-text-2);
+    font-size: 13px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+
+    &:hover {
+      background: var(--color-fill-2);
+    }
+
+    &.active {
+      background: rgba(var(--arcoblue-6), 0.1);
+      color: rgb(var(--arcoblue-6));
+      font-weight: 600;
+    }
+  }
+
+  .toolbar-actions {
+    margin-left: auto;
+  }
 
   // ===== 操作按钮（参考极团：彩色胶囊）=====
   .op-btn {

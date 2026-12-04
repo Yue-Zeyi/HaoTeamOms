@@ -218,6 +218,12 @@
               <span class="pd-td is-on">{{ productStats.bb_on }}</span>
               <span class="pd-td">{{ productStats.bb_off }}</span>
             </div>
+            <div class="pd-tr">
+              <span class="pd-td"><i class="pd-dot device"></i>设备</span>
+              <span class="pd-td">{{ productStats.device }}</span>
+              <span class="pd-td is-on">{{ productStats.device_on }}</span>
+              <span class="pd-td">{{ productStats.device_off }}</span>
+            </div>
             <div class="pd-tr is-total">
               <span class="pd-td">合计</span>
               <span class="pd-td">{{ productStats.total }}</span>
@@ -368,7 +374,7 @@
                     <div class="rk-title" :title="record.title">{{ record.title }}</div>
                     <div class="rk-sub">
                       {{ operatorLabel(record.operator) }}/{{
-                        record.product_type === 'broadband' ? '宽带' : '号卡'
+                        record.product_type === 'broadband' ? '宽带' : record.product_type === 'device' ? '设备' : '号卡'
                       }}
                       <span v-if="record.monthly_fee"> · {{ record.monthly_fee }}</span>
                       <span v-if="record.data_general"> · {{ record.data_general }}</span>
@@ -627,6 +633,7 @@
       total: 0, on: 0, off: 0,
       sim: 0, sim_on: 0, sim_off: 0,
       broadband: 0, bb_on: 0, bb_off: 0,
+      device: 0, device_on: 0, device_off: 0,
     },
     scale: {},
     upstream: { pushed: 0, failed: 0, pending: 0, critical: 0 },
@@ -1936,6 +1943,7 @@
 
     &.sim { background: rgb(var(--arcoblue-6)); }
     &.bb { background: rgb(var(--purple-6)); }
+    &.device { background: rgb(var(--orange-6)); }
   }
 
   // ----- 推送上游 -----

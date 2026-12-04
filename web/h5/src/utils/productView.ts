@@ -16,6 +16,26 @@ export function isBroadbandProduct(p: ProductLike | null | undefined): boolean {
   return p?.product_type === 'broadband';
 }
 
+export function isDeviceProduct(p: ProductLike | null | undefined): boolean {
+  return p?.product_type === 'device';
+}
+
+export const OPERATOR_NAMES: Record<string, string> = {
+  mobile: '移动',
+  unicom: '联通',
+  telecom: '电信',
+  broadcast: '广电',
+};
+
+/** 设备支持运营商：移动 / 联通 / 电信；不适用返回空串 */
+export function productSupportedOperatorsText(p: ProductLike | null | undefined): string {
+  const list = Array.isArray(p?.supported_operators) ? p?.supported_operators : [];
+  return list
+    .map((v: string) => OPERATOR_NAMES[v] || '')
+    .filter(Boolean)
+    .join(' / ');
+}
+
 export function productAgeText(p: ProductLike | null | undefined): string {
   const min = Number(p?.age_min ?? 0);
   const max = Number(p?.age_max ?? 0);
@@ -95,6 +115,8 @@ export function productRegionSummary(
 export function buildProductView(p: ProductLike | null | undefined, regions: RegionNode[]) {
   return {
     isBroadband: isBroadbandProduct(p),
+    isDevice: isDeviceProduct(p),
+    supportedOperatorsText: productSupportedOperatorsText(p),
     ageText: productAgeText(p),
     deliveryText: productDeliveryText(p),
     locationText: productLocationText(p),

@@ -20,7 +20,7 @@
       <div class="pd-title">
         <span class="pd-title-text">{{ data?.title || '产品详情' }}</span>
         <a-tag v-if="data" :color="statusColor(data.status)" size="small">{{ statusText(data) }}</a-tag>
-        <a-tag v-if="data" size="small" :color="isBroadband(data) ? 'purple' : 'arcoblue'">
+        <a-tag v-if="data" size="small" :color="isDevice(data) ? 'orange' : isBroadband(data) ? 'purple' : 'arcoblue'">
           {{ typeText(data) }}
         </a-tag>
       </div>
@@ -45,10 +45,13 @@
 
               <div class="pd-head-main">
                 <div class="pd-head-tags">
-                  <a-tag v-if="data.operatorText || data.operator" size="small" :color="opColor(data.operator || '')">
+                  <a-tag v-if="isDevice(data)" size="small" color="orange">
+                    支持 {{ supportedOperatorsText(data) || '—' }}
+                  </a-tag>
+                  <a-tag v-else-if="data.operatorText || data.operator" size="small" :color="opColor(data.operator || '')">
                     {{ data.operatorText || opName(data.operator) }}
                   </a-tag>
-                  <a-tag v-if="rebateName(data)" size="small" color="orange">{{ rebateName(data) }}</a-tag>
+                  <a-tag v-if="!isDevice(data) && rebateName(data)" size="small" color="orange">{{ rebateName(data) }}</a-tag>
                 </div>
                 <div class="pd-sub">{{ data.subtitle || '—' }}</div>
                 <div class="pd-head-meta">
@@ -75,6 +78,18 @@
               </div>
             </div>
 
+            <!-- 设备：不展示号卡资费与规格，只保留销售/发货信息 -->
+            <template v-if="isDevice(data)">
+              <div class="pd-block-title">设备销售信息</div>
+              <div class="pd-grid">
+                <div class="pd-cell"><span class="pd-cell-label">售价</span><span class="pd-cell-value">{{ Number(data.sale_price) > 0 ? `¥${moneyText(data.sale_price)}` : '免费' }}</span></div>
+                <div class="pd-cell"><span class="pd-cell-label">发货方式</span><span class="pd-cell-value">{{ data.delivery_method || '—' }}</span></div>
+                <div class="pd-cell is-wide"><span class="pd-cell-label">支持运营商</span><span class="pd-cell-value">{{ supportedOperatorsText(data) || '—' }}</span></div>
+                <div class="pd-cell is-wide"><span class="pd-cell-label">配送范围</span><span class="pd-cell-value is-wrap">{{ regionText(data) }}</span></div>
+              </div>
+            </template>
+
+            <template v-else>
             <!-- 资费与规格：四个核心指标固定一行 -->
             <div class="pd-block-title">资费与规格</div>
             <div class="pd-grid is-4">
@@ -96,12 +111,13 @@
               <div class="pd-cell"><span class="pd-cell-label">配送方式</span><span class="pd-cell-value">{{ data.delivery_method || '—' }}</span></div>
               <div class="pd-cell is-wide"><span class="pd-cell-label">结算规则说明</span><span class="pd-cell-value is-wrap">{{ data.settlement_note || '—' }}</span></div>
             </div>
+            </template>
 
             <!-- 基本信息：只列头部没有的运营字段 -->
             <div class="pd-block-title mt">基本信息</div>
             <div class="pd-grid is-2">
               <div class="pd-cell"><span class="pd-cell-label">定时下架</span><span class="pd-cell-value">{{ data.take_down_time || '未设置' }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">归属地说明</span><span class="pd-cell-value">{{ data.location_desc || '—' }}</span></div>
+              <div v-if="!isDevice(data)" class="pd-cell"><span class="pd-cell-label">归属地说明</span><span class="pd-cell-value">{{ data.location_desc || '—' }}</span></div>
               <div class="pd-cell is-wide">
                 <span class="pd-cell-label">封面图地址</span>
                 <span class="pd-cell-value is-wrap pd-mono">{{ data.cover_img || '未上传' }}</span>
@@ -117,7 +133,7 @@
             </div>
 
             <!-- 首充 / 激活说明放在基础信息，内容 Tab 只保留详情图文 -->
-            <div v-if="data.first_charge_desc || data.activation_desc || data.delivery_desc" class="pd-block">
+            <div v-if="!isDevice(data) && (data.first_charge_desc || data.activation_desc || data.delivery_desc)" class="pd-block">
               <div class="pd-block-title">说明文案</div>
               <div class="pd-richtext">
                 <template v-if="data.first_charge_desc">
@@ -138,7 +154,7 @@
         </a-tab-pane>
 
         <!-- ============ Tab2 办理与对接 ============ -->
-        <a-tab-pane key="require" title="办理与对接">
+        <a-tab-pane v-if="!isDevice(data)" key="require" title="办理与对接">
           <div class="pd-pane">
             <div class="pd-block-title">办理要求</div>
             <div class="pd-grid">
@@ -256,6 +272,14 @@
   const moneyText = (v: number | string | null | undefined) => moneyShort(v ?? 0, { prefix: '' });
 
   const isBroadband = (p: Record<string, any>) => p.product_type === 'broadband';
+  const isDevice = (p: Record<string, any>) => p.product_type === 'device';
+  const supportedOperatorsText = (p: Record<string, any>) => {
+    const map: Record<string, string> = { mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' };
+    return (Array.isArray(p.supported_operators) ? p.supported_operators : [])
+      .map((v: string) => map[v] || '')
+      .filter(Boolean)
+      .join(' / ');
+  };
 
   /**
    * 资费字段兜底
@@ -300,7 +324,7 @@
 
 
   const typeText = (p: Record<string, any>) =>
-    p.typeText || (p.product_type === 'broadband' ? '宽带' : '号卡');
+    p.typeText || (p.product_type === 'broadband' ? '宽带' : p.product_type === 'device' ? '设备' : '号卡');
 
   const statusText = (p: Record<string, any>) =>
     p.statusText || ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[p.status] || '—';

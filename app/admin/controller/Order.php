@@ -8,6 +8,7 @@ use app\service\ImageGc;
 use app\service\ImageStore;
 use app\service\OrderPhotoService;
 use app\service\OrderService;
+use app\service\ProductType;
 use app\service\Rbac;
 use app\service\DataScope;
 use app\service\SettingService;
@@ -164,7 +165,12 @@ class Order extends BaseController
         $operator = trim((string) $request->get('operator', ''));
         if ($operator !== '') {
             $query->where('product_id', 'in', function ($q) use ($operator) {
-                $q->name('products')->where('operator', $operator)->field('id');
+                $q->name('products')
+                  ->where(function ($qq) use ($operator) {
+                      $qq->where('operator', $operator)
+                         ->whereOrRaw('JSON_CONTAINS(`supported_operators`, ?)', [json_encode($operator)]);
+                  })
+                  ->field('id');
             });
         }
         // 上游产品编码（模糊）
@@ -246,7 +252,7 @@ class Order extends BaseController
                 select_number, status, push_status, push_count, reject_reason, upstream_status_text,
                 ship_status, active_status, charge_status,
                 number_status, financial_status, financial_reason,
-                express_company, express_no, iccid, activation_time, recharge_amount,
+                express_company, express_no, iccid, device_no, activation_time, recharge_amount,
                 commission, rebate_type, source, promo_channel_id, promo_channel_name,
                 promo_user_id, promo_user_name, promo_user_code,
                 admin_note, create_ip, create_ua,
@@ -351,14 +357,19 @@ class Order extends BaseController
                 $row['channelNote']        = (string) ($prod['channel_note'] ?? '');
                 $row['channelName']        = $channelId > 0 ? (string) ($channelMap[$channelId] ?? '') : '';
                 $row['rebateText']      = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
-                // 运营商 + 产品类型（订单「产品类型」列显示「移动/号卡」）
-                $opMap = ['mobile' => '移动', 'unicom' => '联通', 'telecom' => '电信', 'broadcast' => '广电'];
+                // 运营商 + 产品类型（订单「产品类型」列显示「移动/号卡」或「移动 / 联通 / 电信/设备」）
+                $opMap = ProductType::OPERATORS;
+                $isDevice = ProductType::isDevice((string) $row['productType']);
                 $opKey = (string) ($snapshot['operator'] ?? '');
                 $row['operator']     = $opKey;
-                $row['operatorText'] = $opMap[$opKey] ?? '';
-                $row['typeText']     = $row['productType'] === 'broadband' ? '宽带' : '号卡';
-                $row['productTypeText'] = ($row['operatorText'] !== '' ? $row['operatorText'] : '')
-                    . ($row['operatorText'] !== '' ? '/' : '') . $row['typeText'];
+                $row['operatorText'] = $isDevice
+                    ? ProductType::operatorsText($snapshot['supported_operators'] ?? [])
+                    : ($opMap[$opKey] ?? '');
+                $row['typeText']     = ProductType::label((string) $row['productType']);
+                $row['productTypeText'] = $isDevice
+                    ? $row['typeText']
+                    : (($row['operatorText'] !== '' ? $row['operatorText'] : '')
+                        . ($row['operatorText'] !== '' ? '/' : '') . $row['typeText']);
                 // 销售渠道：优先用下单时快照（渠道改名不影响历史），为空则取当前名
                 $row['promoChannelId']   = $row['promo_channel_id'] !== null ? (int) $row['promo_channel_id'] : null;
                 $row['promoChannelName'] = (string) ($row['promo_channel_name'] ?? '');
@@ -1112,6 +1123,8 @@ class Order extends BaseController
             !empty($normalized['select_number']) && (string) $normalized['select_number'] !== (string) ($order['select_number'] ?? ''));
         $add('iccid', 'ICCID', (string) ($order['iccid'] ?? ''), (string) ($normalized['iccid'] ?? ''),
             !empty($normalized['iccid']) && (string) $normalized['iccid'] !== (string) ($order['iccid'] ?? ''));
+        $add('device_no', '设备号', (string) ($order['device_no'] ?? ''), (string) ($normalized['device_no'] ?? ''),
+            !empty($normalized['device_no']) && (string) $normalized['device_no'] !== (string) ($order['device_no'] ?? ''));
         $add('activation_time', '激活时间', (string) ($order['activation_time'] ?? ''), (string) ($normalized['activation_time'] ?? ''),
             !empty($normalized['activation_time']) && (string) $normalized['activation_time'] !== (string) ($order['activation_time'] ?? ''));
 
@@ -1165,6 +1178,7 @@ class Order extends BaseController
             'express_company' => ['物流公司', 50],
             'express_no' => ['物流单号', 50],
             'iccid' => ['ICCID', 30],
+            'device_no' => ['设备号', 64],
             'reject_reason' => ['异常原因', 255],
         ] as $field => [$label, $maxLen]) {
             if (!array_key_exists($field, $request->post())) {
@@ -1291,44 +1305,7 @@ class Order extends BaseController
             }
         }
 
-        // 支付信息（人工修正/补录线下收款）
-        if (array_key_exists('pay_status', $request->post())) {
-            $v = (int) $request->post('pay_status');
-            if ($v >= 0 && $v <= 3 && $v !== (int) $order['pay_status']) {
-                $update['pay_status'] = $v;
-                $changed[] = '支付状态→' . (\app\service\pay\PayService::STATUS_LABELS[$v] ?? $v);
-                if ($v === 1 && empty($order['pay_time'])) {
-                    $update['pay_time'] = date('Y-m-d H:i:s');
-                }
-            }
-        }
-        if (array_key_exists('pay_amount', $request->post())) {
-            $v = $request->post('pay_amount');
-            $v = ($v === '' || $v === null) ? 0 : round((float) $v, 2);
-            if (abs((float) $order['pay_amount'] - $v) > 0.001) {
-                $update['pay_amount'] = $v;
-                $changed[] = '支付金额';
-            }
-        }
-        if (array_key_exists('pay_transaction_id', $request->post())) {
-            $v = trim((string) $request->post('pay_transaction_id', ''));
-            $v = $v === '' ? null : mb_substr($v, 0, 64);
-            if ((string) $order['pay_transaction_id'] !== (string) $v) {
-                $update['pay_transaction_id'] = $v;
-                $changed[] = '支付交易号';
-            }
-        }
-        if (array_key_exists('pay_method', $request->post())) {
-            $v = trim((string) $request->post('pay_method', ''));
-            $v = $v === '' ? null : $v;
-            if (!in_array($v, [null, 'alipay', 'wxpay', 'epay', 'free'], true)) {
-                return json_fail(422, '支付方式不支持');
-            }
-            if ((string) $order['pay_method'] !== (string) $v) {
-                $update['pay_method'] = $v;
-                $changed[] = '支付方式';
-            }
-        }
+        // 支付信息只由支付网关/退款流程维护，订单编辑不再接受人工修改
 
         if ($changed === []) {
             return json_ok(['changed' => 0]);
@@ -1391,7 +1368,7 @@ class Order extends BaseController
             'receiver_province_code' => '省份编码', 'receiver_city_code' => '城市编码',
             'receiver_district_code' => '区县编码',
             'select_number' => '选号', 'admin_note' => '内部备注', 'source' => '推广来源',
-            'express_company' => '物流公司', 'express_no' => '物流单号', 'iccid' => 'ICCID',
+            'express_company' => '物流公司', 'express_no' => '物流单号', 'iccid' => 'ICCID', 'device_no' => '设备号',
             'reject_reason' => '异常原因', 'status' => '主状态', 'number_status' => '号码状态',
             'financial_status' => '财务状态', 'ship_status' => '发货状态',
             'active_status' => '激活状态', 'charge_status' => '充值状态',
@@ -1601,8 +1578,17 @@ class Order extends BaseController
             'ship_status'     => max((int) ($order['ship_status'] ?? 1), 2), // 至少已发货
             'updated_at'      => date('Y-m-d H:i:s'),
         ];
-        // 发货 + 已激活 → 推进到「已完成」；否则主状态不动（发货由 ship_status 表达）
-        if (($updateExpress['ship_status'] >= 2) && (int) ($order['active_status'] ?? 1) === 2) {
+        $deviceNo = $request->post('device_no', null);
+        if ($deviceNo !== null) {
+            $deviceNo = trim((string) $deviceNo);
+            $updateExpress['device_no'] = $deviceNo === '' ? null : mb_substr($deviceNo, 0, 64);
+        }
+        $orderSnapshot = is_string($order['product_snapshot'] ?? null)
+            ? (json_decode((string) $order['product_snapshot'], true) ?: [])
+            : [];
+        $isDeviceOrder = ProductType::isDevice((string) ($orderSnapshot['product_type'] ?? ''));
+        // 设备订单：发货即完成；号卡/宽带：发货 + 已激活才推进到「已完成」
+        if ($isDeviceOrder || (($updateExpress['ship_status'] >= 2) && (int) ($order['active_status'] ?? 1) === 2)) {
             $updateExpress['status'] = 3;
         }
         // 首次发货才记录发货时间
@@ -2939,7 +2925,12 @@ class Order extends BaseController
         $operator = trim((string) $request->get('operator', ''));
         if ($operator !== '') {
             $query->where('product_id', 'in', function ($q) use ($operator) {
-                $q->name('products')->where('operator', $operator)->field('id');
+                $q->name('products')
+                  ->where(function ($qq) use ($operator) {
+                      $qq->where('operator', $operator)
+                         ->whereOrRaw('JSON_CONTAINS(`supported_operators`, ?)', [json_encode($operator)]);
+                  })
+                  ->field('id');
             });
         }
         $productType = trim((string) $request->get('productType', ''));
@@ -3003,7 +2994,7 @@ class Order extends BaseController
 
         $header = ['订单号', '产品', '客户姓名', '手机号', '身份证(打码)', '收货地区', '详细地址', '选号',
             '主状态', '推送状态', '推送次数', '驳回原因', '号码状态', '财务状态', '物流公司', '物流单号',
-            'ICCID', '激活时间', '首充金额', '佣金', '结算规则', '来源', '下单IP',
+            'ICCID', '设备号', '激活时间', '首充金额', '佣金', '结算规则', '来源', '下单IP',
             '支付状态', '支付金额', '支付方式', '支付平台交易号', '支付时间',
             '下单时间', '跟进人', '最后操作人', '归档状态', '归档时间', '归档原因'];
 
@@ -3036,6 +3027,7 @@ class Order extends BaseController
                 (string) ($r['express_company'] ?? ''),
                 (string) ($r['express_no'] ?? ''),
                 (string) ($r['iccid'] ?? ''),
+                (string) ($r['device_no'] ?? ''),
                 (string) ($r['activation_time'] ?? ''),
                 (string) ($r['recharge_amount'] ?? ''),
                 (string) ($r['commission'] ?? ''),

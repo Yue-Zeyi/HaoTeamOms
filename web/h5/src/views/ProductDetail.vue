@@ -23,12 +23,12 @@
       >
         <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="pd-cover" />
         <div v-else class="pd-poster">
-          <span class="pd-poster-op">{{ operatorName || '号卡' }}</span>
-          <b class="pd-poster-value">{{ isBroadband ? bandwidthText : flowText }}</b>
-          <span class="pd-poster-label">{{ isBroadband ? '宽带速率' : '通用流量' }}</span>
+          <span class="pd-poster-op">{{ isDevice ? '设备' : operatorName || '号卡' }}</span>
+          <b class="pd-poster-value">{{ isDevice ? '实物商品' : isBroadband ? bandwidthText : flowText }}</b>
+          <span class="pd-poster-label">{{ isDevice ? '正规渠道发货' : isBroadband ? '宽带速率' : '通用流量' }}</span>
         </div>
-        <div v-if="isBroadband" class="pd-media-badges">
-          <span>宽带</span>
+        <div v-if="isBroadband || isDevice" class="pd-media-badges">
+          <span>{{ isDevice ? '设备' : '宽带' }}</span>
         </div>
       </div>
 
@@ -67,8 +67,16 @@
       </div>
     </section>
 
+    <!-- ============ 设备详情（仅保留商品详情正文） ============ -->
+    <section v-if="isDevice && hasDetail" class="pd-card">
+      <div class="pd-head">
+        <h2>商品详情</h2>
+      </div>
+      <div class="pd-rich pd-detail-rich" v-html="p.detail_content" />
+    </section>
+
     <!-- ============ 商品详情 / 商品资料 ============ -->
-    <section class="pd-card">
+    <section v-if="!isDevice" class="pd-card">
       <div v-if="hasDetail" class="pd-segment">
         <button
           type="button"
@@ -96,8 +104,8 @@
       </div>
     </section>
 
-    <!-- ============ 办理流程 ============ -->
-    <section class="pd-card">
+    <!-- ============ 办理流程（设备不展示） ============ -->
+    <section v-if="!isDevice" class="pd-card">
       <div class="pd-head">
         <h2>办理流程</h2>
         <span>4 步完成</span>
@@ -181,6 +189,8 @@
 
   /** 是否宽带产品（决定头图四宫格、规格与流程文案的分支） */
   const isBroadband = computed(() => view.value.isBroadband);
+  const isDevice = computed(() => view.value.isDevice);
+  const supportedOperatorsText = computed(() => view.value.supportedOperatorsText);
 
   /** 运营商中文名 */
   const operatorName = computed(() =>
@@ -189,6 +199,7 @@
 
   /** 头图渐变：按运营商品牌色到深蓝 */
   const heroBg = computed(() => {
+    if (isDevice.value) return 'linear-gradient(135deg, #324867 0%, #1d2b4a 100%)';
     const c = OPERATOR_COLOR[String(p.value?.operator ?? '')] ?? '#1d2b4a';
     return `linear-gradient(135deg, ${c} 0%, #1d2b4a 100%)`;
   });
@@ -216,6 +227,15 @@
   const specItems = computed(() => {
     const pv = p.value;
     if (!pv) return [] as Array<{ value: string; label: string; price?: boolean }>;
+
+    if (isDevice.value) {
+      const price = Number(pv.sale_price ?? 0);
+      return [
+        { value: price > 0 ? `¥${price.toFixed(2).replace(/\.?0+$/, '')}` : '免费', label: '售价', price: true },
+        { value: view.value.deliveryText, label: '发货方式' },
+        { value: supportedOperatorsText.value || '—', label: '支持运营商' },
+      ];
+    }
 
     const monthly = monthlyText.value === '—' ? '¥0' : monthlyText.value;
     const items: Array<{ value: string; label: string; price?: boolean }> = [
@@ -256,6 +276,15 @@
     // service_regions 是唯一可执行事实源；forbidden_regions 仅后台快照，不参与 C 端展示
     const summary = regionSummary.value;
 
+    if (isDevice.value) {
+      return [
+        { label: '产品名称', value: text(pv.title) },
+        { label: '发货方式', value: view.value.deliveryText },
+        { label: '支持运营商', value: supportedOperatorsText.value || '—' },
+        { label: '配送范围', value: summary.text },
+      ];
+    }
+
     return [
       { label: '产品名称', value: text(pv.title) },
       { label: '办理年龄', value: view.value.ageText || '不限' },
@@ -270,6 +299,7 @@
 
   /** 底部唯一 CTA：免费 / 付费金额 */
   const ctaText = computed(() => {
+    if (isDevice.value) return '立即购买';
     const price = Number(p.value?.sale_price ?? 0);
     if (!(price > 0)) return '免费办理';
     const num = price.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');

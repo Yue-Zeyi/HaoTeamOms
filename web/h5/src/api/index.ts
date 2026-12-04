@@ -108,6 +108,7 @@ export interface ProductCard {
   subtitle: string;
   selling_points: string[];
   operator: string | null;
+  supported_operators: string[];
   cover_img: string | null;
   monthly_fee: string | null;
   data_general: string | null;

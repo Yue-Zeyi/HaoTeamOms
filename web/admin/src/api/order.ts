@@ -25,6 +25,8 @@ export interface OrderRow {
   rebateText?: string;
   receiverIdcard?: string;
   iccid?: string | null;
+  device_no?: string | null;
+  productType?: string;
   activation_time?: string | null;
   recharge_amount?: string | null;
   financial_reason?: string | null;
@@ -242,8 +244,8 @@ export function cancelOrder(id: number, reason?: string) {
   return axios.post('/admin/order/cancel', { id, reason });
 }
 
-export function setOrderExpress(id: number, company: string, no: string) {
-  return axios.post('/admin/order/setExpress', { id, company, no });
+export function setOrderExpress(id: number, company: string, no: string, deviceNo?: string) {
+  return axios.post('/admin/order/setExpress', { id, company, no, ...(deviceNo !== undefined ? { device_no: deviceNo } : {}) });
 }
 
 export function markOrderActivated(id: number) {

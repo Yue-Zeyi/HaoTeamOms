@@ -80,6 +80,10 @@ export interface ProductStats {
   broadband: number;
   bb_on: number;
   bb_off: number;
+  /** 设备：总数 / 上架 / 下架 */
+  device: number;
+  device_on: number;
+  device_off: number;
 }
 
 export interface OverviewData {

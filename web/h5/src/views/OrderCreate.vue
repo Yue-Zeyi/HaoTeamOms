@@ -1,6 +1,6 @@
 <template>
   <div v-if="p" class="order-page">
-    <van-nav-bar title="填写办理信息" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()">
+    <van-nav-bar :title="isDevice ? '填写收货信息' : '填写办理信息'" left-arrow :fixed="true" placeholder :border="false" @click-left="$router.back()">
       <template #right>
         <van-icon name="service-o" size="18" class="nav-service" @click="showService = true" />
       </template>
@@ -16,8 +16,8 @@
       >
         <img v-if="p.cover_img" :src="p.cover_img" class="recap-cover" :alt="p.title" />
         <span v-else class="recap-fallback" :style="{ background: operatorBg }">
-          <i>{{ OPERATOR_LABEL[p.operator || ''] || '号卡' }}</i>
-          <b>{{ isBroadband ? bandwidthText : flowText }}</b>
+          <i>{{ isDevice ? '设备' : (OPERATOR_LABEL[p.operator || ''] || '号卡') }}</i>
+          <b>{{ isDevice ? '实物商品' : isBroadband ? bandwidthText : flowText }}</b>
         </span>
         <span v-if="p.cover_img" class="recap-zoom">
           <van-icon name="search" size="9" />
@@ -27,32 +27,44 @@
       <div class="recap-main">
         <h1 class="recap-title">{{ p.title }}</h1>
         <div class="recap-meta">
-          <span class="recap-chip is-price"><b>{{ monthlyText }}</b>/月</span>
-          <span class="recap-chip"><b>{{ flowText }}</b>通用</span>
-          <span class="recap-chip"><b>{{ directionalText }}</b>定向</span>
-          <span class="recap-chip"><b>{{ voiceText }}</b>通话</span>
+          <template v-if="isDevice">
+            <span class="recap-chip is-price"><b>{{ devicePriceText }}</b></span>
+            <span v-if="deliveryText !== '—'" class="recap-chip">{{ deliveryText }}</span>
+            <span v-if="supportedOperatorsText" class="recap-chip">支持 {{ supportedOperatorsText }}</span>
+          </template>
+          <template v-else>
+            <span class="recap-chip is-price"><b>{{ monthlyText }}</b>/月</span>
+            <span class="recap-chip"><b>{{ flowText }}</b>通用</span>
+            <span class="recap-chip"><b>{{ directionalText }}</b>定向</span>
+            <span class="recap-chip"><b>{{ voiceText }}</b>通话</span>
+          </template>
         </div>
       </div>
     </section>
 
-    <!-- ============ 1. 实名信息 ============ -->
+    <!-- ============ 1. 实名信息 / 收货人信息 ============ -->
     <section class="card">
       <header class="card-head">
-        <h2 class="card-title">实名信息</h2>
-        <span class="card-hint">需与身份证一致</span>
+        <h2 class="card-title">{{ isDevice ? '收货人信息' : '实名信息' }}</h2>
+        <span class="card-hint">{{ isDevice ? '用于发货与物流通知' : '需与身份证一致' }}</span>
       </header>
       <div class="field" :class="{ 'has-error': errors.receiver_name }" data-field="receiver_name">
         <label class="f-label">姓名</label>
         <input
           v-model.trim="form.receiver_name"
           class="f-input"
-          placeholder="请输入真实姓名"
+          :placeholder="isDevice ? '请输入收货人姓名' : '请输入真实姓名'"
           maxlength="20"
           autocomplete="name"
         />
       </div>
       <p v-if="errors.receiver_name" class="f-err">{{ errors.receiver_name }}</p>
-      <div class="field" :class="{ 'has-error': errors.receiver_idcard }" data-field="receiver_idcard">
+      <div
+        v-if="!isDevice"
+        class="field"
+        :class="{ 'has-error': errors.receiver_idcard }"
+        data-field="receiver_idcard"
+      >
         <label class="f-label">身份证号</label>
         <input
           v-model.trim="form.receiver_idcard"
@@ -63,13 +75,13 @@
           type="text"
         />
       </div>
-      <p v-if="errors.receiver_idcard" class="f-err">{{ errors.receiver_idcard }}</p>
+      <p v-if="!isDevice && errors.receiver_idcard" class="f-err">{{ errors.receiver_idcard }}</p>
       <div class="field" :class="{ 'has-error': errors.receiver_phone }" data-field="receiver_phone">
         <label class="f-label">手机号</label>
         <input
           v-model.trim="form.receiver_phone"
           class="f-input"
-          placeholder="运营商联系与物流通知使用"
+          :placeholder="isDevice ? '用于发货与物流通知' : '运营商联系与物流通知使用'"
           type="tel"
           inputmode="numeric"
           autocomplete="tel"
@@ -87,7 +99,7 @@
       </button>
       <p class="card-note">
         <van-icon name="shield-o" size="12" />
-        信息经加密传输，仅用于运营商实名开卡，不作他用
+        {{ isDevice ? '手机号与收货信息仅用于本次设备发货及物流通知' : '信息经加密传输，仅用于运营商实名开卡，不作他用' }}
       </p>
 
       <div v-if="needSms || needThree" class="verify-block">
@@ -257,19 +269,28 @@
         <span>{{ needsPay ? '本次需支付' : '商品金额' }}</span>
         <b :class="{ free: !needsPay }">{{ needsPay ? `¥${Number(p.sale_price).toFixed(2)}` : '免费' }}</b>
       </div>
-      <div class="fee-row">
-        <span>首充要求</span>
-        <b class="small">{{ firstChargeText }}</b>
-      </div>
-      <div class="fee-row">
-        <span>合约期</span>
-        <b class="small">{{ p.contract_period || '无' }}</b>
-      </div>
+      <template v-if="isDevice">
+        <div class="fee-row">
+          <span>发货方式</span>
+          <b class="small">{{ deliveryText }}</b>
+        </div>
+      </template>
+      <template v-else>
+        <div class="fee-row">
+          <span>首充要求</span>
+          <b class="small">{{ firstChargeText }}</b>
+        </div>
+        <div class="fee-row">
+          <span>合约期</span>
+          <b class="small">{{ p.contract_period || '无' }}</b>
+        </div>
+      </template>
 
       <label class="agree">
         <van-checkbox v-model="agreed" icon-size="15" checked-color="#e8542a" />
         <span>
-          我已阅读并同意<em @click.prevent="showPrivacy = true">《个人信息使用授权书》</em>，授权贵司在合法合规前提下收集与使用本人信息
+          我已阅读并同意<em @click.prevent="showPrivacy = true">《个人信息使用授权书》</em>，
+          {{ isDevice ? '授权用于本次设备发货与物流联系' : '授权贵司在合法合规前提下收集与使用本人信息' }}
         </span>
       </label>
     </section>
@@ -305,7 +326,23 @@
         <span>个人信息使用授权书</span>
         <van-icon name="cross" size="16" @click="showPrivacy = false" />
       </div>
-      <div class="privacy-body">
+      <div v-if="isDevice" class="privacy-body">
+        <p class="privacy-intro">
+          为完成设备发货、物流通知及售后联系，本人同意贵司在合法合规前提下收集并使用本次下单所需的
+          收货人姓名、手机号码、收货地址与订单信息。
+        </p>
+        <div class="rule">
+          <b>信息使用范围</b>
+          <p>
+            上述信息仅用于本次设备订单的发货、物流配送、签收通知与必要的售后联系，不用于运营商开卡、
+            实名认证或其他与本次设备销售无关的用途。
+          </p>
+        </div>
+        <p class="privacy-note">
+          通过点击下方「我同意」按钮，本人确认已阅读、理解并同意授权贵司按照以上内容使用本次下单信息。
+        </p>
+      </div>
+      <div v-else class="privacy-body">
         <p class="privacy-intro">
           在贵司办理流量卡、套餐及增值业务时，本人已充分了解并同意：贵司可在合法合规的前提下，
           收集并使用本人的客户信息。以下为本人对个人信息使用范围的确认与授权：
@@ -392,7 +429,7 @@
   import { getCaptchaToken } from '../utils/captcha';
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
   import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
-  import { productFirstChargeText } from '../utils/productView';
+  import { productFirstChargeText, isDeviceProduct, productSupportedOperatorsText, productDeliveryText } from '../utils/productView';
 
   /**
    * 省市区数据：读 public/storage/regions.json
@@ -503,6 +540,13 @@
     return m ? `${m[1]}分钟` : '0分钟';
   });
   const isBroadband = computed(() => p.value?.product_type === 'broadband');
+  const isDevice = computed(() => isDeviceProduct(p.value));
+  const supportedOperatorsText = computed(() => productSupportedOperatorsText(p.value));
+  const deliveryText = computed(() => productDeliveryText(p.value));
+  const devicePriceText = computed(() => {
+    const price = Number(p.value?.sale_price ?? 0);
+    return price > 0 ? `¥${price.toFixed(2).replace(/\.?0+$/, '')}` : '免费';
+  });
 
   const operatorBg = computed(() => OPERATOR_COLOR[p.value?.operator || ''] ?? '#3d5177');
   const needsPay = computed(() => Number(p.value?.sale_price ?? 0) > 0);
@@ -707,11 +751,13 @@
   const validate = (): string => {
     const f = form.value;
     const e: Record<string, string> = {};
-    if (!f.receiver_name) e.receiver_name = '请填写姓名';
+    if (!f.receiver_name) e.receiver_name = isDevice.value ? '请填写收货人姓名' : '请填写姓名';
     if (!f.receiver_phone) e.receiver_phone = '请填写手机号';
     else if (!/^1[3-9]\d{9}$/.test(f.receiver_phone)) e.receiver_phone = '手机号格式不正确';
-    if (!f.receiver_idcard) e.receiver_idcard = '请填写身份证号';
-    else if (!isValidIdcard(f.receiver_idcard)) e.receiver_idcard = '身份证号格式或校验位不正确';
+    if (!isDevice.value) {
+      if (!f.receiver_idcard) e.receiver_idcard = '请填写身份证号';
+      else if (!isValidIdcard(f.receiver_idcard)) e.receiver_idcard = '身份证号格式或校验位不正确';
+    }
     if (!f.receiver_province || !f.receiver_city) e.region = '请选择收货地区';
     if (!f.receiver_address) e.receiver_address = '请填写详细地址';
 

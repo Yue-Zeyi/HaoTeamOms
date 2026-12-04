@@ -24,13 +24,13 @@
               <span class="od-label">主状态</span>
               <a-tag size="small" :color="statusColor(detail.status)">{{ detail.statusText }}</a-tag>
             </div>
-            <div class="od-status-item">
+            <div v-if="!detailIsDevice" class="od-status-item">
               <span class="od-label">推送</span>
               <a-tag size="small" :color="detail.push_status === 1 ? 'arcoblue' : detail.push_status === 2 ? 'red' : 'gray'">
                 {{ pushTextOf(detail) }}
               </a-tag>
             </div>
-            <div class="od-status-item">
+            <div v-if="!detailIsDevice" class="od-status-item">
               <span class="od-label">号码</span>
               <a-tag size="small" :color="detail.number_status === 3 ? 'green' : detail.number_status === 2 ? 'arcoblue' : 'gray'">
                 {{ detail.numberText || '未选号' }}
@@ -42,7 +42,7 @@
                 {{ detail.ship_status ? shipTextOf(detail) : '未发货' }}
               </a-tag>
             </div>
-            <div class="od-status-item">
+            <div v-if="!detailIsDevice" class="od-status-item">
               <span class="od-label">激活</span>
               <a-tag size="small" :color="detail.active_status === 2 ? 'green' : 'gray'">
                 {{ detail.active_status ? activeTextOf(detail) : '未激活' }}
@@ -76,11 +76,11 @@
                     <span class="od-label">手机号</span>
                     <span class="od-value mono copyable" @click="copyText(detail.receiver_phone, '手机号')">{{ detail.receiver_phone || '—' }}</span>
                   </div>
-                  <div class="od-cell">
+                  <div v-if="!detailIsDevice" class="od-cell">
                     <span class="od-label">选号</span>
                     <span class="od-value mono">{{ detail.select_number || '—' }}</span>
                   </div>
-                  <div class="od-cell is-wide">
+                  <div v-if="!detailIsDevice" class="od-cell is-wide">
                     <span class="od-label">身份证</span>
                     <span class="od-value mono">
                       {{ detail.receiver_idcard_plain || detail.receiver_idcard_masked || '—' }}
@@ -192,19 +192,22 @@
             </a-tab-pane>
 
             <!-- ============ 2. 产品与推送 ============ -->
-            <a-tab-pane key="product" title="产品与推送">
+            <a-tab-pane key="product" :title="detailIsDevice ? '产品信息' : '产品与推送'">
               <div class="od-pane">
                 <div class="od-product">
                   <div class="od-product-main">
                     <div class="od-product-title copyable" title="点击复制产品名称" @click="copyText(detail.product_snapshot?.title, '产品名称')">{{ detail.product_snapshot?.title || '—' }}</div>
                     <div class="od-product-tags">
-                      <a-tag size="small" :color="operatorColor(detail.product_snapshot?.operator)">
+                      <a-tag v-if="detailIsDevice" size="small" color="orange">
+                        支持 {{ supportedOperatorsText(detail.product_snapshot) || '—' }}
+                      </a-tag>
+                      <a-tag v-else size="small" :color="operatorColor(detail.product_snapshot?.operator)">
                         {{ operatorText(detail.product_snapshot?.operator) || '—' }}
                       </a-tag>
-                      <a-tag size="small" :color="detailIsBroadband ? 'purple' : 'arcoblue'">
-                        {{ detailIsBroadband ? '宽带' : '号卡' }}
+                      <a-tag size="small" :color="detailIsDevice ? 'orange' : detailIsBroadband ? 'purple' : 'arcoblue'">
+                        {{ detailIsDevice ? '设备' : detailIsBroadband ? '宽带' : '号卡' }}
                       </a-tag>
-                      <a-tag size="small" color="orange">{{ rebateLabel(detail.rebate_type) }}</a-tag>
+                      <a-tag v-if="!detailIsDevice" size="small" color="orange">{{ rebateLabel(detail.rebate_type) }}</a-tag>
                     </div>
                   </div>
                   <div class="od-product-price">
@@ -216,6 +219,27 @@
                   </div>
                 </div>
 
+                <template v-if="detailIsDevice">
+                  <div class="od-grid is-4">
+                    <div class="od-cell">
+                      <span class="od-label">售价</span>
+                      <span class="od-value">{{ Number(detail.product_snapshot?.sale_price) > 0 ? `¥${moneyText(detail.product_snapshot.sale_price)}` : '免费' }}</span>
+                    </div>
+                    <div class="od-cell">
+                      <span class="od-label">发货方式</span>
+                      <span class="od-value">{{ detail.product_snapshot?.delivery_method || '—' }}</span>
+                    </div>
+                    <div class="od-cell is-span2">
+                      <span class="od-label">支持运营商</span>
+                      <span class="od-value">{{ supportedOperatorsText(detail.product_snapshot) || '—' }}</span>
+                    </div>
+                    <div class="od-cell">
+                      <span class="od-label">产品 ID</span>
+                      <span class="od-value mono">#{{ detail.product_id }}</span>
+                    </div>
+                  </div>
+                </template>
+                <template v-else>
                 <div class="od-grid is-4">
                   <div class="od-cell">
                     <span class="od-label">月租</span>
@@ -248,9 +272,10 @@
                     <span class="od-value mono">#{{ detail.product_id }}</span>
                   </div>
                 </div>
+                </template>
 
-                <div class="od-section-title">上游推送</div>
-                <div class="od-grid is-4">
+                <div v-if="!detailIsDevice" class="od-section-title">上游推送</div>
+                <div v-if="!detailIsDevice" class="od-grid is-4">
                   <div class="od-cell">
                     <span class="od-label">上游渠道</span>
                     <span class="od-value">{{ detail.channelName || '本地产品' }}</span>
@@ -319,7 +344,7 @@
             </a-tab-pane>
 
             <!-- ============ 3. 上游回调记录 ============ -->
-            <a-tab-pane key="callback" title="回调记录">
+            <a-tab-pane v-if="!detailIsDevice" key="callback" title="回调记录">
               <div class="od-pane">
                 <div class="od-section-title">上游回调记录（{{ callbackLogs.length }} 条）</div>
                 <p class="od-hint">展示最近 30 条入站回调；请求参数已脱敏，仅用于排查上游状态为何未落库。</p>
@@ -388,15 +413,23 @@
                       @click="detail.iccid && copyText(detail.iccid, 'ICCID')"
                     >{{ detail.iccid || '—' }}</span>
                   </div>
+                  <div v-if="detailIsDevice" class="od-cell">
+                    <span class="od-label">设备号</span>
+                    <span
+                      class="od-value mono"
+                      :class="{ copyable: !!detail.device_no }"
+                      @click="detail.device_no && copyText(detail.device_no, '设备号')"
+                    >{{ detail.device_no || '—' }}</span>
+                  </div>
                   <div class="od-cell">
                     <span class="od-label">发货时间</span>
                     <span class="od-value">{{ detail.completed_at || '—' }}</span>
                   </div>
-                  <div class="od-cell">
+                  <div v-if="!detailIsDevice" class="od-cell">
                     <span class="od-label">激活时间</span>
                     <span class="od-value">{{ detail.activation_time || '—' }}</span>
                   </div>
-                  <div class="od-cell">
+                  <div v-if="!detailIsDevice" class="od-cell">
                     <span class="od-label">首充金额</span>
                     <span v-if="detail.recharge_amount" class="od-value price">¥{{ moneyText(detail.recharge_amount) }}</span>
                     <span v-else class="od-value">—</span>
@@ -581,11 +614,11 @@
 
           <!-- 操作按钮区（固定在底部） -->
           <div v-if="operable" class="detail-actions">
-            <a-button v-if="[1, 5].includes(detail.status) && perm.has('order.push')" type="primary" @click="pushCurrent">
+            <a-button v-if="!detailIsDevice && [1, 5].includes(detail.status) && perm.has('order.push')" type="primary" @click="pushCurrent">
               {{ detail.push_count > 0 ? '重推上游' : '推送上游' }}
             </a-button>
-            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.express')" @click="openExpressCurrent">填物流</a-button>
-            <a-button v-if="[2, 3].includes(detail.status) && perm.has('order.activate')" @click="markActivatedCurrent">标记已激活</a-button>
+            <a-button v-if="(detailIsDevice ? detail.status === 1 : [2, 3].includes(detail.status)) && perm.has('order.express')" @click="openExpressCurrent">填物流</a-button>
+            <a-button v-if="!detailIsDevice && [2, 3].includes(detail.status) && perm.has('order.activate')" @click="markActivatedCurrent">标记已激活</a-button>
             <a-popconfirm v-if="[1, 2, 5].includes(detail.status) && perm.has('order.cancel')" content="确认将该订单置为失败？置为失败后不可恢复。" @ok="cancelCurrent">
               <a-button status="danger">置为订单失败</a-button>
             </a-popconfirm>
@@ -739,6 +772,13 @@
   const activeTextOf = (d: any) => ACTIVE_TEXT[Number(d.active_status)] ?? '-';
   const operatorText = (op?: string) =>
     ({ mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' } as Record<string, string>)[op ?? ''] ?? '-';
+  const supportedOperatorsText = (snapshot: any) => {
+    const map: Record<string, string> = { mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' };
+    return (Array.isArray(snapshot?.supported_operators) ? snapshot.supported_operators : [])
+      .map((v: string) => map[v] || '')
+      .filter(Boolean)
+      .join(' / ');
+  };
   const operatorColor = (op?: string) =>
     ({ mobile: 'blue', unicom: 'red', telecom: 'green', broadcast: 'purple' } as Record<string, string>)[op ?? ''] ?? 'gray';
   /** 省 / 市 / 区 三段国标编码，空段自动省略 */
@@ -754,6 +794,11 @@
   const detailIsBroadband = computed(() => {
     const d = detail.value as any;
     return (d?.productType || d?.product_snapshot?.product_type) === 'broadband';
+  });
+
+  const detailIsDevice = computed(() => {
+    const d = detail.value as any;
+    return (d?.productType || d?.product_snapshot?.product_type) === 'device';
   });
 
   /**

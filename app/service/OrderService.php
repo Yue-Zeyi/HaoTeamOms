@@ -82,20 +82,24 @@ class OrderService
         if (!$product || (int) $product['status'] !== 1) {
             throw new RuntimeException('该产品已下架或不存在');
         }
+        $isDevice = ProductType::isDevice((string) ($product['product_type'] ?? ''));
         self::checkRegion($product, (string) $in['receiver_province'], (string) $in['receiver_city']);
 
-        // 2. 身份证校验（格式 + 校验位 + 年龄）
-        $idcard = strtoupper(preg_replace('/\s/u', '', (string) $in['receiver_idcard']));
-        if (!self::isValidIdcard($idcard)) {
-            throw new RuntimeException('身份证号格式不正确');
+        // 2. 身份证校验（格式 + 校验位 + 年龄）；设备不需要身份证
+        $idcard = '';
+        if (!$isDevice) {
+            $idcard = strtoupper(preg_replace('/\s/u', '', (string) ($in['receiver_idcard'] ?? '')));
+            if (!self::isValidIdcard($idcard)) {
+                throw new RuntimeException('身份证号格式不正确');
+            }
+            self::checkAge($product, $idcard);
         }
-        self::checkAge($product, $idcard);
 
         // 3. 风控（黑名单 + 频率规则）
         // 构造与 orders 列同名的上下文，供 RuleEngine 各维度取用
         $riskCtx = [
             'receiver_phone'       => (string) $in['receiver_phone'],
-            'receiver_idcard_hash' => Crypto::idcardHash($idcard),
+            'receiver_idcard_hash' => $isDevice ? '' : Crypto::idcardHash($idcard),
             'receiver_name'        => (string) ($in['receiver_name'] ?? ''),
             'receiver_province'    => (string) ($in['receiver_province'] ?? ''),
             'receiver_city'        => (string) ($in['receiver_city'] ?? ''),
@@ -124,15 +128,15 @@ class OrderService
             );
         }
 
-        // 4. 材料完备性（按产品开关）
-        $photos = self::materializePhotos($product, (array) ($in['photos'] ?? []));
-        $selectNumber = trim((string) ($in['select_number'] ?? ''));
-        if ((int) $product['need_select_number'] === 1 && $selectNumber === '') {
+        // 4. 材料完备性（按产品开关）；设备不需要照片和选号
+        $photos = $isDevice ? [] : self::materializePhotos($product, (array) ($in['photos'] ?? []));
+        $selectNumber = $isDevice ? '' : trim((string) ($in['select_number'] ?? ''));
+        if (!$isDevice && (int) $product['need_select_number'] === 1 && $selectNumber === '') {
             throw new RuntimeException('该产品需要选择号码');
         }
 
-        // 4.5 下单前置验证（短信验证码 / 三要素核验）
-        $verifyMode = (int) ($product['verify_mode'] ?? 0);
+        // 4.5 下单前置验证（短信验证码 / 三要素核验）；设备不做实名核验
+        $verifyMode = $isDevice ? VerifyService::MODE_NONE : (int) ($product['verify_mode'] ?? 0);
         if ($verifyMode !== VerifyService::MODE_NONE) {
             $phone = preg_replace('/\D/', '', (string) $in['receiver_phone']);
             if (in_array($verifyMode, [VerifyService::MODE_SMS, VerifyService::MODE_BOTH], true)) {
@@ -161,9 +165,9 @@ class OrderService
 
         // 5. 组装落库
         $now = date('Y-m-d H:i:s');
-        // 只有「上游产品 + 有效渠道」才关联渠道；其余一律 null（避免写入 0）
+        // 设备为纯本地商品，不关联上游渠道
         $channelId = null;
-        if ((int) $product['source_type'] === 2 && !empty($product['channel_id'])) {
+        if (!$isDevice && (int) $product['source_type'] === 2 && !empty($product['channel_id'])) {
             $channelId = (int) $product['channel_id'];
             // 渠道必须存在且启用，否则下单后无法推送（提前拦截，避免产生异常单）
             $ch = Db::name('channels')->where('id', $channelId)->field('id, status')->find();
@@ -173,7 +177,7 @@ class OrderService
             if ((int) $ch['status'] !== 1) {
                 throw new RuntimeException('该产品关联的上游渠道已停用，请联系客服');
             }
-        } elseif ((int) $product['source_type'] === 2 && empty($product['channel_id'])) {
+        } elseif (!$isDevice && (int) $product['source_type'] === 2 && empty($product['channel_id'])) {
             // 产品数据异常（标了上游但没绑渠道）—— 直接拒绝，避免静默变成异常单
             throw new RuntimeException('该产品未配置上游渠道，请联系客服');
         }
@@ -182,6 +186,7 @@ class OrderService
             'product_type' => (string) ($product['product_type'] ?? 'sim'),
             'title' => $product['title'], 'subtitle' => $product['subtitle'],
             'cover_img' => $product['cover_img'], 'operator' => $product['operator'],
+            'supported_operators' => $isDevice ? ProductType::normalizeOperators($product['supported_operators'] ?? null) : [],
             'monthly_fee' => $product['monthly_fee'], 'data_general' => $product['data_general'],
             'data_directional' => $product['data_directional'], 'voice_minutes' => $product['voice_minutes'],
             'contract_period' => $product['contract_period'], 'delivery_method' => $product['delivery_method'],
@@ -223,8 +228,8 @@ class OrderService
             'rebate_type'           => $product['rebate_type'],
             'receiver_name'         => mb_substr(trim((string) $in['receiver_name']), 0, 50),
             'receiver_phone'        => preg_replace('/\D/', '', (string) $in['receiver_phone']),
-            'receiver_idcard_cipher' => Crypto::encryptIdcard($idcard),
-            'receiver_idcard_hash'  => Crypto::idcardHash($idcard),
+            'receiver_idcard_cipher' => $isDevice ? null : Crypto::encryptIdcard($idcard),
+            'receiver_idcard_hash'  => $isDevice ? null : Crypto::idcardHash($idcard),
             'receiver_province'     => (string) $in['receiver_province'],
             'receiver_city'         => (string) $in['receiver_city'],
             'receiver_district'     => (string) $in['receiver_district'],

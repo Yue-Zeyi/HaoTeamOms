@@ -298,6 +298,8 @@ class Stats extends BaseController
         $simOn        = (int) Db::name('products')->where('product_type', 'sim')->where('status', 1)->count();
         $bbTotal      = (int) Db::name('products')->where('product_type', 'broadband')->count();
         $bbOn         = (int) Db::name('products')->where('product_type', 'broadband')->where('status', 1)->count();
+        $devTotal     = (int) Db::name('products')->where('product_type', 'device')->count();
+        $devOn        = (int) Db::name('products')->where('product_type', 'device')->where('status', 1)->count();
         $productStats = [
             'total'     => $productTotal,
             'on'        => $productOn,
@@ -308,6 +310,9 @@ class Stats extends BaseController
             'broadband' => $bbTotal,
             'bb_on'     => $bbOn,
             'bb_off'    => max(0, $bbTotal - $bbOn),
+            'device'    => $devTotal,
+            'device_on' => $devOn,
+            'device_off'=> max(0, $devTotal - $devOn),
         ];
 
         // ---------- 系统规模 ----------

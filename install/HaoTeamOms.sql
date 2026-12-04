@@ -90,11 +90,12 @@ CREATE TABLE `poster_templates` (
 -- ------------------------------------------------------------------
 CREATE TABLE `products` (
   `id`                   INT UNSIGNED    NOT NULL AUTO_INCREMENT,
-  `product_type`         VARCHAR(20)     NOT NULL DEFAULT 'sim' COMMENT 'sim号卡 broadband宽带 可扩展',
+  `product_type`         VARCHAR(20)     NOT NULL DEFAULT 'sim' COMMENT 'sim号卡 broadband宽带 device设备 可扩展',
   `title`                VARCHAR(100)    NOT NULL               COMMENT '展示标题',
   `subtitle`             VARCHAR(200)    NOT NULL DEFAULT ''    COMMENT '资费摘要',
   `selling_points`       JSON            NULL                   COMMENT '卖点数组',
   `operator`             VARCHAR(10)     NULL                   COMMENT 'mobile/unicom/telecom/broadcast',
+  `supported_operators`  JSON            NULL                   COMMENT '设备支持运营商数组；号卡/宽带仍用 operator',
   `cover_img`            VARCHAR(255)    NULL                   COMMENT '封面图',
   `sort`                 INT             NOT NULL DEFAULT 0     COMMENT '排序权重',
   `is_top`               TINYINT         NOT NULL DEFAULT 0     COMMENT 'C端置顶：1是 0否',
@@ -187,6 +188,7 @@ CREATE TABLE `orders` (
   `express_company`        VARCHAR(50)     NULL,
   `express_no`             VARCHAR(50)     NULL,
   `iccid`                  VARCHAR(30)     NULL,
+  `device_no`              VARCHAR(64)     NULL                   COMMENT '设备号（设备订单发货备注）',
   `activation_time`        DATETIME        NULL                   COMMENT '号码激活时间',
   `recharge_amount`        DECIMAL(10,2)   NULL                   COMMENT '首充金额',
   `pay_status`             TINYINT         NOT NULL DEFAULT 1     COMMENT '支付状态 0待支付 1已支付 2已退款 3支付失败（免费单直接为1）',

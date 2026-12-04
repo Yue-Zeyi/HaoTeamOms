@@ -278,13 +278,13 @@
           <a-table-column title="生产信息" :width="300" align="center">
             <template #cell="{ record }">
               <div class="cell-group">
-                <div class="cell-row">
+                <div v-if="!isDeviceRecord(record)" class="cell-row">
                   <span class="cell-label">推送状态</span>
                   <a-tag :color="record.push_status === 1 ? 'arcoblue' : record.push_status === 2 ? 'red' : 'gray'">
                     {{ record.pushText }}<span v-if="record.push_count > 1">×{{ record.push_count }}</span>
                   </a-tag>
                 </div>
-                <div class="cell-row">
+                <div v-if="!isDeviceRecord(record)" class="cell-row">
                   <span class="cell-label">生产号码</span>
                   <span class="cell-mono copyable" @click="copyText(record.select_number, '生产号码')">{{ record.select_number || '--' }}</span>
                   <a-button
@@ -297,6 +297,10 @@
                 <div class="cell-row">
                   <span class="cell-label">ICCID</span>
                   <span class="cell-mono copyable" @click="copyText(record.iccid, 'ICCID')">{{ record.iccid || '--' }}</span>
+                </div>
+                <div v-if="isDeviceRecord(record)" class="cell-row">
+                  <span class="cell-label">设备号</span>
+                  <span class="cell-mono copyable" @click="copyText(record.device_no, '设备号')">{{ record.device_no || '--' }}</span>
                 </div>
                 <div class="cell-row">
                   <span class="cell-label">物流公司</span>
@@ -338,15 +342,15 @@
                     {{ record.shipText || '--' }}
                   </a-tag>
                 </div>
-                <div class="cell-row">
+                <div v-if="!isDeviceRecord(record)" class="cell-row">
                   <span class="cell-label">激活状态</span>
                   <a-tag :color="record.active_status === 2 ? 'green' : 'gray'">{{ record.activeText || '--' }}</a-tag>
                 </div>
-                <div class="cell-row">
+                <div v-if="!isDeviceRecord(record)" class="cell-row">
                   <span class="cell-label">激活时间</span>
                   <span class="nowrap">{{ record.activation_time || '--' }}</span>
                 </div>
-                <div class="cell-row">
+                <div v-if="!isDeviceRecord(record)" class="cell-row">
                   <span class="cell-label">充值状态</span>
                   <span>
                     <a-tag :color="record.charge_status === 2 ? 'green' : 'gray'">{{ record.chargeText || '--' }}</a-tag>
@@ -622,61 +626,9 @@
     >
       <div class="edit-modal-body">
         <a-tabs v-model:active-key="editTab" type="line" class="edit-tabs">
-          <!-- 收件信息 -->
-          <a-tab-pane key="receiver" title="收件信息">
-            <a-form :model="editForm" layout="vertical">
-              <a-row :gutter="16">
-                <a-col :span="8">
-                  <a-form-item label="收件人姓名">
-                    <a-input v-model="editForm.receiver_name" :max-length="50" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="8">
-                  <a-form-item label="手机号">
-                    <a-input v-model="editForm.receiver_phone" maxlength="11" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="8">
-                  <a-form-item label="身份证号（留空不改）">
-                    <a-input v-model="editForm.receiver_idcard" maxlength="18" placeholder="18 位" />
-                  </a-form-item>
-                </a-col>
-              </a-row>
-
-              <a-row :gutter="16">
-                <a-col :span="15">
-                  <a-form-item label="省 / 市 / 区">
-                    <a-cascader
-                      v-model="editRegionPath"
-                      :options="regionOptions"
-                      path-mode
-                      allow-clear
-                      allow-search
-                      placeholder="选择省 / 市 / 区"
-                      style="width: 100%"
-                      @change="onEditRegionChange"
-                    />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="9">
-                  <a-form-item label="国标编码">
-                    <div class="region-code-box">
-                      <span>省 {{ editForm.receiver_province_code || '—' }}</span>
-                      <span>市 {{ editForm.receiver_city_code || '—' }}</span>
-                      <span>区 {{ editForm.receiver_district_code || '—' }}</span>
-                    </div>
-                  </a-form-item>
-                </a-col>
-              </a-row>
-
-              <a-form-item label="详细地址">
-                <a-input v-model="editForm.receiver_address" :max-length="255" />
-              </a-form-item>
-            </a-form>
-          </a-tab-pane>
-
-          <!-- 订单与结算 -->
-          <a-tab-pane key="order" title="订单与结算">
+          <!-- 订单与发货 -->
+          <a-tab-pane key="main" title="订单与发货">
+            <a-divider orientation="left">订单状态</a-divider>
             <a-form :model="editForm" layout="vertical">
               <a-row :gutter="16">
                 <a-col :span="8">
@@ -742,10 +694,7 @@
                 <a-textarea v-model="editForm.admin_note" :auto-size="{ minRows: 3, maxRows: 5 }" placeholder="仅后台可见" />
               </a-form-item>
             </a-form>
-          </a-tab-pane>
-
-          <!-- 生成发货 -->
-          <a-tab-pane key="fulfill" title="生成发货">
+            <a-divider orientation="left">发货信息</a-divider>
             <a-form :model="editForm" layout="vertical">
               <a-form-item label="生产号码">
                 <a-input v-model="editForm.select_number" placeholder="生产号码 / 选号，留空表示不选号" />
@@ -753,6 +702,10 @@
 
               <a-form-item label="ICCID">
                 <a-input v-model="editForm.iccid" />
+              </a-form-item>
+
+              <a-form-item v-if="editForm.isDeviceOrder" label="设备号">
+                <a-input v-model="editForm.device_no" placeholder="设备号 / SN" />
               </a-form-item>
 
               <a-row :gutter="16">
@@ -802,51 +755,60 @@
             </a-form>
           </a-tab-pane>
 
-          <!-- 支付信息 -->
-          <a-tab-pane key="payment" title="支付信息">
+          <!-- 客户信息 -->
+          <a-tab-pane key="customer" title="客户信息">
             <a-form :model="editForm" layout="vertical">
               <a-row :gutter="16">
                 <a-col :span="8">
-                  <a-form-item label="支付状态">
-                    <a-select v-model="editForm.pay_status" allow-clear>
-                      <a-option :value="0">待支付</a-option>
-                      <a-option :value="1">已支付</a-option>
-                      <a-option :value="2">已退款</a-option>
-                      <a-option :value="3">支付失败</a-option>
-                    </a-select>
+                  <a-form-item label="收件人姓名">
+                    <a-input v-model="editForm.receiver_name" :max-length="50" />
                   </a-form-item>
                 </a-col>
                 <a-col :span="8">
-                  <a-form-item label="支付金额（元）">
-                    <a-input-number v-model="editForm.pay_amount" :precision="2" :min="0" style="width: 100%" />
+                  <a-form-item label="手机号">
+                    <a-input v-model="editForm.receiver_phone" maxlength="11" />
                   </a-form-item>
                 </a-col>
                 <a-col :span="8">
-                  <a-form-item label="支付方式">
-                    <a-select v-model="editForm.pay_method" allow-clear placeholder="免费单选「免费」">
-                      <a-option value="free">免费</a-option>
-                      <a-option value="epay">易支付</a-option>
-                      <a-option value="alipay">支付宝</a-option>
-                      <a-option value="wxpay">微信支付</a-option>
-                    </a-select>
+                  <a-form-item label="身份证号（留空不改）">
+                    <a-input v-model="editForm.receiver_idcard" maxlength="18" placeholder="18 位" />
                   </a-form-item>
                 </a-col>
               </a-row>
 
               <a-row :gutter="16">
-                <a-col :span="16">
-                  <a-form-item label="支付单号" extra="支付平台返回的交易号，线下收款可手工补录">
-                    <a-input v-model="editForm.pay_transaction_id" :max-length="64" placeholder="支付宝/微信/易支付交易号" />
+                <a-col :span="15">
+                  <a-form-item label="省 / 市 / 区">
+                    <a-cascader
+                      v-model="editRegionPath"
+                      :options="regionOptions"
+                      path-mode
+                      allow-clear
+                      allow-search
+                      placeholder="选择省 / 市 / 区"
+                      style="width: 100%"
+                      @change="onEditRegionChange"
+                    />
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
-                  <a-form-item label="支付时间">
-                    <a-input :model-value="editForm.pay_time || ''" disabled placeholder="支付成功时自动写入" />
+                <a-col :span="9">
+                  <a-form-item label="国标编码">
+                    <div class="region-code-box">
+                      <span>省 {{ editForm.receiver_province_code || '—' }}</span>
+                      <span>市 {{ editForm.receiver_city_code || '—' }}</span>
+                      <span>区 {{ editForm.receiver_district_code || '—' }}</span>
+                    </div>
                   </a-form-item>
                 </a-col>
               </a-row>
+
+              <a-form-item label="详细地址">
+                <a-input v-model="editForm.receiver_address" :max-length="255" />
+              </a-form-item>
             </a-form>
           </a-tab-pane>
+
+
         </a-tabs>
       </div>
       <template #footer>
@@ -1197,6 +1159,9 @@
         </a-form-item>
         <a-form-item label="运单号" required field="no">
           <a-input v-model="expressForm.no" />
+        </a-form-item>
+        <a-form-item v-if="expressForm.isDevice" label="设备号" field="device_no">
+          <a-input v-model="expressForm.deviceNo" placeholder="填写本次发出的设备号 / SN" />
         </a-form-item>
       </a-form>
     </a-modal>
@@ -1767,15 +1732,15 @@
       { field: 'selectNumber', label: '生产号码', type: 'input' as const, placeholder: '生产号码' },
       { field: 'iccid', label: 'ICCID', type: 'input' as const, placeholder: 'ICCID' },
       { field: 'expressNo', label: '物流单号', type: 'input' as const, placeholder: '物流单号' },
-      { field: 'createIp', label: '下单 IP', type: 'input' as const, placeholder: '下单 IP' },
+      {
+        field: 'productType', label: '产品类型', type: 'select' as const,
+        options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }, { label: '设备', value: 'device' }],
+      },
       { field: 'addressKeyword', label: '收货地址', type: 'input' as const, placeholder: '省/市/区/详址' },
 
       // ===== 产品与上游渠道 =====
       { field: 'productId', label: '产品', type: 'select' as const, options: productOptions.value },
-      {
-        field: 'productType', label: '产品类型', type: 'select' as const,
-        options: [{ label: '号卡', value: 'sim' }, { label: '宽带', value: 'broadband' }],
-      },
+      { field: 'createIp', label: '下单 IP', type: 'input' as const, placeholder: '下单 IP' },
       {
         field: 'operator', label: '运营商', type: 'select' as const,
         options: [
@@ -1925,7 +1890,7 @@
 
   const editVisible = ref(false);
   const editSaving = ref(false);
-  const editTab = ref('receiver');
+  const editTab = ref('main');
   const editForm = ref<Record<string, any>>({});
 
   // ---- 省 / 市 / 区三级联动 ----
@@ -2111,7 +2076,7 @@
   };
 
   const expressVisible = ref(false);
-  const expressForm = reactive({ id: 0, company: '', no: '' });
+  const expressForm = reactive({ id: 0, company: '', no: '', deviceNo: '', isDevice: false });
 
   // ---- 材料照片修改 ----
   const photoVisible = ref(false);
@@ -2349,6 +2314,14 @@
   const detailIsBroadband = computed(() => {
     const d = detail.value as any;
     return (d?.productType || d?.product_snapshot?.product_type) === 'broadband';
+  });
+
+  const isDeviceRecord = (record: any): boolean =>
+    (record?.productType || record?.product_snapshot?.product_type) === 'device';
+
+  const detailIsDevice = computed(() => {
+    const d = detail.value as any;
+    return (d?.productType || d?.product_snapshot?.product_type) === 'device';
   });
 
   /**
@@ -2745,7 +2718,7 @@
 
   const openEdit = async (record: OrderRow) => {
     await ensureRegionTree();
-    editTab.value = 'receiver';
+    editTab.value = 'main';
     editForm.value = {
       id: record.id,
       order_no: record.order_no,
@@ -2769,17 +2742,14 @@
       express_company: (record as any).express_company ?? '',
       express_no: (record as any).express_no ?? '',
       iccid: (record as any).iccid ?? '',
+      device_no: (record as any).device_no ?? '',
+      isDeviceOrder: (record.productType || (record as any).product_snapshot?.product_type) === 'device',
       commission: editNum((record as any).commission),
       recharge_amount: editNum((record as any).recharge_amount),
       source: (record as any).source ?? '',
       promo_channel_id: (record as any).promoChannelId ?? undefined,
       reject_reason: (record as any).reject_reason ?? '',
       admin_note: record.admin_note ?? '',
-      pay_status: record.pay_status ?? undefined,
-      pay_amount: editNum(record.pay_amount) ?? 0,
-      pay_method: record.pay_method ?? undefined,
-      pay_transaction_id: record.pay_transaction_id ?? '',
-      pay_time: record.pay_time ?? '',
     };
     editRegionPath.value = regionPathOf(record as Record<string, any>);
     if (editRegionPath.value.length) applyRegionPath(editRegionPath.value, editForm.value);
@@ -3127,7 +3097,7 @@
       ['receiver_name', 'receiver_phone', 'receiver_province', 'receiver_city',
        'receiver_district', 'receiver_province_code', 'receiver_city_code', 'receiver_district_code',
        'receiver_address', 'select_number', 'admin_note',
-       'express_company', 'express_no', 'iccid', 'source', 'promo_channel_id', 'reject_reason'].forEach((k) => {
+       'express_company', 'express_no', 'iccid', 'device_no', 'source', 'promo_channel_id', 'reject_reason'].forEach((k) => {
         payload[k] = editForm.value[k] ?? '';
       });
       ['status', 'number_status', 'financial_status', 'ship_status', 'active_status', 'charge_status'].forEach((k) => {
@@ -3140,17 +3110,7 @@
           payload[k] = editForm.value[k];
         }
       });
-      // 支付信息（人工修正）
-      if (editForm.value.pay_status !== undefined && editForm.value.pay_status !== null) {
-        payload.pay_status = editForm.value.pay_status;
-      }
-      if (editForm.value.pay_amount !== undefined && editForm.value.pay_amount !== null) {
-        payload.pay_amount = editForm.value.pay_amount;
-      }
-      if (editForm.value.pay_method !== undefined) {
-        payload.pay_method = editForm.value.pay_method ?? '';
-      }
-      payload.pay_transaction_id = editForm.value.pay_transaction_id ?? '';
+      // 支付信息只读，不再随订单编辑提交
       if (editForm.value.receiver_idcard) {
         payload.receiver_idcard = editForm.value.receiver_idcard;
       }
@@ -3194,12 +3154,25 @@
     expressForm.id = row.id;
     expressForm.company = row.express_company ?? '';
     expressForm.no = row.express_no ?? '';
+    expressForm.deviceNo = (row as any).device_no ?? '';
+    expressForm.isDevice = (row.productType || (row as any).product_snapshot?.product_type) === 'device';
     expressVisible.value = true;
   };
-  const openExpressCurrent = () => openExpress({ id: currentId.value, express_company: detail.value?.express_company, express_no: detail.value?.express_no } as OrderRow);
+  const openExpressCurrent = () => openExpress({
+    id: currentId.value,
+    express_company: detail.value?.express_company,
+    express_no: detail.value?.express_no,
+    device_no: detail.value?.device_no,
+    productType: detail.value?.productType || detail.value?.product_snapshot?.product_type,
+  } as unknown as OrderRow);
   const submitExpress = async () => {
     try {
-      await setOrderExpress(expressForm.id, expressForm.company, expressForm.no);
+      await setOrderExpress(
+        expressForm.id,
+        expressForm.company,
+        expressForm.no,
+        expressForm.isDevice ? expressForm.deviceNo : undefined,
+      );
       afterAction('物流已保存');
       return true;
     } catch {
