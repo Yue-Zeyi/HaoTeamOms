@@ -33,6 +33,8 @@ export interface ChannelRow {
   callback_url?: string | null;
   /** 商品上下架回调地址（仅支持商品回调的适配器） */
   product_callback_url?: string | null;
+  /** 无渠道编辑权限时，回调地址被隐藏 */
+  callback_locked?: boolean;
   /** 该账户所属适配器的凭证 schema */
   schema?: CredentialField[];
   /** 脱敏后的凭证值（secret 字段为掩码，另有 {key}_set 标记是否已配置） */
@@ -85,6 +87,16 @@ export function setChannelStatus(id: number, status: number) {
 
 export function deleteChannel(id: number) {
   return axios.post('/admin/channel/del', { id });
+}
+
+/** 轮换回调 token：旧地址立即失效 */
+export function rotateChannelToken(id: number) {
+  return axios.post<{
+    callback_token: string;
+    callback_url: string | null;
+    product_callback_url: string | null;
+    msg: string;
+  }>('/admin/channel/rotateToken', { id });
 }
 
 export function testChannel(id: number) {

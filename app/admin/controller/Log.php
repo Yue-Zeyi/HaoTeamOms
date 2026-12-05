@@ -224,21 +224,21 @@ class Log extends BaseController
         $total = (clone $query)->count();
         $list = $query->order('id', 'desc')->page($page, $pageSize)->select();
 
-        // 统计（全量，不受筛选影响）
-        $all = Db::name('apizes_logs')->field('api, ok, points, cost_ms')->select()->toArray();
-        $stats = ['total' => count($all), 'ok' => 0, 'fail' => 0, 'points' => 0.0, 'avg_ms' => 0];
-        $msSum = 0;
-        foreach ($all as $r) {
-            if ((int) $r['ok'] === 1) {
-                $stats['ok']++;
-            } else {
-                $stats['fail']++;
-            }
-            $stats['points'] += (float) $r['points'];
-            $msSum += (int) $r['cost_ms'];
-        }
-        $stats['points'] = round($stats['points'], 2);
-        $stats['avg_ms'] = $stats['total'] ? (int) round($msSum / $stats['total']) : 0;
+        // 统计（全量，不受筛选影响）：交给数据库聚合，避免把整表读进内存
+        $row = Db::name('apizes_logs')->fieldRaw(
+            'COUNT(*) AS total,'
+            . ' SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS ok_count,'
+            . ' SUM(CASE WHEN ok = 0 OR ok IS NULL THEN 1 ELSE 0 END) AS fail_count,'
+            . ' SUM(COALESCE(points, 0)) AS points,'
+            . ' AVG(COALESCE(cost_ms, 0)) AS avg_ms'
+        )->select()->toArray()[0] ?? [];
+        $stats = [
+            'total'  => (int) ($row['total'] ?? 0),
+            'ok'     => (int) ($row['ok_count'] ?? 0),
+            'fail'   => (int) ($row['fail_count'] ?? 0),
+            'points' => round((float) ($row['points'] ?? 0), 2),
+            'avg_ms' => (int) round((float) ($row['avg_ms'] ?? 0)),
+        ];
 
         return json_ok([
             'list'     => $list,

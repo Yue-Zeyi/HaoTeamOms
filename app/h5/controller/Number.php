@@ -62,6 +62,14 @@ class Number extends BaseController
             return json_ok($cached);
         }
 
+        // 缓存未命中才真正请求上游：同 IP 每分钟最多 30 次，防止刷选号配额
+        $ipKey = 'h5num_ip:' . md5((string) $request->ip()) . ':' . intdiv(time(), 60);
+        $ipCnt = (int) Cache::store('file')->get($ipKey, 0);
+        if ($ipCnt >= 30) {
+            return json_fail(429, '选号过于频繁，请稍后再试');
+        }
+        Cache::store('file')->set($ipKey, $ipCnt + 1, 60);
+
         try {
             $mobiles = $channel->selectNumbers($numberCode, $province, $city, $page, $search);
         } catch (ChannelHttpException $e) {

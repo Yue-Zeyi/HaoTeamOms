@@ -143,6 +143,7 @@ CREATE TABLE `products` (
   KEY `idx_status_sort` (`status`, `sort`),
   KEY `idx_status_top_sort` (`status`, `is_top`, `sort`),
   KEY `idx_type_status` (`product_type`, `status`),
+  KEY `idx_channel_status` (`channel_id`, `status`),
   KEY `idx_channel_product_code` (`channel_product_code`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '产品';
 
@@ -217,6 +218,13 @@ CREATE TABLE `orders` (
   UNIQUE KEY `uk_order_no` (`order_no`),
   UNIQUE KEY `uk_photo_link_token` (`photo_link_token`),
   KEY `idx_status_created` (`status`, `created_at`),
+  KEY `idx_created` (`created_at`),
+  KEY `idx_pay_time` (`pay_status`, `pay_time`),
+  KEY `idx_push_created` (`push_status`, `created_at`),
+  KEY `idx_channel_created` (`channel_id`, `created_at`),
+  KEY `idx_submitted` (`submitted_at`),
+  KEY `idx_completed` (`completed_at`),
+  KEY `idx_express_no` (`express_no`),
   KEY `idx_archived_created` (`archived_at`, `created_at`),
   KEY `idx_receiver_phone` (`receiver_phone`),
   KEY `idx_idcard_hash` (`receiver_idcard_hash`),
@@ -272,7 +280,8 @@ CREATE TABLE `order_pushes` (
   `updated_at`   DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_order_push` (`order_id`, `push_no`),
-  KEY `idx_api_order_id` (`api_order_id`)
+  KEY `idx_api_order_id` (`api_order_id`),
+  KEY `idx_created` (`created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单推送记录';
 
 -- ------------------------------------------------------------------
@@ -287,7 +296,8 @@ CREATE TABLE `order_events` (
   `operator`   VARCHAR(50)     NOT NULL DEFAULT 'system' COMMENT '用户名/system/h5',
   `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_order` (`order_id`, `created_at`)
+  KEY `idx_order` (`order_id`, `created_at`),
+  KEY `idx_created` (`created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单事件时间线';
 
 -- ------------------------------------------------------------------
@@ -505,7 +515,9 @@ CREATE TABLE `channel_logs` (
   `source_ip`  VARCHAR(45)     NULL,
   `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
-  KEY `idx_channel_created` (`channel_id`, `created_at`)
+  KEY `idx_channel_created` (`channel_id`, `created_at`),
+  KEY `idx_created` (`created_at`),
+  KEY `idx_direction_created` (`direction`, `created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '渠道日志';
 
 -- ------------------------------------------------------------------
@@ -556,7 +568,8 @@ CREATE TABLE `apizes_logs` (
   KEY `idx_api_created` (`api`, `created_at`),
   KEY `idx_scene_created` (`scene`, `created_at`),
   KEY `idx_ok` (`ok`, `created_at`),
-  KEY `idx_order` (`order_id`)
+  KEY `idx_order` (`order_id`),
+  KEY `idx_created` (`created_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = 'ApiZes 接口调用日志';
 
 -- ------------------------------------------------------------------
@@ -704,6 +717,8 @@ CREATE TABLE `verify_records` (
   `created_at` DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_mobile_type` (`mobile`, `type`, `created_at`),
+  KEY `idx_type_ip_created` (`type`, `ip`, `created_at`),
+  KEY `idx_created` (`created_at`),
   KEY `idx_expire` (`expire_at`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '验证记录';
 
@@ -748,9 +763,10 @@ CREATE TABLE `visit_daily_stats` (
 -- ------------------------------------------------------------------
 -- 初始数据
 -- ------------------------------------------------------------------
--- 默认管理员 admin / admin123（首次登录后立即改密）
+-- 默认管理员 admin：此处为不可登录的随机占位密码，安装向导会覆盖为实际密码
+-- （手工导入 SQL 时请用安装向导或自行 UPDATE password_hash，不要保留默认口令）
 INSERT INTO `admins` (`username`, `password_hash`, `name`, `is_super`) VALUES
-('admin', '$2y$10$VZ..muluqNvKHEdiKnbnZu5pOeyzcdRjYDwekGssoygdNNlnfesDi', '超级管理员', 1);
+('admin', '$2y$10$j.k1EFR0oygTOXZCLZ8n6..TTRZ6rB8J6288LMjyiR5ogd7l7gS5K', '超级管理员', 1);
 
 -- 默认配置
 INSERT INTO `settings` (`s_key`, `s_value`) VALUES

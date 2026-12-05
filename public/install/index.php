@@ -297,10 +297,64 @@ function parse_env(): array
         $pos = strpos($line, '=');
         if ($pos === false) continue;
         $k = trim(substr($line, 0, $pos));
-        $v = trim(substr($line, $pos + 1));
+        $v = trim(substr($line, $pos + 1), " \t\n\r\0\x0B\"'");
         $out[$k] = $v;
     }
     return $out;
+}
+
+/**
+ * 检测「已有站点配置」并阻止网页重装。
+ *
+ * 仅靠 install.lock 不够：锁文件被误删/未生成时，攻击者可以把安装向导
+ * 指向自己的 MySQL，改写 .env 后接管站点。这里反向读取当前 .env：
+ *   - 当前库已有 orders 表 → 视为已安装，自动补锁并拒绝安装；
+ *   - 当前库连不上 → 也拒绝安装（避免借安装向导改写配置）；
+ *   - 当前库可连但没有 orders → 视为空库/半安装，允许继续。
+ *
+ * @return string|null 非 null 表示拒绝安装的原因
+ */
+function existing_install_reason(): ?string
+{
+    if (!is_file(ENV_FILE)) {
+        return null;
+    }
+    $env = parse_env();
+    $dbName = trim((string) ($env['DB_NAME'] ?? ''));
+    if ($dbName === '') {
+        return null;
+    }
+
+    $host = trim((string) ($env['DB_HOST'] ?? '127.0.0.1'));
+    $port = (int) ($env['DB_PORT'] ?? 3306);
+    $user = (string) ($env['DB_USER'] ?? '');
+    $pass = (string) ($env['DB_PASS'] ?? '');
+
+    try {
+        $pdo = new PDO(
+            sprintf('mysql:host=%s;port=%d;charset=utf8mb4', $host, $port),
+            $user,
+            $pass,
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 2]
+        );
+        $stmt = $pdo->prepare('SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = ? LIMIT 1');
+        $stmt->execute([$dbName, 'orders']);
+        if ($stmt->fetchColumn()) {
+            // 锁丢失但站点确实已安装：自动补锁，后续请求直接走 locked 分支
+            if (!is_file(LOCK_FILE)) {
+                @file_put_contents(
+                    LOCK_FILE,
+                    "detected_existing_install=" . date('Y-m-d H:i:s') . "\n",
+                    LOCK_EX
+                );
+            }
+            return '检测到当前数据库已存在业务表，系统已安装，安装向导已自动锁定。';
+        }
+    } catch (Throwable $e) {
+        return '检测到根目录已有 .env 数据库配置，但当前数据库无法连接。为防止配置被覆盖，已禁止通过网页重新安装。';
+    }
+
+    return null;
 }
 
 /* ---------------------------------------------------------------- 路由分发 */
@@ -309,10 +363,18 @@ $step = (string) ($_GET['step'] ?? 'index');
 $isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
 $errors = [];
 $notice = '';
+$lockMessage = '';
 
 // 已安装：任何步骤都直接拒绝（除查看完成页）
+if ($step !== 'done' && ($reason = existing_install_reason()) !== null) {
+    $lockMessage = $reason;
+    $step = 'locked';
+}
 if (is_installed() && $step !== 'done') {
     $step = 'locked';
+    if ($lockMessage === '') {
+        $lockMessage = '系统已安装完成。为保护数据安全，安装向导已锁定。';
+    }
 }
 
 if ($isPost) {
@@ -494,11 +556,12 @@ $steps = $_SESSION['install_steps'] ?? [];
 
       <?php if ($step === 'locked'): ?>
         <div class="alert alert-warn">
-          系统已安装完成。为保护数据安全，安装向导已锁定。
+          <?= h($lockMessage !== '' ? $lockMessage : '系统已安装完成。为保护数据安全，安装向导已锁定。') ?>
         </div>
         <p class="lead">
-          如需重新安装，请手动删除 <code>install/install.lock</code> 后刷新本页
-          （<strong>该操作会清空数据库</strong>，请先备份）。
+          确需重新安装时，请先完整备份数据库，再删除 <code>install/install.lock</code>；
+          如果根目录已有 <code>.env</code> 且指向旧库，还需要先移除 <code>.env</code> 或换一个空库。
+          <strong>重新安装会清空目标数据库，请务必先备份。</strong>
         </p>
         <div class="actions">
           <span></span>

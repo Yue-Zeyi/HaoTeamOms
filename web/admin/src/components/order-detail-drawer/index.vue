@@ -85,7 +85,7 @@
                     <span class="od-value mono">
                       {{ detail.receiver_idcard_plain || detail.receiver_idcard_masked || '—' }}
                       <a-link
-                        v-if="!detail.receiver_idcard_plain && detail.receiver_idcard_masked"
+                        v-if="!detail.receiver_idcard_plain && detail.receiver_idcard_masked && perm.has('order.idcard.reveal')"
                         class="od-link"
                         @click="revealIdcard"
                       >查看明文</a-link>

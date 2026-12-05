@@ -54,8 +54,8 @@ final class LoginGuard
             return ['blocked' => false, 'msg' => '', 'need_captcha' => false, 'remain' => 0, 'fail_count' => 0];
         }
 
-        // ── 1. 账号是否已锁定
-        $lockKey = $this->lockKey($username);
+        // ── 1. 账号 + IP 是否已锁定（避免攻击者锁死其他 IP 的管理员）
+        $lockKey = $this->lockKey($username, $ip);
         $lockTtl = (int) Cache::store('file')->get($lockKey, 0);
         if ($lockTtl > 0) {
             $remain = max(1, $lockTtl - time());
@@ -110,12 +110,12 @@ final class LoginGuard
         $ipCount = (int) Cache::store('file')->get($iKey, 0) + 1;
         Cache::store('file')->set($iKey, $ipCount, self::IP_WINDOW);
 
-        // 达到阈值 → 上锁
+        // 达到阈值 → 锁定「账号 + 当前 IP」，不影响该账号从其他 IP 登录
         $locked = false;
         if ($count >= (int) ($this->cfg['max_fail'] ?? 5)) {
             $minutes = max(1, (int) ($this->cfg['lock_minutes'] ?? 15));
             $until   = time() + $minutes * 60;
-            Cache::store('file')->set($this->lockKey($username), $until, $minutes * 60);
+            Cache::store('file')->set($this->lockKey($username, $ip), $until, $minutes * 60);
             // 锁定期内保留失败计数，解锁后自动过期
             $locked = true;
         }
@@ -124,10 +124,14 @@ final class LoginGuard
     }
 
     /** 登录成功：清空该账号的失败计数（IP 计数不清，避免被当成「洗白通道」） */
-    public function success(string $username): void
+    public function success(string $username, string $ip = ''): void
     {
         Cache::store('file')->delete($this->failKey($username));
-        Cache::store('file')->delete($this->lockKey($username));
+        if ($ip !== '') {
+            Cache::store('file')->delete($this->lockKey($username, $ip));
+        }
+        // 兼容旧版本按账号锁定的 key
+        Cache::store('file')->delete($this->lockKey($username, ''));
     }
 
     /** 后台解锁（运维排查后手动放行） */
@@ -154,9 +158,9 @@ final class LoginGuard
         return 'lg:fail:' . md5(strtolower(trim($username)));
     }
 
-    private function lockKey(string $username): string
+    private function lockKey(string $username, string $ip = ''): string
     {
-        return 'lg:lock:' . md5(strtolower(trim($username)));
+        return 'lg:lock:' . md5(strtolower(trim($username)) . '|' . $ip);
     }
 
     private function ipKey(string $ip): string

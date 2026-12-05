@@ -45,13 +45,17 @@
         </div>
       </a-form-item>
 
-      <!-- 记住账号 + 免登录 + 剩余次数 -->
+      <!-- 记住账号（左） + 免登录（右） + 剩余次数 -->
       <div class="form-row">
-        <a-checkbox v-model="remember">记住账号</a-checkbox>
-        <a-checkbox v-if="policy?.remember_enabled" v-model="rememberLogin">
-          {{ policy.remember_days }} 天免登录
-        </a-checkbox>
-        <em v-if="remainFail > 0" class="remain">还可尝试 {{ remainFail }} 次</em>
+        <div class="form-left">
+          <a-checkbox v-model="remember">记住账号</a-checkbox>
+        </div>
+        <div class="form-right">
+          <a-checkbox v-if="policy?.remember_enabled" v-model="rememberLogin">
+            {{ policy.remember_days }} 天免登录
+          </a-checkbox>
+          <em v-if="remainFail > 0" class="remain">还可尝试 {{ remainFail }} 次</em>
+        </div>
       </div>
 
       <!-- 错误提示（内联，不用 toast） -->
@@ -254,12 +258,24 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: space-between;
     gap: 6px 12px;
     margin: -4px 0 14px;
   }
 
-  .remain {
+  .form-left,
+  .form-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+
+  .form-right {
     margin-left: auto;
+  }
+
+  .remain {
     color: var(--color-text-3);
     font-style: normal;
     font-size: 12px;

@@ -270,7 +270,7 @@
       </header>
       <div class="fee-row">
         <span>{{ needsPay ? '本次需支付' : '商品金额' }}</span>
-        <b :class="{ free: !needsPay }">{{ needsPay ? `¥${Number(p.sale_price).toFixed(2)}` : '免费' }}</b>
+        <b :class="{ free: !needsPay, pay: needsPay }">{{ needsPay ? `¥${Number(p.sale_price).toFixed(2)}` : '免费' }}</b>
       </div>
       <template v-if="isDevice">
         <div class="fee-row">
@@ -1541,6 +1541,11 @@
 .fee-row b {
   color: var(--ink);
   font-size: 13.5px;
+}
+
+.fee-row b.pay {
+  color: #e8542a;
+  font-weight: 700;
 }
 
 .fee-row b.free {

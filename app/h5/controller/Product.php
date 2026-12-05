@@ -250,10 +250,11 @@ class Product extends BaseController
             'location_desc'    => $row['location_desc'],
             'sold_count'       => (int) $row['sold_count'],
             'delivery_method'  => $row['delivery_method'],
-            'delivery_desc'    => $row['delivery_desc'],
-            'activation_desc'  => $row['activation_desc'],
-            'first_charge_desc' => $row['first_charge_desc'],
-            'forbidden_text'   => $row['settlement_note'], // 备注/限制说明透出
+            'delivery_desc'    => \app\service\HtmlSanitizer::clean((string) ($row['delivery_desc'] ?? '')),
+            'activation_desc'  => \app\service\HtmlSanitizer::clean((string) ($row['activation_desc'] ?? '')),
+            'first_charge_desc' => \app\service\HtmlSanitizer::clean((string) ($row['first_charge_desc'] ?? '')),
+            // settlement_note 是内部结算/佣金说明，不能透给 C 端；保留空字段兼容旧前端
+            'forbidden_text'   => '',
             // 办理材料开关（C 端表单动态渲染）
             'need_select_number'   => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_select_number'],
             'need_idcard_photos'   => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_idcard_photos'],
@@ -275,9 +276,9 @@ class Product extends BaseController
             // 商品价格（>0 时需支付）
             'sale_price'           => (float) ($row['sale_price'] ?? 0),
             // 详情图文（富文本）
-            'detail_content'       => (string) ($row['detail_content'] ?? ''),
+            'detail_content'       => \app\service\HtmlSanitizer::clean((string) ($row['detail_content'] ?? '')),
             // 进入详情页弹窗提示（富文本，留空不展示）
-            'popup_content'        => (string) ($row['popup_content'] ?? ''),
+            'popup_content'        => \app\service\HtmlSanitizer::clean((string) ($row['popup_content'] ?? '')),
             // 可发地区（C 端地址选择联动）
             'service_regions'      => is_string($row['service_regions']) ? (json_decode($row['service_regions'], true) ?: []) : [],
         ];

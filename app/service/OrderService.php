@@ -153,7 +153,7 @@ class OrderService
                 if ($token === '') {
                     throw new RuntimeException('请先完成三要素核验');
                 }
-                if (!VerifyService::verifyToken($token, $phone, $idcard)) {
+                if (!VerifyService::verifyToken($token, $phone, $idcard, (int) $product['id'])) {
                     throw new RuntimeException('三要素核验已过期，请重新核验');
                 }
             }
@@ -261,7 +261,27 @@ class OrderService
 
         Db::startTrans();
         try {
-            $orderId = (int) Db::name('orders')->insertGetId($order);
+            $orderId = 0;
+            for ($attempt = 0; $attempt < 3; $attempt++) {
+                if ($attempt > 0) {
+                    // 并发下两个请求可能抢到同一个当日序号，重新取号后再插
+                    $order['order_no'] = self::genOrderNo();
+                }
+                try {
+                    $orderId = (int) Db::name('orders')->insertGetId($order);
+                    break;
+                } catch (\Throwable $e) {
+                    $duplicate = str_contains($e->getMessage(), 'Duplicate entry')
+                        || str_contains($e->getMessage(), '1062');
+                    if ($duplicate && $attempt < 2) {
+                        continue;
+                    }
+                    throw $e;
+                }
+            }
+            if ($orderId <= 0) {
+                throw new RuntimeException('订单号生成失败，请重试');
+            }
             self::addEvent($orderId, 'h5_create', '客户下单', [
                 'product' => $snapshot['title'], 'select_number' => $selectNumber ?: null,
                 'sale_price' => $salePrice,
@@ -348,6 +368,10 @@ class OrderService
         }
         if ((int) $order['status'] === 4) {
             return ['ok' => false, 'msg' => '订单已失败，不可重提'];
+        }
+        // 未支付订单不能推上游（免费单下单即 pay_status=1，不受影响）
+        if ((int) ($order['pay_status'] ?? 0) !== 1) {
+            return ['ok' => false, 'msg' => '订单未支付，不能推送上游'];
         }
         if (empty($order['channel_id'])) {
             return ['ok' => false, 'msg' => '该订单为纯本地产品，无上游渠道'];

@@ -136,10 +136,13 @@ final class Pow implements CaptchaInterface
         return "{$raw}.{$sig}";
     }
 
-    /** 签名密钥：优先用 .env 的 JWT KEY，避免额外配置项 */
+    /** 签名密钥：由 JWT KEY 派生，避免共用原始密钥 */
     private static function secret(): string
     {
         $key = (string) \think\facade\Env::get('jwt.key', '');
-        return $key !== '' ? $key : 'ownka-pow-fallback-key';
+        if ($key === '') {
+            throw new \RuntimeException('JWT 密钥未配置，无法生成人机验证');
+        }
+        return hash_hmac('sha256', 'pow-v1', $key);
     }
 }

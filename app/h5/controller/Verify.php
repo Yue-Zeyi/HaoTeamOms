@@ -99,10 +99,17 @@ class Verify extends BaseController
         if ($cnt >= 3) {
             return json_fail(429, '核验次数过多，请 10 分钟后再试');
         }
+        // 同 IP 10 分钟最多 10 次，避免换手机号刷付费核验
+        $ipKey = 'three_ip:' . md5((string) $request->ip()) . ':' . intdiv(time(), 600);
+        $ipCnt = (int) Cache::store('file')->get($ipKey, 0);
+        if ($ipCnt >= 10) {
+            return json_fail(429, '当前网络核验次数过多，请稍后再试');
+        }
         Cache::store('file')->set($key, $cnt + 1, 600);
+        Cache::store('file')->set($ipKey, $ipCnt + 1, 600);
 
         try {
-            $res = VerifyService::checkThree($name, $idCard, $mobile, $request->ip());
+            $res = VerifyService::checkThree($name, $idCard, $mobile, $request->ip(), $productId);
             return json_ok($res);
         } catch (RuntimeException $e) {
             return json_fail(422, $e->getMessage());

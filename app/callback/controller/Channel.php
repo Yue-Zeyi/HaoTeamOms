@@ -26,12 +26,14 @@ class Channel extends BaseController
     public function order(Request $request, string $token)
     {
         $params = $this->collectParams($request);
-        $this->log($token, 'order', $request, $params);
 
         $channel = ChannelManager::makeByToken($token);
         if (!$channel) {
-            return $this->replyOk($channel); // token 无效/渠道停用：按成功应答避免重试风暴
+            // token 无效：不落库，避免匿名请求刷爆 channel_logs
+            return $this->replyOk($channel); // 按成功应答避免重试风暴
         }
+        // 已知账户才记录回调原文，便于排查上游问题
+        $this->log($token, 'order', $request, $params);
         $caps = $channel::capabilities();
         if (empty($caps[ChannelInterface::CAP_CALLBACK_ORDER])) {
             return $this->replyOk($channel); // 适配器不支持订单回调
@@ -108,12 +110,12 @@ class Channel extends BaseController
     public function product(Request $request, string $token)
     {
         $params = $this->collectParams($request);
-        $this->log($token, 'product', $request, $params);
 
         $channel = ChannelManager::makeByToken($token);
         if (!$channel) {
             return $this->replyOk(null);
         }
+        $this->log($token, 'product', $request, $params);
         if (empty($channel::capabilities()[ChannelInterface::CAP_CALLBACK_PRODUCT])) {
             return $this->replyOk($channel); // 适配器不支持商品上下架回调
         }
@@ -196,11 +198,15 @@ class Channel extends BaseController
     private function log(string $token, string $scene, Request $request, array $params): void
     {
         try {
-            $channelId = Db::name('channels')->where('callback_token', $token)->value('id');
+            $channelId = (int) Db::name('channels')->where('callback_token', $token)->value('id');
+            // 不把 callback_token 明文写进日志：它是可直接伪造回调的凭证
+            $apiPath = $channelId > 0
+                ? "callback/channel#{$channelId}/{$scene}"
+                : "callback/invalid/{$scene}";
             Db::name('channel_logs')->insert([
-                'channel_id' => $channelId ?: null,
+                'channel_id' => $channelId > 0 ? $channelId : null,
                 'direction'  => 2,
-                'api_path'   => "callback/{$token}/{$scene}",
+                'api_path'   => $apiPath,
                 'request'    => json_encode(\app\service\channel\AbstractChannel::maskSensitive($params), JSON_UNESCAPED_UNICODE),
                 'source_ip'  => $request->ip(),
             ]);

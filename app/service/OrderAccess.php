@@ -205,7 +205,7 @@ class OrderAccess
         if ($key === '') {
             throw new \RuntimeException('JWT 密钥未配置，无法签发订单凭证');
         }
-        return $key;
+        return hash_hmac('sha256', 'order-access-v1', $key);
     }
 
     private static function normalizePhone(string $phone): string

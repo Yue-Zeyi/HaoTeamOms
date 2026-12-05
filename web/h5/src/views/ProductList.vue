@@ -1073,19 +1073,25 @@
       /* 忽略损坏缓存 */
     }
 
-    const c = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
-    cfg.value = c;
-    if (c.site_name) document.title = String(c.site_name);
-
-    void initWechatShare({
-      title: c.wechat_share?.title || c.site_name || '',
-      desc: c.wechat_share?.desc || c.h5_slogan || '',
-      link: shopUrl('home', promo.value),
-      imgUrl: c.wechat_share?.image || c.site_logo || '/storage/brand/logo.png',
-    }, c.wechat_share?.enabled);
-
+    // 站点配置与商品列表并行：配置接口慢时不再阻塞首屏商品
+    const configPromise = fetchSiteConfig(promo.value.user || undefined);
     loading.value = true;
     onLoad();
+
+    try {
+      const c = (await configPromise) ?? {};
+      cfg.value = c;
+      if (c.site_name) document.title = String(c.site_name);
+
+      void initWechatShare({
+        title: c.wechat_share?.title || c.site_name || '',
+        desc: c.wechat_share?.desc || c.h5_slogan || '',
+        link: shopUrl('home', promo.value),
+        imgUrl: c.wechat_share?.image || c.site_logo || '/storage/brand/logo.png',
+      }, c.wechat_share?.enabled);
+    } catch {
+      // 配置失败不影响商品列表
+    }
   });
 </script>
 

@@ -421,8 +421,13 @@ class PayService
         if ($paid <= 0) {
             return ['ok' => false, 'msg' => '免费订单无需退款'];
         }
-        if ($amount <= 0 || $amount > $paid + 0.001) {
-            return ['ok' => false, 'msg' => '退款金额需在 0 ~ ' . number_format($paid, 2) . ' 之间'];
+        if ($amount <= 0 || abs($amount - $paid) > 0.01) {
+            return ['ok' => false, 'msg' => '仅支持全额退款，退款金额必须等于实付金额 ' . number_format($paid, 2)];
+        }
+
+        // 已发生成功退款的订单不允许再次退款（C 端申请/后台直退共用同一口径）
+        if (\app\service\refund\RefundRequestService::hasPriorRefund((int) $order['id'])) {
+            return ['ok' => false, 'msg' => '该订单已有退款记录，不能重复退款'];
         }
 
         $payMethod = (string) $order['pay_method'];
@@ -446,7 +451,7 @@ class PayService
             return ['ok' => false, 'msg' => $e->getMessage()];
         }
 
-        $refundNo = $refundNo ?: 'R' . $order['order_no'] . substr((string) time(), -6);
+        $refundNo = $refundNo ?: 'R' . $order['order_no'];
         try {
             $res = $client->refund([
                 'order_no'       => (string) $order['order_no'],

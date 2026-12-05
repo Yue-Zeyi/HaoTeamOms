@@ -71,7 +71,9 @@ final class ShopSession
 
     private static function sign(string $payload): string
     {
-        return hash_hmac('sha256', $payload, (string) Env::get('jwt.key', ''));
+        $base = (string) Env::get('jwt.key', '');
+        // 按用途派生密钥，避免与后台 JWT/订单 token 共用同一把 key
+        return hash_hmac('sha256', $payload, hash_hmac('sha256', 'shop-session-v1', $base));
     }
 
     private static function b64(string $value): string

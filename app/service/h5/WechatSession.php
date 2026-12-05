@@ -92,7 +92,8 @@ final class WechatSession
 
     private static function sign(string $payload): string
     {
-        return hash_hmac('sha256', $payload, (string) Env::get('jwt.key', ''));
+        $base = (string) Env::get('jwt.key', '');
+        return hash_hmac('sha256', $payload, hash_hmac('sha256', 'wechat-session-v1', $base));
     }
 
     private static function b64(string $value): string

@@ -107,7 +107,7 @@ class Login extends BaseController
         }
 
         // 登录成功：清空该账号失败计数
-        $guard->success($username);
+        $guard->success($username, $ip);
 
         Db::name('admins')->where('id', $admin['id'])->update([
             'last_login_at' => date('Y-m-d H:i:s'),

@@ -94,6 +94,7 @@ class AdminRbac
         'channel/status'        => 'channel.write',
         'channel/test'          => 'channel.test',
         'channel/del'           => 'channel.del',
+        'channel/rotatetoken'   => 'channel.write',
 
         // 风控
         'blacklist/add'         => 'risk.write',
@@ -119,6 +120,27 @@ class AdminRbac
         'notify/retry'          => 'notify.admin',
     ];
 
+    /**
+     * 由控制器内部自行鉴权的写接口
+     *
+     * 这些接口要么按配置 key 逐项校验（setting/save），要么只能操作自己的数据
+     * （myShop / 通知 / 海报模板），不能简单映射成单一权限点。
+     */
+    private const SELF_GUARDED = [
+        'login/login',
+        'login/changepassword',
+        'captcha/config', 'captcha/verify', 'captcha/challenge', 'captcha/image',
+        'setting/save', 'setting/secret',
+        'notify/savemy', 'notify/read',
+        'admin/savemyshop',
+        'poster_template/save', 'poster_template/del', 'poster_template/setdefault',
+        'upload/image', 'upload/batch',
+        'ai/generate',
+        'share/saveposterconfig',
+        'follow/flowvalidate',
+        'cleanup/preview',
+    ];
+
     public function handle(Request $request, \Closure $next): Response
     {
         // 超管绕过
@@ -127,9 +149,9 @@ class AdminRbac
         }
 
         $path = strtolower(trim($request->pathinfo(), '/'));
-        // 去掉应用前缀后匹配
-        $action = preg_replace('#^admin/#', '', $path);
-        $permission = self::MAP[$action] ?? null;
+        // 多应用模式 pathinfo 可能是 controller/action，也可能仍带 admin/ 前缀
+        $action = str_starts_with($path, 'admin/') ? substr($path, 6) : $path;
+        $permission = self::MAP[$path] ?? self::MAP[$action] ?? null;
 
         if ($permission !== null && !Rbac::can((int) $request->adminId, $permission)) {
             \app\service\AuditLog::warn($request, 'rbac.denied', '权限不足被拦截', [
@@ -137,6 +159,19 @@ class AdminRbac
                 'path'       => $path,
             ], ['category' => 'system']);
             throw new HttpResponseException(json_fail(403, '没有该操作权限，请联系管理员开通'));
+        }
+
+        // 默认拒绝：未登记的写接口不再“仅需登录”放行，避免新接口忘登记即越权
+        $method = strtoupper($request->method());
+        if ($permission === null
+            && !in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)
+            && !in_array($path, self::SELF_GUARDED, true)
+            && !in_array($action, self::SELF_GUARDED, true)) {
+            \app\service\AuditLog::warn($request, 'rbac.unregistered', '未登记的写接口被默认拒绝', [
+                'method' => $method,
+                'path'   => $path,
+            ], ['category' => 'system']);
+            throw new HttpResponseException(json_fail(403, '接口未登记权限，已默认拒绝'));
         }
 
         return $next($request);

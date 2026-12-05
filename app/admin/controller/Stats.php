@@ -7,6 +7,7 @@ use app\BaseController;
 use app\service\DataScope;
 use app\service\OrderService;
 use app\service\Rbac;
+use think\facade\Cache;
 use think\facade\Db;
 use think\Request;
 
@@ -195,6 +196,11 @@ class Stats extends BaseController
             return $deny;
         }
         $this->scopeReq = $request;
+        $cacheKey = 'stats_overview:' . (DataScope::dashboardAll($request) ? 'all' : 'own:' . (int) $request->adminId);
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return json_ok($cached);
+        }
         $now = time();
         $todayStart = date('Y-m-d 00:00:00');
 
@@ -373,7 +379,7 @@ class Stats extends BaseController
             'critical' => (int) $this->orders()->where('status', 5)->count(),
         ];
 
-        return json_ok([
+        $data = [
             'scope'          => DataScope::dashboardAll($request) ? 'all' : 'own',
             'today'          => $todayOrders,
             'yesterday'      => $yestOrders,
@@ -396,7 +402,10 @@ class Stats extends BaseController
             'productStats' => $productStats,
             'scale'      => $scale,
             'upstream'   => $upstream,
-        ]);
+        ];
+        // 概览约 30 条聚合 SQL，60 秒缓存足够；订单变化可接受最多 1 分钟延迟
+        Cache::set($cacheKey, $data, 60);
+        return json_ok($data);
     }
 
     /**

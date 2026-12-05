@@ -518,6 +518,10 @@ class Order extends BaseController
 
         // 身份证：默认脱敏；显式 reveal=1 时解密明文并记录审计事件
         $reveal = (int) $request->get('reveal', 0) === 1;
+        if ($reveal && empty($request->isSuper)
+            && !\app\service\Rbac::can((int) $request->adminId, 'order.idcard.reveal')) {
+            return json_fail(403, '没有查看身份证明文的权限');
+        }
         $masked = '';
         if (!empty($row['receiver_idcard_cipher'])) {
             $plain  = Crypto::decryptIdcard($row['receiver_idcard_cipher']);
@@ -1311,6 +1315,10 @@ class Order extends BaseController
             $old = ($order['commission'] === null || $order['commission'] === '')
                 ? null : round((float) $order['commission'], 2);
             if ($old === null ? $v !== null : ($v === null || abs($old - $v) > 0.001)) {
+                if (empty($request->isSuper)
+                    && !\app\service\Rbac::can((int) $request->adminId, 'order.commission')) {
+                    return json_fail(403, '只有拥有「修改订单佣金」权限的账号可以调整佣金');
+                }
                 $update['commission'] = $v;
                 $changed[] = '佣金';
             }
@@ -2602,9 +2610,8 @@ class Order extends BaseController
     }
 
     /**
-     * POST /admin/order/refund  发起退款（仅「已支付」订单）
-     * body: {id, amount?, reason?}
-     * amount 留空 = 全额退款
+     * POST /admin/order/refund  发起退款（仅「已支付」订单，且只支持全额、仅一次）
+     * body: {id, reason?}
      */
     public function refund(Request $request)
     {
@@ -2623,15 +2630,17 @@ class Order extends BaseController
         if ((float) $order['pay_amount'] <= 0) {
             return json_fail(422, '免费订单无需退款');
         }
+        if (\app\service\refund\RefundRequestService::hasPriorRefund($id)) {
+            return json_fail(422, '该订单已有退款记录，不能重复退款');
+        }
 
-        $paid = (float) $order['pay_amount'];
-        $amountRaw = $request->post('amount', '');
-        $amount = ($amountRaw === '' || $amountRaw === null) ? $paid : round((float) $amountRaw, 2);
+        // 只允许全额退款：金额由服务端按实付金额决定，不信任前端传值
+        $paid = round((float) $order['pay_amount'], 2);
         $reason = trim((string) $request->post('reason', ''));
 
-        $res = \app\service\pay\PayService::refund($id, $amount, $reason, (string) $request->adminName);
-        if ($res['ok'] && abs($amount - (float) $order['pay_amount']) < 0.01) {
-            // 后台全额退款后，同步关闭客户已提交的退款申请；部分退款不视为申请已处理
+        $res = \app\service\pay\PayService::refund($id, $paid, $reason, (string) $request->adminName);
+        if ($res['ok']) {
+            // 后台全额退款后，同步关闭客户已提交的退款申请
             \app\service\refund\RefundRequestService::markRefundedByOrder(
                 $id,
                 (string) ($res['refund_no'] ?? ''),
@@ -2643,7 +2652,7 @@ class Order extends BaseController
         }
         \app\service\AuditLog::write($request, 'order.refund', $res['ok'] ? '订单退款成功' : '订单退款失败', [
             'order_no' => (string) $order['order_no'],
-            'amount'   => $amount,
+            'amount'   => $paid,
             'reason'   => $reason,
             'ok'       => $res['ok'],
             'msg'      => $res['msg'],
@@ -2657,7 +2666,7 @@ class Order extends BaseController
         if (!$res['ok']) {
             return json_fail(422, $res['msg']);
         }
-        return json_ok(['msg' => $res['msg'], 'amount' => $amount]);
+        return json_ok(['msg' => $res['msg'], 'amount' => $paid]);
     }
 
     /**

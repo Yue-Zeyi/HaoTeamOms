@@ -248,7 +248,7 @@
                   >
                     {{ record.receiverIdcard && record.receiverIdcard !== '-' ? record.receiverIdcard : '—' }}
                     <a-link
-                      v-if="!isDeviceRecord(record) && record.receiverIdcard && record.receiverIdcard !== '-' && !record.idcardRevealed"
+                      v-if="!isDeviceRecord(record) && record.receiverIdcard && record.receiverIdcard !== '-' && !record.idcardRevealed && perm.has('order.idcard.reveal')"
                       class="idcard-reveal"
                       :loading="revealingId === record.id"
                       @click.stop="revealRowIdcard(record)"
@@ -667,7 +667,13 @@
               <a-row :gutter="16">
                 <a-col :span="8">
                   <a-form-item label="佣金（元）">
-                    <a-input-number v-model="editForm.commission" :precision="2" :min="0" style="width: 100%" />
+                    <a-input-number
+                      v-model="editForm.commission"
+                      :precision="2"
+                      :min="0"
+                      :disabled="!perm.has('order.commission')"
+                      style="width: 100%"
+                    />
                   </a-form-item>
                 </a-col>
                 <a-col v-if="!editForm.isDeviceOrder" :span="8">
@@ -974,23 +980,14 @@
       @before-ok="submitRefund"
     >
       <a-alert class="mb16">
-        退款将原路退回客户支付账户，请确认金额。全额退款后订单支付状态变为「已退款」。
+        退款将按订单实付金额<strong>全额原路退回</strong>客户支付账户；同一订单只能退款一次，退款后支付状态变为「已退款」。
       </a-alert>
       <a-form :model="refundForm" layout="vertical">
         <a-form-item label="订单号">
           <a-input :model-value="refundForm.order_no" disabled />
         </a-form-item>
-        <a-form-item label="已支付金额">
-          <a-input :model-value="`¥${Number(refundForm.paid).toFixed(2)}`" disabled />
-        </a-form-item>
-        <a-form-item label="退款金额（元）" field="amount" required extra="等于已支付金额时视为全额退款">
-          <a-input-number
-            v-model="refundForm.amount"
-            :min="0.01"
-            :max="refundForm.paid"
-            :precision="2"
-            style="width: 100%"
-          />
+        <a-form-item label="退款金额">
+          <a-input :model-value="`¥${Number(refundForm.paid).toFixed(2)}（全额）`" disabled />
         </a-form-item>
         <a-form-item label="退款原因" field="reason">
           <a-input v-model="refundForm.reason" :max-length="100" placeholder="如：客户取消办理" />
@@ -2074,7 +2071,7 @@
 
   // ---- 退款 ----
   const refundVisible = ref(false);
-  const refundForm = reactive({ id: 0, order_no: '', paid: 0, amount: 0, reason: '' });
+  const refundForm = reactive({ id: 0, order_no: '', paid: 0, reason: '' });
 
   const openRefund = (row: Pick<OrderRow, 'id' | 'order_no'> & { pay_amount?: any }) => {
     const paid = Number(row.pay_amount ?? 0);
@@ -2082,19 +2079,14 @@
       id: row.id,
       order_no: row.order_no,
       paid,
-      amount: paid,
       reason: '',
     });
     refundVisible.value = true;
   };
 
   const submitRefund = async () => {
-    if (!refundForm.amount || refundForm.amount <= 0) {
-      Message.error('请填写退款金额');
-      return false;
-    }
     try {
-      const res = await refundOrder(refundForm.id, refundForm.amount, refundForm.reason);
+      const res = await refundOrder(refundForm.id, refundForm.reason);
       Message.success(res.data?.msg || '退款成功');
       refundVisible.value = false;
       load();

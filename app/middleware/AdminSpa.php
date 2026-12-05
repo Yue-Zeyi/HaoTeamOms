@@ -77,6 +77,8 @@ class AdminSpa
                     'Cache-Control' => 'no-cache, no-store, must-revalidate',
                     'Pragma'        => 'no-cache',
                     'Expires'       => '0',
+                    // 不限制脚本来源（Vite 产物需要），但禁止被嵌套、禁止 object/base 注入
+                    'Content-Security-Policy' => "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
                 ]);
         }
         return json_fail(404, '前端资源未构建，请先执行前端构建');

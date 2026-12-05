@@ -312,9 +312,18 @@ class Admin extends BaseController
         $password = (string) $request->post('password', '');
         $isSuper  = (int) $request->post('is_super', 0) === 1 ? 1 : 0;
         $status   = (int) $request->post('status', 1) === 1 ? 1 : 0;
-        $perms    = (array) $request->post('permissions', []);
+        $perms    = $this->cleanPermissions((array) $request->post('permissions', []));
         $shopCode = strtolower(trim((string) $request->post('shop_code', '')));
         $shopConfig = (array) $request->post('shop_config', []);
+
+        // 只有超管可以创建超管，或把普通账号提升为超管
+        if ($isSuper === 1 && empty($request->isSuper)) {
+            return json_fail(403, '只有超级管理员可以设置超级管理员');
+        }
+        // 非超管只能授予自己已经拥有的权限，防止自我提权
+        if (!$isSuper && !$this->canGrantPermissions($request, $perms)) {
+            return json_fail(403, '不能授予自己未拥有的权限');
+        }
 
         if ($name === '') {
             return json_fail(422, '请填写显示名');
@@ -373,6 +382,30 @@ class Admin extends BaseController
             return json_fail(404, '账户不存在');
         }
         $isSelf = $id === (int) $request->adminId;
+        $isTargetSuper = (int) $row['is_super'] === 1;
+
+        // 超管账号只能由超管编辑；is_super 标记也只能由超管改动
+        if ($isTargetSuper && empty($request->isSuper)) {
+            return json_fail(403, '只有超级管理员可以修改超级管理员账号');
+        }
+        if ($isSuper !== (int) $row['is_super'] && empty($request->isSuper)) {
+            return json_fail(403, '只有超级管理员可以变更超管标记');
+        }
+
+        // 非超管修改自己时，不允许改自己的权限集合（防止自我提权）
+        if ($isSelf && empty($request->isSuper) && !$isSuper) {
+            $before = Rbac::of($id);
+            sort($before);
+            $after = array_values(array_intersect($perms, array_keys(Rbac::PERMISSIONS)));
+            sort($after);
+            if ($before !== $after) {
+                return json_fail(403, '不能修改自己的权限，请联系超级管理员');
+            }
+        }
+        // 非超管只能把「自己已有的权限」分配给他人
+        if (!$isSuper && !$this->canGrantPermissions($request, $perms, Rbac::of($id))) {
+            return json_fail(403, '不能授予自己未拥有的权限');
+        }
 
         // 唯一超管保护：取消自己的超管、或降级最后一个超管 → 拒绝
         if ((int) $row['is_super'] === 1 && $isSuper === 0) {
@@ -494,6 +527,9 @@ class Admin extends BaseController
         if (!$row) {
             return json_fail(404, '账户不存在');
         }
+        if ((int) $row['is_super'] === 1 && empty($request->isSuper)) {
+            return json_fail(403, '只有超级管理员可以启用/禁用超级管理员账号');
+        }
         if ((int) $row['is_super'] === 1 && $status === 0) {
             if (Db::name('admins')->where('is_super', 1)->where('status', 1)->count() <= 1) {
                 return json_fail(422, '系统必须保留至少一个启用的超级管理员');
@@ -524,9 +560,12 @@ class Admin extends BaseController
         if ($msg = $this->validatePassword($pwd)) {
             return json_fail(422, $msg);
         }
-        $row = Db::name('admins')->where('id', $id)->field('id, username')->find();
+        $row = Db::name('admins')->where('id', $id)->field('id, username, is_super')->find();
         if (!$row) {
             return json_fail(404, '账户不存在');
+        }
+        if ((int) $row['is_super'] === 1 && empty($request->isSuper)) {
+            return json_fail(403, '只有超级管理员可以重置超级管理员密码');
         }
 
         Db::name('admins')->where('id', $id)->update([
@@ -555,6 +594,9 @@ class Admin extends BaseController
         if (!$row) {
             return json_fail(404, '账户不存在');
         }
+        if ((int) $row['is_super'] === 1 && empty($request->isSuper)) {
+            return json_fail(403, '只有超级管理员可以删除超级管理员账号');
+        }
         // 有历史推广订单的账户保留归属快照，只能禁用，不能删除
         if (Db::name('orders')->where('promo_user_id', $id)->count() > 0) {
             return json_fail(422, '该账户有历史订单，只能禁用，不能删除');
@@ -581,13 +623,19 @@ class Admin extends BaseController
             return $deny;
         }
         $id    = (int) $request->post('id', 0);
-        $perms = (array) $request->post('permissions', []);
+        $perms = $this->cleanPermissions((array) $request->post('permissions', []));
+        if ($id === (int) $request->adminId) {
+            return json_fail(422, '不能修改自己的权限，请联系超级管理员');
+        }
         $row = Db::name('admins')->where('id', $id)->field('id, username, is_super')->find();
         if (!$row) {
             return json_fail(404, '账户不存在');
         }
         if ((int) $row['is_super'] === 1) {
             return json_fail(422, '超级管理员拥有全部权限，无需单独配置');
+        }
+        if (!$this->canGrantPermissions($request, $perms, Rbac::of($id))) {
+            return json_fail(403, '不能授予自己未拥有的权限');
         }
 
         Rbac::sync($id, $perms);
@@ -602,6 +650,37 @@ class Admin extends BaseController
         ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $id]);
 
         return json_ok();
+    }
+
+    /**
+     * 过滤为合法权限点，避免前端塞入未知键
+     * @param array<int,mixed> $perms
+     * @return array<int,string>
+     */
+    private function cleanPermissions(array $perms): array
+    {
+        $valid = array_keys(Rbac::PERMISSIONS);
+        return array_values(array_unique(array_intersect(
+            array_map('strval', $perms),
+            $valid
+        )));
+    }
+
+    /**
+     * 非超管只能新增自己已拥有的权限，防止「给自己加权限」的横向提权。
+     * 目标账号已有但操作者没有的权限可以保留，不要求操作者重新授予。
+     *
+     * @param array<int,string> $perms
+     * @param array<int,string> $existing
+     */
+    private function canGrantPermissions(Request $request, array $perms, array $existing = []): bool
+    {
+        if (!empty($request->isSuper)) {
+            return true;
+        }
+        $own = Rbac::of((int) $request->adminId);
+        $added = array_diff($perms, $existing);
+        return array_diff($added, $own) === [];
     }
 
     /**

@@ -246,6 +246,12 @@ class Product extends BaseController
             $row[$f] = $this->decode($row[$f] ?? null);
         }
         $row['supported_operators'] = ProductType::normalizeOperators($row['supported_operators'] ?? null);
+        // 老数据可能已经存了未净化 HTML，输出前再净化一次
+        foreach (['activation_desc', 'first_charge_desc', 'delivery_desc', 'detail_content', 'popup_content'] as $richField) {
+            if (array_key_exists($richField, $row) && $row[$richField] !== null) {
+                $row[$richField] = \app\service\HtmlSanitizer::clean((string) $row[$richField]);
+            }
+        }
 
         // 派生展示字段：详情弹窗直接消费，产品页/订单页不用各自再拼一遍
         $row['rebateText']   = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
@@ -373,6 +379,12 @@ class Product extends BaseController
                 continue; // 未携带的字段不覆盖
             }
             $row[$field] = $this->cast($data[$field], $type);
+        }
+        // 富文本白名单净化：运营/上游 HTML 不能带 script、on* 或 javascript:
+        foreach (['activation_desc', 'first_charge_desc', 'delivery_desc', 'detail_content', 'popup_content'] as $richField) {
+            if (array_key_exists($richField, $row) && $row[$richField] !== null) {
+                $row[$richField] = \app\service\HtmlSanitizer::clean((string) $row[$richField]);
+            }
         }
         if ($row === []) {
             return json_fail(422, '没有可保存的字段');
@@ -809,6 +821,12 @@ class Product extends BaseController
         if ($transferImages) {
             $draft['detail_content']  = $this->transferRichImages($draft['detail_content'] ?? null);
             $draft['activation_desc'] = $this->transferRichImages($draft['activation_desc'] ?? null);
+        }
+        // 上游富文本同样不可信：入库前统一白名单净化
+        foreach (['activation_desc', 'first_charge_desc', 'delivery_desc', 'detail_content', 'popup_content'] as $richField) {
+            if (array_key_exists($richField, $draft) && $draft[$richField] !== null) {
+                $draft[$richField] = \app\service\HtmlSanitizer::clean((string) $draft[$richField]);
+            }
         }
 
         $now = date('Y-m-d H:i:s');

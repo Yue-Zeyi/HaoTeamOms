@@ -238,12 +238,22 @@ abstract class AbstractChannel implements ChannelInterface
     protected function logOutbound(string $apiPath, array $payload, array $result): void
     {
         try {
+            $body = (string) ($result['body'] ?? '');
+            $bodyLen = strlen($body);
+            // 商品目录等接口可能返回 200KB+；日志只保留前 16KB，避免 channel_logs 被撑爆
+            if ($bodyLen > 16384) {
+                $body = substr($body, 0, 16384) . '...[truncated total=' . $bodyLen . ']';
+            }
             Db::name('channel_logs')->insert([
                 'channel_id' => $this->channelId ?: null,
                 'direction'  => 1,
                 'api_path'   => $apiPath,
                 'request'    => json_encode(self::maskSensitive($payload), JSON_UNESCAPED_UNICODE),
-                'response'   => json_encode(['http_code' => $result['http_code'], 'body' => $result['body']], JSON_UNESCAPED_UNICODE),
+                'response'   => json_encode([
+                    'http_code' => $result['http_code'],
+                    'body'      => $body,
+                    'body_len'  => $bodyLen,
+                ], JSON_UNESCAPED_UNICODE),
                 'cost_ms'    => $result['cost_ms'] ?: null,
             ]);
         } catch (\Throwable) {

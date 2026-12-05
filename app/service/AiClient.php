@@ -76,6 +76,12 @@ class AiClient
             ];
 
         try {
+            \app\service\http\UrlGuard::assert($url);
+        } catch (\InvalidArgumentException $e) {
+            throw new RuntimeException('AI 接口地址不安全：' . $e->getMessage());
+        }
+
+        try {
             $resp = HttpFactory::client()->post($url, [
                 'timeout' => max(5, (int) $cfg['timeout']),
                 'json'    => $payload,

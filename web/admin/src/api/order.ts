@@ -439,11 +439,10 @@ export function batchPurgeOrders(ids: number[]) {
   }>('/admin/order/batchPurge', { ids });
 }
 
-/** 发起退款（amount 留空 = 全额） */
-export function refundOrder(id: number, amount?: number, reason?: string) {
+/** 发起退款（服务端强制全额，且同一订单只能退一次） */
+export function refundOrder(id: number, reason?: string) {
   return axios.post<{ msg: string; amount: number }>('/admin/order/refund', {
     id,
-    amount: amount ?? '',
     reason: reason ?? '',
   });
 }

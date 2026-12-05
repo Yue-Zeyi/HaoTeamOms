@@ -211,11 +211,14 @@ class VerifyService
      * 三要素核验
      * @return array{passed:bool, token:string, msg:string}
      */
-    public static function checkThree(string $realName, string $idCard, string $mobile, string $ip): array
+    public static function checkThree(string $realName, string $idCard, string $mobile, string $ip, int $productId = 0): array
     {
         if ($realName === '' || $idCard === '' || $mobile === '') {
             throw new RuntimeException('姓名 / 身份证 / 手机号 不能为空');
         }
+        // 没有密钥时不要调用付费接口：否则扣了积分却无法签发有效凭证
+        self::tokenKey();
+
         $client = SettingService::apiZes('verify', 0, 'h5');
         $res    = $client->realThree($realName, $idCard, $mobile);
         $passed = $res['passed'];
@@ -233,47 +236,51 @@ class VerifyService
         if (!$passed) {
             return ['passed' => false, 'token' => '', 'msg' => '三要素核验未通过，请核对姓名、身份证与手机号'];
         }
-        return ['passed' => true, 'token' => self::signToken($mobile, $idCard), 'msg' => '核验通过'];
+        return ['passed' => true, 'token' => self::signToken($mobile, $idCard, $productId), 'msg' => '核验通过'];
     }
 
-    /** 签发三要素通过凭证（30 分钟有效） */
-    public static function signToken(string $mobile, string $idCard): string
+    /** 三要素凭证绑定手机号、完整身份证哈希、产品 ID，30 分钟有效 */
+    public static function signToken(string $mobile, string $idCard, int $productId = 0): string
     {
-        $exp  = time() + 1800;
-        $body = $mobile . '|' . strtoupper(substr($idCard, 0, 6) . substr($idCard, -4)) . '|' . $exp;
+        $exp = time() + 1800;
+        $idHash = hash_hmac('sha256', strtoupper($idCard), self::tokenKey());
+        $body = $mobile . '|' . $idHash . '|' . $productId . '|' . $exp;
         $sig  = hash_hmac('sha256', $body, self::tokenKey());
         return base64_encode($body . '|' . $sig);
     }
 
     /** 校验三要素凭证 */
-    public static function verifyToken(string $token, string $mobile, string $idCard): bool
+    public static function verifyToken(string $token, string $mobile, string $idCard, int $productId = 0): bool
     {
         $raw = base64_decode($token, true);
         if ($raw === false) {
             return false;
         }
         $parts = explode('|', $raw);
-        if (count($parts) !== 4) {
+        if (count($parts) !== 5) {
             return false;
         }
-        [$tMobile, $idPart, $exp, $sig] = $parts;
+        [$tMobile, $idHash, $tProductId, $exp, $sig] = $parts;
         if ((int) $exp < time()) {
             return false;
         }
-        $expect = hash_hmac('sha256', $tMobile . '|' . $idPart . '|' . $exp, self::tokenKey());
+        $expect = hash_hmac('sha256', $tMobile . '|' . $idHash . '|' . $tProductId . '|' . $exp, self::tokenKey());
         if (!hash_equals($expect, $sig)) {
             return false;
         }
-        if ($tMobile !== $mobile) {
+        if ($tMobile !== $mobile || (int) $tProductId !== $productId) {
             return false;
         }
-        return $idPart === strtoupper(substr($idCard, 0, 6) . substr($idCard, -4));
+        return hash_equals($idHash, hash_hmac('sha256', strtoupper($idCard), self::tokenKey()));
     }
 
     private static function tokenKey(): string
     {
         $cfg = (array) SettingService::get('apizes_config', []);
-        $key = (string) ($cfg['secret_key'] ?? '');
-        return $key !== '' ? $key : (string) env('APP_KEY', 'ownka-verify-key');
+        $key = trim((string) ($cfg['secret_key'] ?? ''));
+        if ($key === '') {
+            throw new RuntimeException('三要素核验密钥未配置，请先在「接口服务」配置 ApiZes');
+        }
+        return $key;
     }
 }

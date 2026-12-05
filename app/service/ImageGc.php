@@ -129,6 +129,7 @@ class ImageGc
             ->whereLike('detail_content', '%' . self::likeEscape($url) . '%')
             ->whereOr('activation_desc', 'like', '%' . self::likeEscape($url) . '%')
             ->whereOr('delivery_desc', 'like', '%' . self::likeEscape($url) . '%')
+            ->whereOr('popup_content', 'like', '%' . self::likeEscape($url) . '%')
             ->count() > 0) {
             return true;
         }
@@ -136,6 +137,13 @@ class ImageGc
         // 2) 订单照片快照（photos 是 JSON）
         if (Db::name('orders')
             ->where('photos', 'like', '%' . self::likeEscape($url) . '%')
+            ->count() > 0) {
+            return true;
+        }
+
+        // 2.1) 订单产品快照里的封面图（历史订单详情仍会展示）
+        if (Db::name('orders')
+            ->where('product_snapshot', 'like', '%' . self::likeEscape($url) . '%')
             ->count() > 0) {
             return true;
         }
@@ -311,6 +319,74 @@ class ImageGc
         return array_values(array_unique($out));
     }
 
+    /** 从富文本/JSON 字符串中提取 URL（用于孤儿扫描的一次性引用集合） */
+    private static function extractUrlsFromText(string $text): array
+    {
+        if ($text === '' || (!str_contains($text, '/storage/') && !str_contains($text, 'http'))) {
+            return [];
+        }
+        preg_match_all('#(?:https?://[^\s"\'<>]+|/storage/[^\s"\'<>]+)#i', $text, $m);
+        $out = [];
+        foreach ($m[0] ?? [] as $url) {
+            $out[] = rtrim($url, '.,;)]}>\'"');
+        }
+        return array_values(array_unique(array_filter($out)));
+    }
+
+    /**
+     * 一次性收集全库图片引用，供孤儿扫描使用。
+     *
+     * 旧实现每个文件跑 6-7 条 LIKE 查询，1 万个文件就是 6 万条 SQL；
+     * 这里按表分批读取，把 URL 收进内存集合，扫描时只做 O(1) 判断。
+     *
+     * @return array<string,true>
+     */
+    private static function collectReferencedUrls(): array
+    {
+        $set = [];
+        $add = static function ($value) use (&$set): void {
+            foreach (self::extractUrls($value) as $url) {
+                $set[$url] = true;
+            }
+            if (is_string($value)) {
+                foreach (self::extractUrlsFromText($value) as $url) {
+                    $set[$url] = true;
+                }
+            }
+        };
+
+        $productFields = 'cover_img,photo4_demo,detail_content,activation_desc,delivery_desc,popup_content';
+        foreach (Db::name('products')->field($productFields)->select()->toArray() as $row) {
+            foreach ($row as $value) $add($value);
+        }
+
+        $lastId = 0;
+        while (true) {
+            $rows = Db::name('orders')->where('id', '>', $lastId)
+                ->field('id,photos,product_snapshot')
+                ->order('id', 'asc')->limit(500)->select()->toArray();
+            if ($rows === []) break;
+            foreach ($rows as $row) {
+                $lastId = (int) $row['id'];
+                $add($row['photos'] ?? null);
+                $add($row['product_snapshot'] ?? null);
+            }
+        }
+
+        foreach (Db::name('admins')->whereNotNull('shop_config')->field('shop_config')->select()->toArray() as $row) {
+            $add($row['shop_config']);
+        }
+        foreach (Db::name('poster_templates')->field('bg_image')->select()->toArray() as $row) {
+            $add($row['bg_image']);
+        }
+        foreach (Db::name('settings')->whereIn('s_key', ['site_logo', 'site_service_qr', 'poster_config', 'photo_demo'])
+            ->field('s_value')->select()->toArray() as $row) {
+            $add($row['s_value']);
+        }
+
+        return $set;
+    }
+
     /**
      * 扫描本地存储中的孤儿文件（历史遗留兜底）
      *
@@ -334,6 +410,7 @@ class ImageGc
         $deleted = 0;
         $freed = 0;
         $orphans = [];
+        $referenced = self::collectReferencedUrls();
 
         foreach ($scenes as $scene) {
             $dir = public_path() . 'storage/' . $scene;
@@ -365,7 +442,7 @@ class ImageGc
                     continue;
                 }
 
-                if (self::referenced($url)) continue;
+                if (isset($referenced[$url])) continue;
 
                 $size = (int) $file->getSize();
                 $orphans[] = ['url' => $url, 'size' => $size, 'mtime' => date('Y-m-d H:i', $file->getMTime())];

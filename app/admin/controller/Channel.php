@@ -22,7 +22,36 @@ class Channel extends BaseController
         if ($deny = Rbac::guard($request, 'channel.view')) {
             return $deny;
         }
-        $rows = Db::name('channels')->order('id', 'asc')->select()->each(function (&$row) {
+        // 回调 token 视为凭证：只有能编辑渠道的人才能看到完整地址
+        $canManageCallback = !empty($request->isSuper)
+            || Rbac::can((int) $request->adminId, 'channel.write');
+
+        // 整页批量统计，避免每个渠道 4 条 SQL
+        $productCounts = [];
+        foreach (Db::name('products')->whereNotNull('channel_id')
+            ->field('channel_id, COUNT(*) AS n')->group('channel_id')->select()->toArray() as $r) {
+            $productCounts[(int) $r['channel_id']] = (int) $r['n'];
+        }
+        $orderCounts = [];
+        foreach (Db::name('orders')->whereNotNull('channel_id')
+            ->field('channel_id, COUNT(*) AS n')->group('channel_id')->select()->toArray() as $r) {
+            $orderCounts[(int) $r['channel_id']] = (int) $r['n'];
+        }
+        $since = date('Y-m-d H:i:s', time() - 7 * 86400);
+        $callCounts = [];
+        foreach (Db::name('channel_logs')->where('created_at', '>=', $since)
+            ->field('channel_id, COUNT(*) AS n')->group('channel_id')->select()->toArray() as $r) {
+            $callCounts[(int) $r['channel_id']] = (int) $r['n'];
+        }
+        $lastLogs = [];
+        $lastSub = Db::name('channel_logs')->field('MAX(id)')->group('channel_id')->buildSql();
+        foreach (Db::name('channel_logs')->whereRaw('id IN ' . $lastSub)
+            ->field('channel_id, created_at, direction, api_path')->select()->toArray() as $r) {
+            $lastLogs[(int) $r['channel_id']] = $r;
+        }
+        $adapters = \app\service\channel\ChannelManager::adaptersWithSchema();
+
+        $rows = Db::name('channels')->order('id', 'asc')->select()->each(function (&$row) use ($canManageCallback, $productCounts, $orderCounts, $callCounts, $lastLogs, $adapters) {
             $code  = (string) $row['code'];
             $creds = ChannelManager::decodeCredentials($row);
             $schema = ChannelManager::schemaOf($code);
@@ -43,18 +72,25 @@ class Channel extends BaseController
             $row['schema'] = $schema;
             unset($row['credentials']);
 
-            $row['product_count'] = Db::name('products')->where('channel_id', $row['id'])->count();
-            $row['order_count']   = Db::name('orders')->where('channel_id', $row['id'])->count();
+            $row['product_count'] = $productCounts[(int) $row['id']] ?? 0;
+            $row['order_count']   = $orderCounts[(int) $row['id']] ?? 0;
             $caps = ChannelManager::capabilitiesOf($code);
             $row['capabilities'] = $caps;
-            $row['callback_url'] = ($row['callback_token'] && !empty($caps[ChannelInterface::CAP_CALLBACK_ORDER]))
-                ? '/callback/channel/' . $row['callback_token'] . '/order' : null;
-            $row['product_callback_url'] = (!empty($caps[ChannelInterface::CAP_CALLBACK_PRODUCT]) && $row['callback_token'])
-                ? '/callback/channel/' . $row['callback_token'] . '/product' : null;
+            $fullToken = (string) ($row['callback_token'] ?? '');
+            $row['callback_locked'] = !$canManageCallback && $fullToken !== '';
+            if ($canManageCallback) {
+                $row['callback_url'] = ($fullToken !== '' && !empty($caps[ChannelInterface::CAP_CALLBACK_ORDER]))
+                    ? '/callback/channel/' . $fullToken . '/order' : null;
+                $row['product_callback_url'] = (!empty($caps[ChannelInterface::CAP_CALLBACK_PRODUCT]) && $fullToken !== '')
+                    ? '/callback/channel/' . $fullToken . '/product' : null;
+            } else {
+                // 无编辑权限：不返回完整 token/地址，只保留可读前缀供识别
+                $row['callback_url'] = null;
+                $row['product_callback_url'] = null;
+                $row['callback_token'] = $fullToken !== '' ? substr($fullToken, 0, 6) . '******' : null;
+            }
 
             // 适配器展示名
-            $cls = \app\service\channel\ChannelManager::class;
-            $adapters = $cls::adaptersWithSchema();
             $adapterName = '';
             foreach ($adapters as $a) {
                 if ($a['code'] === $code) { $adapterName = $a['name']; break; }
@@ -72,16 +108,13 @@ class Channel extends BaseController
             $row['credentials_ready'] = $credsReady;
 
             // 最近一次调用（出站/入站都算）
-            $lastLog = Db::name('channel_logs')->where('channel_id', $row['id'])
-                ->order('id', 'desc')->field('created_at, direction, api_path')->find();
+            $lastLog = $lastLogs[(int) $row['id']] ?? [];
             $row['last_call_at'] = $lastLog['created_at'] ?? null;
             $row['last_call_path'] = $lastLog['api_path'] ?? null;
             $row['last_call_direction'] = $lastLog['direction'] ?? null;
 
-            // 近 7 天调用量与失败率（出站请求）
-            $since = date('Y-m-d H:i:s', time() - 7 * 86400);
-            $row['calls_7d'] = Db::name('channel_logs')->where('channel_id', $row['id'])
-                ->where('created_at', '>=', $since)->count();
+            // 近 7 天调用量
+            $row['calls_7d'] = $callCounts[(int) $row['id']] ?? 0;
 
             return $row;
         });
@@ -192,7 +225,7 @@ class Channel extends BaseController
             'code'        => $code,
             'name'        => (string) $data['name'],
             'status'      => (int) ($data['status'] ?? 1),
-            'credentials' => json_encode($creds, JSON_UNESCAPED_UNICODE),
+            'credentials' => ChannelManager::encodeCredentials($creds),
         ];
 
         if ($id > 0) {
@@ -239,6 +272,44 @@ class Channel extends BaseController
         \app\service\AuditLog::write($request, 'channel.delete', '删除渠道账户', ['name' => $name],
             ['category' => 'channel', 'target_type' => 'channel', 'target_id' => $id, 'level' => 2]);
         return json_ok();
+    }
+
+    /**
+     * POST /admin/channel/rotateToken  轮换回调 token
+     *
+     * 旧地址立即失效，需要到上游重新配置回调地址。
+     */
+    public function rotateToken(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'channel.write')) {
+            return $deny;
+        }
+        $id = (int) $request->post('id', 0);
+        $channel = Db::name('channels')->where('id', $id)->field('id, name, code, callback_token')->find();
+        if (!$channel) {
+            return json_fail(404, '渠道账户不存在');
+        }
+        $token = ChannelManager::genCallbackToken();
+        Db::name('channels')->where('id', $id)->update([
+            'callback_token' => $token,
+            'updated_at'     => date('Y-m-d H:i:s'),
+        ]);
+        $caps = ChannelManager::capabilitiesOf((string) $channel['code']);
+        $orderUrl = !empty($caps[ChannelInterface::CAP_CALLBACK_ORDER])
+            ? '/callback/channel/' . $token . '/order' : null;
+        $productUrl = !empty($caps[ChannelInterface::CAP_CALLBACK_PRODUCT])
+            ? '/callback/channel/' . $token . '/product' : null;
+
+        \app\service\AuditLog::write($request, 'channel.rotate_token', '轮换渠道回调 token', [
+            'name' => (string) $channel['name'],
+        ], ['category' => 'channel', 'target_type' => 'channel', 'target_id' => $id, 'level' => 2]);
+
+        return json_ok([
+            'callback_token'       => $token,
+            'callback_url'         => $orderUrl,
+            'product_callback_url' => $productUrl,
+            'msg'                  => '回调地址已轮换，请到上游重新配置',
+        ]);
     }
 
     /**

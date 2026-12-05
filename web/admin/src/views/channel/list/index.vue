@@ -117,6 +117,7 @@
                   <a-button size="mini" type="text" @click="copyProductCallback(record)">复制</a-button>
                 </div>
               </template>
+              <span v-else-if="record.callback_locked" class="cell-warn">需渠道编辑权限</span>
               <span v-else-if="record.callback_token" class="cell-warn">无订单回调</span>
               <span v-else class="cell-warn">待生成</span>
             </template>
@@ -341,6 +342,7 @@
           <div class="cb-cell">
             <a-input :model-value="form.callback_url || '—'" readonly class="mono" />
             <a-button size="small" @click="copyText(form.callback_url ? fullCallback(form.callback_url) : '')">复制</a-button>
+            <a-button size="small" status="warning" @click="rotateCallback(form)">轮换</a-button>
           </div>
         </a-form-item>
         <a-form-item v-if="form.id && form.product_callback_url" label="商品上下架回调地址（提交给上游）">
@@ -369,7 +371,7 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
-  import { Message } from '@arco-design/web-vue';
+  import { Message, Modal } from '@arco-design/web-vue';
   import usePermission from '@/hooks/permission';
   import {
     IconApps, IconCheckCircle, IconCloseCircle, IconExclamationCircle,
@@ -377,6 +379,7 @@
   } from '@arco-design/web-vue/es/icon';
   import {
     getChannels, saveChannel, deleteChannel, testChannel, setChannelStatus,
+    rotateChannelToken,
     ChannelRow, ChannelAdapter, CredentialField,
   } from '@/api/channel';
 
@@ -529,6 +532,19 @@
   };
   const copyProductCallback = (row: ChannelRow) => {
     if (row.product_callback_url) copyText(fullCallback(row.product_callback_url));
+  };
+  const rotateCallback = (row: Pick<ChannelRow, 'id'>) => {
+    Modal.confirm({
+      title: '轮换回调 token',
+      content: '旧回调地址会立即失效，需要到上游重新配置新地址。确定继续？',
+      okText: '确定轮换',
+      cancelText: '取消',
+      onOk: async () => {
+        const res = await rotateChannelToken(row.id);
+        Message.success(res.data?.msg || '回调地址已轮换');
+        await load();
+      },
+    });
   };
 
   const onAdapterChange = () => {

@@ -138,6 +138,11 @@ class ApiZesClient
         $signature = hash_hmac('sha256', json_encode($payload, JSON_UNESCAPED_UNICODE), $this->secretKey);
 
         $url = rtrim($this->baseUrl, '/') . $path;
+        try {
+            \app\service\http\UrlGuard::assert($url);
+        } catch (\InvalidArgumentException $e) {
+            throw new RuntimeException('ApiZes 接口地址不安全：' . $e->getMessage());
+        }
 
         // Guzzle：连接复用 + 统一 CA（.env http.cainfo）
         $t0 = microtime(true);

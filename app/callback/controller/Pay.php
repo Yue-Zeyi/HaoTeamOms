@@ -25,7 +25,6 @@ class Pay extends BaseController
     public function epayNotify(Request $request)
     {
         $params = array_merge($request->get(), $request->post());
-        $this->log('epay', $params);
 
         try {
             $client = PayService::make('epay');
@@ -36,6 +35,8 @@ class Pay extends BaseController
         if (!$result['ok']) {
             return response('fail');
         }
+        // 验签通过后才落日志，避免未认证请求写库
+        $this->log('epay', $params);
 
         // 易支付一笔回调的实际支付方式由 type 决定（支付宝/微信），优先用回调里解析出的
         $payMethod = (string) ($result['pay_method'] ?? 'alipay');
@@ -54,7 +55,6 @@ class Pay extends BaseController
     public function alipayNotify(Request $request)
     {
         $params = $request->post();
-        $this->log('alipay', $params);
 
         try {
             $client = PayService::make('alipay');
@@ -65,6 +65,7 @@ class Pay extends BaseController
         if (!$result['ok']) {
             return response('fail');
         }
+        $this->log('alipay', $params);
 
         $res = PayService::markPaid(
             $result['order_no'], 'alipay', $result['amount'], $result['transaction_id'], $result['raw'], 'alipay',
@@ -103,7 +104,6 @@ class Pay extends BaseController
             $params = WxpayClient::fromXml($rawBody);
             $isV3 = false;
         }
-        $this->log('wxpay', $params);
 
         try {
             $client = PayService::make('wxpay');
@@ -119,6 +119,8 @@ class Pay extends BaseController
                 ? response($result['reply'])->contentType('application/json')
                 : response($result['reply'])->contentType('text/xml');
         }
+        // 验签通过后才落日志
+        $this->log('wxpay', $params);
 
         $res = PayService::markPaid(
             $result['order_no'], 'wxpay', $result['amount'], $result['transaction_id'], $result['raw'], 'wxpay',

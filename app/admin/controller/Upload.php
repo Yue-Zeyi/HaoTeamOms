@@ -5,6 +5,7 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\ImageStore;
+use think\facade\Cache;
 use think\Request;
 
 /**
@@ -21,6 +22,9 @@ class Upload extends BaseController
      */
     public function image(Request $request)
     {
+        if ($deny = $this->overQuota($request, 1)) {
+            return $deny;
+        }
         $file = $request->file('file');
         if (!$file || !$file->isValid()) {
             return json_fail(422, '请选择图片文件');
@@ -71,6 +75,12 @@ class Upload extends BaseController
             return json_fail(422, '请选择图片文件');
         }
         $files = is_array($files) ? $files : [$files];
+        if (count($files) > 20) {
+            return json_fail(422, '单次最多上传 20 张图片');
+        }
+        if ($deny = $this->overQuota($request, count($files))) {
+            return $deny;
+        }
 
         $urls = [];
         $errors = [];
@@ -102,6 +112,18 @@ class Upload extends BaseController
         }
 
         return json_ok(['urls' => $urls, 'errors' => $errors]);
+    }
+
+    /** 简单上传配额：单账号每小时最多 100 张，防止把后台当图床 */
+    private function overQuota(Request $request, int $count)
+    {
+        $key = 'admin_upload:' . (int) $request->adminId . ':' . intdiv(time(), 3600);
+        $used = (int) Cache::get($key, 0);
+        if ($used + $count > 100) {
+            return json_fail(429, '上传过于频繁，请稍后再试');
+        }
+        Cache::set($key, $used + $count, 3600);
+        return null;
     }
 
     private static function isImageBinary(string $binary): bool

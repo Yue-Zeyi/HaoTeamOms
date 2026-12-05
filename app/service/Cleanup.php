@@ -186,33 +186,44 @@ class Cleanup
         $cutoff = date('Y-m-d H:i:s', strtotime("-{$days} days"));
         $table = CleanupConfig::TYPES[$code]['table'];
 
-        // 先查 ID（限量），删除时按 ID 精确删，避免 LIMIT + 特殊条件写不出 SQL
-        $q = Db::name($table)->where('created_at', '<', $cutoff);
+        $makeQuery = static function () use ($table, $cutoff, $code) {
+            $q = Db::name($table)->where('created_at', '<', $cutoff);
+            switch ($code) {
+                case 'audit_logs':
+                    // level=3（错误级）永不删：追责凭证
+                    $q->where('level', '<>', 3);
+                    break;
+                case 'order_pushes':
+                    // 每单最新一次推送必须保留（重推要靠它拿 api_order_id）
+                    $q->whereRaw(
+                        'id NOT IN (SELECT MAX(id) FROM (SELECT MAX(id) AS id FROM `order_pushes` GROUP BY order_id) t)'
+                    );
+                    break;
+            }
+            return $q;
+        };
 
-        switch ($code) {
-            case 'audit_logs':
-                // level=3（错误级）永不删：追责凭证
-                $q->where('level', '<>', 3);
-                break;
-
-            case 'order_pushes':
-                // 每单最新一次推送必须保留（重推要靠它拿 api_order_id）
-                $q->whereRaw(
-                    'id NOT IN (SELECT MAX(id) FROM (SELECT MAX(id) AS id FROM `order_pushes` GROUP BY order_id) t)'
-                );
-                break;
+        // 单批大小；一次任务内循环删除，避免「每天只删 500 条」追不上增量
+        $batch = max(1, min(1000, $limit));
+        if ($dryRun) {
+            return count($makeQuery()->order('id', 'asc')->limit($batch)->column('id'));
         }
 
-        $ids = $q->order('id', 'asc')->limit($limit)->column('id');
-        if ($ids === []) return 0;
-        if ($dryRun) return count($ids);
-
-        // 分批删，避免单个大 DELETE 锁表
-        $n = 0;
-        foreach (array_chunk($ids, 500) as $chunk) {
-            $n += Db::name($table)->whereIn('id', $chunk)->delete();
+        $deleted = 0;
+        $deadline = microtime(true) + 10; // 每类最多跑 10 秒，避免定时任务卡死
+        while (microtime(true) < $deadline) {
+            $ids = $makeQuery()->order('id', 'asc')->limit($batch)->column('id');
+            if ($ids === []) {
+                break;
+            }
+            foreach (array_chunk($ids, 500) as $chunk) {
+                $deleted += Db::name($table)->whereIn('id', $chunk)->delete();
+            }
+            if (count($ids) < $batch) {
+                break;
+            }
         }
-        return $n;
+        return $deleted;
     }
 
     /** 组装照片清理策略（从 cleanup_config.photo 转成 PhotoCleanup 认识的格式） */

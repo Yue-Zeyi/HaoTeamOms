@@ -334,7 +334,7 @@
     ];
   });
 
-  /** 支付金额与底部 CTA：付费显示需支付金额，免费显示免费 */
+  /** 支付金额与底部 CTA：付费显示需支付金额，免费显示「立即领取」 */
   const salePriceAmount = computed(() => Number(p.value?.sale_price ?? 0));
   const isFreeProduct = computed(() => salePriceAmount.value <= 0);
   const salePriceText = computed(() => {
@@ -343,7 +343,7 @@
     return `¥${num}`;
   });
   const ctaText = computed(() =>
-    isFreeProduct.value ? '免费' : `${salePriceText.value} 立即购买`,
+    isFreeProduct.value ? '立即领取' : `${salePriceText.value} 立即购买`,
   );
 
   /** 办理流程：一行四步（号卡 / 宽带 / 设备文案不同） */

@@ -632,25 +632,36 @@ class WxpayClient implements PayInterface
 
         // 验签：平台公钥（微信支付公钥模式）
         $platformPub = (string) ($this->cfg['platform_public_key'] ?? '');
-        if ($platformPub !== '') {
-            $sig    = (string) ($params['_header_signature'] ?? '');
-            $ts     = (string) ($params['_header_timestamp'] ?? '');
-            $nonce  = (string) ($params['_header_nonce'] ?? '');
-            $body   = (string) ($params['_raw_body'] ?? '');
-            if ($sig === '' || $ts === '') {
-                return $fail;
-            }
-            $message = $ts . "\n" . $nonce . "\n" . $body . "\n";
-            $key = openssl_pkey_get_public($this->formatKey($platformPub, true));
-            if ($key === false || openssl_verify($message, base64_decode($sig), $key, OPENSSL_ALGO_SHA256) !== 1) {
-                return $fail;
-            }
+        if ($platformPub === '') {
+            // 未配置平台公钥时不能只靠 APIv3 密钥解密，否则无法证明回调来源
+            return $fail;
+        }
+        $sig    = (string) ($params['_header_signature'] ?? '');
+        $ts     = (string) ($params['_header_timestamp'] ?? '');
+        $nonce  = (string) ($params['_header_nonce'] ?? '');
+        $body   = (string) ($params['_raw_body'] ?? '');
+        if ($sig === '' || $ts === '') {
+            return $fail;
+        }
+        $message = $ts . "\n" . $nonce . "\n" . $body . "\n";
+        $key = openssl_pkey_get_public($this->formatKey($platformPub, true));
+        if ($key === false || openssl_verify($message, base64_decode($sig), $key, OPENSSL_ALGO_SHA256) !== 1) {
+            return $fail;
         }
 
         // 解密 resource
         $resource = (array) ($params['resource'] ?? []);
         $plain = $this->decryptResource($resource);
         if ($plain === null) {
+            return $fail;
+        }
+        // 商户号/AppID 必须与当前配置一致，防止用其他商户的回调重放
+        $mchId = trim((string) ($this->cfg['mch_id'] ?? ''));
+        if ($mchId !== '' && (string) ($plain['mchid'] ?? '') !== $mchId) {
+            return $fail;
+        }
+        $appId = trim((string) ($this->cfg['app_id'] ?? ''));
+        if ($appId !== '' && (string) ($plain['appid'] ?? '') !== $appId) {
             return $fail;
         }
 

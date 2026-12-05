@@ -58,14 +58,32 @@ class ChannelManager
         );
     }
 
-    /** 渠道凭证（channels.credentials JSON，按适配器 schema 存） */
+    /** 渠道凭证（channels.credentials JSON，按适配器 schema 存；新数据加密） */
     public static function decodeCredentials(array $channel): array
     {
         $creds = $channel['credentials'] ?? null;
         if (is_string($creds)) {
-            $creds = json_decode($creds, true) ?: [];
+            $decoded = json_decode($creds, true);
+            if (is_array($decoded) && isset($decoded['__enc']) && is_string($decoded['__enc'])) {
+                $plain = \app\service\Crypto::decryptString($decoded['__enc']);
+                $decoded = $plain !== null ? (json_decode($plain, true) ?: []) : [];
+            }
+            $creds = is_array($decoded) ? $decoded : [];
         }
         return is_array($creds) ? $creds : [];
+    }
+
+    /** 凭证落库：加密成 JSON 包装；密钥缺失时回退明文，保证可用 */
+    public static function encodeCredentials(array $creds): string
+    {
+        $json = json_encode($creds, JSON_UNESCAPED_UNICODE);
+        try {
+            return json_encode([
+                '__enc' => \app\service\Crypto::encryptString($json),
+            ], JSON_UNESCAPED_UNICODE);
+        } catch (\Throwable) {
+            return $json;
+        }
     }
 
     /** 适配器能力清单（未注册返回空数组） */

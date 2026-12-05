@@ -39,14 +39,49 @@ class Crypto
         return $plain;
     }
 
+    /** 通用字符串加密（渠道凭证等敏感 JSON 用），返回 base64 */
+    public static function encryptString(string $plain): string
+    {
+        $key = self::aesKey();
+        $iv = random_bytes(12);
+        $tag = '';
+        $cipher = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
+        if ($cipher === false) {
+            throw new \RuntimeException('secret encrypt failed');
+        }
+        return base64_encode($iv . $tag . $cipher);
+    }
+
+    /** 通用字符串解密；失败返回 null（调用方回退明文） */
+    public static function decryptString(string $packed): ?string
+    {
+        $raw = base64_decode($packed, true);
+        if ($raw === false || strlen($raw) < 28) {
+            return null;
+        }
+        $iv = substr($raw, 0, 12);
+        $tag = substr($raw, 12, 16);
+        $cipher = substr($raw, 28);
+        $plain = openssl_decrypt($cipher, 'aes-256-gcm', self::aesKey(), OPENSSL_RAW_DATA, $iv, $tag);
+        return $plain === false ? null : $plain;
+    }
+
     /** HMAC-SHA256 哈希（查重/黑名单比对） */
     public static function idcardHash(string $plain): string
     {
-        return hash_hmac('sha256', $plain, (string) Env::get('crypt.idcard_hmac_key', ''));
+        $key = trim((string) Env::get('crypt.idcard_hmac_key', ''));
+        if ($key === '') {
+            throw new \RuntimeException('身份证 HMAC 密钥未配置，请检查 .env');
+        }
+        return hash_hmac('sha256', $plain, $key);
     }
 
     private static function aesKey(): string
     {
-        return hash('sha256', (string) Env::get('crypt.idcard_aes_key', ''), true);
+        $key = trim((string) Env::get('crypt.idcard_aes_key', ''));
+        if ($key === '') {
+            throw new \RuntimeException('身份证 AES 密钥未配置，请检查 .env');
+        }
+        return hash('sha256', $key, true);
     }
 }

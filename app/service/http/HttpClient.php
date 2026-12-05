@@ -25,6 +25,7 @@ class HttpClient
      */
     public static function postJson(string $url, array $data, int $timeout = 15): array
     {
+        self::guardUrl($url);
         $start = microtime(true);
         try {
             $resp = HttpFactory::client()->post($url, [
@@ -62,6 +63,7 @@ class HttpClient
      */
     public static function postMultipart(string $url, array $multipart, int $timeout = 30): array
     {
+        self::guardUrl($url);
         $start = microtime(true);
         try {
             $resp = HttpFactory::client()->post($url, [
@@ -88,6 +90,7 @@ class HttpClient
      */
     public static function postForm(string $url, array $data, int $timeout = 15): array
     {
+        self::guardUrl($url);
         $start = microtime(true);
         try {
             $resp = HttpFactory::client()->post($url, [
@@ -114,6 +117,7 @@ class HttpClient
      */
     public static function get(string $url, int $timeout = 15): array
     {
+        self::guardUrl($url);
         $start = microtime(true);
         try {
             $resp = HttpFactory::client()->get($url, ['timeout' => $timeout]);
@@ -128,5 +132,15 @@ class HttpClient
             'content_type' => $resp->getHeaderLine('Content-Type'),
             'cost_ms'      => (int) round((microtime(true) - $start) * 1000),
         ];
+    }
+
+    /** 统一 SSRF 防护：内网/回环地址直接拒绝 */
+    private static function guardUrl(string $url): void
+    {
+        try {
+            UrlGuard::assert($url);
+        } catch (\InvalidArgumentException $e) {
+            throw new ChannelHttpException($e->getMessage());
+        }
     }
 }

@@ -281,6 +281,18 @@ class EpayClient implements PayInterface
         }
         $signType = strtoupper((string) ($params['sign_type'] ?? ($this->isV2() ? 'RSA' : 'MD5')));
 
+        // 配置不完整时 fail-closed：不能因为没填密钥就跳过校验
+        $cfgPid = trim((string) ($this->cfg['pid'] ?? ''));
+        if ($cfgPid === '') {
+            return $fail;
+        }
+        if ($signType === 'RSA' && trim((string) ($this->cfg['platform_public_key'] ?? '')) === '') {
+            return $fail;
+        }
+        if ($signType !== 'RSA' && trim((string) ($this->cfg['key'] ?? '')) === '') {
+            return $fail;
+        }
+
         $verified = $signType === 'RSA'
             ? $this->verifyRsa($params, $sign)
             : hash_equals($this->signMd5($params), $sign);
@@ -290,9 +302,9 @@ class EpayClient implements PayInterface
         if ((string) ($params['trade_status'] ?? '') !== 'TRADE_SUCCESS') {
             return $fail;
         }
-        // 商户号必须匹配
+        // 商户号必须匹配（且不能为空）
         $pid = (string) ($params['pid'] ?? '');
-        if ($pid !== '' && $pid !== (string) ($this->cfg['pid'] ?? '')) {
+        if ($pid !== $cfgPid) {
             return $fail;
         }
 
