@@ -231,6 +231,12 @@ class Product extends BaseController
         // 三照示例图是系统级统一配置（后台「系统设置 → 基础信息 → 材料示例图」）
         $photoDemo = \app\service\PhotoDemo::config();
 
+        $detailHtml = \app\service\HtmlSanitizer::clean((string) ($row['detail_content'] ?? ''));
+        $detailPlain = trim(str_replace("\xC2\xA0", ' ', strip_tags($detailHtml)));
+        $hasDetailContent = $detailPlain !== ''
+            || preg_match('/<(img|video|table|iframe)\b/i', $detailHtml) === 1;
+        $tariffDesc = trim(str_replace(["\r\n", "\r"], "\n", strip_tags((string) ($row['tariff_desc'] ?? ''))));
+
         $public = [
             'id'               => (int) $row['id'],
             'product_type'     => $row['product_type'],
@@ -276,7 +282,10 @@ class Product extends BaseController
             // 商品价格（>0 时需支付）
             'sale_price'           => (float) ($row['sale_price'] ?? 0),
             // 详情图文（富文本）
-            'detail_content'       => \app\service\HtmlSanitizer::clean((string) ($row['detail_content'] ?? '')),
+            'detail_content'       => $detailHtml,
+            'has_detail_content'   => $hasDetailContent,
+            // 资费说明（详情模板专用纯文本）
+            'tariff_desc'          => $tariffDesc,
             // 进入详情页弹窗提示（富文本，留空不展示）
             'popup_content'        => \app\service\HtmlSanitizer::clean((string) ($row['popup_content'] ?? '')),
             // 可发地区（C 端地址选择联动）

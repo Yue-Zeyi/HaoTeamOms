@@ -876,6 +876,52 @@
           </a-form>
         </a-tab-pane>
 
+        <!-- ========== Tab5 图文预览（模板兜底，不生成图片） ========== -->
+        <a-tab-pane key="display" title="图文预览">
+          <div class="display-preview">
+            <a-alert class="mb12" type="info">
+              有主图/详情图文时，C 端优先展示现有素材；模板只在缺失时兜底。此处预览模板效果，不会生成或上传图片。
+            </a-alert>
+
+            <div class="preview-switch">
+              <a-radio-group v-model="previewKind" type="button">
+                <a-radio value="cover">主图模板</a-radio>
+                <a-radio value="detail">详情模板</a-radio>
+              </a-radio-group>
+              <span class="preview-hint">
+                {{ previewKind === 'cover'
+                  ? (form.cover_img ? '当前已上传主图，线上优先使用主图' : '当前无主图，线上使用此模板')
+                  : (form.detail_content ? '当前已有详情图文，线上优先使用详情图文' : '当前无详情图文，线上使用此模板') }}
+              </span>
+            </div>
+
+            <div class="preview-stage">
+              <div v-if="previewKind === 'cover'" class="preview-cover">
+                <ProductCoverPoster :product="form" />
+              </div>
+              <div v-else class="preview-detail">
+                <ProductDetailTemplate :product="form" />
+              </div>
+            </div>
+
+            <a-form :model="form" layout="vertical" class="preview-form">
+              <a-form-item
+                label="资费说明"
+                field="tariff_desc"
+                extra="仅详情模板使用，按换行分段；优惠后读产品资费摘要，首充要求读首充说明"
+              >
+                <a-textarea
+                  v-model="form.tariff_desc"
+                  :max-length="3000"
+                  show-word-limit
+                  :auto-size="{ minRows: 4, maxRows: 10 }"
+                  placeholder="例如：&#10;激活后72小时内充值200元，否则不发货&#10;首月按天折算"
+                />
+              </a-form-item>
+            </a-form>
+          </div>
+        </a-tab-pane>
+
       </a-tabs>
 
       <!-- 用 drawer 原生 footer：内容区自动让出底部空间，不会遮挡编辑器 -->
@@ -1100,6 +1146,8 @@
   } from '@/api/channel';
   import RegionTreeSelect from './RegionTreeSelect.vue';
   import ProductDetail from '@/components/product-detail/index.vue';
+  import ProductCoverPoster from '@/components/product-display/ProductCoverPoster.vue';
+  import ProductDetailTemplate from '@/components/product-display/ProductDetailTemplate.vue';
   import { serviceRegionsText, loadRegions } from '@/utils/region';
   import { getFollowFlowOptions, FollowFlowOption } from '@/api/follow';
 
@@ -1311,6 +1359,7 @@
 
   const editVisible = ref(false);
   const formTab = ref('basic');
+  const previewKind = ref<'cover' | 'detail'>('cover');
   const saving = ref(false);
   const form = ref<Record<string, any>>({});
 
@@ -1324,7 +1373,7 @@
 
   const onProductTypeChange = () => {
     if (!isDeviceForm.value) return;
-    if (!['basic', 'detail'].includes(formTab.value)) formTab.value = 'basic';
+    if (!['basic', 'detail', 'display'].includes(formTab.value)) formTab.value = 'basic';
   };
 
   const importVisible = ref(false);
@@ -1508,7 +1557,7 @@
     photo4_title: '', photo4_prompt: '', photo4_demo: '',
     service_regions: null as Record<string, string[]> | null,
     region_mode: 2,
-    activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '', popup_content: '',
+    activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '', tariff_desc: '', popup_content: '',
     status: 0,
     take_down_time: '',
   });
@@ -1580,6 +1629,7 @@
         take_down_time: d.take_down_time ?? '',
         // 首充说明已改为纯文本输入；历史数据可能存的是富文本，这里剥掉标签
         first_charge_desc: stripHtml(d.first_charge_desc),
+        tariff_desc: String(d.tariff_desc ?? ''),
       };
     } else {
       form.value = blankForm();
@@ -2996,6 +3046,50 @@
   .card-pager {
     display: flex;
     justify-content: flex-end;
+    margin-top: 16px;
+  }
+
+  /* 图文预览：模板兜底，不生成图片 */
+  .display-preview {
+    padding-bottom: 20px;
+  }
+
+  .preview-switch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .preview-hint {
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .preview-stage {
+    display: flex;
+    justify-content: center;
+    padding: 18px;
+    border-radius: 10px;
+    background: #f3f5f9;
+  }
+
+  .preview-cover {
+    width: 360px;
+    max-width: 100%;
+  }
+
+  .preview-detail {
+    width: 375px;
+    max-width: 100%;
+    max-height: 680px;
+    overflow-y: auto;
+    border-radius: 16px;
+    background: #eef1f5;
+  }
+
+  .preview-form {
     margin-top: 16px;
   }
 </style>

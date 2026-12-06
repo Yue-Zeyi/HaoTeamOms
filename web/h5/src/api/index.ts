@@ -151,6 +151,10 @@ export interface ProductDetail extends ProductCard {
   service_regions: Record<string, any[]> | null;
   /** 详情图文 HTML */
   detail_content: string;
+  /** 详情图文是否有实际内容（文字/图片/表格） */
+  has_detail_content?: boolean;
+  /** 资费说明（详情模板专用纯文本） */
+  tariff_desc?: string;
   /** 进入详情页弹窗提示 HTML（留空不显示） */
   popup_content?: string;
 }

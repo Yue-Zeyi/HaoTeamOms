@@ -18,14 +18,15 @@
     <section class="pd-hero">
       <div
         class="pd-media"
-        :class="{ 'has-cover': !!p.cover_img }"
+        :class="{ 'has-cover': !!p.cover_img, 'has-template': !p.cover_img && !isDevice }"
         :style="{ background: p.cover_img ? '#f3f5f9' : heroBg }"
       >
         <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="pd-cover" />
+        <ProductCoverPoster v-else-if="!isDevice" :product="p" />
         <div v-else class="pd-poster">
-          <span class="pd-poster-op">{{ isDevice ? '设备' : operatorName || '号卡' }}</span>
-          <b class="pd-poster-value">{{ isDevice ? '实物商品' : isBroadband ? bandwidthText : flowText }}</b>
-          <span class="pd-poster-label">{{ isDevice ? '正规渠道发货' : isBroadband ? '宽带速率' : '通用流量' }}</span>
+          <span class="pd-poster-op">设备</span>
+          <b class="pd-poster-value">实物商品</b>
+          <span class="pd-poster-label">正规渠道发货</span>
         </div>
         <div v-if="isBroadband || isDevice" class="pd-media-badges">
           <span>{{ isDevice ? '设备' : '宽带' }}</span>
@@ -86,8 +87,13 @@
       </p>
     </section>
 
+    <!-- ============ 无详情图文时：详情模板兜底 ============ -->
+    <section v-if="!isDevice && !hasDetail" class="pd-card pd-template-card">
+      <ProductDetailTemplate :product="p" />
+    </section>
+
     <!-- ============ 商品详情 / 商品资料 ============ -->
-    <section v-if="!isDevice" class="pd-card">
+    <section v-if="!isDevice && hasDetail" class="pd-card">
       <div v-if="hasDetail" class="pd-segment">
         <button
           type="button"
@@ -189,6 +195,8 @@
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
+  import ProductCoverPoster from '../components/product-display/ProductCoverPoster.vue';
+  import ProductDetailTemplate from '../components/product-display/ProductDetailTemplate.vue';
   import { homeRoute, promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
   import { loadRegions, type RegionNode } from '../utils/region';
@@ -292,7 +300,11 @@
   });
 
   /** 商品详情图文是否有内容（有才显示「商品详情 / 商品资料」切换） */
-  const hasDetail = computed(() => Boolean(String(p.value?.detail_content ?? '').trim()));
+  const hasDetail = computed(() => {
+    const flag = p.value?.has_detail_content;
+    if (typeof flag === 'boolean') return flag;
+    return Boolean(String(p.value?.detail_content ?? '').trim());
+  });
 
   /** service_regions 是唯一可执行事实源，摘要由产品展示模型生成 */
   const regionSummary = computed(() => view.value.regionSummary);
@@ -444,6 +456,19 @@
   height: auto;
   min-height: 160px;
   background: #f3f5f9;
+}
+
+.pd-media.has-template {
+  display: block;
+  height: auto;
+  padding: 0;
+  background: transparent;
+}
+
+.pd-template-card {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .pd-cover {

@@ -1,0 +1,241 @@
+export interface DisplayProduct {
+  id?: number;
+  product_type?: string;
+  title?: string;
+  subtitle?: string;
+  operator?: string | null;
+  supported_operators?: string[];
+  cover_img?: string | null;
+  monthly_fee?: number | string | null;
+  data_general?: string | null;
+  data_directional?: string | null;
+  voice_minutes?: string | null;
+  contract_period?: string | null;
+  delivery_method?: string | null;
+  age_min?: number | null;
+  age_max?: number | null;
+  location_desc?: string | null;
+  service_regions?: Record<string, unknown> | null;
+  sale_price?: number | string | null;
+  selling_points?: string[];
+  activation_desc?: string | null;
+  first_charge_desc?: string | null;
+  delivery_desc?: string | null;
+  detail_content?: string | null;
+  tariff_desc?: string | null;
+  has_detail_content?: boolean;
+}
+
+export interface PosterTheme {
+  key: string;
+  name: string;
+  bg1: string;
+  bg2: string;
+  accent: string;
+  accentSoft: string;
+  gold: string;
+  goldText: string;
+}
+
+const THEMES: Record<string, PosterTheme> = {
+  mobile: { key: 'mobile', name: '中国移动', bg1: '#1e7fe0', bg2: '#0a4f9e', accent: '#0b63d6', accentSoft: '#e9f3ff', gold: '#ffd166', goldText: '#5b3b00' },
+  unicom: { key: 'unicom', name: '中国联通', bg1: '#e93535', bg2: '#b40000', accent: '#e60012', accentSoft: '#fff0f0', gold: '#ffd166', goldText: '#5b3b00' },
+  telecom: { key: 'telecom', name: '中国电信', bg1: '#2478d4', bg2: '#0b4b9e', accent: '#1266c9', accentSoft: '#eaf3ff', gold: '#ffd166', goldText: '#5b3b00' },
+  broadcast: { key: 'broadcast', name: '中国广电', bg1: '#1aa364', bg2: '#067a43', accent: '#0a8f52', accentSoft: '#e8f7ef', gold: '#ffd166', goldText: '#5b3b00' },
+  device: { key: 'device', name: '设备', bg1: '#3b4a63', bg2: '#182235', accent: '#2f5f9e', accentSoft: '#edf3fb', gold: '#ffd166', goldText: '#5b3b00' },
+  default: { key: 'default', name: '号卡', bg1: '#2f3d5c', bg2: '#182235', accent: '#2f5f9e', accentSoft: '#edf3fb', gold: '#ffd166', goldText: '#5b3b00' },
+};
+
+const OPERATOR_NAMES: Record<string, string> = {
+  mobile: '中国移动',
+  unicom: '中国联通',
+  telecom: '中国电信',
+  broadcast: '中国广电',
+};
+
+const clean = (value: unknown): string => String(value ?? '').replace(/\s+/g, ' ').trim();
+
+const firstValue = (...values: unknown[]): string => {
+  for (const value of values) {
+    const text = clean(value);
+    if (text !== '') return text;
+  }
+  return '';
+};
+
+export const isDevice = (p: DisplayProduct): boolean => String(p.product_type ?? '') === 'device';
+export const isBroadband = (p: DisplayProduct): boolean => String(p.product_type ?? '') === 'broadband';
+
+export function operatorKey(p: DisplayProduct): string {
+  const value = clean(p.operator).toLowerCase();
+  if (value && THEMES[value]) return value;
+  const supported = (p.supported_operators ?? []).map((v) => String(v).toLowerCase());
+  return supported.find((v) => THEMES[v]) ?? 'default';
+}
+
+export function operatorName(p: DisplayProduct): string {
+  const key = operatorKey(p);
+  if (key !== 'default') return THEMES[key].name;
+  return isDevice(p) ? '设备' : '号卡';
+}
+
+export function themeOf(p: DisplayProduct): PosterTheme {
+  return THEMES[operatorKey(p)] ?? THEMES.default;
+}
+
+export function plainText(value: unknown): string {
+  const raw = String(value ?? '');
+  if (raw === '') return '';
+  return raw
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|tr)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line !== '')
+    .join('\n')
+    .trim();
+}
+
+export function lineItems(value: unknown, max = 6): string[] {
+  const text = plainText(value);
+  if (text === '') return [];
+  return text.split('\n').map((v) => v.trim()).filter(Boolean).slice(0, max);
+}
+
+const numText = (value: unknown): string => {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return n.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
+};
+
+export function monthlyText(p: DisplayProduct): string {
+  const n = numText(p.monthly_fee);
+  return n === '' ? '—' : `${n}元/月`;
+}
+
+export function generalText(p: DisplayProduct): string {
+  const value = clean(p.data_general);
+  return value === '' ? (isBroadband(p) ? '—' : '0G') : value;
+}
+
+export function directionalText(p: DisplayProduct): string {
+  const value = clean(p.data_directional);
+  return value === '' ? '0G' : value;
+}
+
+export function voiceText(p: DisplayProduct): string {
+  const value = clean(p.voice_minutes);
+  return value === '' ? '0分钟' : value;
+}
+
+export function ageText(p: DisplayProduct): string {
+  const min = Number(p.age_min);
+  const max = Number(p.age_max);
+  const hasMin = Number.isFinite(min) && min > 0;
+  const hasMax = Number.isFinite(max) && max > 0;
+  if (hasMin && hasMax) return `${min}-${max}周岁`;
+  if (hasMin) return `${min}周岁起`;
+  if (hasMax) return `${max}周岁以下`;
+  return '';
+}
+
+interface DataPart { num: number; unit: string }
+
+function parseData(value: unknown): DataPart | null {
+  const text = clean(value).toUpperCase().replace(/\s+/g, '');
+  const match = text.match(/([\d.]+)\s*(TB|GB|G|MB|M)/);
+  if (!match) return null;
+  const num = Number(match[1]);
+  if (!Number.isFinite(num)) return null;
+  let unit = match[2];
+  if (unit === 'GB') unit = 'G';
+  if (unit === 'MB') unit = 'M';
+  return { num, unit };
+}
+
+export function totalData(p: DisplayProduct): { value: string; unit: string; label: string } {
+  if (isDevice(p)) return { value: '实物商品', unit: '', label: '正规渠道发货' };
+  if (isBroadband(p)) {
+    const value = firstValue(p.data_general, '—');
+    return { value: value.replace(/[^\d.]/g, ''), unit: value.replace(/[\d.\s]/g, '') || 'M', label: '宽带速率' };
+  }
+  const general = parseData(p.data_general);
+  const directional = parseData(p.data_directional);
+  let value = general?.num ?? 0;
+  let unit = general?.unit ?? 'G';
+  if (directional && directional.num > 0 && directional.unit === unit) {
+    value += directional.num;
+  }
+  if (value <= 0) {
+    const fallback = firstValue(p.data_general, p.data_directional);
+    if (fallback === '') return { value: '—', unit: '', label: '总流量' };
+    const parsed = parseData(fallback);
+    return { value: parsed ? numText(parsed.num) : fallback, unit: parsed?.unit ?? '', label: '总流量' };
+  }
+  return { value: numText(value), unit, label: '总流量' };
+}
+
+export function firstChargeBadge(p: DisplayProduct): string {
+  const desc = plainText(p.first_charge_desc);
+  if (desc === '') return '';
+  const match = desc.match(/(?:首充|预存|充值)\s*(\d{2,5})\s*元/);
+  if (match) return `首充${match[1]}享优惠`;
+  return '首充享优惠';
+}
+
+export function regionText(p: DisplayProduct): string {
+  const desc = clean(p.location_desc);
+  if (desc !== '') return desc;
+  const regions = p.service_regions;
+  if (regions && typeof regions === 'object' && Object.keys(regions).length > 0) {
+    return '部分省份限发';
+  }
+  return '全国';
+}
+
+export function tariffSummary(p: DisplayProduct): string {
+  const subtitle = clean(p.subtitle);
+  if (subtitle !== '') return subtitle;
+  const monthly = numText(p.monthly_fee);
+  const general = generalText(p);
+  const voice = voiceText(p);
+  const parts: string[] = [];
+  if (monthly !== '') parts.push(`${monthly}元`);
+  if (general !== '') parts.push(`${general}通用`);
+  if (voice !== '') parts.push(voice);
+  return parts.join(' ') || '以实际受理说明为准';
+}
+
+export function detailInfoRows(p: DisplayProduct): Array<{ label: string; value: string }> {
+  const rows = [
+    { label: '配送方式', value: clean(p.delivery_method) },
+    { label: '办理年龄', value: ageText(p) },
+    { label: '发货地区', value: regionText(p) },
+    { label: '合约期', value: clean(p.contract_period) },
+  ];
+  return rows.filter((row) => row.value !== '');
+}
+
+export function detailTips(p: DisplayProduct): string[] {
+  const lines: string[] = [];
+  lines.push(...lineItems(p.activation_desc, 3));
+  lines.push(...lineItems(p.delivery_desc, 2));
+  for (const point of p.selling_points ?? []) {
+    if (lines.length >= 4) break;
+    const text = clean(point);
+    if (text !== '') lines.push(text);
+  }
+  return Array.from(new Set(lines)).slice(0, 4);
+}
+
+export function tariffLines(p: DisplayProduct): string[] {
+  return lineItems(p.tariff_desc, 6);
+}

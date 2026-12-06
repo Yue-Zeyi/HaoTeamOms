@@ -133,6 +133,7 @@ CREATE TABLE `products` (
   `first_charge_desc`    TEXT            NULL                   COMMENT '首充说明',
   `delivery_desc`        TEXT            NULL                   COMMENT '发货/安装说明',
   `detail_content`       MEDIUMTEXT      NULL                   COMMENT '详情图文（富文本 HTML）',
+  `tariff_desc`          TEXT            NULL                   COMMENT '资费说明（详情模板专用，纯文本多行）',
   `popup_content`        MEDIUMTEXT      NULL                   COMMENT '进入详情页弹窗提示（富文本 HTML）',
   `delivery_method`      VARCHAR(50)     NULL                   COMMENT '配送方式',
   `status`               TINYINT         NOT NULL DEFAULT 0     COMMENT '0草稿 1上架 2下架',

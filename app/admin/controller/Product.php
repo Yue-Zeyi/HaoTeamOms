@@ -352,6 +352,7 @@ class Product extends BaseController
             'service_regions' => 'jsonObj',
             'region_mode' => 'int',
             'activation_desc' => 'textNull', 'first_charge_desc' => 'textNull', 'delivery_desc' => 'textNull', 'detail_content' => 'textNull',
+            'tariff_desc' => 'textNull',
             'popup_content' => 'textNull',
             'delivery_method' => 'nstr50', 'status' => 'int',
             'forbidden_regions' => 'nstr255',
@@ -385,6 +386,10 @@ class Product extends BaseController
             if (array_key_exists($richField, $row) && $row[$richField] !== null) {
                 $row[$richField] = \app\service\HtmlSanitizer::clean((string) $row[$richField]);
             }
+        }
+        // 资费说明是模板专用纯文本，保留换行但剥掉 HTML
+        if (array_key_exists('tariff_desc', $row)) {
+            $row['tariff_desc'] = $this->normalizeTariffDesc($row['tariff_desc']);
         }
         if ($row === []) {
             return json_fail(422, '没有可保存的字段');
@@ -968,6 +973,7 @@ class Product extends BaseController
             'first_charge_desc'    => null,
             'delivery_desc'        => null,
             'detail_content'       => null,
+            'tariff_desc'          => null,
             'popup_content'        => null,
             'detail_img'           => null,
             'activation_img'       => null,
@@ -1077,6 +1083,20 @@ class Product extends BaseController
     }
 
     /** 按字段类型规整值 */
+    /** 模板资费说明：纯文本、保留换行、去 HTML、最多 3000 字 */
+    private function normalizeTariffDesc(mixed $value): ?string
+    {
+        $text = strip_tags((string) ($value ?? ''));
+        $text = str_replace(["\r\n", "\r"], "\n", $text);
+        $lines = array_map(
+            static fn (string $line): string => trim($line),
+            explode("\n", $text)
+        );
+        $lines = array_values(array_filter($lines, static fn (string $line): bool => $line !== ''));
+        $text = trim(implode("\n", $lines));
+        return $text === '' ? null : mb_substr($text, 0, 3000);
+    }
+
     private function cast(mixed $value, string $type): mixed
     {
         return match ($type) {
