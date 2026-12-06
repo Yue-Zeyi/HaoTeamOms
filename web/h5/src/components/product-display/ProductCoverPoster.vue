@@ -34,22 +34,27 @@
       </div>
 
       <div class="pc-price-card">
-        <div class="pc-monthly">
-          <span>{{ priceLabel }}</span>
-          <div>
-            <b>{{ monthlyAmount }}</b>
-            <i>{{ priceUnit }}</i>
+        <div class="pc-price-top">
+          <div class="pc-monthly">
+            <span>{{ priceLabel }}</span>
+            <div>
+              <b>{{ monthlyAmount }}</b>
+              <i>{{ priceUnit }}</i>
+            </div>
+          </div>
+
+          <div class="pc-price-metrics">
+            <div v-for="item in priceMetrics" :key="item.label" class="pc-price-metric">
+              <span>{{ item.label }}</span>
+              <b>{{ item.value }}</b>
+            </div>
           </div>
         </div>
 
-        <div class="pc-side-info">
-          <div class="pc-voice">{{ sideTitle }} <b>{{ sideValue }}</b></div>
-          <div v-if="firstChargeText" class="pc-deposit">{{ firstChargeText }}</div>
+        <div v-if="age" class="pc-age-row">
+          <span>办理年龄</span>
+          <b>{{ age }}</b>
         </div>
-      </div>
-
-      <div v-if="chips.length" class="pc-chips">
-        <span v-for="chip in chips" :key="chip" class="pc-chip">{{ chip }}</span>
       </div>
     </div>
   </div>
@@ -59,7 +64,7 @@
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
   import {
     DisplayProduct, operatorName, themeOf, totalData, generalText, directionalText,
-    voiceText, ageText, firstChargeBadge, plainText, isDevice, isBroadband,
+    voiceText, ageText, firstChargeBadge, isDevice, isBroadband,
   } from './format';
 
   const props = defineProps<{ product: DisplayProduct }>();
@@ -102,29 +107,26 @@
     return (props.product.supported_operators ?? []).map((v) => names[v] ?? v).join('/') || '—';
   });
 
-  const sideTitle = computed(() => (isDeviceProduct.value ? '支持运营商' : '办理年龄'));
-  const sideValue = computed(() => (isDeviceProduct.value ? supportedText.value : (age.value || '不限')));
-  const firstChargeText = computed(() => plainText(props.product.first_charge_desc).slice(0, 64));
-
-  const chips = computed(() => {
+  const priceMetrics = computed(() => {
     if (isDeviceProduct.value) {
       return [
-        `配送方式 ${String(props.product.delivery_method ?? '').trim() || '—'}`,
-        '正规设备',
+        { label: '支持运营商', value: supportedText.value },
+        { label: '配送方式', value: String(props.product.delivery_method ?? '').trim() || '—' },
+        { label: '商品类型', value: '设备' },
       ];
     }
     if (isBroadbandProduct.value) {
       return [
-        `宽带速率 ${generalText(props.product)}`,
-        props.product.contract_period ? `合约期 ${props.product.contract_period}` : '',
-        `全国通话 ${voiceText(props.product)}`,
-      ].filter(Boolean);
+        { label: '宽带速率', value: generalText(props.product) },
+        { label: '合约期', value: String(props.product.contract_period ?? '').trim() || '—' },
+        { label: '通话分钟', value: voiceText(props.product) },
+      ];
     }
     return [
-      `通用流量 ${generalText(props.product)}`,
-      `定向流量 ${directionalText(props.product)}`,
-      `全国通话 ${voiceText(props.product)}`,
-    ].filter(Boolean);
+      { label: '通用流量', value: generalText(props.product) },
+      { label: '定向流量', value: directionalText(props.product) },
+      { label: '通话分钟', value: voiceText(props.product) },
+    ];
   });
 
   const measure = () => {
@@ -280,8 +282,8 @@
 
   .pc-hero {
     position: absolute;
-    top: 320px;
-    bottom: 390px;
+    top: 330px;
+    bottom: 350px;
     left: 54px;
     right: 54px;
     display: flex;
@@ -302,10 +304,10 @@
   }
 
   .pc-total b {
-    font-size: 218px;
-    font-weight: 900;
-    line-height: 0.9;
-    letter-spacing: -8px;
+    font-size: 242px;
+    font-weight: 950;
+    line-height: 0.88;
+    letter-spacing: -10px;
   }
 
   .pc-total i {
@@ -408,19 +410,24 @@
     position: absolute;
     left: 54px;
     right: 54px;
-    bottom: 170px;
-    height: 208px;
-    display: flex;
-    align-items: center;
-    padding: 28px 36px;
+    bottom: 56px;
+    min-height: 222px;
+    box-sizing: border-box;
+    padding: 28px 34px 18px;
     border-radius: 24px;
     background: linear-gradient(180deg, #ffffff, #fbfcfe);
     box-shadow: 0 16px 36px rgba(0, 0, 0, 0.12);
     color: #1c2433;
   }
 
+  .pc-price-top {
+    display: flex;
+    align-items: center;
+    min-height: 120px;
+  }
+
   .pc-monthly {
-    flex: 0 0 42%;
+    flex: 0 0 34%;
     min-width: 0;
   }
 
@@ -440,7 +447,7 @@
 
   .pc-monthly b {
     color: var(--pc-accent);
-    font-size: 100px;
+    font-size: 98px;
     font-weight: 900;
     line-height: 0.9;
     letter-spacing: -4px;
@@ -449,63 +456,61 @@
   .pc-monthly i {
     margin-bottom: 4px;
     color: #4d5665;
-    font-size: 29px;
+    font-size: 28px;
     font-style: normal;
     font-weight: 600;
   }
 
-  .pc-side-info {
+  .pc-price-metrics {
     flex: 1;
     min-width: 0;
-    padding-left: 28px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+    padding-left: 26px;
     border-left: 1px solid #e8ebf0;
   }
 
-  .pc-voice {
-    color: #2b3442;
-    font-size: 30px;
-    line-height: 40px;
-  }
-
-  .pc-voice b {
-    color: #1c2433;
-    font-size: 38px;
-    font-weight: 800;
-  }
-
-  .pc-deposit {
-    margin-top: 8px;
-    overflow: hidden;
-    color: #687180;
-    font-size: 24px;
-    line-height: 33px;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-  }
-
-  .pc-chips {
-    position: absolute;
-    left: 54px;
-    right: 54px;
-    bottom: 56px;
-    display: flex;
-    gap: 16px;
-  }
-
-  .pc-chip {
-    flex: 1;
+  .pc-price-metric {
     min-width: 0;
-    padding: 14px 16px;
-    overflow: hidden;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.84);
-    color: var(--pc-accent);
-    font-size: 26px;
-    font-weight: 700;
-    line-height: 34px;
     text-align: center;
+  }
+
+  .pc-price-metric span {
+    display: block;
+    color: #8b94a3;
+    font-size: 20px;
+    line-height: 28px;
+  }
+
+  .pc-price-metric b {
+    display: block;
+    margin-top: 5px;
+    overflow: hidden;
+    color: #1c2433;
+    font-size: 32px;
+    font-weight: 800;
+    line-height: 42px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  .pc-age-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid #edf0f4;
+    color: #687180;
+    font-size: 25px;
+    line-height: 34px;
+  }
+
+  .pc-age-row b {
+    color: #1c2433;
+    font-size: 28px;
+    font-weight: 800;
+  }
+
 </style>
