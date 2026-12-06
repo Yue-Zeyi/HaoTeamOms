@@ -286,7 +286,12 @@
 
     if (isBroadband.value) {
       items.push({ value: hasSpecValue(bandwidthText.value) ? bandwidthText.value : '0M', label: '宽带速率' });
-      items.push({ value: view.value.deliveryText, label: '安装方式' });
+      if (Number(pv.is_converged ?? 0) === 1) {
+        items.push({ value: hasSpecValue(flowText.value) ? flowText.value : '0G', label: '通用流量' });
+        items.push({ value: hasSpecValue(voiceText.value) ? voiceText.value : '—', label: '通话' });
+      } else {
+        items.push({ value: view.value.deliveryText, label: '安装方式' });
+      }
     } else {
       // C 端详情固定显示四项，无定向/无语音时用 0 值占位，保持视觉整齐
       items.push({ value: hasSpecValue(flowText.value) ? flowText.value : '0G', label: '通用流量' });

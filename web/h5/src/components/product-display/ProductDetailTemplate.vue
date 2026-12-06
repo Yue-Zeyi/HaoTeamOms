@@ -58,6 +58,7 @@
   import {
     DisplayProduct, operatorName, themeOf, monthlyText, generalText, directionalText,
     voiceText, tariffSummary, firstChargeBadge, plainText, detailInfoRows,
+    broadbandRateText, isConvergedBroadband,
     tariffLines as buildTariffLines,
   } from './format';
 
@@ -87,11 +88,20 @@
 
   const metrics = computed(() => {
     if (String(props.product.product_type ?? '') === 'broadband') {
+      const rate = broadbandRateText(props.product);
+      if (isConvergedBroadband(props.product)) {
+        return [
+          { label: '月租', value: monthlyText(props.product) },
+          { label: '宽带速率', value: rate },
+          { label: '通用流量', value: generalText(props.product) },
+          { label: '通话', value: voiceText(props.product) },
+        ];
+      }
       return [
         { label: '月租', value: monthlyText(props.product) },
-        { label: '宽带速率', value: generalText(props.product) },
+        { label: '宽带速率', value: rate },
         { label: '合约期', value: String(props.product.contract_period ?? '').trim() || '—' },
-        { label: '通话', value: voiceText(props.product) },
+        { label: '安装方式', value: String(props.product.delivery_method ?? '').trim() || '—' },
       ];
     }
     return [

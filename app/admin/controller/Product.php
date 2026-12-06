@@ -337,6 +337,7 @@ class Product extends BaseController
             'operator' => 'nstr', 'supported_operators' => 'jsonStrArr', 'cover_img' => 'nstr',
             'selling_points' => 'jsonStrArr', 'sort' => 'int',
             'monthly_fee' => 'dec', 'data_general' => 'nstr50', 'data_directional' => 'nstr50',
+            'broadband_rate' => 'nstr50', 'broadband_extra' => 'nstr100', 'is_converged' => 'int01',
             'voice_minutes' => 'nstr50', 'contract_period' => 'nstr50',
             'age_min' => 'intNull', 'age_max' => 'intNull',
             'rebate_type' => 'intNull', 'settlement_note' => 'nstr255', 'channel_note' => 'nstr255', 'sale_price' => 'dec2', 'verify_mode' => 'int',
@@ -850,6 +851,9 @@ class Product extends BaseController
             'monthly_fee'         => $draft['monthly_fee'] !== null && $draft['monthly_fee'] !== '' ? (float) $draft['monthly_fee'] : null,
             'data_general'        => $draft['data_general'],
             'data_directional'    => $draft['data_directional'],
+            'broadband_rate'      => $draft['broadband_rate'] ?? null,
+            'broadband_extra'     => $draft['broadband_extra'] ?? null,
+            'is_converged'        => (int) ($draft['is_converged'] ?? 0),
             'voice_minutes'       => $draft['voice_minutes'],
             'contract_period'     => $draft['contract_period'],
             'age_min'             => $draft['age_min'],
@@ -951,6 +955,9 @@ class Product extends BaseController
             'monthly_fee'          => null,
             'data_general'         => null,
             'data_directional'     => null,
+            'broadband_rate'       => null,
+            'broadband_extra'      => null,
+            'is_converged'         => 0,
             'voice_minutes'        => null,
             'contract_period'      => null,
             'age_min'              => null,
@@ -985,6 +992,17 @@ class Product extends BaseController
             'take_down_time'       => null,
         ];
         $merged = array_replace($defaults, array_intersect_key($draft, $defaults));
+        // 上游宽带草稿兼容：历史适配器把速率放在 data_general、附加说明放在 data_directional
+        if ((string) $merged['product_type'] === 'broadband') {
+            if (trim((string) ($merged['broadband_rate'] ?? '')) === '' && trim((string) ($merged['data_general'] ?? '')) !== '') {
+                $merged['broadband_rate'] = $merged['data_general'];
+                $merged['data_general'] = null;
+            }
+            if (trim((string) ($merged['broadband_extra'] ?? '')) === '' && trim((string) ($merged['data_directional'] ?? '')) !== '') {
+                $merged['broadband_extra'] = $merged['data_directional'];
+                $merged['data_directional'] = null;
+            }
+        }
         if (!is_array($merged['selling_points'])) {
             $merged['selling_points'] = [];
         }
@@ -1073,6 +1091,7 @@ class Product extends BaseController
     {
         return 'id, product_type, title, subtitle, selling_points, operator, supported_operators, cover_img,
             sort, is_top, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
+            is_converged, broadband_rate, broadband_extra,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, follow_flow_id, location_desc,
             need_select_number, select_number_code, need_idcard_photos, need_photo4,

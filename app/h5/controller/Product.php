@@ -16,6 +16,7 @@ class Product extends BaseController
     /** 卡片列表透出的字段（列表与详情同源，避免两处不一致） */
     private const CARD_FIELDS = 'id, product_type, title, subtitle, selling_points, operator, supported_operators, cover_img, '
         . 'monthly_fee, data_general, data_directional, voice_minutes, contract_period, delivery_method, '
+        . 'is_converged, broadband_rate, broadband_extra, '
         . 'age_min, age_max, sale_price, sold_count, location_desc, '
         . 'need_select_number, need_idcard_photos, need_photo4, verify_mode';
 
@@ -248,6 +249,9 @@ class Product extends BaseController
             'supported_operators' => ProductType::normalizeOperators($row['supported_operators'] ?? null),
             'cover_img'        => $row['cover_img'],
             'monthly_fee'      => $row['monthly_fee'],
+            'is_converged'     => (int) ($row['is_converged'] ?? 0),
+            'broadband_rate'   => $row['broadband_rate'] ?? null,
+            'broadband_extra'  => $row['broadband_extra'] ?? null,
             'data_general'     => $row['data_general'],
             'data_directional' => $row['data_directional'],
             'voice_minutes'    => $row['voice_minutes'],

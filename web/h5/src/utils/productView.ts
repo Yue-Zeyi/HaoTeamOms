@@ -96,8 +96,13 @@ export function productVoiceText(p: ProductLike | null | undefined): string {
 }
 
 export function productBandwidthText(p: ProductLike | null | undefined): string {
-  const v = String(p?.data_general ?? '').trim();
+  const v = String(p?.broadband_rate ?? '').trim();
   if (v) return v;
+  // 历史宽带把速率放在 data_general；融合宽带的 data_general 是手机流量
+  if (Number(p?.is_converged ?? 0) !== 1) {
+    const legacy = String(p?.data_general ?? '').trim();
+    if (legacy) return legacy;
+  }
   const text = `${p?.title ?? ''} ${p?.subtitle ?? ''}`;
   const m = text.match(/(\d+)\s*M(?![a-zA-Z]*B)/i);
   if (m) return `${m[1]}M`;

@@ -91,6 +91,7 @@ CREATE TABLE `poster_templates` (
 CREATE TABLE `products` (
   `id`                   INT UNSIGNED    NOT NULL AUTO_INCREMENT,
   `product_type`         VARCHAR(20)     NOT NULL DEFAULT 'sim' COMMENT 'sim号卡 broadband宽带 device设备 可扩展',
+  `is_converged`         TINYINT         NOT NULL DEFAULT 0     COMMENT '宽带类型：0单宽 1融合宽带',
   `title`                VARCHAR(100)    NOT NULL               COMMENT '展示标题',
   `subtitle`             VARCHAR(200)    NOT NULL DEFAULT ''    COMMENT '资费摘要',
   `selling_points`       JSON            NULL                   COMMENT '卖点数组',
@@ -103,6 +104,8 @@ CREATE TABLE `products` (
   `monthly_fee`          DECIMAL(6,2)    NULL                   COMMENT '每月月租',
   `data_general`         VARCHAR(50)     NULL                   COMMENT '通用流量展示串',
   `data_directional`     VARCHAR(50)     NULL                   COMMENT '定向流量展示串',
+  `broadband_rate`       VARCHAR(50)     NULL                   COMMENT '宽带速率（宽带专用）',
+  `broadband_extra`      VARCHAR(100)    NULL                   COMMENT '宽带附加说明（如送IPTV、含光猫）',
   `voice_minutes`        VARCHAR(50)     NULL                   COMMENT '通话分钟展示串',
   `contract_period`      VARCHAR(50)     NULL                   COMMENT '合约期',
   `age_min`              SMALLINT        NULL                   COMMENT '下单年龄下限',

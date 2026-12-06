@@ -220,10 +220,20 @@ class ProductPoster
     private static function metrics(array $p, string $type, array $total): array
     {
         if ($type === 'broadband') {
+            if ((int) ($p['is_converged'] ?? 0) === 1) {
+                return [
+                    ['label' => '通用流量', 'value' => self::text($p['data_general'] ?? '') ?: '0G'],
+                    ['label' => '定向流量', 'value' => self::text($p['data_directional'] ?? '') ?: '0G'],
+                    ['label' => '通话', 'value' => self::text($p['voice_minutes'] ?? '') ?: '—'],
+                ];
+            }
+            $extra = self::text($p['broadband_extra'] ?? '');
             return [
-                ['label' => '宽带速率', 'value' => $total['rate']],
                 ['label' => '合约期', 'value' => self::text($p['contract_period'] ?? '') ?: '—'],
-                ['label' => '通话', 'value' => self::text($p['voice_minutes'] ?? '') ?: '—'],
+                ['label' => '安装方式', 'value' => self::text($p['delivery_method'] ?? '') ?: '—'],
+                $extra !== ''
+                    ? ['label' => '附加说明', 'value' => $extra]
+                    : ['label' => '发货地区', 'value' => self::regionText($p)],
             ];
         }
         return [
@@ -251,9 +261,16 @@ class ProductPoster
      */
     private static function broadbandRate(array $p): string
     {
-        $direct = self::text($p['data_general'] ?? '');
+        $direct = self::text($p['broadband_rate'] ?? '');
         if ($direct !== '') {
             return $direct;
+        }
+        // 历史宽带把速率放在 data_general；融合宽带的 data_general 是手机流量
+        if ((int) ($p['is_converged'] ?? 0) !== 1) {
+            $legacy = self::text($p['data_general'] ?? '');
+            if ($legacy !== '') {
+                return $legacy;
+            }
         }
         $text = self::text($p['title'] ?? '') . ' ' . self::text($p['subtitle'] ?? '');
         if (preg_match('/(\d+(?:\.\d+)?)\s*M(?![a-zA-Z]*B)/i', $text, $m)) {
@@ -334,6 +351,25 @@ class ProductPoster
             $lines[count($lines) - 1] .= '…';
         }
         return $lines !== [] ? $lines : [$title];
+    }
+
+    /**
+     * @param array<string, mixed> $p
+     */
+    private static function regionText(array $p): string
+    {
+        $desc = self::text($p['location_desc'] ?? '');
+        if ($desc !== '') {
+            return $desc;
+        }
+        $regions = $p['service_regions'] ?? null;
+        if (is_string($regions)) {
+            $regions = json_decode($regions, true);
+        }
+        if (is_array($regions) && $regions !== []) {
+            return '部分省份限发';
+        }
+        return '全国';
     }
 
     private static function text(mixed $value): string

@@ -9,6 +9,9 @@ export interface DisplayProduct {
   monthly_fee?: number | string | null;
   data_general?: string | null;
   data_directional?: string | null;
+  broadband_rate?: string | null;
+  broadband_extra?: string | null;
+  is_converged?: number | string | null;
   voice_minutes?: string | null;
   contract_period?: string | null;
   delivery_method?: string | null;
@@ -65,6 +68,7 @@ const firstValue = (...values: unknown[]): string => {
 
 export const isDevice = (p: DisplayProduct): boolean => String(p.product_type ?? '') === 'device';
 export const isBroadband = (p: DisplayProduct): boolean => String(p.product_type ?? '') === 'broadband';
+export const isConvergedBroadband = (p: DisplayProduct): boolean => isBroadband(p) && Number(p.is_converged) === 1;
 
 export function operatorKey(p: DisplayProduct): string {
   const value = clean(p.operator).toLowerCase();
@@ -121,9 +125,14 @@ export function monthlyText(p: DisplayProduct): string {
   return n === '' ? '—' : `${n}元/月`;
 }
 
-function broadbandRate(p: DisplayProduct): string {
-  const direct = clean(p.data_general);
+export function broadbandRateText(p: DisplayProduct): string {
+  const direct = clean(p.broadband_rate);
   if (direct !== '') return direct;
+  // 历史宽带把速率放在 data_general；融合宽带的 data_general 是手机流量，不能再用
+  if (!isConvergedBroadband(p)) {
+    const legacy = clean(p.data_general);
+    if (legacy !== '') return legacy;
+  }
   const text = `${clean(p.title)} ${clean(p.subtitle)}`;
   const match = text.match(/(\d+(?:\.\d+)?)\s*M(?![a-zA-Z]*B)/i);
   if (match) return `${match[1]}M`;
@@ -135,7 +144,7 @@ function broadbandRate(p: DisplayProduct): string {
 export function generalText(p: DisplayProduct): string {
   const value = clean(p.data_general);
   if (value !== '') return value;
-  return isBroadband(p) ? broadbandRate(p) : '0G';
+  return isBroadband(p) ? broadbandRateText(p) : '0G';
 }
 
 export function directionalText(p: DisplayProduct): string {
@@ -176,7 +185,7 @@ function parseData(value: unknown): DataPart | null {
 export function totalData(p: DisplayProduct): { value: string; unit: string; label: string } {
   if (isDevice(p)) return { value: '实物商品', unit: '', label: '正规渠道发货' };
   if (isBroadband(p)) {
-    const rate = broadbandRate(p);
+    const rate = broadbandRateText(p);
     const match = rate.match(/([\d.]+)\s*([A-Za-z]+)?/);
     if (!match) return { value: '—', unit: '', label: '宽带速率' };
     return { value: match[1], unit: (match[2] || 'M').toUpperCase(), label: '宽带速率' };
@@ -219,21 +228,33 @@ export function tariffSummary(p: DisplayProduct): string {
   const subtitle = clean(p.subtitle);
   if (subtitle !== '') return subtitle;
   const monthly = numText(p.monthly_fee);
-  const general = generalText(p);
-  const voice = voiceText(p);
   const parts: string[] = [];
   if (monthly !== '') parts.push(`${monthly}元`);
-  if (general !== '') parts.push(`${general}通用`);
-  if (voice !== '' && voice !== '—') parts.push(voice);
+  if (isBroadband(p)) {
+    const rate = broadbandRateText(p);
+    if (rate !== '—') parts.push(rate);
+    if (isConvergedBroadband(p)) {
+      const flow = generalText(p);
+      if (flow !== '0G' && flow !== '—') parts.push(`${flow}通用`);
+      const voice = voiceText(p);
+      if (voice !== '—') parts.push(voice);
+    }
+  } else {
+    const general = generalText(p);
+    const voice = voiceText(p);
+    if (general !== '') parts.push(`${general}通用`);
+    if (voice !== '' && voice !== '—') parts.push(voice);
+  }
   return parts.join(' ') || '以实际受理说明为准';
 }
 
 export function detailInfoRows(p: DisplayProduct): Array<{ label: string; value: string }> {
   const rows = [
-    { label: '配送方式', value: clean(p.delivery_method) },
+    { label: isBroadband(p) ? '安装方式' : '配送方式', value: (isBroadband(p) && !isConvergedBroadband(p)) ? '' : clean(p.delivery_method) },
     { label: '办理年龄', value: ageText(p) },
     { label: '发货地区', value: regionText(p) },
     { label: '合约期', value: clean(p.contract_period) },
+    { label: '附加说明', value: isBroadband(p) ? clean(p.broadband_extra) : '' },
   ];
   return rows.filter((row) => row.value !== '');
 }

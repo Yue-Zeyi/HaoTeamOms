@@ -190,6 +190,9 @@ class OrderService
             'monthly_fee' => $product['monthly_fee'], 'data_general' => $product['data_general'],
             'data_directional' => $product['data_directional'], 'voice_minutes' => $product['voice_minutes'],
             'contract_period' => $product['contract_period'], 'delivery_method' => $product['delivery_method'],
+            'is_converged' => (int) ($product['is_converged'] ?? 0),
+            'broadband_rate' => $product['broadband_rate'] ?? null,
+            'broadband_extra' => $product['broadband_extra'] ?? null,
             // 下单时点价格与佣金快照（产品后续改价不影响历史订单对账）
             'sale_price' => $salePrice,
             'commission' => $product['upstream_commission'],

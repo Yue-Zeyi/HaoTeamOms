@@ -57,7 +57,7 @@
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
   import {
     DisplayProduct, operatorName, themeOf, totalData, generalText, directionalText,
-    voiceText, ageText, firstChargeBadge, isDevice, isBroadband,
+    voiceText, ageText, firstChargeBadge, regionText, isDevice, isBroadband, isConvergedBroadband,
   } from './format';
 
   const props = defineProps<{ product: DisplayProduct }>();
@@ -109,10 +109,20 @@
       ];
     }
     if (isBroadbandProduct.value) {
+      if (isConvergedBroadband(props.product)) {
+        return [
+          { label: '通用流量', value: generalText(props.product) },
+          { label: '定向流量', value: directionalText(props.product) },
+          { label: '通话', value: voiceText(props.product) },
+        ];
+      }
+      const extra = String(props.product.broadband_extra ?? '').trim();
       return [
-        { label: '宽带速率', value: generalText(props.product) },
         { label: '合约期', value: String(props.product.contract_period ?? '').trim() || '—' },
-        { label: '通话', value: voiceText(props.product) },
+        { label: '安装方式', value: String(props.product.delivery_method ?? '').trim() || '—' },
+        extra
+          ? { label: '附加说明', value: extra }
+          : { label: '发货地区', value: regionText(props.product) },
       ];
     }
     return [

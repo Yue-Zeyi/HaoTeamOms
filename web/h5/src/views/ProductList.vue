@@ -179,12 +179,22 @@
               <div v-if="hasSpecValue(bandwidthOf(p))" class="spec">
                 <b>{{ bandwidthOf(p) }}</b><span>宽带速率</span>
               </div>
-              <div v-if="hasSpecValue(p.contract_period)" class="spec">
-                <b>{{ p.contract_period }}</b><span>合约期</span>
-              </div>
-              <div v-if="hasSpecValue(deliveryOf(p))" class="spec">
-                <b>{{ deliveryOf(p) }}</b><span>安装方式</span>
-              </div>
+              <template v-if="Number(p.is_converged ?? 0) === 1">
+                <div class="spec">
+                  <b>{{ flowOf(p) }}</b><span>通用流量</span>
+                </div>
+                <div class="spec">
+                  <b>{{ voiceOf(p) }}</b><span>通话</span>
+                </div>
+              </template>
+              <template v-else>
+                <div v-if="hasSpecValue(p.contract_period)" class="spec">
+                  <b>{{ p.contract_period }}</b><span>合约期</span>
+                </div>
+                <div v-if="hasSpecValue(deliveryOf(p))" class="spec">
+                  <b>{{ deliveryOf(p) }}</b><span>安装方式</span>
+                </div>
+              </template>
             </template>
             <template v-else>
               <div v-if="monthlySpecOf(p)" class="spec spec--price">

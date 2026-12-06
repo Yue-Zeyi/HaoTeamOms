@@ -582,73 +582,104 @@
         <a-tab-pane v-if="!isDeviceForm" key="package" title="套餐与价格">
           <a-form :model="form" layout="vertical" class="form-block">
             <a-divider orientation="left">套餐参数</a-divider>
-            <!--
-              套餐参数统一三栏（8/8/8），每行 3 项，边界严格对齐。
-              号卡 6 项 = 2 行；宽带的「附加说明」单独占整行（16+8 会破坏栅格）。
-            -->
-            <a-row :gutter="16">
+            <!-- 套餐参数统一三栏；宽带按单宽/融合切换关联字段 -->
+            <a-form-item v-if="isBbForm" label="宽带类型" field="is_converged">
+              <a-radio-group v-model="form.is_converged" type="button">
+                <a-radio :value="0">单宽</a-radio>
+                <a-radio :value="1">融合宽带</a-radio>
+              </a-radio-group>
+              <span class="field-hint">融合宽带可填写通用流量、定向流量和通话</span>
+            </a-form-item>
+
+            <a-row v-if="isBbForm" :gutter="16">
               <a-col :span="8">
                 <a-form-item label="月租（元）" field="monthly_fee">
                   <a-input-number v-model="form.monthly_fee" :min="0" :precision="2" style="width: 100%" />
                 </a-form-item>
               </a-col>
               <a-col :span="8">
-                <a-form-item :label="isBbForm ? '宽带速率' : '通用流量'" field="data_general">
-                  <a-input v-model="form.data_general" :placeholder="isBbForm ? '如 1000M' : '如 192G'" />
+                <a-form-item label="宽带速率" field="broadband_rate">
+                  <a-input v-model="form.broadband_rate" placeholder="如 1000M" />
                 </a-form-item>
               </a-col>
               <a-col :span="8">
-                <a-form-item
-                  v-if="!isBbForm"
-                  label="定向流量"
-                  field="data_directional"
-                >
-                  <a-input v-model="form.data_directional" placeholder="如 30G" />
-                </a-form-item>
-                <a-form-item v-else label="合约期" field="contract_period">
-                  <a-input v-model="form.contract_period" placeholder="如 6个月" />
+                <a-form-item label="合约期" field="contract_period">
+                  <a-input v-model="form.contract_period" placeholder="如 12个月" />
                 </a-form-item>
               </a-col>
-
-              <template v-if="!isBbForm">
+              <a-col :span="8">
+                <a-form-item label="安装方式" field="delivery_method">
+                  <a-input v-model="form.delivery_method" placeholder="如 上门安装" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="16">
+                <a-form-item
+                  label="附加说明"
+                  field="broadband_extra"
+                  extra="宽带可选，如「送IPTV」「含光猫」"
+                >
+                  <a-input v-model="form.broadband_extra" :max-length="100" placeholder="如 送IPTV + 光猫" />
+                </a-form-item>
+              </a-col>
+              <template v-if="form.is_converged === 1">
+                <a-col :span="8">
+                  <a-form-item label="通用流量" field="data_general">
+                    <a-input v-model="form.data_general" placeholder="如 150G" />
+                  </a-form-item>
+                </a-col>
+                <a-col :span="8">
+                  <a-form-item label="定向流量" field="data_directional">
+                    <a-input v-model="form.data_directional" placeholder="如 30G" />
+                  </a-form-item>
+                </a-col>
                 <a-col :span="8">
                   <a-form-item
                     label="通话"
                     field="voice_minutes"
-                    extra="有免费通话填「100分钟」；无免费通话按量计费填「0.1元/分钟」；留空显示 —"
+                    extra="有免费通话填「100分钟」；按量计费填「0.1元/分钟」"
                   >
                     <a-input v-model="form.voice_minutes" placeholder="100分钟 / 0.1元/分钟" />
-                  </a-form-item>
-                </a-col>
-                <a-col :span="8">
-                  <a-form-item label="合约期" field="contract_period">
-                    <a-input v-model="form.contract_period" placeholder="如 6个月" />
-                  </a-form-item>
-                </a-col>
-              <a-col :span="8">
-                <a-form-item label="配送方式" field="delivery_method">
-                  <a-input v-model="form.delivery_method" placeholder="如 京东" />
-                </a-form-item>
-              </a-col>
-              </template>
-              <template v-else>
-                <a-col :span="8">
-                  <a-form-item label="安装方式" field="delivery_method">
-                    <a-input v-model="form.delivery_method" placeholder="如 上门安装" />
                   </a-form-item>
                 </a-col>
               </template>
             </a-row>
 
-            <!-- 宽带的附加说明：单独占整行，避免破坏三栏栅格 -->
-            <a-form-item
-              v-if="isBbForm"
-              label="附加说明"
-              field="data_directional"
-              extra="宽带可选，如「送IPTV」「含光猫」"
-            >
-              <a-input v-model="form.data_directional" placeholder="如 送IPTV + 光猫" />
-            </a-form-item>
+            <a-row v-else :gutter="16">
+              <a-col :span="8">
+                <a-form-item label="月租（元）" field="monthly_fee">
+                  <a-input-number v-model="form.monthly_fee" :min="0" :precision="2" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="通用流量" field="data_general">
+                  <a-input v-model="form.data_general" placeholder="如 192G" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="定向流量" field="data_directional">
+                  <a-input v-model="form.data_directional" placeholder="如 30G" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item
+                  label="通话"
+                  field="voice_minutes"
+                  extra="有免费通话填「100分钟」；无免费通话按量计费填「0.1元/分钟」；留空显示 —"
+                >
+                  <a-input v-model="form.voice_minutes" placeholder="100分钟 / 0.1元/分钟" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="合约期" field="contract_period">
+                  <a-input v-model="form.contract_period" placeholder="如 6个月" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="配送方式" field="delivery_method">
+                  <a-input v-model="form.delivery_method" placeholder="如 京东" />
+                </a-form-item>
+              </a-col>
+            </a-row>
 
             <a-divider orientation="left">销售价格</a-divider>
             <a-row :gutter="16">
@@ -1578,6 +1609,7 @@
     forbidden_regions: '',
     selling_points: [] as string[], sort: 0,
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
+    is_converged: 0, broadband_rate: '', broadband_extra: '',
     contract_period: '', age_min: null, age_max: null,
     rebate_type: null, settlement_note: '', channel_note: '',
     need_select_number: 0, select_number_code: '', need_idcard_photos: 0, need_photo4: 0,
@@ -1654,6 +1686,9 @@
         age_max: formNum(d.age_max),
         rebate_type: rebateType && rebateType > 0 ? rebateType : null,
         verify_mode: formNum(d.verify_mode) ?? 0,
+        is_converged: formNum(d.is_converged) === 1 ? 1 : 0,
+        broadband_rate: String(d.broadband_rate ?? ''),
+        broadband_extra: String(d.broadband_extra ?? ''),
         status: formNum(d.status) ?? 0,
         channel_id: channelId && channelId > 0 ? channelId : null,
         follow_flow_id: formNum(d.follow_flow_id),
@@ -2480,6 +2515,12 @@
   }
 
   // ===== 产品表单 =====
+  .field-hint {
+    margin-left: 12px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
   .form-block {
     padding: 4px 2px 70px;
   }

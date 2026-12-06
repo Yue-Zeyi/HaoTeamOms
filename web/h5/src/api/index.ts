@@ -121,6 +121,9 @@ export interface ProductCard {
   data_general: string | null;
   data_directional: string | null;
   voice_minutes: string | null;
+  is_converged: number;
+  broadband_rate: string | null;
+  broadband_extra: string | null;
   contract_period: string | null;
   delivery_method: string | null;
   age_min: number | null;
