@@ -238,13 +238,6 @@ export function detailInfoRows(p: DisplayProduct): Array<{ label: string; value:
   return rows.filter((row) => row.value !== '');
 }
 
-export function detailTips(p: DisplayProduct): string[] {
-  const lines: string[] = [];
-  lines.push(...lineItems(p.activation_desc, 3));
-  lines.push(...lineItems(p.delivery_desc, 2));
-  return Array.from(new Set(lines)).slice(0, 5);
-}
-
 export function tariffLines(p: DisplayProduct): string[] {
   return lineItems(p.tariff_desc, 6);
 }

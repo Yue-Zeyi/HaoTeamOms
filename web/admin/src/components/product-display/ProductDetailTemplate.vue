@@ -36,13 +36,12 @@
           </div>
         </section>
 
-        <section v-if="infoRows.length || tips.length" class="pdt-card pdt-notice">
+        <section v-if="infoRows.length" class="pdt-card pdt-notice">
           <h2 class="pdt-card-title">温馨提示</h2>
           <ul class="pdt-notice-list">
             <li v-for="row in infoRows" :key="`row-${row.label}`">
               <b>{{ row.label }}</b>：{{ row.value }}
             </li>
-            <li v-for="line in tips" :key="`tip-${line}`">{{ line }}</li>
           </ul>
         </section>
 
@@ -58,7 +57,7 @@
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import {
     DisplayProduct, operatorName, themeOf, monthlyText, generalText, directionalText,
-    voiceText, tariffSummary, firstChargeBadge, plainText, detailInfoRows, detailTips,
+    voiceText, tariffSummary, firstChargeBadge, plainText, detailInfoRows,
     tariffLines as buildTariffLines,
   } from './format';
 
@@ -77,7 +76,6 @@
   const firstCharge = computed(() => plainText(props.product.first_charge_desc));
   const tariffLines = computed(() => buildTariffLines(props.product));
   const infoRows = computed(() => detailInfoRows(props.product));
-  const tips = computed(() => detailTips(props.product));
   const wrapperHeight = computed(() => Math.ceil(innerHeight.value * scale.value));
 
   const themeVars = computed(() => ({
