@@ -69,10 +69,13 @@
 
   const baseLink = computed(() => shopUrl('detail', promoFromLocation(), props.productId));
 
+  /**
+   * 主图统一走同源代理：
+   * 有封面时返回封面；无封面时后端会按产品数据生成同风格 SVG，
+   * 保证分享海报不会因为没上传封面而缺少产品主图。
+   */
   const productImage = computed(() =>
-    product.value?.cover_img
-      ? `${location.origin}/h5/share/productImage?id=${product.value.id}`
-      : '',
+    product.value ? `${location.origin}/h5/share/productImage?id=${product.value.id}` : '',
   );
 
   const load = async () => {
