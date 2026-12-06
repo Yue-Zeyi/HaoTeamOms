@@ -375,16 +375,12 @@
   }
 
   .pdt-notice {
-    border: 2px solid #f6c9c9;
-    background: #fffafa;
+    border: 2px solid var(--pdt-accent);
+    background: #fff;
   }
 
   .pdt-notice .pdt-card-title {
-    color: #e53935;
-  }
-
-  .pdt-notice .pdt-card-title::before {
-    background: #e53935;
+    color: var(--pdt-accent);
   }
 
   .pdt-notice-list {
@@ -414,7 +410,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #f26b6b;
+    background: var(--pdt-accent);
   }
 
   .pdt-notice-list b {
