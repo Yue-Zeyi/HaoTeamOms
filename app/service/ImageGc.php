@@ -207,10 +207,12 @@ class ImageGc
             }
         }
 
-        // 富文本里的图片：旧文里有、新文里没有的才算废弃
+        // 富文本里的图片：旧文里有、新文里没有的才算废弃。
+        // 注意 detail_content 是 HTML 字符串，必须用 extractUrlsFromText 解析内部 URL，
+        // 直接 extractUrls 只会判断整个 HTML 是否以 http 开头，永远提不到图片。
         foreach (['detail_content', 'activation_desc', 'delivery_desc'] as $field) {
-            $oldUrls = self::extractUrls((string) ($old[$field] ?? ''));
-            $newUrls = array_flip(self::extractUrls((string) ($new[$field] ?? '')));
+            $oldUrls = self::extractUrlsFromText((string) ($old[$field] ?? ''));
+            $newUrls = array_flip(self::extractUrlsFromText((string) ($new[$field] ?? '')));
             foreach ($oldUrls as $url) {
                 if (!isset($newUrls[$url])) {
                     $stale[] = $url;
