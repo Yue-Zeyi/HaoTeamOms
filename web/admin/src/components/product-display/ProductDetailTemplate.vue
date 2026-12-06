@@ -20,14 +20,14 @@
         <!-- 原套餐 + 优惠后合并为一个模块，放在资费介绍上方 -->
         <div v-if="tariff.originalPlan" class="pdt-plan-compare">
           <p class="pdt-plan-line"><b>原套餐</b>：{{ originalPlanText }}</p>
-          <p class="pdt-plan-line"><b class="is-accent">优惠后</b>：{{ summary }}</p>
+          <p class="pdt-plan-line"><b>优惠后</b>：{{ summary }}</p>
         </div>
 
         <section class="pdt-card">
           <h2 class="pdt-card-title">资费介绍</h2>
 
           <div v-if="!tariff.originalPlan" class="pdt-plan-compare">
-            <p class="pdt-plan-line"><b class="is-accent">优惠后</b>：{{ summary }}</p>
+            <p class="pdt-plan-line"><b>优惠后</b>：{{ summary }}</p>
           </div>
 
           <div v-if="firstCharge" class="pdt-callout">
@@ -50,7 +50,6 @@
         <section class="pdt-card pdt-notice">
           <h2 class="pdt-card-title">温馨提示</h2>
           <div class="pdt-callout pdt-callout--notice">
-            <span class="pdt-callout-label">激活提醒</span>
             <p>激活有效期7天，逾期未激活号码自动回收；激活后请立即插入手机并拨打一次电话，否则需二次实名认证。</p>
           </div>
           <ul v-if="infoRows.length || tariff.extraTips.length" class="pdt-notice-list">
@@ -381,12 +380,8 @@
   }
 
   .pdt-plan-line b {
-    color: #8b94a3;
-    font-weight: 800;
-  }
-
-  .pdt-plan-line b.is-accent {
     color: var(--pdt-accent);
+    font-weight: 800;
   }
 
   .pdt-callout {
