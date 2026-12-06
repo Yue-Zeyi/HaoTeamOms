@@ -202,6 +202,7 @@
   .pdt-head {
     position: relative;
     padding: 40px 24px 34px;
+    border-bottom: 2px solid #f3f5f8;
     overflow: hidden;
     background:
       radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 36%),
@@ -231,7 +232,7 @@
     z-index: 0;
     height: 96px;
     pointer-events: none;
-    background: linear-gradient(180deg, rgba(243, 245, 248, 0), #f3f5f8 88%);
+    background: linear-gradient(180deg, rgba(243, 245, 248, 0) 0%, #f3f5f8 70%, #f3f5f8 100%);
   }
 
   .pdt-headline {
