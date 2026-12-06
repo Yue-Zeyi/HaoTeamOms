@@ -35,23 +35,18 @@
         </div>
       </div>
 
-      <div v-if="benefits.length" class="pc-benefits">
-        <span v-for="point in benefits" :key="point">{{ point }}</span>
-      </div>
 
-      <div class="pc-price-sheet">
-        <div class="pc-sheet-month">
+      <div class="pc-price-tags">
+        <div class="pc-price-tag pc-price-tag--main">
           <span>{{ priceLabel }}</span>
           <div :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
             <b>{{ monthlyAmount }}</b>
             <i>{{ priceUnit }}</i>
           </div>
         </div>
-        <div class="pc-sheet-specs">
-          <div v-for="item in priceMetrics" :key="item.label" class="pc-sheet-spec">
-            <span>{{ item.label }}</span>
-            <b :class="metricClass(item.value)">{{ item.value }}</b>
-          </div>
+        <div v-for="item in priceMetrics" :key="item.label" class="pc-price-tag">
+          <span>{{ item.label }}</span>
+          <b :class="metricClass(item.value)">{{ item.value }}</b>
         </div>
       </div>
     </div>
@@ -78,12 +73,6 @@
   const badge = computed(() => firstChargeBadge(props.product));
   const isBroadbandProduct = computed(() => isBroadband(props.product));
   const isDeviceProduct = computed(() => isDevice(props.product));
-  const benefits = computed(() =>
-    (props.product.selling_points ?? [])
-      .map((v) => String(v ?? '').trim())
-      .filter(Boolean)
-      .slice(0, 3),
-  );
 
   const themeVars = computed(() => ({
     '--pc-bg1': theme.value.bg1,
@@ -484,126 +473,39 @@
     z-index: 1;
   }
 
-  .pc-benefits {
+  .pc-price-tags {
     position: absolute;
     right: 54px;
-    bottom: 292px;
+    bottom: 64px;
     left: 54px;
-    z-index: 1;
-    display: flex;
+    display: grid;
+    grid-template-columns: 1.18fr 1fr 1fr 1fr;
     gap: 10px;
-    overflow: hidden;
   }
 
-  .pc-benefits span {
-    flex: 0 1 auto;
-    padding: 5px 14px;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.14);
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 24px;
-    font-weight: 600;
-    line-height: 32px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .pc-price-sheet {
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
+  .pc-price-tag {
+    min-width: 0;
+    min-height: 210px;
     box-sizing: border-box;
-    height: 260px;
-    display: flex;
-    align-items: stretch;
-    padding: 30px 54px 38px;
-    border-radius: 32px 32px 0 0;
-    background: #ffffff;
-    box-shadow: 0 -12px 34px rgba(8, 16, 32, 0.12);
-    color: #1c2433;
-  }
-
-  .pc-sheet-month {
-    flex: 0 0 31%;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    padding-right: 28px;
-    border-right: 1px solid #e9edf2;
+    padding: 20px 18px;
+    border-radius: 22px;
+    background: #ffffff;
+    box-shadow: 0 14px 30px rgba(8, 16, 32, 0.12);
   }
 
-  .pc-sheet-month > span {
-    color: #7d8797;
-    font-size: 26px;
-    font-weight: 600;
-    line-height: 34px;
-  }
-
-  .pc-sheet-month > div {
-    display: flex;
-    align-items: baseline;
-    gap: 7px;
-    margin-top: 8px;
-    white-space: nowrap;
-  }
-
-  .pc-sheet-month b {
-    flex: 0 0 auto;
-    color: var(--pc-accent);
-    font-size: 116px;
-    font-weight: 900;
-    line-height: 0.92;
-    letter-spacing: -5px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .pc-sheet-month i {
-    flex: 0 0 auto;
-    color: #4d5665;
-    font-size: 28px;
-    font-style: normal;
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  .pc-sheet-month > div.is-wide b {
-    font-size: 96px;
-  }
-
-  .pc-sheet-month > div.is-xwide b {
-    font-size: 80px;
-  }
-
-  .pc-sheet-specs {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    align-items: center;
-  }
-
-  .pc-sheet-spec {
-    min-width: 0;
-    padding-left: 28px;
-    border-left: 1px solid #eef1f4;
-  }
-
-  .pc-sheet-spec:first-child {
-    border-left: 0;
-  }
-
-  .pc-sheet-spec > span {
+  .pc-price-tag > span {
     display: block;
-    color: #8b94a3;
-    font-size: 26px;
+    color: #7d8797;
+    font-size: 24px;
     font-weight: 600;
-    line-height: 34px;
+    line-height: 32px;
+    letter-spacing: 0.2px;
   }
 
-  .pc-sheet-spec > b {
+  .pc-price-tag > b {
     display: block;
     margin-top: 6px;
     overflow: hidden;
@@ -617,13 +519,52 @@
     white-space: nowrap;
   }
 
-  .pc-sheet-spec > b.is-compact {
+  .pc-price-tag > b.is-compact {
     font-size: 34px;
     letter-spacing: -0.5px;
   }
 
-  .pc-sheet-spec > b.is-micro {
+  .pc-price-tag > b.is-micro {
     font-size: 28px;
+  }
+
+  .pc-price-tag--main {
+    background: linear-gradient(135deg, var(--pc-soft), #ffffff 78%);
+  }
+
+  .pc-price-tag--main > div {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 6px;
+    white-space: nowrap;
+  }
+
+  .pc-price-tag--main b {
+    flex: 0 0 auto;
+    color: var(--pc-accent);
+    font-size: 94px;
+    font-weight: 900;
+    line-height: 1;
+    letter-spacing: -4px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pc-price-tag--main i {
+    flex: 0 0 auto;
+    color: #4d5665;
+    font-size: 25px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1;
+  }
+
+  .pc-price-tag--main > div.is-wide b {
+    font-size: 80px;
+  }
+
+  .pc-price-tag--main > div.is-xwide b {
+    font-size: 70px;
   }
 
 </style>
