@@ -3,8 +3,8 @@
     <div ref="inner" class="pdt-canvas" :style="{ transform: `scale(${scale})` }">
       <header class="pdt-head">
         <div class="pdt-headline">
-          <span class="pdt-op">{{ operator }}</span>
           <h1 class="pdt-title">{{ title }}</h1>
+          <span class="pdt-op">{{ operator }}</span>
         </div>
 
         <div class="pdt-kpis">
@@ -212,7 +212,7 @@
     font-size: 40px;
     font-weight: 800;
     line-height: 50px;
-    text-align: right;
+    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

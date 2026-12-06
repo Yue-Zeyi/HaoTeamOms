@@ -240,7 +240,7 @@
 
   .pc-title-row {
     position: absolute;
-    top: 150px;
+    top: 128px;
     left: 54px;
     right: 54px;
     display: flex;
@@ -275,7 +275,7 @@
 
   .pc-hero {
     position: absolute;
-    top: 330px;
+    top: 220px;
     bottom: 300px;
     left: 54px;
     right: 54px;
