@@ -487,16 +487,16 @@
   .pc-total {
     position: relative;
     z-index: 1;
-    transform: translateY(-58px);
+    transform: translateY(-68px);
   }
 
   .pc-price-banner {
     position: absolute;
     right: 54px;
-    bottom: 144px;
+    bottom: 216px;
     left: 54px;
     box-sizing: border-box;
-    height: 190px;
+    height: 180px;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -611,13 +611,13 @@
   .pc-spec-tag {
     flex: 1;
     min-width: 0;
-    height: 84px;
+    height: 104px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 0 20px;
+    padding: 0 16px;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.24);
     border-radius: 999px;
@@ -628,19 +628,19 @@
   .pc-spec-tag b {
     overflow: hidden;
     color: #ffffff;
-    font-size: 38px;
+    font-size: 40px;
     font-weight: 900;
-    line-height: 48px;
+    line-height: 52px;
     text-overflow: ellipsis;
   }
 
   .pc-spec-tag i {
     flex: 0 0 auto;
     color: rgba(255, 255, 255, 0.78);
-    font-size: 32px;
+    font-size: 34px;
     font-style: normal;
     font-weight: 700;
-    line-height: 48px;
+    line-height: 44px;
   }
 
 </style>
