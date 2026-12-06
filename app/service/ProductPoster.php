@@ -54,11 +54,8 @@ class ProductPoster
         }
 
         $totalFont = mb_strlen($total['value']) > 3 ? 228 : 282;
-        $numberWidth = mb_strlen($total['value']) * $totalFont * 0.56;
-        $unitX = 54 + $numberWidth + 12;
-
-        $opWidth = max(160, 46 + mb_strlen($operator) * 30);
-        $badgeWidth = $badge === '' ? 0 : 46 + mb_strlen($badge) * 30;
+        $opWidth = max(160, 46 + mb_strlen($operator) * 30 + 16);
+        $badgeWidth = $badge === '' ? 0 : 46 + mb_strlen($badge) * 30 + 12;
         $badgeSvg = '';
         if ($badge !== '') {
             $bx = 946 - $badgeWidth;
@@ -97,15 +94,15 @@ class ProductPoster
         $cells = '';
         foreach ($metrics as $i => $metric) {
             $cx = [408.5, 623.5, 838.5][$i];
+            $metricLength = mb_strlen($metric['value']);
+            $valueFont = $metricLength > 7 ? 28 : ($metricLength > 6 ? 32 : 46);
             $cells .= '<text x="' . $cx . '" y="' . $labelY . '" text-anchor="middle" fill="#8b94a3" font-size="28" '
                 . 'font-family="' . self::FONT . '">' . self::e($metric['label']) . '</text>'
-                . '<text x="' . $cx . '" y="' . $valueY . '" text-anchor="middle" fill="#1c2433" font-size="46" '
+                . '<text x="' . $cx . '" y="' . $valueY . '" text-anchor="middle" fill="#1c2433" font-size="' . $valueFont . '" '
                 . 'font-weight="900" font-family="' . self::FONT . '">' . self::e($metric['value']) . '</text>';
         }
 
         $monthly = $price['amount'];
-        $monthlyFont = 108;
-        $monthlyUnitX = 54 + 35 + mb_strlen($monthly) * $monthlyFont * 0.56 + 7;
 
         return '<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">'
             . '<defs>'
@@ -128,12 +125,12 @@ class ProductPoster
             . $badgeSvg
             . '<rect x="54" y="188" width="9" height="56" rx="5" fill="#ffd166"/>'
             . $titleSvg
-            . '<text x="54" y="562" fill="#ffffff" font-size="' . $totalFont . '" font-weight="900" '
-            . 'letter-spacing="-14" font-family="' . self::FONT . '">' . self::e($total['value']) . '</text>'
+            . '<text x="54" y="562" fill="#ffffff" font-weight="900" font-family="' . self::FONT . '">'
+            . '<tspan font-size="' . $totalFont . '" letter-spacing="-14">' . self::e($total['value']) . '</tspan>'
             . ($total['unit'] !== ''
-                ? '<text x="' . $unitX . '" y="544" fill="#ffffff" font-size="82" font-weight="900" '
-                    . 'font-family="' . self::FONT . '">' . self::e($total['unit']) . '</text>'
+                ? '<tspan font-size="82" dx="12" dy="-18">' . self::e($total['unit']) . '</tspan>'
                 : '')
+            . '</text>'
             . $ageSvg
             . $simSvg
             . '<rect x="54" y="736" width="892" height="200" rx="24" fill="#ffffff"/>'
@@ -141,9 +138,9 @@ class ProductPoster
             . '<text x="89" y="' . $labelY . '" fill="#8b94a3" font-size="28" font-family="' . self::FONT . '">'
             . self::e($price['label']) . '</text>'
             . '<text x="89" y="' . $valueY . '" fill="' . $accent . '" font-size="108" font-weight="900" '
-            . 'font-family="' . self::FONT . '">' . self::e($monthly) . '</text>'
-            . '<text x="' . $monthlyUnitX . '" y="' . $valueY . '" fill="#4d5665" font-size="28" font-weight="600" '
-            . 'font-family="' . self::FONT . '">' . self::e($price['unit']) . '</text>'
+            . 'font-family="' . self::FONT . '">' . self::e($monthly)
+            . '<tspan fill="#4d5665" font-size="28" font-weight="600" dx="7" dy="-4">'
+            . self::e($price['unit']) . '</tspan></text>'
             . $cells
             . '</svg>';
     }
@@ -226,13 +223,13 @@ class ProductPoster
             return [
                 ['label' => '宽带速率', 'value' => $total['rate']],
                 ['label' => '合约期', 'value' => self::text($p['contract_period'] ?? '') ?: '—'],
-                ['label' => '通话分钟', 'value' => self::text($p['voice_minutes'] ?? '') ?: '0分钟'],
+                ['label' => '通话', 'value' => self::text($p['voice_minutes'] ?? '') ?: '—'],
             ];
         }
         return [
             ['label' => '通用流量', 'value' => self::text($p['data_general'] ?? '') ?: '0G'],
             ['label' => '定向流量', 'value' => self::text($p['data_directional'] ?? '') ?: '0G'],
-            ['label' => '通话分钟', 'value' => self::text($p['voice_minutes'] ?? '') ?: '0分钟'],
+            ['label' => '通话', 'value' => self::text($p['voice_minutes'] ?? '') ?: '—'],
         ];
     }
 

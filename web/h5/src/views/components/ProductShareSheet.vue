@@ -75,7 +75,7 @@
    * 保证分享海报不会因为没上传封面而缺少产品主图。
    */
   const productImage = computed(() =>
-    product.value ? `${location.origin}/h5/share/productImage?id=${product.value.id}` : '',
+    product.value ? `${location.origin}/h5/share/productImage?id=${product.value.id}&v=2` : '',
   );
 
   const load = async () => {

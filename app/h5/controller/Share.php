@@ -148,7 +148,7 @@ class Share extends BaseController
             }
             return response(ProductPoster::svg($row), 200, [
                 'Content-Type'  => 'image/svg+xml; charset=utf-8',
-                'Cache-Control' => 'public, max-age=3600',
+                'Cache-Control' => 'no-store',
             ]);
         }
 

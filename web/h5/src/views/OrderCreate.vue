@@ -39,7 +39,7 @@
             <span class="recap-chip"><b>{{ monthlyText }}</b>月租</span>
             <span class="recap-chip"><b>{{ flowText }}</b>通用</span>
             <span class="recap-chip"><b>{{ directionalText }}</b>定向</span>
-            <span class="recap-chip"><b>{{ voiceText }}</b>通话</span>
+            <span class="recap-chip">通话 <b>{{ voiceText }}</b></span>
           </template>
         </div>
       </div>
@@ -543,7 +543,7 @@
     const raw = String(a.voice_minutes ?? '').trim();
     if (raw) return /^\d+(?:\.\d+)?$/.test(raw) ? `${raw}分钟` : raw;
     const m = /(\d+)\s*分钟/.exec(a.subtitle || '');
-    return m ? `${m[1]}分钟` : '0分钟';
+    return m ? `${m[1]}分钟` : '—';
   });
   const isBroadband = computed(() => p.value?.product_type === 'broadband');
   const isDevice = computed(() => isDeviceProduct(p.value));

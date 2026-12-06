@@ -197,7 +197,7 @@
                 <b>{{ directionalOf(p) }}</b><span>定向流量</span>
               </div>
               <div class="spec">
-                <b>{{ voiceOf(p) }}</b><span>通话时长</span>
+                <b>{{ voiceOf(p) }}</b><span>通话</span>
               </div>
             </template>
           </div>
@@ -928,7 +928,7 @@
   };
   const voiceOf = (p: ProductCard) => {
     const v = productVoiceText(p);
-    return hasSpecValue(v) ? v : '0分钟';
+    return hasSpecValue(v) ? v : '—';
   };
   const monthlySpecOf = (p: ProductCard) => {
     const v = productMonthlyText(p);

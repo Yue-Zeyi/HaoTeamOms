@@ -145,7 +145,7 @@ export function directionalText(p: DisplayProduct): string {
 
 export function voiceText(p: DisplayProduct): string {
   const value = clean(p.voice_minutes);
-  return value === '' ? '0分钟' : value;
+  return value === '' ? '—' : value;
 }
 
 export function ageText(p: DisplayProduct): string {
@@ -224,7 +224,7 @@ export function tariffSummary(p: DisplayProduct): string {
   const parts: string[] = [];
   if (monthly !== '') parts.push(`${monthly}元`);
   if (general !== '') parts.push(`${general}通用`);
-  if (voice !== '') parts.push(voice);
+  if (voice !== '' && voice !== '—') parts.push(voice);
   return parts.join(' ') || '以实际受理说明为准';
 }
 

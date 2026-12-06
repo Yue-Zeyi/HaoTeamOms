@@ -612,8 +612,12 @@
 
               <template v-if="!isBbForm">
                 <a-col :span="8">
-                  <a-form-item label="通话分钟" field="voice_minutes">
-                    <a-input v-model="form.voice_minutes" placeholder="如 100分钟" />
+                  <a-form-item
+                    label="通话"
+                    field="voice_minutes"
+                    extra="有免费通话填「100分钟」；无免费通话按量计费填「0.1元/分钟」；留空显示 —"
+                  >
+                    <a-input v-model="form.voice_minutes" placeholder="100分钟 / 0.1元/分钟" />
                   </a-form-item>
                 </a-col>
                 <a-col :span="8">
@@ -2025,7 +2029,7 @@
    * 跨域图片即使能显示，也会污染画布导致 toDataURL 报错或被静默跳过。
    */
   const sharePosterImage = computed(() =>
-    shareProduct.value ? `/h5/share/productImage?id=${shareProduct.value.id}` : '',
+    shareProduct.value ? `/h5/share/productImage?id=${shareProduct.value.id}&v=2` : '',
   );
 
   /* ---------------- 产品海报模板 ---------------- */

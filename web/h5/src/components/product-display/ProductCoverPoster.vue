@@ -45,7 +45,7 @@
           </div>
           <div v-for="item in priceMetrics" :key="item.label" class="pc-price-cell">
             <span>{{ item.label }}</span>
-            <b>{{ item.value }}</b>
+            <b :class="{ 'is-compact': item.value.length > 6, 'is-micro': item.value.length > 7 }">{{ item.value }}</b>
           </div>
         </div>
       </div>
@@ -112,13 +112,13 @@
       return [
         { label: '宽带速率', value: generalText(props.product) },
         { label: '合约期', value: String(props.product.contract_period ?? '').trim() || '—' },
-        { label: '通话分钟', value: voiceText(props.product) },
+        { label: '通话', value: voiceText(props.product) },
       ];
     }
     return [
       { label: '通用流量', value: generalText(props.product) },
       { label: '定向流量', value: directionalText(props.product) },
-      { label: '通话分钟', value: voiceText(props.product) },
+      { label: '通话', value: voiceText(props.product) },
     ];
   });
 
@@ -466,6 +466,15 @@
     color: #8b94a3;
     font-size: 28px;
     line-height: 38px;
+  }
+
+  .pc-price-cell > b.is-compact {
+    font-size: 32px;
+    letter-spacing: -0.5px;
+  }
+
+  .pc-price-cell > b.is-micro {
+    font-size: 28px;
   }
 
   .pc-price-cell > b {

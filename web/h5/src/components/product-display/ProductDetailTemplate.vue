@@ -10,7 +10,7 @@
         <div class="pdt-kpis">
           <div v-for="item in metrics" :key="item.label" class="pdt-kpi">
             <span>{{ item.label }}</span>
-            <b>{{ item.value }}</b>
+            <b :class="{ 'is-compact': item.value.length > 6, 'is-micro': item.value.length > 7 }">{{ item.value }}</b>
           </div>
         </div>
       </header>
@@ -91,14 +91,14 @@
         { label: '月租', value: monthlyText(props.product) },
         { label: '宽带速率', value: generalText(props.product) },
         { label: '合约期', value: String(props.product.contract_period ?? '').trim() || '—' },
-        { label: '通话分钟', value: voiceText(props.product) },
+        { label: '通话', value: voiceText(props.product) },
       ];
     }
     return [
       { label: '月租', value: monthlyText(props.product) },
       { label: '通用流量', value: generalText(props.product) },
       { label: '定向流量', value: directionalText(props.product) },
-      { label: '通话分钟', value: voiceText(props.product) },
+      { label: '通话', value: voiceText(props.product) },
     ];
   });
 
@@ -232,6 +232,15 @@
     color: #8b94a3;
     font-size: 19px;
     line-height: 26px;
+  }
+
+  .pdt-kpi b.is-compact {
+    font-size: 22px;
+    letter-spacing: -0.5px;
+  }
+
+  .pdt-kpi b.is-micro {
+    font-size: 19px;
   }
 
   .pdt-kpi b {
