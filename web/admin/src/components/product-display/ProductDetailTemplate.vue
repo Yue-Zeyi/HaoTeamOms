@@ -61,7 +61,10 @@
         </section>
 
         <div class="pdt-compliance">
-          本套餐为正规产品，仅限本人实名使用，严禁转借、转租、买卖或用于电话营销、骚扰诈骗等违法违规用途。
+          <span class="pdt-compliance-icon" aria-hidden="true">!</span>
+          <p>
+            <b>公安部提醒您：</b>请勿将实名登记在您本人名下的电话卡转卖、租借给他人使用；电话卡一旦丢失，请及时挂失、注销。如被不法分子利用实施违法犯罪，您将依法承担相应法律责任。
+          </p>
         </div>
       </main>
     </div>
@@ -532,13 +535,43 @@
   }
 
   .pdt-compliance {
-    padding: 18px;
-    border: 1px solid #c8cfd9;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 16px 18px;
+    border: 1px solid #eeddd5;
     border-radius: 14px;
-    background: #f1f3f6;
-    color: #667085;
-    font-size: 19px;
+    background: #fffaf8;
+    color: #6b5b52;
+    font-size: 18px;
     font-weight: 500;
+    line-height: 29px;
+  }
+
+  .pdt-compliance-icon {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    margin-top: 0;
+    border-radius: 50%;
+    background: #fbe9e7;
+    color: #b42318;
+    font-size: 18px;
+    font-weight: 900;
     line-height: 30px;
+  }
+
+  .pdt-compliance p {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .pdt-compliance b {
+    color: #8a3b2a;
+    font-weight: 800;
   }
 </style>
