@@ -186,8 +186,8 @@
   .pdt-headline {
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 12px;
+    justify-content: space-between;
+    gap: 16px;
     min-width: 0;
   }
 
@@ -204,6 +204,7 @@
   }
 
   .pdt-title {
+    flex: 1;
     min-width: 0;
     margin: 0;
     overflow: hidden;
@@ -211,6 +212,7 @@
     font-size: 40px;
     font-weight: 800;
     line-height: 50px;
+    text-align: right;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

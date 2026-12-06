@@ -19,9 +19,17 @@
           <span>{{ total.label }}</span>
         </div>
 
-        <div v-if="age || badge" class="pc-side" :class="{ 'is-single': !(age && badge) }">
-          <span v-if="age" class="pc-chip pc-age">{{ age }}</span>
-          <span v-if="badge" class="pc-chip pc-first">{{ badge }}</span>
+        <div class="pc-visual">
+          <div class="pc-sim" aria-hidden="true">
+            <div class="pc-sim-top"><i></i><span>{{ operator }}</span></div>
+            <div class="pc-sim-chip"></div>
+            <div class="pc-sim-lines"><i></i><i></i></div>
+            <div class="pc-sim-glow"></div>
+          </div>
+          <div v-if="age || badge" class="pc-chips">
+            <span v-if="age" class="pc-chip pc-age">{{ age }}</span>
+            <span v-if="badge" class="pc-chip pc-first">{{ badge }}</span>
+          </div>
         </div>
       </div>
 
@@ -140,8 +148,19 @@
     position: absolute;
     inset: 0;
     background:
-      radial-gradient(circle at 88% 8%, rgba(255, 255, 255, 0.2), transparent 30%),
+      radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 30%),
+      radial-gradient(circle at 12% 92%, rgba(255, 255, 255, 0.1), transparent 36%),
       linear-gradient(145deg, var(--pc-bg1), var(--pc-bg2));
+  }
+
+  .pc-bg::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px);
+    background-size: 30px 30px;
+    opacity: 0.18;
+    mask-image: linear-gradient(120deg, #000, transparent 58%);
   }
 
   .pc-orb {
@@ -166,7 +185,10 @@
 
   .pc-op {
     flex: 0 0 auto;
-    padding: 8px 20px;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 18px;
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.18);
     color: #fff;
@@ -174,6 +196,15 @@
     font-weight: 600;
     line-height: 36px;
     white-space: nowrap;
+  }
+
+  .pc-op::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.8;
   }
 
   .pc-title {
@@ -244,45 +275,144 @@
     letter-spacing: -2px;
   }
 
-  .pc-side {
+  .pc-visual {
     flex: 0 0 300px;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
-    gap: 14px;
-    padding: 22px;
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 24px;
-    background: rgba(255, 255, 255, 0.13);
-    backdrop-filter: blur(8px);
+    gap: 16px;
   }
 
-  .pc-side.is-single {
-    flex-basis: auto;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    backdrop-filter: none;
+  .pc-sim {
+    position: relative;
+    width: 228px;
+    height: 258px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 26px;
+    background: linear-gradient(145deg, #ffffff, #eef2f8);
+    box-shadow: 0 24px 54px rgba(8, 16, 32, 0.24), inset 0 1px 0 #fff;
+    transform: rotate(-8deg);
+  }
+
+  .pc-sim::before {
+    content: '';
+    position: absolute;
+    inset: -40% -20%;
+    background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.65) 50%, transparent 65%);
+    transform: translateX(-35%);
+  }
+
+  .pc-sim::after {
+    content: '';
+    position: absolute;
+    right: -48px;
+    top: -56px;
+    width: 180px;
+    height: 180px;
+    border-radius: 50%;
+    background: var(--pc-accent);
+    opacity: 0.06;
+  }
+
+  .pc-sim-top {
+    position: absolute;
+    top: 20px;
+    left: 20px;
+    right: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--pc-accent);
+    font-size: 17px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    z-index: 2;
+  }
+
+  .pc-sim-top i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--pc-accent);
+    box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.55);
+  }
+
+  .pc-sim-chip {
+    position: absolute;
+    top: 66px;
+    left: 22px;
+    width: 116px;
+    height: 92px;
+    overflow: hidden;
+    border-radius: 16px;
+    background:
+      linear-gradient(90deg, transparent 48.5%, rgba(255, 255, 255, 0.5) 49%, rgba(255, 255, 255, 0.5) 51%, transparent 51.5%),
+      linear-gradient(0deg, transparent 48.5%, rgba(255, 255, 255, 0.5) 49%, rgba(255, 255, 255, 0.5) 51%, transparent 51.5%),
+      linear-gradient(145deg, #f9dc8a, #d99a2b);
+    background-size: 50% 100%, 100% 50%, 100% 100%;
+    box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.28), 0 8px 18px rgba(110, 70, 0, 0.18);
+  }
+
+  .pc-sim-lines {
+    position: absolute;
+    left: 24px;
+    right: 24px;
+    bottom: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    z-index: 2;
+  }
+
+  .pc-sim-lines i {
+    display: block;
+    height: 7px;
+    border-radius: 99px;
+    background: rgba(24, 46, 84, 0.13);
+  }
+  .pc-sim-lines i:first-child { width: 72%; }
+  .pc-sim-lines i:last-child { width: 46%; }
+
+  .pc-sim-glow {
+    position: absolute;
+    right: -34px;
+    bottom: -42px;
+    width: 150px;
+    height: 150px;
+    border-radius: 50%;
+    background: var(--pc-accent);
+    opacity: 0.08;
+  }
+
+  .pc-chips {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 10px;
   }
 
   .pc-chip {
     display: block;
-    padding: 9px 16px;
+    padding: 8px 16px;
     border-radius: 12px;
-    font-size: 24px;
+    font-size: 22px;
     font-weight: 700;
-    line-height: 32px;
+    line-height: 30px;
     white-space: nowrap;
   }
 
   .pc-age {
     background: rgba(255, 255, 255, 0.2);
     color: #fff;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
   }
 
   .pc-first {
     background: var(--pc-gold);
     color: var(--pc-gold-text);
+    box-shadow: 0 8px 18px rgba(0, 0, 0, 0.12);
   }
 
   .pc-metrics {
@@ -295,9 +425,10 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
     overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.9);
     border-radius: 24px;
-    background: rgba(255, 255, 255, 0.97);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
+    background: linear-gradient(180deg, #ffffff, #fbfcfe);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.14);
     color: #1c2433;
   }
 
