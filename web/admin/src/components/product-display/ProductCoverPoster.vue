@@ -437,7 +437,7 @@
     display: inline-block;
     width: max-content;
     max-width: 100%;
-    margin-top: 22px;
+    margin-top: 26px;
     padding: 10px 20px;
     white-space: nowrap;
     border: 1px solid rgba(255, 255, 255, 0.16);
@@ -477,17 +477,17 @@
   .pc-benefits {
     position: absolute;
     right: 54px;
-    bottom: 292px;
+    bottom: 278px;
     left: 54px;
     z-index: 1;
     display: flex;
-    gap: 8px;
+    gap: 10px;
     overflow: hidden;
   }
 
   .pc-benefits span {
     flex: 0 1 auto;
-    padding: 6px 14px;
+    padding: 5px 14px;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.2);
     border-radius: 999px;
@@ -505,7 +505,7 @@
     left: 54px;
     right: 54px;
     bottom: 64px;
-    min-height: 206px;
+    min-height: 186px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -519,13 +519,13 @@
   .pc-price-grid {
     width: 100%;
     display: grid;
-    grid-template-columns: 1.3fr 1fr 1fr 1fr;
+    grid-template-columns: 1.2fr 1fr 1fr 1fr;
     align-items: center;
   }
 
   .pc-price-cell {
     min-width: 0;
-    padding: 0 12px;
+    padding: 0 10px;
     text-align: center;
     border-left: 1px solid #e8ebf0;
   }
@@ -537,9 +537,9 @@
   .pc-price-cell > span {
     display: block;
     color: #7d8797;
-    font-size: 27px;
+    font-size: 26px;
     font-weight: 600;
-    line-height: 38px;
+    line-height: 36px;
     letter-spacing: 0.2px;
   }
 
@@ -554,12 +554,12 @@
 
   .pc-price-cell > b {
     display: block;
-    margin-top: 7px;
+    margin-top: 5px;
     overflow: hidden;
     color: #1c2433;
-    font-size: 48px;
+    font-size: 46px;
     font-weight: 900;
-    line-height: 60px;
+    line-height: 56px;
     letter-spacing: -1.5px;
     font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
@@ -572,7 +572,7 @@
     flex-direction: column;
     justify-content: center;
     padding-right: 8px;
-    padding-left: 32px;
+    padding-left: 28px;
     text-align: left;
     background: linear-gradient(90deg, var(--pc-soft), #ffffff 82%);
   }
@@ -587,7 +587,7 @@
   .pc-price-main > div b {
     flex: 0 0 auto;
     color: var(--pc-accent);
-    font-size: 102px;
+    font-size: 98px;
     font-weight: 900;
     line-height: 1;
     letter-spacing: -4px;
@@ -597,7 +597,7 @@
   .pc-price-main > div i {
     flex: 0 0 auto;
     color: #4d5665;
-    font-size: 28px;
+    font-size: 26px;
     font-style: normal;
     font-weight: 600;
     line-height: 1;
