@@ -312,12 +312,12 @@
   }
 
 
-  .pc-total.is-text b {
+  .pc-total.is-text .pc-total-line > b {
     font-size: 86px;
     letter-spacing: -2px;
   }
 
-  .pc-total.is-long b {
+  .pc-total.is-long .pc-total-line > b {
     font-size: 228px;
     letter-spacing: -10px;
   }

@@ -877,7 +877,7 @@
         </a-tab-pane>
 
         <!-- ========== Tab5 图文预览（模板兜底，不生成图片） ========== -->
-        <a-tab-pane key="display" title="图文预览">
+        <a-tab-pane v-if="!isDeviceForm" key="display" title="图文预览">
           <div class="display-preview">
             <a-alert class="mb12" type="info">
               有主图/详情图文时，C 端优先展示现有素材；模板只在缺失时兜底。此处预览模板效果，不会生成或上传图片。
@@ -1373,7 +1373,7 @@
 
   const onProductTypeChange = () => {
     if (!isDeviceForm.value) return;
-    if (!['basic', 'detail', 'display'].includes(formTab.value)) formTab.value = 'basic';
+    if (!['basic', 'detail'].includes(formTab.value)) formTab.value = 'basic';
   };
 
   const importVisible = ref(false);

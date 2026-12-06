@@ -28,7 +28,7 @@
           <b class="pd-poster-value">实物商品</b>
           <span class="pd-poster-label">正规渠道发货</span>
         </div>
-        <div v-if="isBroadband || isDevice" class="pd-media-badges">
+        <div v-if="isDevice || (isBroadband && p.cover_img)" class="pd-media-badges">
           <span>{{ isDevice ? '设备' : '宽带' }}</span>
         </div>
       </div>

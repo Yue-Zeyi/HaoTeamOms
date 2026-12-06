@@ -98,8 +98,12 @@ export function productVoiceText(p: ProductLike | null | undefined): string {
 export function productBandwidthText(p: ProductLike | null | undefined): string {
   const v = String(p?.data_general ?? '').trim();
   if (v) return v;
-  const m = `${p?.title ?? ''} ${p?.subtitle ?? ''}`.match(/(\d+)\s*M(?![a-zA-Z]*B)/i);
-  return m ? `${m[1]}M` : '—';
+  const text = `${p?.title ?? ''} ${p?.subtitle ?? ''}`;
+  const m = text.match(/(\d+)\s*M(?![a-zA-Z]*B)/i);
+  if (m) return `${m[1]}M`;
+  if (/千兆/.test(text)) return '1000M';
+  if (/百兆/.test(text)) return '100M';
+  return '—';
 }
 
 export function productRegionSummary(

@@ -121,9 +121,21 @@ export function monthlyText(p: DisplayProduct): string {
   return n === '' ? '—' : `${n}元/月`;
 }
 
+function broadbandRate(p: DisplayProduct): string {
+  const direct = clean(p.data_general);
+  if (direct !== '') return direct;
+  const text = `${clean(p.title)} ${clean(p.subtitle)}`;
+  const match = text.match(/(\d+(?:\.\d+)?)\s*M(?![a-zA-Z]*B)/i);
+  if (match) return `${match[1]}M`;
+  if (/千兆/.test(text)) return '1000M';
+  if (/百兆/.test(text)) return '100M';
+  return '—';
+}
+
 export function generalText(p: DisplayProduct): string {
   const value = clean(p.data_general);
-  return value === '' ? (isBroadband(p) ? '—' : '0G') : value;
+  if (value !== '') return value;
+  return isBroadband(p) ? broadbandRate(p) : '0G';
 }
 
 export function directionalText(p: DisplayProduct): string {
@@ -164,8 +176,10 @@ function parseData(value: unknown): DataPart | null {
 export function totalData(p: DisplayProduct): { value: string; unit: string; label: string } {
   if (isDevice(p)) return { value: '实物商品', unit: '', label: '正规渠道发货' };
   if (isBroadband(p)) {
-    const value = firstValue(p.data_general, '—');
-    return { value: value.replace(/[^\d.]/g, ''), unit: value.replace(/[\d.\s]/g, '') || 'M', label: '宽带速率' };
+    const rate = broadbandRate(p);
+    const match = rate.match(/([\d.]+)\s*([A-Za-z]+)?/);
+    if (!match) return { value: '—', unit: '', label: '宽带速率' };
+    return { value: match[1], unit: (match[2] || 'M').toUpperCase(), label: '宽带速率' };
   }
   const general = parseData(p.data_general);
   const directional = parseData(p.data_directional);
