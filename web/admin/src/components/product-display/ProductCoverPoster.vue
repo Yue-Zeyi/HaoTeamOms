@@ -505,11 +505,12 @@
     left: 54px;
     right: 54px;
     bottom: 64px;
-    min-height: 186px;
+    min-height: 206px;
     box-sizing: border-box;
     display: flex;
-    align-items: center;
+    align-items: stretch;
     overflow: hidden;
+    padding: 12px;
     border-radius: 24px;
     background: linear-gradient(180deg, #ffffff, #fbfcfe);
     box-shadow: 0 16px 36px rgba(0, 0, 0, 0.12);
@@ -520,26 +521,27 @@
     width: 100%;
     display: grid;
     grid-template-columns: 1.2fr 1fr 1fr 1fr;
-    align-items: center;
+    gap: 8px;
+    align-items: stretch;
   }
 
   .pc-price-cell {
     min-width: 0;
-    padding: 0 10px;
-    text-align: center;
-    border-left: 1px solid #e8ebf0;
-  }
-
-  .pc-price-cell:first-child {
-    border-left: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: #f7f8fa;
+    text-align: left;
   }
 
   .pc-price-cell > span {
     display: block;
     color: #7d8797;
-    font-size: 26px;
+    font-size: 24px;
     font-weight: 600;
-    line-height: 36px;
+    line-height: 32px;
     letter-spacing: 0.2px;
   }
 
@@ -567,14 +569,8 @@
   }
 
   .pc-price-main {
-    align-self: stretch;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding-right: 8px;
-    padding-left: 28px;
-    text-align: left;
-    background: linear-gradient(90deg, var(--pc-soft), #ffffff 82%);
+    padding: 14px 18px;
+    background: linear-gradient(135deg, var(--pc-soft), #ffffff 82%);
   }
 
   .pc-price-main > div {
@@ -587,7 +583,7 @@
   .pc-price-main > div b {
     flex: 0 0 auto;
     color: var(--pc-accent);
-    font-size: 98px;
+    font-size: 94px;
     font-weight: 900;
     line-height: 1;
     letter-spacing: -4px;
@@ -597,11 +593,19 @@
   .pc-price-main > div i {
     flex: 0 0 auto;
     color: #4d5665;
-    font-size: 26px;
+    font-size: 25px;
     font-style: normal;
     font-weight: 600;
     line-height: 1;
     white-space: nowrap;
+  }
+
+  .pc-price-main > div.is-wide b {
+    font-size: 80px;
+  }
+
+  .pc-price-main > div.is-xwide b {
+    font-size: 70px;
   }
 
   .pc-price-main > div.is-wide b {
