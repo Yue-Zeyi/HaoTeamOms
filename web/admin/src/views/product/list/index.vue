@@ -884,7 +884,7 @@
         <a-tab-pane v-if="!isDeviceForm" key="display" title="图文预览">
           <div class="display-preview">
             <a-alert class="mb12" type="info">
-              这里始终预览模板生成效果；C 端有主图/详情图文时仍优先展示你上传的素材。不会生成或上传图片。
+              模板用于快捷生成素材：点击「使用此主图 / 使用此详情图」会生成图片并替换产品素材，之后 C 端与分享海报直接展示图片。
             </a-alert>
 
             <div class="preview-switch">
@@ -894,9 +894,17 @@
               </a-radio-group>
               <span class="preview-hint">
                 {{ previewKind === 'cover'
-                  ? (form.cover_img ? '当前已上传主图，线上优先使用主图' : '当前无主图，线上使用此模板')
-                  : (form.detail_content ? '当前已有详情图文，线上优先使用详情图文' : '当前无详情图文，线上使用此模板') }}
+                  ? (form.cover_img ? '使用后将覆盖当前产品封面' : '生成后作为产品封面')
+                  : (richContentExists(form.detail_content) ? '使用后将覆盖当前详情正文' : '生成后替换详情正文') }}
               </span>
+              <div class="preview-actions">
+                <a-button type="primary" :loading="materialBusy === 'cover'" @click="useTemplateCover">
+                  使用此主图
+                </a-button>
+                <a-button :loading="materialBusy === 'detail'" @click="useTemplateDetail">
+                  使用此详情图
+                </a-button>
+              </div>
             </div>
 
             <div class="preview-stage">
@@ -927,6 +935,18 @@
         </a-tab-pane>
 
       </a-tabs>
+
+      <!-- 离屏渲染模板并由按钮生成图片；不参与页面布局 -->
+      <div
+        v-if="materialKind"
+        ref="materialCaptureRef"
+        class="material-capture"
+        :class="`is-${materialKind}`"
+        aria-hidden="true"
+      >
+        <ProductCoverPoster v-if="materialKind === 'cover'" :product="form" />
+        <ProductDetailTemplate v-else :product="form" />
+      </div>
 
       <!-- 用 drawer 原生 footer：内容区自动让出底部空间，不会遮挡编辑器 -->
       <template #footer>
@@ -1113,11 +1133,6 @@
       <a-spin v-else style="width: 100%; padding: 40px 0" />
     </a-modal>
 
-    <!-- 离屏渲染真实主图模板，截图为分享海报主图 -->
-    <div v-if="shareCaptureProduct" ref="shareCaptureRef" class="share-capture" aria-hidden="true">
-      <ProductCoverPoster :product="shareCaptureProduct" />
-    </div>
-
     <!-- 产品海报模板编辑器 -->
     <a-modal
       v-model:visible="tplEditorVisible"
@@ -1147,6 +1162,7 @@
   import { moneyShort } from '@/utils';
   import { Message, Modal } from '@arco-design/web-vue';
   import { writeClipboard } from '@/utils/clipboard';
+  import { getToken } from '@/utils/auth';
   import usePermission from '@/hooks/permission';
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus, cloneProduct, setProductTop,
@@ -1369,6 +1385,9 @@
   const editVisible = ref(false);
   const formTab = ref('basic');
   const previewKind = ref<'cover' | 'detail'>('cover');
+  const materialKind = ref<'' | 'cover' | 'detail'>('');
+  const materialBusy = ref<'' | 'cover' | 'detail'>('');
+  const materialCaptureRef = ref<HTMLElement | null>(null);
   const saving = ref(false);
   const form = ref<Record<string, any>>({});
 
@@ -1591,6 +1610,12 @@
     const div = document.createElement('div');
     div.innerHTML = raw;
     return (div.textContent ?? '').trim();
+  };
+
+  /** 富文本是否有实际内容（纯文本或图片/表格/视频） */
+  const richContentExists = (html: unknown): boolean => {
+    const raw = String(html ?? '');
+    return stripHtml(raw) !== '' || /<(img|video|table|iframe)\b/i.test(raw);
   };
 
   /** 接口的 decimal 字段是字符串，InputNumber 必须收到 number 才能回显 */
@@ -1854,7 +1879,7 @@
     const fd = new FormData();
     fd.append('file', file);
     fd.append('scene', scene);
-    const token = localStorage.getItem('token') ?? '';
+    const token = getToken();
     const resp = await fetch('/admin/upload/image', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -1879,6 +1904,93 @@
         opt.onError?.(e);
       });
     return { abort: () => undefined };
+  };
+
+  // ===== 图文预览 → 生成并落库 =====
+  const captureMaterialFile = async (kind: 'cover' | 'detail'): Promise<File> => {
+    await nextTick();
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const wrap = materialCaptureRef.value;
+    if (!wrap) throw new Error('模板尚未渲染完成');
+    const width = kind === 'cover' ? 1000 : 750;
+    const height = kind === 'cover' ? 1000 : Math.ceil(wrap.getBoundingClientRect().height);
+    if (height < 10) throw new Error('模板高度异常');
+    const { default: html2canvas } = await import('html2canvas');
+    const canvas = await html2canvas(wrap, {
+      width,
+      height,
+      scale: 1,
+      useCORS: true,
+      backgroundColor: null,
+      logging: false,
+    });
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+    if (!blob) throw new Error('图片生成失败');
+    return new File([blob], `product-${kind}-${Date.now()}.png`, { type: 'image/png' });
+  };
+
+  const useTemplateCover = async () => {
+    if (materialBusy.value) return;
+    materialBusy.value = 'cover';
+    materialKind.value = 'cover';
+    try {
+      const file = await captureMaterialFile('cover');
+      const url = await uploadImage(file);
+      if (form.value.id) {
+        await saveProduct({ id: form.value.id, cover_img: url });
+        form.value.cover_img = url;
+        Message.success('主图已生成并替换');
+        await load();
+      } else {
+        form.value.cover_img = url;
+        Message.info('主图已生成，保存产品后生效');
+      }
+    } catch (e: any) {
+      Message.error(e?.message || '主图生成失败');
+    } finally {
+      materialKind.value = '';
+      materialBusy.value = '';
+    }
+  };
+
+  const generateTemplateDetail = async () => {
+    materialBusy.value = 'detail';
+    materialKind.value = 'detail';
+    try {
+      const file = await captureMaterialFile('detail');
+      const url = await uploadImage(file);
+      const html = `<p><img src="${url}" alt=""></p>`;
+      if (form.value.id) {
+        await saveProduct({ id: form.value.id, detail_content: html });
+        form.value.detail_content = html;
+        Message.success('详情图已生成并替换');
+        await load();
+      } else {
+        form.value.detail_content = html;
+        Message.info('详情图已生成，保存产品后生效');
+      }
+    } catch (e: any) {
+      Message.error(e?.message || '详情图生成失败');
+    } finally {
+      materialKind.value = '';
+      materialBusy.value = '';
+    }
+  };
+
+  const useTemplateDetail = async () => {
+    if (materialBusy.value) return;
+    if (richContentExists(form.value.detail_content)) {
+      Modal.confirm({
+        title: '替换详情图文？',
+        content: '生成的详情图会覆盖当前详情正文，原有内容不可恢复。',
+        okText: '生成并替换',
+        onOk: generateTemplateDetail,
+      });
+      return;
+    }
+    await generateTemplateDetail();
   };
 
   /** 材料示例图上传（目前只有自定义照片用；三照示例图是系统统一配置） */
@@ -2014,9 +2126,6 @@
   const shareVisible = ref(false);
   const shareProduct = ref<any>(null);
   const shareCfg = ref<ShareConfig | null>(null);
-  const shareGeneratedImage = ref('');
-  const shareCaptureProduct = ref<any>(null);
-  const shareCaptureRef = ref<HTMLElement | null>(null);
 
   const shareChannels = computed(() => shareCfg.value?.channels ?? []);
 
@@ -2033,33 +2142,12 @@
   });
 
   /**
-   * 主图：有封面走同代理，兼容云存储 CORS；
-   * 无封面时优先用真实主图模板截图，失败再回退服务端 SVG。
+   * 主图走同源代理，避免云存储未配 CORS 时 Canvas 绘制失败。
+   * 模板主图由后台「图文预览 → 使用此主图」生成后已保存为封面。
    */
-  const sharePosterImage = computed(() => {
-    if (!shareProduct.value) return '';
-    if (shareGeneratedImage.value) return shareGeneratedImage.value;
-    return `/h5/share/productImage?id=${shareProduct.value.id}&v=2`;
-  });
-
-  const captureShareMain = async (): Promise<string> => {
-    await nextTick();
-    const wrap = shareCaptureRef.value;
-    if (!wrap) return '';
-    const { default: html2canvas } = await import('html2canvas');
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-    });
-    const canvas = await html2canvas(wrap, {
-      width: 1000,
-      height: 1000,
-      scale: 1,
-      useCORS: true,
-      backgroundColor: null,
-      logging: false,
-    });
-    return canvas.toDataURL('image/png');
-  };
+  const sharePosterImage = computed(() =>
+    shareProduct.value ? `/h5/share/productImage?id=${shareProduct.value.id}&v=2` : '',
+  );
 
   /* ---------------- 产品海报模板 ---------------- */
   const productTemplates = ref<PosterTemplate[]>([]);
@@ -2113,24 +2201,13 @@
   const openShare = async (p: any) => {
     shareVisible.value = true;
     shareProduct.value = null;
-    shareGeneratedImage.value = '';
     try {
       const [prod, cfg] = await Promise.all([
         getShareProduct(p.id),
         getShareConfig(),
       ]);
-      shareCfg.value = cfg;
-      if (!prod.cover_img && String(prod.product_type ?? '') !== 'device') {
-        shareCaptureProduct.value = prod;
-        try {
-          shareGeneratedImage.value = await captureShareMain();
-        } catch {
-          shareGeneratedImage.value = '';
-        } finally {
-          shareCaptureProduct.value = null;
-        }
-      }
       shareProduct.value = prod;
+      shareCfg.value = cfg;
       if (!productTemplates.value.length) await loadProductTemplates();
     } catch (e: any) {
       Message.error(e?.message || '推广信息加载失败');
@@ -3093,27 +3170,6 @@
     margin-top: 16px;
   }
 
-  /* 分享海报主图离屏截图容器 */
-  .share-capture {
-    position: fixed;
-    top: 0;
-    left: -12000px;
-    width: 1000px;
-    height: 1000px;
-    pointer-events: none;
-    z-index: -1;
-  }
-
-  .share-capture :deep(.pc-poster) {
-    border-radius: 0;
-  }
-
-  /* html2canvas 对大范围 box-shadow/text-shadow 渲染不稳定，截图时统一去掉，避免灰块 */
-  .share-capture :deep(*) {
-    box-shadow: none !important;
-    text-shadow: none !important;
-  }
-
   /* 图文预览：模板兜底，不生成图片 */
   .display-preview {
     padding-bottom: 20px;
@@ -3130,6 +3186,41 @@
   .preview-hint {
     color: var(--color-text-3);
     font-size: 12px;
+  }
+
+  .preview-actions {
+    display: flex;
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  /* 模板生成图片的离屏容器 */
+  .material-capture {
+    position: fixed;
+    top: 0;
+    left: -12000px;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  .material-capture.is-cover {
+    width: 1000px;
+    height: 1000px;
+  }
+
+  .material-capture.is-detail {
+    width: 750px;
+  }
+
+  .material-capture :deep(.pc-poster),
+  .material-capture :deep(.pdt-wrap) {
+    border-radius: 0;
+  }
+
+  /* html2canvas 对大范围阴影渲染不稳定，生成图片时去掉，避免灰块 */
+  .material-capture :deep(*) {
+    box-shadow: none !important;
+    text-shadow: none !important;
   }
 
   .preview-stage {
