@@ -35,20 +35,17 @@
       </div>
 
       <div class="pc-price-card">
-        <div class="pc-price-top">
-          <div class="pc-monthly">
+        <div class="pc-price-grid">
+          <div class="pc-price-cell pc-price-main">
             <span>{{ priceLabel }}</span>
             <div>
               <b>{{ monthlyAmount }}</b>
               <i>{{ priceUnit }}</i>
             </div>
           </div>
-
-          <div class="pc-price-metrics">
-            <div v-for="item in priceMetrics" :key="item.label" class="pc-price-metric">
-              <span>{{ item.label }}</span>
-              <b>{{ item.value }}</b>
-            </div>
+          <div v-for="item in priceMetrics" :key="item.label" class="pc-price-cell">
+            <span>{{ item.label }}</span>
+            <b>{{ item.value }}</b>
           </div>
         </div>
       </div>
@@ -265,9 +262,9 @@
     min-width: 0;
     margin: 0;
     color: #fff;
-    font-size: 64px;
-    font-weight: 800;
-    line-height: 1.2;
+    font-size: 68px;
+    font-weight: 900;
+    line-height: 1.18;
     letter-spacing: 0.5px;
     overflow: hidden;
     display: -webkit-box;
@@ -300,16 +297,16 @@
   }
 
   .pc-total b {
-    font-size: 242px;
-    font-weight: 950;
-    line-height: 0.88;
-    letter-spacing: -10px;
+    font-size: 260px;
+    font-weight: 900;
+    line-height: 0.86;
+    letter-spacing: -12px;
   }
 
   .pc-total i {
     margin: 0 0 18px 12px;
-    font-size: 66px;
-    font-weight: 800;
+    font-size: 74px;
+    font-weight: 900;
     font-style: normal;
     line-height: 1;
   }
@@ -406,22 +403,22 @@
     display: inline-block;
     width: max-content;
     max-width: 100%;
-    margin-top: 20px;
-    padding: 8px 17px;
+    margin-top: 22px;
+    padding: 10px 20px;
     white-space: nowrap;
     border: 1px solid rgba(255, 255, 255, 0.16);
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.16);
     color: rgba(255, 255, 255, 0.78);
-    font-size: 23px;
-    font-weight: 500;
-    line-height: 31px;
+    font-size: 30px;
+    font-weight: 600;
+    line-height: 38px;
   }
 
   .pc-age-inline b {
     color: #fff;
-    font-size: 26px;
-    font-weight: 800;
+    font-size: 34px;
+    font-weight: 900;
     letter-spacing: normal;
     white-space: nowrap;
   }
@@ -431,9 +428,8 @@
     left: 54px;
     right: 54px;
     bottom: 56px;
-    min-height: 190px;
+    min-height: 200px;
     box-sizing: border-box;
-    padding: 28px 34px;
     display: flex;
     align-items: center;
     border-radius: 24px;
@@ -442,82 +438,69 @@
     color: #1c2433;
   }
 
-  .pc-price-top {
-    display: flex;
-    align-items: center;
+  .pc-price-grid {
     width: 100%;
+    display: grid;
+    grid-template-columns: 1.15fr 1fr 1fr 1fr;
+    align-items: center;
   }
 
-  .pc-monthly {
-    flex: 0 0 34%;
+  .pc-price-cell {
     min-width: 0;
+    padding: 0 12px;
+    text-align: center;
+    border-left: 1px solid #e8ebf0;
   }
 
-  .pc-monthly > span {
+  .pc-price-cell:first-child {
+    border-left: 0;
+  }
+
+  .pc-price-cell > span {
     display: block;
-    margin-bottom: 2px;
-    color: #777f8d;
-    font-size: 28px;
-    line-height: 34px;
+    color: #8b94a3;
+    font-size: 26px;
+    line-height: 35px;
   }
 
-  .pc-monthly div {
+  .pc-price-cell > b {
+    display: block;
+    margin-top: 5px;
+    overflow: hidden;
+    color: #1c2433;
+    font-size: 42px;
+    font-weight: 900;
+    line-height: 54px;
+    letter-spacing: -1px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .pc-price-main {
+    padding-left: 36px;
+    text-align: left;
+  }
+
+  .pc-price-main > div {
     display: flex;
     align-items: flex-end;
-    gap: 8px;
+    gap: 7px;
   }
 
-  .pc-monthly b {
+  .pc-price-main > div b {
     color: var(--pc-accent);
-    font-size: 98px;
+    font-size: 100px;
     font-weight: 900;
-    line-height: 0.9;
+    line-height: 0.88;
     letter-spacing: -4px;
   }
 
-  .pc-monthly i {
+  .pc-price-main > div i {
     margin-bottom: 4px;
     color: #4d5665;
     font-size: 28px;
     font-style: normal;
     font-weight: 600;
   }
-
-  .pc-price-metrics {
-    flex: 1;
-    min-width: 0;
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    padding-left: 26px;
-    border-left: 1px solid #e8ebf0;
-  }
-
-  .pc-price-metric {
-    min-width: 0;
-    text-align: center;
-  }
-
-  .pc-price-metric span {
-    display: block;
-    color: #8b94a3;
-    font-size: 22px;
-    line-height: 30px;
-  }
-
-  .pc-price-metric b {
-    display: block;
-    margin-top: 5px;
-    overflow: hidden;
-    color: #1c2433;
-    font-size: 34px;
-    font-weight: 800;
-    line-height: 44px;
-    letter-spacing: -0.5px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-
 
 </style>
