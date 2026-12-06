@@ -35,11 +35,11 @@
           </div>
 
           <div v-if="firstCharge" class="pdt-charge">
+            <span class="pdt-charge-label">首充</span>
             <p>{{ firstCharge }}</p>
           </div>
 
           <div v-if="tariff.lines.length" class="pdt-tariff">
-            <span class="pdt-subtitle">资费说明</span>
             <ul>
               <li v-for="line in tariff.lines" :key="line">{{ line }}</li>
             </ul>
@@ -197,7 +197,7 @@
 
   .pdt-head {
     position: relative;
-    padding: 32px 24px 0;
+    padding: 40px 24px 0;
     overflow: hidden;
     background:
       radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 36%),
@@ -280,7 +280,7 @@
     z-index: 1;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: 30px;
+    margin-top: 38px;
     overflow: hidden;
     border-radius: 18px 18px 0 0;
     background: #fff;
@@ -356,7 +356,7 @@
 
   .pdt-plan-compare {
     margin-bottom: 20px;
-    padding: 18px;
+    overflow: hidden;
     border: 1px solid #e6e9ee;
     border-radius: 18px;
     background: #fff;
@@ -364,6 +364,8 @@
   }
 
   .pdt-plan-original {
+    padding: 18px 20px;
+    background: #f7f8fa;
     color: #5b6472;
     font-size: 20px;
     line-height: 30px;
@@ -371,7 +373,9 @@
   }
 
   .pdt-plan-compare .pdt-highlight {
-    margin-top: 14px;
+    margin: 0;
+    border-radius: 0;
+    padding: 18px 20px;
   }
 
   .pdt-highlight {
@@ -405,12 +409,27 @@
   }
 
   .pdt-charge {
-    margin-top: 16px;
-    padding: 16px 18px;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 18px;
+    padding: 14px 16px;
     overflow: hidden;
-    border-left: 6px solid var(--pdt-accent);
-    border-radius: 10px;
-    background: #f7f8fa;
+    border: 1px solid #eceff3;
+    border-radius: 12px;
+    background: #fafbfc;
+  }
+
+  .pdt-charge-label {
+    flex: 0 0 auto;
+    margin-top: 2px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--pdt-accent);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 800;
+    line-height: 24px;
   }
 
   .pdt-subtitle {
@@ -422,22 +441,18 @@
   }
 
   .pdt-charge p {
+    flex: 1;
+    min-width: 0;
     margin: 0;
-    overflow: hidden;
-    color: #263041;
-    font-size: 22px;
+    color: #3c4656;
+    font-size: 21px;
     font-weight: 700;
-    line-height: 34px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 31px;
+    word-break: break-word;
   }
 
   .pdt-tariff {
-    margin-top: 22px;
-  }
-
-  .pdt-tariff .pdt-subtitle {
-    color: #3c4656;
+    margin-top: 20px;
   }
 
   .pdt-summary-block {
@@ -461,7 +476,7 @@
   }
 
   .pdt-tariff ul {
-    margin: 10px 0 0;
+    margin: 0;
     padding: 0;
     list-style: none;
   }
