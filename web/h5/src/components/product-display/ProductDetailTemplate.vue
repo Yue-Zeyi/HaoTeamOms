@@ -37,22 +37,14 @@
           </div>
         </section>
 
-        <section v-if="infoRows.length || tips.length" class="pdt-card">
-          <h2 class="pdt-card-title">办理与提示</h2>
-
-          <div v-if="infoRows.length" class="pdt-info-grid">
-            <div v-for="row in infoRows" :key="row.label" class="pdt-info-item">
-              <span>{{ row.label }}</span>
-              <b>{{ row.value }}</b>
-            </div>
-          </div>
-
-          <div v-if="tips.length" class="pdt-tips" :class="{ 'has-divider': infoRows.length }">
-            <span class="pdt-subtitle">温馨提示</span>
-            <ul>
-              <li v-for="line in tips" :key="line">{{ line }}</li>
-            </ul>
-          </div>
+        <section v-if="infoRows.length || tips.length" class="pdt-card pdt-notice">
+          <h2 class="pdt-card-title">温馨提示</h2>
+          <ul class="pdt-notice-list">
+            <li v-for="row in infoRows" :key="`row-${row.label}`">
+              <b>{{ row.label }}</b>：{{ row.value }}
+            </li>
+            <li v-for="line in tips" :key="`tip-${line}`">{{ line }}</li>
+          </ul>
         </section>
 
         <div class="pdt-compliance">
@@ -346,15 +338,13 @@
     color: #3c4656;
   }
 
-  .pdt-tariff ul,
-  .pdt-tips ul {
+  .pdt-tariff ul {
     margin: 8px 0 0;
     padding: 0;
     list-style: none;
   }
 
-  .pdt-tariff li,
-  .pdt-tips li {
+  .pdt-tariff li {
     position: relative;
     padding-left: 18px;
     color: #5b6472;
@@ -362,13 +352,11 @@
     line-height: 32px;
   }
 
-  .pdt-tariff li + li,
-  .pdt-tips li + li {
+  .pdt-tariff li + li {
     margin-top: 5px;
   }
 
-  .pdt-tariff li::before,
-  .pdt-tips li::before {
+  .pdt-tariff li::before {
     content: '';
     position: absolute;
     top: 13px;
@@ -379,46 +367,52 @@
     background: var(--pdt-accent);
   }
 
-  .pdt-info-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
+  .pdt-notice {
+    border: 2px solid #f6c9c9;
+    background: #fffafa;
   }
 
-  .pdt-info-item {
-    min-width: 0;
-    padding: 13px 14px;
-    border-radius: 10px;
-    background: #f7f8fa;
+  .pdt-notice .pdt-card-title {
+    color: #e53935;
   }
 
-  .pdt-info-item span {
-    display: block;
-    color: #8b94a3;
-    font-size: 19px;
-    line-height: 27px;
+  .pdt-notice .pdt-card-title::before {
+    background: #e53935;
   }
 
-  .pdt-info-item b {
-    display: block;
-    margin-top: 3px;
-    overflow: hidden;
+  .pdt-notice-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .pdt-notice-list li {
+    position: relative;
+    padding-left: 18px;
+    color: #5b6472;
+    font-size: 21px;
+    line-height: 32px;
+    word-break: break-word;
+  }
+
+  .pdt-notice-list li + li {
+    margin-top: 7px;
+  }
+
+  .pdt-notice-list li::before {
+    content: '';
+    position: absolute;
+    top: 13px;
+    left: 2px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #f26b6b;
+  }
+
+  .pdt-notice-list b {
     color: #263041;
-    font-size: 22px;
-    font-weight: 700;
-    line-height: 30px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .pdt-tips.has-divider {
-    margin-top: 16px;
-    padding-top: 16px;
-    border-top: 1px solid #edf0f4;
-  }
-
-  .pdt-tips .pdt-subtitle {
-    color: #3c4656;
+    font-weight: 800;
   }
 
   .pdt-compliance {
