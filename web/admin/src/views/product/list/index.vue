@@ -884,7 +884,7 @@
         <a-tab-pane v-if="!isDeviceForm" key="display" title="图文预览">
           <div class="display-preview">
             <a-alert class="mb12" type="info">
-              有主图/详情图文时，这里直接预览线上实际素材；只有缺失时才展示模板兜底效果。不会生成或上传图片。
+              这里始终预览模板生成效果；C 端有主图/详情图文时仍优先展示你上传的素材。不会生成或上传图片。
             </a-alert>
 
             <div class="preview-switch">
@@ -901,12 +901,10 @@
 
             <div class="preview-stage">
               <div v-if="previewKind === 'cover'" class="preview-cover">
-                <img v-if="form.cover_img" :src="form.cover_img" class="preview-cover-img" alt="" />
-                <ProductCoverPoster v-else :product="form" />
+                <ProductCoverPoster :product="form" />
               </div>
               <div v-else class="preview-detail">
-                <div v-if="previewHasDetail" class="preview-detail-html" v-html="form.detail_content" />
-                <ProductDetailTemplate v-else :product="form" />
+                <ProductDetailTemplate :product="form" />
               </div>
             </div>
 
@@ -1377,12 +1375,6 @@
   /** 详情弹窗（只读；与订单页共用 components/product-detail） */
   const detailVisible = ref(false);
   const detailData = ref<Record<string, any> | null>(null);
-
-  /** 详情正文是否有实际内容：有则线上不再使用详情模板 */
-  const previewHasDetail = computed(() => {
-    const html = String(form.value.detail_content ?? '');
-    return stripHtml(html) !== '' || /<(img|video|table|iframe)\b/i.test(html);
-  });
 
   /** 当前编辑的是否为宽带（决定套餐参数/办理材料的字段语义） */
   const isBbForm = computed(() => form.value.product_type === 'broadband');
@@ -3145,32 +3137,6 @@
   .preview-cover {
     width: 360px;
     max-width: 100%;
-  }
-
-  .preview-cover-img {
-    display: block;
-    width: 100%;
-    height: auto;
-    border-radius: 16px;
-  }
-
-  .preview-detail-html {
-    width: 100%;
-    max-height: 680px;
-    overflow-y: auto;
-    padding: 16px;
-    border-radius: 16px;
-    background: #fff;
-    color: #1d2635;
-    font-size: 13px;
-    line-height: 1.7;
-    word-break: break-word;
-  }
-
-  .preview-detail-html :deep(img),
-  .preview-detail-html :deep(video) {
-    max-width: 100%;
-    height: auto;
   }
 
   .preview-detail {
