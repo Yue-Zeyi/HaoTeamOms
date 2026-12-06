@@ -480,6 +480,7 @@
   .pc-total {
     position: relative;
     z-index: 1;
+    transform: translateY(-12px);
   }
 
   .pc-price-banner {
@@ -494,10 +495,10 @@
     justify-content: space-between;
     padding: 0 42px;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.18);
+    border: 1px solid rgba(255, 255, 255, 0.72);
     border-radius: 24px;
-    background: linear-gradient(135deg, var(--pc-bg2), var(--pc-accent));
-    box-shadow: 0 20px 40px rgba(8, 16, 32, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    background: linear-gradient(135deg, #ffffff 0%, var(--pc-soft) 100%);
+    box-shadow: 0 18px 38px rgba(8, 16, 32, 0.16);
   }
 
   .pc-price-banner::after {
@@ -508,8 +509,8 @@
     width: 260px;
     height: 260px;
     border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(28, 36, 51, 0.06);
+    background: rgba(255, 255, 255, 0.16);
   }
 
   .pc-price-badge {
@@ -518,8 +519,8 @@
     flex: 0 0 auto;
     padding: 11px 22px;
     border-radius: 13px;
-    background: #ffffff;
-    color: var(--pc-accent);
+    background: var(--pc-accent);
+    color: #ffffff;
     font-size: 32px;
     font-weight: 900;
     line-height: 42px;
@@ -533,13 +534,13 @@
     display: flex;
     align-items: baseline;
     gap: 7px;
-    color: #ffffff;
+    color: var(--pc-accent);
     white-space: nowrap;
   }
 
   .pc-price-amount i {
     flex: 0 0 auto;
-    color: rgba(255, 255, 255, 0.86);
+    color: #5b6472;
     font-size: 54px;
     font-style: normal;
     font-weight: 800;
@@ -548,7 +549,7 @@
 
   .pc-price-amount b {
     flex: 0 0 auto;
-    color: #ffe066;
+    color: var(--pc-accent);
     font-size: 148px;
     font-weight: 900;
     line-height: 0.9;
@@ -559,7 +560,7 @@
 
   .pc-price-amount em {
     flex: 0 0 auto;
-    color: #ffffff;
+    color: #5b6472;
     font-size: 40px;
     font-style: normal;
     font-weight: 800;
@@ -602,7 +603,7 @@
 
   .pc-spec-tag b {
     overflow: hidden;
-    color: #ffe066;
+    color: #ffffff;
     font-size: 30px;
     font-weight: 900;
     line-height: 38px;
@@ -611,7 +612,7 @@
 
   .pc-spec-tag i {
     flex: 0 0 auto;
-    color: #ffffff;
+    color: rgba(255, 255, 255, 0.78);
     font-size: 28px;
     font-style: normal;
     font-weight: 700;
