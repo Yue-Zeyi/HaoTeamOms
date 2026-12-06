@@ -3085,6 +3085,7 @@
     max-width: 100%;
     max-height: 680px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     border-radius: 16px;
     background: #eef1f5;
   }

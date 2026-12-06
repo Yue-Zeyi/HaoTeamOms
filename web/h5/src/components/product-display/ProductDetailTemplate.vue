@@ -25,7 +25,6 @@
           </div>
 
           <div v-if="firstCharge" class="pdt-charge">
-            <span>首充要求</span>
             <p>{{ firstCharge }}</p>
           </div>
 
@@ -107,12 +106,16 @@
 
   const measure = () => {
     if (!root.value) return;
-    scale.value = (root.value.clientWidth || 750) / 750;
+    // 用 border-box 宽度计算缩放，避免预览容器出现滚动条时宽度变化导致反复重排。
+    const width = root.value.getBoundingClientRect().width || 750;
+    const next = width / 750;
+    if (Math.abs(next - scale.value) > 0.0001) scale.value = next;
   };
 
   const measureHeight = () => {
     if (!inner.value) return;
-    innerHeight.value = inner.value.scrollHeight || innerHeight.value;
+    const next = inner.value.scrollHeight;
+    if (next > 0 && Math.abs(next - innerHeight.value) > 1) innerHeight.value = next;
   };
 
   onMounted(() => {
@@ -308,13 +311,13 @@
 
   .pdt-charge {
     margin-top: 12px;
-    padding: 16px;
-    border: 2px solid #f04444;
+    padding: 18px 22px;
+    overflow: hidden;
     border-radius: 12px;
-    background: #fff6f6;
+    background: linear-gradient(135deg, #ef4444, #d61f1f);
+    box-shadow: 0 8px 18px rgba(214, 31, 31, 0.18);
   }
 
-  .pdt-charge span,
   .pdt-subtitle {
     display: block;
     color: #e53935;
@@ -324,10 +327,14 @@
   }
 
   .pdt-charge p {
-    margin: 6px 0 0;
-    color: #5b6472;
-    font-size: 21px;
-    line-height: 32px;
+    margin: 0;
+    overflow: hidden;
+    color: #fff;
+    font-size: 24px;
+    font-weight: 800;
+    line-height: 36px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .pdt-tariff {
