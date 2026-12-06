@@ -49,7 +49,7 @@
 
         <section class="pdt-card pdt-notice">
           <h2 class="pdt-card-title">温馨提示</h2>
-          <div class="pdt-callout pdt-callout--notice">
+          <div v-if="!isBroadbandProduct" class="pdt-callout pdt-callout--notice">
             <p>激活有效期7天，逾期未激活号码自动回收；激活后请立即插入手机并拨打一次电话，否则需二次实名认证。</p>
           </div>
           <ul v-if="infoRows.length || tariff.extraTips.length" class="pdt-notice-list">
@@ -91,6 +91,7 @@
   const summary = computed(() => tariffSummary(props.product));
   const firstCharge = computed(() => plainText(props.product.first_charge_desc));
   const tariff = computed(() => buildTariffContent(props.product));
+  const isBroadbandProduct = computed(() => String(props.product.product_type ?? '') === 'broadband');
   const originalPlanText = computed(() => {
     const text = tariff.value.originalPlan.trim();
     return text.replace(/^原套餐\s*[:：,，]?\s*/u, '') || text;
