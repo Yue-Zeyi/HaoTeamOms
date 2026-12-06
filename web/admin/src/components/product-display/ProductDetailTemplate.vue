@@ -201,12 +201,11 @@
 
   .pdt-head {
     position: relative;
-    padding: 40px 24px 18px;
-    border-bottom: 2px solid #f3f5f8;
+    padding: 48px 24px 18px;
     overflow: hidden;
     background:
       radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 36%),
-      linear-gradient(145deg, var(--pdt-bg1), var(--pdt-bg2));
+      linear-gradient(180deg, var(--pdt-bg1) 0%, var(--pdt-bg2) 72%, #f3f5f8 100%);
   }
 
   .pdt-head::before {
@@ -221,18 +220,6 @@
     height: 300px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     background: rgba(255, 255, 255, 0.04);
-  }
-
-  .pdt-head::after {
-    content: '';
-    position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 0;
-    height: 64px;
-    pointer-events: none;
-    background: linear-gradient(180deg, rgba(243, 245, 248, 0) 0%, #f3f5f8 55%, #f3f5f8 100%);
   }
 
   .pdt-headline {
@@ -297,7 +284,7 @@
     z-index: 2;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: 38px;
+    margin-top: 44px;
     overflow: hidden;
     border-radius: 18px;
     background: #fff;
@@ -546,11 +533,12 @@
 
   .pdt-compliance {
     padding: 18px;
-    border: 1px dashed #cdd3dc;
+    border: 1px solid #c8cfd9;
     border-radius: 14px;
-    background: #f8f9fb;
-    color: #8a93a2;
+    background: #f1f3f6;
+    color: #667085;
     font-size: 19px;
+    font-weight: 500;
     line-height: 30px;
   }
 </style>
