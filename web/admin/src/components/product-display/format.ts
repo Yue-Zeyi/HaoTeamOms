@@ -186,7 +186,7 @@ export function totalData(p: DisplayProduct): { value: string; unit: string; lab
 export function firstChargeBadge(p: DisplayProduct): string {
   const desc = plainText(p.first_charge_desc);
   if (desc === '') return '';
-  const match = desc.match(/(?:首充|预存|充值)\s*(\d{2,5})\s*元/);
+  const match = desc.match(/(?:首充|预存|充值)\s*(\d{2,5})\s*元?/);
   if (match) return `首充${match[1]}享优惠`;
   return '首充享优惠';
 }

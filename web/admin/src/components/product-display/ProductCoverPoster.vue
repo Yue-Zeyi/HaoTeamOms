@@ -109,8 +109,8 @@
     return (props.product.supported_operators ?? []).map((v) => names[v] ?? v).join('/') || '—';
   });
 
-  const sideTitle = computed(() => (isDeviceProduct.value ? '支持运营商' : '全国通话'));
-  const sideValue = computed(() => (isDeviceProduct.value ? supportedText.value : voiceText(props.product)));
+  const sideTitle = computed(() => (isDeviceProduct.value ? '支持运营商' : '办理年龄'));
+  const sideValue = computed(() => (isDeviceProduct.value ? supportedText.value : (age.value || '不限')));
   const firstChargeText = computed(() => plainText(props.product.first_charge_desc).slice(0, 64));
 
   const chips = computed(() => {
@@ -124,13 +124,13 @@
       return [
         `宽带速率 ${generalText(props.product)}`,
         props.product.contract_period ? `合约期 ${props.product.contract_period}` : '',
-        age.value ? `办理年龄 ${age.value}` : '',
+        `全国通话 ${voiceText(props.product)}`,
       ].filter(Boolean);
     }
     return [
       `通用流量 ${generalText(props.product)}`,
       `定向流量 ${directionalText(props.product)}`,
-      age.value ? `办理年龄 ${age.value}` : '',
+      `全国通话 ${voiceText(props.product)}`,
     ].filter(Boolean);
   });
 
@@ -223,9 +223,9 @@
     border-radius: 999px;
     background: rgba(255, 255, 255, 0.96);
     color: var(--pc-accent);
-    font-size: 27px;
+    font-size: 30px;
     font-weight: 800;
-    line-height: 36px;
+    line-height: 38px;
     white-space: nowrap;
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
   }
@@ -243,9 +243,9 @@
     border-radius: 999px;
     background: var(--pc-gold);
     color: var(--pc-gold-text);
-    font-size: 27px;
+    font-size: 30px;
     font-weight: 800;
-    line-height: 36px;
+    line-height: 38px;
     white-space: nowrap;
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
   }
@@ -274,9 +274,9 @@
     min-width: 0;
     margin: 0;
     color: #fff;
-    font-size: 58px;
+    font-size: 64px;
     font-weight: 800;
-    line-height: 1.22;
+    line-height: 1.2;
     letter-spacing: 0.5px;
     overflow: hidden;
     display: -webkit-box;
@@ -327,7 +327,7 @@
     display: block;
     margin-top: 20px;
     color: rgba(255, 255, 255, 0.92);
-    font-size: 35px;
+    font-size: 38px;
     font-weight: 600;
     letter-spacing: 1px;
   }
@@ -424,10 +424,10 @@
     left: 54px;
     right: 54px;
     bottom: 170px;
-    height: 200px;
+    height: 208px;
     display: flex;
     align-items: center;
-    padding: 26px 34px;
+    padding: 28px 36px;
     border-radius: 24px;
     background: linear-gradient(180deg, #ffffff, #fbfcfe);
     box-shadow: 0 16px 36px rgba(0, 0, 0, 0.12);
@@ -455,16 +455,16 @@
 
   .pc-monthly b {
     color: var(--pc-accent);
-    font-size: 88px;
+    font-size: 100px;
     font-weight: 900;
     line-height: 0.9;
-    letter-spacing: -3px;
+    letter-spacing: -4px;
   }
 
   .pc-monthly i {
     margin-bottom: 4px;
     color: #4d5665;
-    font-size: 26px;
+    font-size: 29px;
     font-style: normal;
     font-weight: 600;
   }
@@ -478,13 +478,13 @@
 
   .pc-voice {
     color: #2b3442;
-    font-size: 27px;
-    line-height: 36px;
+    font-size: 30px;
+    line-height: 40px;
   }
 
   .pc-voice b {
     color: #1c2433;
-    font-size: 32px;
+    font-size: 38px;
     font-weight: 800;
   }
 
@@ -492,8 +492,8 @@
     margin-top: 8px;
     overflow: hidden;
     color: #687180;
-    font-size: 21px;
-    line-height: 30px;
+    font-size: 24px;
+    line-height: 33px;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -503,22 +503,22 @@
     position: absolute;
     left: 54px;
     right: 54px;
-    bottom: 60px;
+    bottom: 56px;
     display: flex;
-    gap: 14px;
+    gap: 16px;
   }
 
   .pc-chip {
     flex: 1;
     min-width: 0;
-    padding: 11px 14px;
+    padding: 14px 16px;
     overflow: hidden;
-    border-radius: 13px;
-    background: rgba(255, 255, 255, 0.82);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.84);
     color: var(--pc-accent);
-    font-size: 23px;
+    font-size: 26px;
     font-weight: 700;
-    line-height: 30px;
+    line-height: 34px;
     text-align: center;
     text-overflow: ellipsis;
     white-space: nowrap;
