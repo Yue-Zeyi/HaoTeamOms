@@ -36,18 +36,20 @@
       </div>
 
 
-      <div class="pc-price-tags">
-        <div class="pc-price-tag pc-price-tag--main">
-          <span>{{ priceLabel }}</span>
-          <div :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
-            <b>{{ monthlyAmount }}</b>
-            <i>{{ priceUnit }}</i>
-          </div>
+      <div class="pc-price-banner">
+        <span class="pc-price-badge">月租优惠至</span>
+        <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
+          <i>¥</i>
+          <b>{{ monthlyAmount }}</b>
+          <em>{{ priceUnit }}</em>
         </div>
-        <div v-for="item in priceMetrics" :key="item.label" class="pc-price-tag">
-          <span>{{ item.label }}</span>
-          <b :class="metricClass(item.value)">{{ item.value }}</b>
-        </div>
+      </div>
+
+      <div class="pc-spec-tags">
+        <span v-for="item in priceMetrics" :key="item.label" class="pc-spec-tag">
+          <b>{{ item.value }}</b>
+          <i v-if="specLabel(item)">{{ specLabel(item) }}</i>
+        </span>
       </div>
     </div>
   </div>
@@ -138,6 +140,13 @@
       'is-compact': value.length > 6 || chinese >= 4,
       'is-micro': value.length > 7 || chinese >= 6,
     };
+  };
+
+  const specLabel = (item: { label: string; value: string }): string => {
+    if (item.label === '安装方式') return '';
+    if (item.label === '发货地区') return '发货';
+    if (item.label === '合约期') return '合约';
+    return item.label;
   };
 
   const measure = () => {
@@ -473,98 +482,140 @@
     z-index: 1;
   }
 
-  .pc-price-tags {
+  .pc-price-banner {
+    position: absolute;
+    right: 54px;
+    bottom: 130px;
+    left: 54px;
+    box-sizing: border-box;
+    height: 190px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 42px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    border-radius: 24px;
+    background: linear-gradient(135deg, var(--pc-bg2), var(--pc-accent));
+    box-shadow: 0 20px 40px rgba(8, 16, 32, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .pc-price-banner::after {
+    content: '';
+    position: absolute;
+    top: -90px;
+    right: -40px;
+    width: 260px;
+    height: 260px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
+  .pc-price-badge {
+    position: relative;
+    z-index: 1;
+    flex: 0 0 auto;
+    padding: 11px 22px;
+    border-radius: 13px;
+    background: #ffffff;
+    color: var(--pc-accent);
+    font-size: 32px;
+    font-weight: 900;
+    line-height: 42px;
+    white-space: nowrap;
+    box-shadow: 0 10px 24px rgba(8, 16, 32, 0.16);
+  }
+
+  .pc-price-amount {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    color: #ffffff;
+    white-space: nowrap;
+  }
+
+  .pc-price-amount i {
+    flex: 0 0 auto;
+    color: rgba(255, 255, 255, 0.86);
+    font-size: 54px;
+    font-style: normal;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .pc-price-amount b {
+    flex: 0 0 auto;
+    color: #ffe066;
+    font-size: 148px;
+    font-weight: 900;
+    line-height: 0.9;
+    letter-spacing: -6px;
+    font-variant-numeric: tabular-nums;
+    text-shadow: 0 10px 26px rgba(0, 0, 0, 0.16);
+  }
+
+  .pc-price-amount em {
+    flex: 0 0 auto;
+    color: #ffffff;
+    font-size: 40px;
+    font-style: normal;
+    font-weight: 800;
+    line-height: 1;
+  }
+
+  .pc-price-amount.is-wide b {
+    font-size: 126px;
+  }
+
+  .pc-price-amount.is-xwide b {
+    font-size: 108px;
+  }
+
+  .pc-spec-tags {
     position: absolute;
     right: 54px;
     bottom: 64px;
     left: 54px;
-    display: grid;
-    grid-template-columns: 1.18fr 1fr 1fr 1fr;
-    gap: 10px;
+    display: flex;
+    gap: 12px;
   }
 
-  .pc-price-tag {
+  .pc-spec-tag {
+    flex: 1;
     min-width: 0;
-    min-height: 210px;
+    height: 54px;
     box-sizing: border-box;
     display: flex;
-    flex-direction: column;
+    align-items: center;
     justify-content: center;
-    padding: 20px 18px;
-    border-radius: 22px;
-    background: #ffffff;
-    box-shadow: 0 14px 30px rgba(8, 16, 32, 0.12);
-  }
-
-  .pc-price-tag > span {
-    display: block;
-    color: #7d8797;
-    font-size: 24px;
-    font-weight: 600;
-    line-height: 32px;
-    letter-spacing: 0.2px;
-  }
-
-  .pc-price-tag > b {
-    display: block;
-    margin-top: 6px;
+    gap: 4px;
+    padding: 0 16px;
     overflow: hidden;
-    color: #1c2433;
-    font-size: 46px;
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.08));
+    white-space: nowrap;
+  }
+
+  .pc-spec-tag b {
+    overflow: hidden;
+    color: #ffe066;
+    font-size: 30px;
     font-weight: 900;
-    line-height: 56px;
-    letter-spacing: -1.5px;
-    font-variant-numeric: tabular-nums;
+    line-height: 38px;
     text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
-  .pc-price-tag > b.is-compact {
-    font-size: 34px;
-    letter-spacing: -0.5px;
-  }
-
-  .pc-price-tag > b.is-micro {
+  .pc-spec-tag i {
+    flex: 0 0 auto;
+    color: #ffffff;
     font-size: 28px;
-  }
-
-  .pc-price-tag--main {
-    background: linear-gradient(135deg, var(--pc-soft), #ffffff 78%);
-  }
-
-  .pc-price-tag--main > div {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    margin-top: 6px;
-    white-space: nowrap;
-  }
-
-  .pc-price-tag--main b {
-    flex: 0 0 auto;
-    color: var(--pc-accent);
-    font-size: 94px;
-    font-weight: 900;
-    line-height: 1;
-    letter-spacing: -4px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .pc-price-tag--main i {
-    flex: 0 0 auto;
-    color: #4d5665;
-    font-size: 25px;
     font-style: normal;
-    font-weight: 600;
-    line-height: 1;
-  }
-
-  .pc-price-tag--main > div.is-wide b {
-    font-size: 80px;
-  }
-
-  .pc-price-tag--main > div.is-xwide b {
-    font-size: 70px;
+    font-weight: 700;
+    line-height: 38px;
   }
 
 </style>
