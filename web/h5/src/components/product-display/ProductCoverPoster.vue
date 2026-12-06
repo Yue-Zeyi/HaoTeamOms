@@ -38,7 +38,7 @@
         <div class="pc-price-grid">
           <div class="pc-price-cell pc-price-main">
             <span>{{ priceLabel }}</span>
-            <div>
+            <div :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
               <b>{{ monthlyAmount }}</b>
               <i>{{ priceUnit }}</i>
             </div>
@@ -456,7 +456,7 @@
   .pc-price-grid {
     width: 100%;
     display: grid;
-    grid-template-columns: 1.15fr 1fr 1fr 1fr;
+    grid-template-columns: 1.3fr 1fr 1fr 1fr;
     align-items: center;
   }
 
@@ -501,30 +501,43 @@
   }
 
   .pc-price-main {
-    padding-left: 36px;
+    padding-right: 8px;
+    padding-left: 32px;
     text-align: left;
   }
 
   .pc-price-main > div {
     display: flex;
     align-items: flex-end;
-    gap: 7px;
+    gap: 6px;
+    white-space: nowrap;
   }
 
   .pc-price-main > div b {
+    flex: 0 0 auto;
     color: var(--pc-accent);
-    font-size: 108px;
+    font-size: 104px;
     font-weight: 900;
     line-height: 0.88;
     letter-spacing: -4px;
   }
 
   .pc-price-main > div i {
-    margin-bottom: 4px;
+    flex: 0 0 auto;
+    margin-bottom: 2px;
     color: #4d5665;
-    font-size: 28px;
+    font-size: 26px;
     font-style: normal;
     font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .pc-price-main > div.is-wide b {
+    font-size: 86px;
+  }
+
+  .pc-price-main > div.is-xwide b {
+    font-size: 74px;
   }
 
 </style>
