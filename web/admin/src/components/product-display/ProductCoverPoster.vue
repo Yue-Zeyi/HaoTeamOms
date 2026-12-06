@@ -7,7 +7,6 @@
 
       <div class="pc-head">
         <span class="pc-op">{{ operator }}</span>
-        <span v-if="badge" class="pc-top-badge">{{ badge }}</span>
       </div>
 
       <div class="pc-title-row">
@@ -37,7 +36,10 @@
 
 
       <div class="pc-price-banner">
-        <span class="pc-price-badge">月租优惠至</span>
+        <div class="pc-price-lead">
+          <span v-if="firstChargeText" class="pc-first-charge">{{ firstChargeText }}</span>
+          <span class="pc-price-badge">月租优惠至</span>
+        </div>
         <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
           <i>¥</i>
           <b>{{ monthlyAmount }}</b>
@@ -59,7 +61,7 @@
   import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
   import {
     DisplayProduct, operatorName, themeOf, totalData, generalText, directionalText,
-    voiceText, ageText, firstChargeBadge, regionText, isDevice, isBroadband, isConvergedBroadband,
+    voiceText, ageText, regionText, isDevice, isBroadband, isConvergedBroadband,
   } from './format';
 
   const props = defineProps<{ product: DisplayProduct }>();
@@ -72,7 +74,12 @@
   const title = computed(() => String(props.product.title ?? '').trim() || '产品名称');
   const total = computed(() => totalData(props.product));
   const age = computed(() => ageText(props.product));
-  const badge = computed(() => firstChargeBadge(props.product));
+  const firstChargeText = computed(() => {
+    const desc = String(props.product.first_charge_desc ?? '').replace(/<[^>]+>/g, ' ').trim();
+    if (desc === '') return '';
+    const match = desc.match(/(?:首充|预存|充值)\s*(\d{2,5})\s*元?/);
+    return match ? `激活首充${match[1]}元` : '激活首充享优惠';
+  });
   const isBroadbandProduct = computed(() => isBroadband(props.product));
   const isDeviceProduct = computed(() => isDevice(props.product));
 
@@ -226,7 +233,7 @@
     right: 54px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 18px;
   }
 
@@ -267,7 +274,7 @@
 
   .pc-title-row {
     position: absolute;
-    top: 158px;
+    top: 150px;
     left: 54px;
     right: 54px;
     display: flex;
@@ -278,7 +285,7 @@
   .pc-accent-bar {
     flex: 0 0 auto;
     width: 9px;
-    height: 50px;
+    height: 62px;
     margin-top: 8px;
     border-radius: 6px;
     background: var(--pc-gold);
@@ -290,9 +297,9 @@
     margin: 0;
     overflow: hidden;
     color: #fff;
-    font-size: 56px;
+    font-size: 64px;
     font-weight: 900;
-    line-height: 70px;
+    line-height: 82px;
     letter-spacing: 0.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -486,7 +493,7 @@
   .pc-price-banner {
     position: absolute;
     right: 54px;
-    bottom: 130px;
+    bottom: 144px;
     left: 54px;
     box-sizing: border-box;
     height: 190px;
@@ -511,6 +518,23 @@
     border-radius: 50%;
     border: 1px solid rgba(28, 36, 51, 0.06);
     background: rgba(255, 255, 255, 0.16);
+  }
+
+  .pc-price-lead {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .pc-first-charge {
+    color: var(--pc-accent);
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 38px;
+    white-space: nowrap;
   }
 
   .pc-price-badge {
@@ -581,19 +605,19 @@
     bottom: 64px;
     left: 54px;
     display: flex;
-    gap: 12px;
+    gap: 14px;
   }
 
   .pc-spec-tag {
     flex: 1;
     min-width: 0;
-    height: 54px;
+    height: 68px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    padding: 0 16px;
+    gap: 6px;
+    padding: 0 20px;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.24);
     border-radius: 999px;
@@ -604,19 +628,19 @@
   .pc-spec-tag b {
     overflow: hidden;
     color: #ffffff;
-    font-size: 30px;
+    font-size: 36px;
     font-weight: 900;
-    line-height: 38px;
+    line-height: 44px;
     text-overflow: ellipsis;
   }
 
   .pc-spec-tag i {
     flex: 0 0 auto;
     color: rgba(255, 255, 255, 0.78);
-    font-size: 28px;
+    font-size: 32px;
     font-style: normal;
     font-weight: 700;
-    line-height: 38px;
+    line-height: 42px;
   }
 
 </style>
