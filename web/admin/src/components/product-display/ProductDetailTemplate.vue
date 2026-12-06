@@ -19,24 +19,15 @@
       <main class="pdt-body">
         <!-- 原套餐 + 优惠后合并为一个模块，放在资费介绍上方 -->
         <div v-if="tariff.originalPlan" class="pdt-plan-compare">
-          <div class="pdt-plan-row is-original">
-            <span class="pdt-plan-label">原套餐</span>
-            <div class="pdt-plan-value">{{ originalPlanText }}</div>
-          </div>
-          <div class="pdt-plan-row is-discount">
-            <span class="pdt-plan-label">优惠后</span>
-            <div class="pdt-plan-value">{{ summary }}</div>
-          </div>
+          <p class="pdt-plan-line is-original"><b>原套餐</b>：{{ originalPlanText }}</p>
+          <p class="pdt-plan-line is-discount"><b>优惠后</b>：{{ summary }}</p>
         </div>
 
         <section class="pdt-card">
           <h2 class="pdt-card-title">资费介绍</h2>
 
           <div v-if="!tariff.originalPlan" class="pdt-plan-compare">
-            <div class="pdt-plan-row is-discount">
-              <span class="pdt-plan-label">优惠后</span>
-              <div class="pdt-plan-value">{{ summary }}</div>
-            </div>
+            <p class="pdt-plan-line is-discount"><b>优惠后</b>：{{ summary }}</p>
           </div>
 
           <div v-if="firstCharge" class="pdt-charge">
@@ -63,6 +54,9 @@
               <b>{{ row.label }}</b>：{{ row.value }}
             </li>
             <li v-for="line in tariff.extraTips" :key="`tip-${line}`">{{ line }}</li>
+            <li class="pdt-notice-required">
+              激活有效期7天，逾期未激活号码自动回收；激活后请立即插入手机并拨打一次电话，否则需二次实名认证。
+            </li>
           </ul>
         </section>
 
@@ -372,26 +366,9 @@
     box-shadow: 0 4px 14px rgba(20, 32, 56, 0.04);
   }
 
-  .pdt-plan-row {
-    display: grid;
-    grid-template-columns: 92px minmax(0, 1fr);
-    gap: 16px;
-    align-items: start;
+  .pdt-plan-line {
+    margin: 0;
     padding: 18px 20px;
-  }
-
-  .pdt-plan-row + .pdt-plan-row {
-    border-top: 1px solid #eef0f3;
-  }
-
-  .pdt-plan-label {
-    color: #8b94a3;
-    font-size: 18px;
-    font-weight: 700;
-    line-height: 30px;
-  }
-
-  .pdt-plan-value {
     color: #5b6472;
     font-size: 20px;
     font-weight: 600;
@@ -399,19 +376,26 @@
     word-break: break-word;
   }
 
-  .pdt-plan-row.is-discount {
+  .pdt-plan-line + .pdt-plan-line {
+    border-top: 1px solid #eef0f3;
+  }
+
+  .pdt-plan-line b {
+    margin-right: 2px;
+    color: #8b94a3;
+    font-weight: 800;
+  }
+
+  .pdt-plan-line.is-discount {
     background: var(--pdt-soft);
-  }
-
-  .pdt-plan-row.is-discount .pdt-plan-label {
-    color: var(--pdt-accent);
-  }
-
-  .pdt-plan-row.is-discount .pdt-plan-value {
     color: #1d2635;
     font-size: 22px;
     font-weight: 800;
     line-height: 33px;
+  }
+
+  .pdt-plan-line.is-discount b {
+    color: var(--pdt-accent);
   }
 
   .pdt-charge {
@@ -553,6 +537,15 @@
   .pdt-notice-list b {
     color: #263041;
     font-weight: 800;
+  }
+
+  .pdt-notice-required {
+    color: #8a4b32;
+    font-weight: 600;
+  }
+
+  .pdt-notice-required::before {
+    background: #d97757 !important;
   }
 
   .pdt-compliance {
