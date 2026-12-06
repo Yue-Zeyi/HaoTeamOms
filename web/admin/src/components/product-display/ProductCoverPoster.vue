@@ -17,6 +17,7 @@
 
       <div class="pc-hero">
         <div class="pc-total" :class="{ 'is-text': total.unit === '', 'is-long': total.value.length > 3 }">
+          <span class="pc-total-label">{{ total.label }}</span>
           <div class="pc-total-line">
             <b>{{ total.value }}</b>
             <i v-if="total.unit">{{ total.unit }}</i>
@@ -38,16 +39,16 @@
         <span v-for="point in benefits" :key="point">{{ point }}</span>
       </div>
 
-      <div class="pc-price-card">
-        <div class="pc-price-grid">
-          <div class="pc-price-cell pc-price-main">
-            <span>{{ priceLabel }}</span>
-            <div :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
-              <b>{{ monthlyAmount }}</b>
-              <i>{{ priceUnit }}</i>
-            </div>
+      <div class="pc-price-sheet">
+        <div class="pc-sheet-month">
+          <span>{{ priceLabel }}</span>
+          <div :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
+            <b>{{ monthlyAmount }}</b>
+            <i>{{ priceUnit }}</i>
           </div>
-          <div v-for="item in priceMetrics" :key="item.label" class="pc-price-cell">
+        </div>
+        <div class="pc-sheet-specs">
+          <div v-for="item in priceMetrics" :key="item.label" class="pc-sheet-spec">
             <span>{{ item.label }}</span>
             <b :class="metricClass(item.value)">{{ item.value }}</b>
           </div>
@@ -268,7 +269,7 @@
 
   .pc-title-row {
     position: absolute;
-    top: 165px;
+    top: 158px;
     left: 54px;
     right: 54px;
     display: flex;
@@ -279,7 +280,7 @@
   .pc-accent-bar {
     flex: 0 0 auto;
     width: 9px;
-    height: 54px;
+    height: 50px;
     margin-top: 8px;
     border-radius: 6px;
     background: var(--pc-gold);
@@ -289,21 +290,20 @@
     flex: 1;
     min-width: 0;
     margin: 0;
-    color: #fff;
-    font-size: 62px;
-    font-weight: 900;
-    line-height: 1.12;
-    letter-spacing: 0.5px;
     overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
+    color: #fff;
+    font-size: 56px;
+    font-weight: 900;
+    line-height: 70px;
+    letter-spacing: 0.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
     text-shadow: 0 2px 12px rgba(0, 0, 0, 0.1);
   }
 
   .pc-hero {
     position: absolute;
-    top: 285px;
+    top: 260px;
     bottom: 300px;
     left: 54px;
     right: 54px;
@@ -317,6 +317,16 @@
     flex: 1;
   }
 
+  .pc-total-label {
+    display: block;
+    margin-bottom: 8px;
+    color: rgba(255, 255, 255, 0.72);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 34px;
+    letter-spacing: 1px;
+  }
+
   .pc-total-line {
     display: flex;
     align-items: flex-end;
@@ -325,7 +335,7 @@
   }
 
   .pc-total b {
-    font-size: 282px;
+    font-size: 260px;
     font-weight: 900;
     line-height: 0.84;
     letter-spacing: -14px;
@@ -334,7 +344,7 @@
 
   .pc-total i {
     margin: 0 0 18px 12px;
-    font-size: 82px;
+    font-size: 76px;
     font-weight: 900;
     font-style: normal;
     line-height: 1;
@@ -347,7 +357,7 @@
   }
 
   .pc-total.is-long .pc-total-line > b {
-    font-size: 228px;
+    font-size: 210px;
     letter-spacing: -10px;
   }
 
@@ -437,7 +447,7 @@
     display: inline-block;
     width: max-content;
     max-width: 100%;
-    margin-top: 26px;
+    margin-top: 24px;
     padding: 10px 20px;
     white-space: nowrap;
     border: 1px solid rgba(255, 255, 255, 0.16);
@@ -477,7 +487,7 @@
   .pc-benefits {
     position: absolute;
     right: 54px;
-    bottom: 278px;
+    bottom: 292px;
     left: 54px;
     z-index: 1;
     display: flex;
@@ -500,63 +510,102 @@
     white-space: nowrap;
   }
 
-  .pc-price-card {
+  .pc-price-sheet {
     position: absolute;
-    left: 54px;
-    right: 54px;
-    bottom: 64px;
-    min-height: 206px;
+    right: 0;
+    bottom: 0;
+    left: 0;
     box-sizing: border-box;
+    height: 260px;
     display: flex;
     align-items: stretch;
-    overflow: hidden;
-    padding: 12px;
-    border-radius: 24px;
-    background: linear-gradient(180deg, #ffffff, #fbfcfe);
-    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.12);
+    padding: 30px 54px 38px;
+    border-radius: 32px 32px 0 0;
+    background: #ffffff;
+    box-shadow: 0 -12px 34px rgba(8, 16, 32, 0.12);
     color: #1c2433;
   }
 
-  .pc-price-grid {
-    width: 100%;
-    display: grid;
-    grid-template-columns: 1.2fr 1fr 1fr 1fr;
-    gap: 8px;
-    align-items: stretch;
-  }
-
-  .pc-price-cell {
-    min-width: 0;
+  .pc-sheet-month {
+    flex: 0 0 31%;
     display: flex;
     flex-direction: column;
     justify-content: center;
-    padding: 14px 16px;
-    border-radius: 14px;
-    background: #f7f8fa;
-    text-align: left;
+    padding-right: 28px;
+    border-right: 1px solid #e9edf2;
   }
 
-  .pc-price-cell > span {
-    display: block;
+  .pc-sheet-month > span {
     color: #7d8797;
-    font-size: 24px;
+    font-size: 26px;
     font-weight: 600;
-    line-height: 32px;
-    letter-spacing: 0.2px;
+    line-height: 34px;
   }
 
-  .pc-price-cell > b.is-compact {
-    font-size: 34px;
-    letter-spacing: -0.5px;
+  .pc-sheet-month > div {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin-top: 8px;
+    white-space: nowrap;
   }
 
-  .pc-price-cell > b.is-micro {
+  .pc-sheet-month b {
+    flex: 0 0 auto;
+    color: var(--pc-accent);
+    font-size: 116px;
+    font-weight: 900;
+    line-height: 0.92;
+    letter-spacing: -5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .pc-sheet-month i {
+    flex: 0 0 auto;
+    color: #4d5665;
     font-size: 28px;
+    font-style: normal;
+    font-weight: 600;
+    line-height: 1;
   }
 
-  .pc-price-cell > b {
+  .pc-sheet-month > div.is-wide b {
+    font-size: 96px;
+  }
+
+  .pc-sheet-month > div.is-xwide b {
+    font-size: 80px;
+  }
+
+  .pc-sheet-specs {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: center;
+  }
+
+  .pc-sheet-spec {
+    min-width: 0;
+    padding-left: 28px;
+    border-left: 1px solid #eef1f4;
+  }
+
+  .pc-sheet-spec:first-child {
+    border-left: 0;
+  }
+
+  .pc-sheet-spec > span {
     display: block;
-    margin-top: 5px;
+    color: #8b94a3;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 34px;
+  }
+
+  .pc-sheet-spec > b {
+    display: block;
+    margin-top: 6px;
     overflow: hidden;
     color: #1c2433;
     font-size: 46px;
@@ -568,52 +617,13 @@
     white-space: nowrap;
   }
 
-  .pc-price-main {
-    padding: 14px 18px;
-    background: linear-gradient(135deg, var(--pc-soft), #ffffff 82%);
+  .pc-sheet-spec > b.is-compact {
+    font-size: 34px;
+    letter-spacing: -0.5px;
   }
 
-  .pc-price-main > div {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    white-space: nowrap;
-  }
-
-  .pc-price-main > div b {
-    flex: 0 0 auto;
-    color: var(--pc-accent);
-    font-size: 94px;
-    font-weight: 900;
-    line-height: 1;
-    letter-spacing: -4px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .pc-price-main > div i {
-    flex: 0 0 auto;
-    color: #4d5665;
-    font-size: 25px;
-    font-style: normal;
-    font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
-  }
-
-  .pc-price-main > div.is-wide b {
-    font-size: 80px;
-  }
-
-  .pc-price-main > div.is-xwide b {
-    font-size: 70px;
-  }
-
-  .pc-price-main > div.is-wide b {
-    font-size: 86px;
-  }
-
-  .pc-price-main > div.is-xwide b {
-    font-size: 74px;
+  .pc-sheet-spec > b.is-micro {
+    font-size: 28px;
   }
 
 </style>
