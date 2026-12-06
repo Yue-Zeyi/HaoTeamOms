@@ -19,19 +19,24 @@
       <main class="pdt-body">
         <!-- 原套餐 + 优惠后合并为一个模块，放在资费介绍上方 -->
         <div v-if="tariff.originalPlan" class="pdt-plan-compare">
-          <div class="pdt-plan-original">{{ tariff.originalPlan }}</div>
-          <div class="pdt-highlight">
-            <span class="pdt-highlight-tag">优惠后</span>
-            <b>{{ summary }}</b>
+          <div class="pdt-plan-row is-original">
+            <span class="pdt-plan-label">原套餐</span>
+            <div class="pdt-plan-value">{{ originalPlanText }}</div>
+          </div>
+          <div class="pdt-plan-row is-discount">
+            <span class="pdt-plan-label">优惠后</span>
+            <div class="pdt-plan-value">{{ summary }}</div>
           </div>
         </div>
 
         <section class="pdt-card">
           <h2 class="pdt-card-title">资费介绍</h2>
 
-          <div v-if="!tariff.originalPlan" class="pdt-highlight">
-            <span class="pdt-highlight-tag">优惠后</span>
-            <b>{{ summary }}</b>
+          <div v-if="!tariff.originalPlan" class="pdt-plan-compare">
+            <div class="pdt-plan-row is-discount">
+              <span class="pdt-plan-label">优惠后</span>
+              <div class="pdt-plan-value">{{ summary }}</div>
+            </div>
           </div>
 
           <div v-if="firstCharge" class="pdt-charge">
@@ -92,6 +97,10 @@
   const summary = computed(() => tariffSummary(props.product));
   const firstCharge = computed(() => plainText(props.product.first_charge_desc));
   const tariff = computed(() => buildTariffContent(props.product));
+  const originalPlanText = computed(() => {
+    const text = tariff.value.originalPlan.trim();
+    return text.replace(/^原套餐\s*[:：,，]?\s*/u, '') || text;
+  });
   const infoRows = computed(() => detailInfoRows(props.product));
   const wrapperHeight = computed(() => Math.ceil(innerHeight.value * scale.value));
 
@@ -358,54 +367,51 @@
     margin-bottom: 20px;
     overflow: hidden;
     border: 1px solid #e6e9ee;
-    border-radius: 18px;
+    border-radius: 16px;
     background: #fff;
     box-shadow: 0 4px 14px rgba(20, 32, 56, 0.04);
   }
 
-  .pdt-plan-original {
+  .pdt-plan-row {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
     padding: 18px 20px;
-    background: #f7f8fa;
+  }
+
+  .pdt-plan-row + .pdt-plan-row {
+    border-top: 1px solid #eef0f3;
+  }
+
+  .pdt-plan-label {
+    color: #8b94a3;
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 30px;
+  }
+
+  .pdt-plan-value {
     color: #5b6472;
     font-size: 20px;
+    font-weight: 600;
     line-height: 30px;
     word-break: break-word;
   }
 
-  .pdt-plan-compare .pdt-highlight {
-    margin: 0;
-    border-radius: 0;
-    padding: 18px 20px;
-  }
-
-  .pdt-highlight {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 18px;
-    border-radius: 14px;
+  .pdt-plan-row.is-discount {
     background: var(--pdt-soft);
+  }
+
+  .pdt-plan-row.is-discount .pdt-plan-label {
+    color: var(--pdt-accent);
+  }
+
+  .pdt-plan-row.is-discount .pdt-plan-value {
     color: #1d2635;
-  }
-
-  .pdt-highlight-tag {
-    flex: 0 0 auto;
-    padding: 4px 11px;
-    border-radius: 8px;
-    background: var(--pdt-accent);
-    color: #fff;
-    font-size: 19px;
-    font-weight: 700;
-    line-height: 28px;
-  }
-
-  .pdt-highlight b {
-    flex: 1;
-    min-width: 0;
-    font-size: 23px;
-    font-weight: 700;
-    line-height: 34px;
-    word-break: break-word;
+    font-size: 22px;
+    font-weight: 800;
+    line-height: 33px;
   }
 
   .pdt-charge {
