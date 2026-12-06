@@ -21,7 +21,6 @@
             <b>{{ total.value }}</b>
             <i v-if="total.unit">{{ total.unit }}</i>
           </div>
-          <span>{{ totalLabel }}</span>
         </div>
 
         <div v-if="!isDeviceProduct" class="pc-sim" aria-hidden="true">
@@ -85,12 +84,6 @@
     '--pc-gold': theme.value.gold,
     '--pc-gold-text': theme.value.goldText,
   }));
-
-  const totalLabel = computed(() => {
-    if (isDeviceProduct.value) return '正规渠道发货';
-    if (isBroadbandProduct.value) return '宽带速率';
-    return directionalText(props.product) === '0G' ? '全国通用流量' : '总流量';
-  });
 
   const monthlyAmount = computed(() => {
     if (isDeviceProduct.value) {
@@ -323,14 +316,6 @@
     line-height: 1;
   }
 
-  .pc-total > span {
-    display: block;
-    margin-top: 20px;
-    color: rgba(255, 255, 255, 0.92);
-    font-size: 38px;
-    font-weight: 600;
-    letter-spacing: 1px;
-  }
 
   .pc-total.is-text b {
     font-size: 86px;

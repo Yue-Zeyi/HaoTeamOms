@@ -389,7 +389,10 @@ class Product extends BaseController
         }
         // 资费说明是模板专用纯文本，保留换行但剥掉 HTML
         if (array_key_exists('tariff_desc', $row)) {
-            $row['tariff_desc'] = $this->normalizeTariffDesc($row['tariff_desc']);
+            $row['tariff_desc'] = $this->normalizePlainText($row['tariff_desc'], 3000);
+        }
+        if (array_key_exists('first_charge_desc', $row)) {
+            $row['first_charge_desc'] = $this->normalizePlainText($row['first_charge_desc'], 500);
         }
         if ($row === []) {
             return json_fail(422, '没有可保存的字段');
@@ -833,6 +836,8 @@ class Product extends BaseController
                 $draft[$richField] = \app\service\HtmlSanitizer::clean((string) $draft[$richField]);
             }
         }
+        // 首充说明是纯文本，模板角标会从中提取金额
+        $draft['first_charge_desc'] = $this->normalizePlainText($draft['first_charge_desc'] ?? null, 500);
 
         $now = date('Y-m-d H:i:s');
         return (int) Db::name('products')->insertGetId([
@@ -1084,7 +1089,7 @@ class Product extends BaseController
 
     /** 按字段类型规整值 */
     /** 模板资费说明：纯文本、保留换行、去 HTML、最多 3000 字 */
-    private function normalizeTariffDesc(mixed $value): ?string
+    private function normalizePlainText(mixed $value, int $max = 3000): ?string
     {
         $text = strip_tags((string) ($value ?? ''));
         $text = str_replace(["\r\n", "\r"], "\n", $text);
@@ -1094,7 +1099,7 @@ class Product extends BaseController
         );
         $lines = array_values(array_filter($lines, static fn (string $line): bool => $line !== ''));
         $text = trim(implode("\n", $lines));
-        return $text === '' ? null : mb_substr($text, 0, 3000);
+        return $text === '' ? null : mb_substr($text, 0, $max);
     }
 
     private function cast(mixed $value, string $type): mixed

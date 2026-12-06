@@ -562,13 +562,13 @@
               <a-form-item
                 label="首充说明"
                 field="first_charge_desc"
-                extra="一句话即可，C 端详情页「首充说明」区块直接展示"
+                extra="纯文字；右上角首充角标会自动拼成「首充50享优惠」，详情页也直接展示这段文字"
               >
                 <a-input
                   v-model="form.first_charge_desc"
                   :max-length="200"
                   show-word-limit
-                  placeholder="如：快递员处充值 100 元即可享受优惠"
+                  placeholder="如：首充50元享优惠 / 激活后一次性首充100"
                 />
               </a-form-item>
               <a-form-item label="激活说明" field="activation_desc" extra="C 端详情页「激活说明」区块">
