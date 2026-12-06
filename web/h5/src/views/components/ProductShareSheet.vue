@@ -33,12 +33,18 @@
       </div>
     </div>
   </van-popup>
+
+  <!-- 离屏渲染真实主图模板，截图为分享海报主图；不参与页面布局 -->
+  <div v-if="captureProduct" ref="captureWrap" class="poster-capture" aria-hidden="true">
+    <ProductCoverPoster :product="captureProduct" />
+  </div>
 </template>
 
 <script lang="ts" setup>
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
   import { showToast } from 'vant';
   import SharePoster from './SharePoster.vue';
+  import ProductCoverPoster from '../../components/product-display/ProductCoverPoster.vue';
   import { getShareConfig, getShareProduct, ShareConfig } from '../../api';
   import { promoFromLocation, shopUrl } from '../../utils/promo';
 
@@ -53,6 +59,8 @@
   const props = defineProps<{
     show: boolean;
     productId: number | string;
+    /** 商品详情页传入的完整产品对象；用于无封面时渲染主图模板 */
+    product?: Record<string, any> | null;
   }>();
 
   const emit = defineEmits<{ (e: 'update:show', value: boolean): void }>();
@@ -60,6 +68,9 @@
   const loading = ref(false);
   const cfg = ref<ShareConfig | null>(null);
   const product = ref<PosterProduct | null>(null);
+  const captureProduct = ref<Record<string, any> | null>(null);
+  const captureWrap = ref<HTMLElement | null>(null);
+  const generatedImage = ref('');
 
   const posterUrl = (url: string): string => {
     if (!url) return '';
@@ -69,22 +80,51 @@
 
   const baseLink = computed(() => shopUrl('detail', promoFromLocation(), props.productId));
 
-  /**
-   * 主图统一走同源代理：
-   * 有封面时返回封面；无封面时后端会按产品数据生成同风格 SVG，
-   * 保证分享海报不会因为没上传封面而缺少产品主图。
-   */
-  const productImage = computed(() =>
-    product.value ? `${location.origin}/h5/share/productImage?id=${product.value.id}&v=2` : '',
-  );
+  /** 主图：真实封面优先；无封面时用前端模板截图，失败再回退服务端 SVG */
+  const productImage = computed(() => {
+    if (!product.value) return '';
+    if (generatedImage.value) return generatedImage.value;
+    return `${location.origin}/h5/share/productImage?id=${product.value.id}&v=2`;
+  });
+
+  const captureMainImage = async (): Promise<string> => {
+    await nextTick();
+    const wrap = captureWrap.value;
+    if (!wrap) return '';
+    const { default: html2canvas } = await import('html2canvas');
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const canvas = await html2canvas(wrap, {
+      width: 1000,
+      height: 1000,
+      scale: 1,
+      useCORS: true,
+      backgroundColor: null,
+      logging: false,
+    });
+    return canvas.toDataURL('image/png');
+  };
 
   const load = async () => {
     loading.value = true;
     product.value = null;
+    generatedImage.value = '';
     try {
       const config = cfg.value ?? (await getShareConfig(promoFromLocation().user || undefined));
       cfg.value = config;
-      product.value = await getShareProduct(props.productId);
+      const source = (props.product ?? await getShareProduct(props.productId)) as PosterProduct;
+      if (!source.cover_img && String(source.product_type ?? '') !== 'device') {
+        captureProduct.value = source as unknown as Record<string, any>;
+        try {
+          generatedImage.value = await captureMainImage();
+        } catch {
+          generatedImage.value = '';
+        } finally {
+          captureProduct.value = null;
+        }
+      }
+      product.value = source;
     } catch (e: any) {
       showToast(e?.message || '产品海报加载失败');
     } finally {
@@ -106,6 +146,20 @@
 </script>
 
 <style scoped>
+  .poster-capture {
+    position: fixed;
+    top: 0;
+    left: -12000px;
+    width: 1000px;
+    height: 1000px;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  .poster-capture :deep(.pc-poster) {
+    border-radius: 0;
+  }
+
   .pd-share-sheet {
     display: flex;
     flex-direction: column;

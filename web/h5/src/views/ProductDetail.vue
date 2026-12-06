@@ -158,7 +158,7 @@
     </van-popup>
 
     <!-- 商品分享海报 -->
-    <ProductShareSheet v-model:show="showProductShare" :product-id="p.id" />
+    <ProductShareSheet v-model:show="showProductShare" :product-id="p.id" :product="p" />
 
     <!-- 客服 -->
     <van-popup v-model:show="showService" position="bottom" round>

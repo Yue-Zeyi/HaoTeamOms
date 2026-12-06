@@ -110,9 +110,7 @@ class Share extends BaseController
     public function product(Request $request)
     {
         $id = (int) $request->get('id', 0);
-        $row = Db::name('products')->where('id', $id)
-            ->field('id, title, cover_img, monthly_fee, product_type, status')
-            ->find();
+        $row = Db::name('products')->where('id', $id)->find();
         if (!$row) {
             return json_fail(404, '产品不存在');
         }
@@ -129,14 +127,15 @@ class Share extends BaseController
 
         $productLink = $shopCode !== '' ? $siteUrl . '/site/s/' . $shopCode . '/product/' . $id : '';
 
-        return json_ok([
+        // 返回完整产品字段：无封面时后台也要用真实主图模板截图生成分享海报
+        return json_ok(array_merge($row, [
             'id'           => (int) $row['id'],
             'title'        => (string) $row['title'],
             'cover_img'    => (string) ($row['cover_img'] ?? ''),
             'monthly_fee'  => $row['monthly_fee'],
             'product_type' => (string) $row['product_type'],
             'product_link' => $productLink,
-        ]);
+        ]));
     }
 
     /**

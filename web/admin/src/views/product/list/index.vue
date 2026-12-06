@@ -1113,6 +1113,11 @@
       <a-spin v-else style="width: 100%; padding: 40px 0" />
     </a-modal>
 
+    <!-- 离屏渲染真实主图模板，截图为分享海报主图 -->
+    <div v-if="shareCaptureProduct" ref="shareCaptureRef" class="share-capture" aria-hidden="true">
+      <ProductCoverPoster :product="shareCaptureProduct" />
+    </div>
+
     <!-- 产品海报模板编辑器 -->
     <a-modal
       v-model:visible="tplEditorVisible"
@@ -1135,7 +1140,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import SharePoster from '@/components/share-poster/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
   import { getShareConfig, getShareProduct, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
@@ -2009,6 +2014,9 @@
   const shareVisible = ref(false);
   const shareProduct = ref<any>(null);
   const shareCfg = ref<ShareConfig | null>(null);
+  const shareGeneratedImage = ref('');
+  const shareCaptureProduct = ref<any>(null);
+  const shareCaptureRef = ref<HTMLElement | null>(null);
 
   const shareChannels = computed(() => shareCfg.value?.channels ?? []);
 
@@ -2025,12 +2033,33 @@
   });
 
   /**
-   * 主图走同源代理，避免云存储未配 CORS 时 Canvas 绘制失败：
-   * 跨域图片即使能显示，也会污染画布导致 toDataURL 报错或被静默跳过。
+   * 主图：有封面走同代理，兼容云存储 CORS；
+   * 无封面时优先用真实主图模板截图，失败再回退服务端 SVG。
    */
-  const sharePosterImage = computed(() =>
-    shareProduct.value ? `/h5/share/productImage?id=${shareProduct.value.id}&v=2` : '',
-  );
+  const sharePosterImage = computed(() => {
+    if (!shareProduct.value) return '';
+    if (shareGeneratedImage.value) return shareGeneratedImage.value;
+    return `/h5/share/productImage?id=${shareProduct.value.id}&v=2`;
+  });
+
+  const captureShareMain = async (): Promise<string> => {
+    await nextTick();
+    const wrap = shareCaptureRef.value;
+    if (!wrap) return '';
+    const { default: html2canvas } = await import('html2canvas');
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+    });
+    const canvas = await html2canvas(wrap, {
+      width: 1000,
+      height: 1000,
+      scale: 1,
+      useCORS: true,
+      backgroundColor: null,
+      logging: false,
+    });
+    return canvas.toDataURL('image/png');
+  };
 
   /* ---------------- 产品海报模板 ---------------- */
   const productTemplates = ref<PosterTemplate[]>([]);
@@ -2084,13 +2113,24 @@
   const openShare = async (p: any) => {
     shareVisible.value = true;
     shareProduct.value = null;
+    shareGeneratedImage.value = '';
     try {
       const [prod, cfg] = await Promise.all([
         getShareProduct(p.id),
         getShareConfig(),
       ]);
-      shareProduct.value = prod;
       shareCfg.value = cfg;
+      if (!prod.cover_img && String(prod.product_type ?? '') !== 'device') {
+        shareCaptureProduct.value = prod;
+        try {
+          shareGeneratedImage.value = await captureShareMain();
+        } catch {
+          shareGeneratedImage.value = '';
+        } finally {
+          shareCaptureProduct.value = null;
+        }
+      }
+      shareProduct.value = prod;
       if (!productTemplates.value.length) await loadProductTemplates();
     } catch (e: any) {
       Message.error(e?.message || '推广信息加载失败');
@@ -3051,6 +3091,21 @@
     display: flex;
     justify-content: flex-end;
     margin-top: 16px;
+  }
+
+  /* 分享海报主图离屏截图容器 */
+  .share-capture {
+    position: fixed;
+    top: 0;
+    left: -12000px;
+    width: 1000px;
+    height: 1000px;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  .share-capture :deep(.pc-poster) {
+    border-radius: 0;
   }
 
   /* 图文预览：模板兜底，不生成图片 */
