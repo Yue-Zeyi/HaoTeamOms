@@ -201,7 +201,7 @@
 
   .pdt-head {
     position: relative;
-    padding: 40px 24px 0;
+    padding: 40px 24px 34px;
     overflow: hidden;
     background:
       radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 36%),
@@ -211,9 +211,9 @@
   .pdt-head::before {
     content: '';
     position: absolute;
+    z-index: 0;
     border-radius: 50%;
     pointer-events: none;
-
     top: -120px;
     right: -60px;
     width: 300px;
@@ -222,9 +222,21 @@
     background: rgba(255, 255, 255, 0.04);
   }
 
+  .pdt-head::after {
+    content: '';
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 0;
+    height: 96px;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(243, 245, 248, 0), #f3f5f8 88%);
+  }
+
   .pdt-headline {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     display: flex;
     align-items: center;
     gap: 12px;
@@ -281,12 +293,12 @@
 
   .pdt-kpis {
     position: relative;
-    z-index: 1;
+    z-index: 2;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     margin-top: 38px;
     overflow: hidden;
-    border-radius: 18px 18px 0 0;
+    border-radius: 18px;
     background: #fff;
     box-shadow: 0 -6px 22px rgba(8, 16, 32, 0.08);
   }
