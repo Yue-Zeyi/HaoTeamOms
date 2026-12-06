@@ -201,7 +201,7 @@
 
   .pdt-head {
     position: relative;
-    padding: 40px 24px 34px;
+    padding: 40px 24px 18px;
     border-bottom: 2px solid #f3f5f8;
     overflow: hidden;
     background:
@@ -230,9 +230,9 @@
     bottom: 0;
     left: 0;
     z-index: 0;
-    height: 96px;
+    height: 64px;
     pointer-events: none;
-    background: linear-gradient(180deg, rgba(243, 245, 248, 0) 0%, #f3f5f8 70%, #f3f5f8 100%);
+    background: linear-gradient(180deg, rgba(243, 245, 248, 0) 0%, #f3f5f8 55%, #f3f5f8 100%);
   }
 
   .pdt-headline {
@@ -341,7 +341,7 @@
   }
 
   .pdt-body {
-    padding: 20px 24px 28px;
+    padding: 14px 24px 28px;
   }
 
   .pdt-card {
