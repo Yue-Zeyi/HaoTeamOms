@@ -487,7 +487,7 @@
   .pc-total {
     position: relative;
     z-index: 1;
-    transform: translateY(-12px);
+    transform: translateY(-58px);
   }
 
   .pc-price-banner {
@@ -531,9 +531,9 @@
 
   .pc-first-charge {
     color: var(--pc-accent);
-    font-size: 28px;
+    font-size: 34px;
     font-weight: 800;
-    line-height: 38px;
+    line-height: 44px;
     white-space: nowrap;
   }
 
@@ -541,13 +541,13 @@
     position: relative;
     z-index: 1;
     flex: 0 0 auto;
-    padding: 11px 22px;
-    border-radius: 13px;
+    padding: 12px 24px;
+    border-radius: 14px;
     background: var(--pc-accent);
     color: #ffffff;
-    font-size: 32px;
+    font-size: 36px;
     font-weight: 900;
-    line-height: 42px;
+    line-height: 48px;
     white-space: nowrap;
     box-shadow: 0 10px 24px rgba(8, 16, 32, 0.16);
   }
@@ -565,7 +565,7 @@
   .pc-price-amount i {
     flex: 0 0 auto;
     color: #5b6472;
-    font-size: 54px;
+    font-size: 56px;
     font-style: normal;
     font-weight: 800;
     line-height: 1;
@@ -574,7 +574,7 @@
   .pc-price-amount b {
     flex: 0 0 auto;
     color: var(--pc-accent);
-    font-size: 148px;
+    font-size: 156px;
     font-weight: 900;
     line-height: 0.9;
     letter-spacing: -6px;
@@ -585,18 +585,18 @@
   .pc-price-amount em {
     flex: 0 0 auto;
     color: #5b6472;
-    font-size: 40px;
+    font-size: 42px;
     font-style: normal;
     font-weight: 800;
     line-height: 1;
   }
 
   .pc-price-amount.is-wide b {
-    font-size: 126px;
+    font-size: 132px;
   }
 
   .pc-price-amount.is-xwide b {
-    font-size: 108px;
+    font-size: 112px;
   }
 
   .pc-spec-tags {
@@ -605,13 +605,13 @@
     bottom: 64px;
     left: 54px;
     display: flex;
-    gap: 14px;
+    gap: 16px;
   }
 
   .pc-spec-tag {
     flex: 1;
     min-width: 0;
-    height: 68px;
+    height: 84px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
@@ -628,9 +628,9 @@
   .pc-spec-tag b {
     overflow: hidden;
     color: #ffffff;
-    font-size: 36px;
+    font-size: 38px;
     font-weight: 900;
-    line-height: 44px;
+    line-height: 48px;
     text-overflow: ellipsis;
   }
 
@@ -640,7 +640,7 @@
     font-size: 32px;
     font-style: normal;
     font-weight: 700;
-    line-height: 42px;
+    line-height: 48px;
   }
 
 </style>
