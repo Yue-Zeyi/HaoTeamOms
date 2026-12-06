@@ -45,7 +45,7 @@
           </div>
           <div v-for="item in priceMetrics" :key="item.label" class="pc-price-cell">
             <span>{{ item.label }}</span>
-            <b :class="{ 'is-compact': item.value.length > 6, 'is-micro': item.value.length > 7 }">{{ item.value }}</b>
+            <b :class="metricClass(item.value)">{{ item.value }}</b>
           </div>
         </div>
       </div>
@@ -131,6 +131,14 @@
       { label: '通话', value: voiceText(props.product) },
     ];
   });
+
+  const metricClass = (value: string) => {
+    const chinese = (value.match(/[\u4e00-\u9fa5]/g) || []).length;
+    return {
+      'is-compact': value.length > 6 || chinese >= 4,
+      'is-micro': value.length > 7 || chinese >= 6,
+    };
+  };
 
   const measure = () => {
     if (!root.value) return;
@@ -443,10 +451,11 @@
     left: 54px;
     right: 54px;
     bottom: 64px;
-    min-height: 200px;
+    min-height: 206px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
+    overflow: hidden;
     border-radius: 24px;
     background: linear-gradient(180deg, #ffffff, #fbfcfe);
     box-shadow: 0 16px 36px rgba(0, 0, 0, 0.12);
@@ -473,13 +482,15 @@
 
   .pc-price-cell > span {
     display: block;
-    color: #8b94a3;
-    font-size: 28px;
+    color: #7d8797;
+    font-size: 27px;
+    font-weight: 600;
     line-height: 38px;
+    letter-spacing: 0.2px;
   }
 
   .pc-price-cell > b.is-compact {
-    font-size: 32px;
+    font-size: 34px;
     letter-spacing: -0.5px;
   }
 
@@ -489,26 +500,32 @@
 
   .pc-price-cell > b {
     display: block;
-    margin-top: 5px;
+    margin-top: 7px;
     overflow: hidden;
     color: #1c2433;
-    font-size: 46px;
+    font-size: 48px;
     font-weight: 900;
-    line-height: 58px;
+    line-height: 60px;
     letter-spacing: -1.5px;
+    font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
   .pc-price-main {
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
     padding-right: 8px;
     padding-left: 32px;
     text-align: left;
+    background: linear-gradient(90deg, var(--pc-soft), #ffffff 82%);
   }
 
   .pc-price-main > div {
     display: flex;
-    align-items: flex-end;
+    align-items: baseline;
     gap: 6px;
     white-space: nowrap;
   }
@@ -516,19 +533,20 @@
   .pc-price-main > div b {
     flex: 0 0 auto;
     color: var(--pc-accent);
-    font-size: 104px;
+    font-size: 102px;
     font-weight: 900;
-    line-height: 0.88;
+    line-height: 1;
     letter-spacing: -4px;
+    font-variant-numeric: tabular-nums;
   }
 
   .pc-price-main > div i {
     flex: 0 0 auto;
-    margin-bottom: 2px;
     color: #4d5665;
-    font-size: 26px;
+    font-size: 28px;
     font-style: normal;
     font-weight: 600;
+    line-height: 1;
     white-space: nowrap;
   }
 
