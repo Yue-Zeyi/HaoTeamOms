@@ -21,6 +21,7 @@
             <b>{{ total.value }}</b>
             <i v-if="total.unit">{{ total.unit }}</i>
           </div>
+          <div v-if="age" class="pc-age-inline">办理年龄 <b>{{ age }}</b></div>
         </div>
 
         <div v-if="!isDeviceProduct" class="pc-sim" aria-hidden="true">
@@ -49,11 +50,6 @@
               <b>{{ item.value }}</b>
             </div>
           </div>
-        </div>
-
-        <div v-if="age" class="pc-age-row">
-          <span>办理年龄</span>
-          <b>{{ age }}</b>
         </div>
       </div>
     </div>
@@ -283,7 +279,7 @@
   .pc-hero {
     position: absolute;
     top: 330px;
-    bottom: 350px;
+    bottom: 300px;
     left: 54px;
     right: 54px;
     display: flex;
@@ -406,14 +402,40 @@
   .pc-sim-lines i:first-child { width: 68%; }
   .pc-sim-lines i:last-child { width: 42%; }
 
+  .pc-age-inline {
+    display: inline-block;
+    width: max-content;
+    max-width: 100%;
+    margin-top: 20px;
+    padding: 8px 17px;
+    white-space: nowrap;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    color: rgba(255, 255, 255, 0.78);
+    font-size: 23px;
+    font-weight: 500;
+    line-height: 31px;
+  }
+
+  .pc-age-inline b {
+    color: #fff;
+    font-size: 26px;
+    font-weight: 800;
+    letter-spacing: normal;
+    white-space: nowrap;
+  }
+
   .pc-price-card {
     position: absolute;
     left: 54px;
     right: 54px;
     bottom: 56px;
-    min-height: 222px;
+    min-height: 190px;
     box-sizing: border-box;
-    padding: 28px 34px 18px;
+    padding: 28px 34px;
+    display: flex;
+    align-items: center;
     border-radius: 24px;
     background: linear-gradient(180deg, #ffffff, #fbfcfe);
     box-shadow: 0 16px 36px rgba(0, 0, 0, 0.12);
@@ -423,7 +445,7 @@
   .pc-price-top {
     display: flex;
     align-items: center;
-    min-height: 120px;
+    width: 100%;
   }
 
   .pc-monthly {
@@ -479,8 +501,8 @@
   .pc-price-metric span {
     display: block;
     color: #8b94a3;
-    font-size: 20px;
-    line-height: 28px;
+    font-size: 22px;
+    line-height: 30px;
   }
 
   .pc-price-metric b {
@@ -488,29 +510,14 @@
     margin-top: 5px;
     overflow: hidden;
     color: #1c2433;
-    font-size: 32px;
+    font-size: 34px;
     font-weight: 800;
-    line-height: 42px;
+    line-height: 44px;
+    letter-spacing: -0.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .pc-age-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 14px;
-    padding-top: 14px;
-    border-top: 1px solid #edf0f4;
-    color: #687180;
-    font-size: 25px;
-    line-height: 34px;
-  }
 
-  .pc-age-row b {
-    color: #1c2433;
-    font-size: 28px;
-    font-weight: 800;
-  }
 
 </style>
