@@ -949,14 +949,14 @@
 
             <a-form :model="form" layout="vertical" class="preview-form">
               <a-form-item
-                label="原套餐"
+                label="原套餐 / 套餐外"
                 field="tariff_original"
-                extra="展示在详情图「优惠后」套餐上方，可留空"
+                extra="原套餐与套餐外说明合并展示在详情图资费介绍上方，可留空"
               >
                 <a-input
                   v-model="form.tariff_original"
                   :max-length="200"
-                  placeholder="如 原套餐59元/月，含30G通用流量"
+                  placeholder="如 原套餐39元5G通用，套餐外语音0.1元/分钟"
                 />
               </a-form-item>
               <a-form-item

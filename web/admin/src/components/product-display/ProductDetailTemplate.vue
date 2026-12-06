@@ -17,13 +17,12 @@
       </header>
 
       <main class="pdt-body">
+        <div v-if="tariff.originalPlan" class="pdt-plan-note">
+          <p>{{ tariff.originalPlan }}</p>
+        </div>
+
         <section class="pdt-card">
           <h2 class="pdt-card-title">资费介绍</h2>
-
-          <div v-if="tariff.originalPlan" class="pdt-highlight pdt-highlight--original">
-            <span class="pdt-highlight-tag">原套餐</span>
-            <b>{{ tariff.originalPlan }}</b>
-          </div>
 
           <div class="pdt-highlight">
             <span class="pdt-highlight-tag">优惠后</span>
@@ -350,6 +349,22 @@
     background: var(--pdt-accent);
   }
 
+  .pdt-plan-note {
+    margin-bottom: 20px;
+    padding: 16px 20px;
+    border: 1px solid #e6e9ee;
+    border-radius: 14px;
+    background: #fff;
+  }
+
+  .pdt-plan-note p {
+    margin: 0;
+    color: #5b6472;
+    font-size: 20px;
+    line-height: 30px;
+    word-break: break-word;
+  }
+
   .pdt-highlight {
     display: flex;
     align-items: flex-start;
@@ -358,15 +373,6 @@
     border-radius: 14px;
     background: var(--pdt-soft);
     color: #1d2635;
-  }
-
-  .pdt-highlight--original {
-    margin-bottom: 14px;
-    background: #f7f8fa;
-  }
-
-  .pdt-highlight--original .pdt-highlight-tag {
-    background: #8b94a3;
   }
 
   .pdt-highlight-tag {
