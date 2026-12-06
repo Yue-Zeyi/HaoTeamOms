@@ -16,7 +16,7 @@
       </div>
 
       <div class="pc-hero">
-        <div class="pc-total" :class="{ 'is-text': total.unit === '' }">
+        <div class="pc-total" :class="{ 'is-text': total.unit === '', 'is-long': total.value.length > 3 }">
           <div class="pc-total-line">
             <b>{{ total.value }}</b>
             <i v-if="total.unit">{{ total.unit }}</i>
@@ -297,15 +297,15 @@
   }
 
   .pc-total b {
-    font-size: 260px;
+    font-size: 282px;
     font-weight: 900;
-    line-height: 0.86;
-    letter-spacing: -12px;
+    line-height: 0.84;
+    letter-spacing: -14px;
   }
 
   .pc-total i {
     margin: 0 0 18px 12px;
-    font-size: 74px;
+    font-size: 82px;
     font-weight: 900;
     font-style: normal;
     line-height: 1;
@@ -315,6 +315,11 @@
   .pc-total.is-text b {
     font-size: 86px;
     letter-spacing: -2px;
+  }
+
+  .pc-total.is-long b {
+    font-size: 228px;
+    letter-spacing: -10px;
   }
 
   .pc-sim {
@@ -459,8 +464,8 @@
   .pc-price-cell > span {
     display: block;
     color: #8b94a3;
-    font-size: 26px;
-    line-height: 35px;
+    font-size: 28px;
+    line-height: 38px;
   }
 
   .pc-price-cell > b {
@@ -468,10 +473,10 @@
     margin-top: 5px;
     overflow: hidden;
     color: #1c2433;
-    font-size: 42px;
+    font-size: 46px;
     font-weight: 900;
-    line-height: 54px;
-    letter-spacing: -1px;
+    line-height: 58px;
+    letter-spacing: -1.5px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -489,7 +494,7 @@
 
   .pc-price-main > div b {
     color: var(--pc-accent);
-    font-size: 100px;
+    font-size: 108px;
     font-weight: 900;
     line-height: 0.88;
     letter-spacing: -4px;
