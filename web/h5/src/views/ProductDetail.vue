@@ -28,9 +28,6 @@
           <b class="pd-poster-value">实物商品</b>
           <span class="pd-poster-label">正规渠道发货</span>
         </div>
-        <div v-if="isDevice" class="pd-media-badges">
-          <span>设备</span>
-        </div>
       </div>
 
       <div class="pd-summary">
@@ -504,25 +501,6 @@
   margin-top: 2px;
   color: rgba(255, 255, 255, 0.72);
   font-size: 11px;
-}
-
-.pd-media-badges {
-  position: absolute;
-  top: 12px;
-  left: 14px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.pd-media-badges span {
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--navy);
-  font-size: 9.5px;
-  font-weight: 500;
-  line-height: 15px;
 }
 
 /* ---------- 概要卡片 ---------- */
