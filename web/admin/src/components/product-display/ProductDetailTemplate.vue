@@ -3,6 +3,7 @@
     <div ref="inner" class="pdt-canvas" :style="{ transform: `scale(${scale})` }">
       <header class="pdt-head">
         <div class="pdt-headline">
+          <i class="pdt-title-bar" aria-hidden="true"></i>
           <h1 class="pdt-title">{{ title }}</h1>
           <span class="pdt-op">{{ operator }}</span>
         </div>
@@ -19,8 +20,8 @@
         <section class="pdt-card">
           <h2 class="pdt-card-title">资费介绍</h2>
 
-          <div v-if="tariff.originalPlan" class="pdt-original">
-            <span>原套餐</span>
+          <div v-if="tariff.originalPlan" class="pdt-highlight pdt-highlight--original">
+            <span class="pdt-highlight-tag">原套餐</span>
             <b>{{ tariff.originalPlan }}</b>
           </div>
 
@@ -191,30 +192,67 @@
   }
 
   .pdt-head {
-    padding: 30px 24px 0;
+    position: relative;
+    padding: 32px 24px 0;
+    overflow: hidden;
     background:
-      radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.2), transparent 34%),
+      radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 36%),
       linear-gradient(145deg, var(--pdt-bg1), var(--pdt-bg2));
   }
 
+  .pdt-head::before {
+    content: '';
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+
+    top: -120px;
+    right: -60px;
+    width: 300px;
+    height: 300px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.04);
+  }
+
   .pdt-headline {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
+    gap: 12px;
     min-width: 0;
   }
 
-  .pdt-op {
+  .pdt-title-bar {
     flex: 0 0 auto;
-    padding: 6px 13px;
+    width: 7px;
+    height: 44px;
+    border-radius: 5px;
+    background: #ffd166;
+  }
+
+  .pdt-op {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 16px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.18);
-    color: #fff;
+    background: rgba(255, 255, 255, 0.96);
+    color: var(--pdt-accent);
     font-size: 20px;
-    font-weight: 600;
-    line-height: 27px;
+    font-weight: 800;
+    line-height: 28px;
     white-space: nowrap;
+    box-shadow: 0 6px 16px rgba(8, 16, 32, 0.14);
+  }
+
+  .pdt-op::before {
+    content: '';
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
   }
 
   .pdt-title {
@@ -223,21 +261,26 @@
     margin: 0;
     overflow: hidden;
     color: #fff;
-    font-size: 40px;
-    font-weight: 800;
-    line-height: 50px;
+    font-size: 42px;
+    font-weight: 900;
+    line-height: 52px;
+    letter-spacing: 0.2px;
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-shadow: 0 2px 14px rgba(8, 16, 32, 0.12);
   }
 
   .pdt-kpis {
+    position: relative;
+    z-index: 1;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: 26px;
+    margin-top: 30px;
     overflow: hidden;
     border-radius: 18px 18px 0 0;
     background: #fff;
+    box-shadow: 0 -6px 22px rgba(8, 16, 32, 0.08);
   }
 
   .pdt-kpi {
@@ -277,12 +320,12 @@
   }
 
   .pdt-body {
-    padding: 16px 24px 24px;
+    padding: 20px 24px 28px;
   }
 
   .pdt-card {
-    margin-bottom: 16px;
-    padding: 22px;
+    margin-bottom: 20px;
+    padding: 26px;
     border-radius: 18px;
     background: #fff;
     box-shadow: 0 4px 14px rgba(20, 32, 56, 0.04);
@@ -307,64 +350,47 @@
     background: var(--pdt-accent);
   }
 
-  .pdt-original {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    margin-bottom: 12px;
-    padding: 2px 2px 12px;
-    border-bottom: 1px dashed #e6e9ee;
-  }
-
-  .pdt-original span {
-    flex: 0 0 auto;
-    color: #8b94a3;
-    font-size: 20px;
-    line-height: 30px;
-  }
-
-  .pdt-original b {
-    flex: 1;
-    min-width: 0;
-    color: #3c4656;
-    font-size: 21px;
-    font-weight: 700;
-    line-height: 30px;
-    word-break: break-word;
-  }
-
   .pdt-highlight {
     display: flex;
     align-items: flex-start;
     gap: 12px;
-    padding: 16px;
-    border-radius: 12px;
+    padding: 18px;
+    border-radius: 14px;
     background: var(--pdt-soft);
     color: #1d2635;
   }
 
+  .pdt-highlight--original {
+    margin-bottom: 14px;
+    background: #f7f8fa;
+  }
+
+  .pdt-highlight--original .pdt-highlight-tag {
+    background: #8b94a3;
+  }
+
   .pdt-highlight-tag {
     flex: 0 0 auto;
-    padding: 3px 10px;
-    border-radius: 7px;
+    padding: 4px 11px;
+    border-radius: 8px;
     background: var(--pdt-accent);
     color: #fff;
-    font-size: 18px;
+    font-size: 19px;
     font-weight: 700;
-    line-height: 27px;
+    line-height: 28px;
   }
 
   .pdt-highlight b {
     flex: 1;
     min-width: 0;
-    font-size: 22px;
+    font-size: 23px;
     font-weight: 700;
-    line-height: 33px;
+    line-height: 34px;
     word-break: break-word;
   }
 
   .pdt-charge {
-    margin-top: 12px;
+    margin-top: 16px;
     padding: 16px 18px;
     overflow: hidden;
     border-left: 6px solid var(--pdt-accent);
@@ -392,7 +418,7 @@
   }
 
   .pdt-tariff {
-    margin-top: 16px;
+    margin-top: 22px;
   }
 
   .pdt-tariff .pdt-subtitle {
@@ -400,9 +426,9 @@
   }
 
   .pdt-summary-block {
-    margin-top: 16px;
-    padding: 16px 18px;
-    border-radius: 12px;
+    margin-top: 20px;
+    padding: 18px 20px;
+    border-radius: 14px;
     background: var(--pdt-soft);
   }
 
@@ -420,7 +446,7 @@
   }
 
   .pdt-tariff ul {
-    margin: 8px 0 0;
+    margin: 10px 0 0;
     padding: 0;
     list-style: none;
   }
@@ -430,11 +456,11 @@
     padding-left: 18px;
     color: #5b6472;
     font-size: 21px;
-    line-height: 32px;
+    line-height: 34px;
   }
 
   .pdt-tariff li + li {
-    margin-top: 5px;
+    margin-top: 8px;
   }
 
   .pdt-tariff li::before {
@@ -449,8 +475,9 @@
   }
 
   .pdt-notice {
-    border: 2px solid var(--pdt-accent);
+    border: 1px solid #e3e7ee;
     background: #fff;
+    box-shadow: 0 4px 16px rgba(20, 32, 56, 0.04);
   }
 
   .pdt-notice .pdt-card-title {
@@ -468,12 +495,12 @@
     padding-left: 18px;
     color: #5b6472;
     font-size: 21px;
-    line-height: 32px;
+    line-height: 34px;
     word-break: break-word;
   }
 
   .pdt-notice-list li + li {
-    margin-top: 7px;
+    margin-top: 9px;
   }
 
   .pdt-notice-list li::before {
