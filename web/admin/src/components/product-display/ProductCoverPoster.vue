@@ -6,12 +6,11 @@
       <span class="pc-orb pc-orb-b"></span>
 
       <div class="pc-head">
+        <div class="pc-title-row">
+          <i class="pc-accent-bar"></i>
+          <h3 class="pc-title">{{ title }}</h3>
+        </div>
         <span class="pc-op">{{ operator }}</span>
-      </div>
-
-      <div class="pc-title-row">
-        <i class="pc-accent-bar"></i>
-        <h3 class="pc-title">{{ title }}</h3>
       </div>
 
       <div class="pc-hero">
@@ -229,12 +228,12 @@
   .pc-head {
     position: absolute;
     top: 54px;
-    left: 54px;
     right: 54px;
+    left: 54px;
     display: flex;
     align-items: center;
-    justify-content: flex-end;
-    gap: 18px;
+    justify-content: space-between;
+    gap: 24px;
   }
 
   .pc-op {
@@ -273,12 +272,10 @@
   }
 
   .pc-title-row {
-    position: absolute;
-    top: 150px;
-    left: 54px;
-    right: 54px;
+    flex: 1;
+    min-width: 0;
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 16px;
   }
 
@@ -286,7 +283,7 @@
     flex: 0 0 auto;
     width: 9px;
     height: 62px;
-    margin-top: 8px;
+    margin-top: 0;
     border-radius: 6px;
     background: var(--pc-gold);
   }
@@ -308,8 +305,8 @@
 
   .pc-hero {
     position: absolute;
-    top: 260px;
-    bottom: 300px;
+    top: 150px;
+    bottom: 400px;
     left: 54px;
     right: 54px;
     display: flex;
@@ -487,7 +484,6 @@
   .pc-total {
     position: relative;
     z-index: 1;
-    transform: translateY(-68px);
   }
 
   .pc-price-banner {
@@ -530,10 +526,10 @@
   }
 
   .pc-first-charge {
-    color: var(--pc-accent);
-    font-size: 34px;
-    font-weight: 800;
-    line-height: 44px;
+    color: #5b6472;
+    font-size: 30px;
+    font-weight: 700;
+    line-height: 40px;
     white-space: nowrap;
   }
 
@@ -541,15 +537,16 @@
     position: relative;
     z-index: 1;
     flex: 0 0 auto;
-    padding: 12px 24px;
-    border-radius: 14px;
-    background: var(--pc-accent);
-    color: #ffffff;
-    font-size: 36px;
+    padding: 10px 20px;
+    border: 1px solid var(--pc-accent);
+    border-radius: 12px;
+    background: #ffffff;
+    color: var(--pc-accent);
+    font-size: 32px;
     font-weight: 900;
-    line-height: 48px;
+    line-height: 44px;
     white-space: nowrap;
-    box-shadow: 0 10px 24px rgba(8, 16, 32, 0.16);
+    box-shadow: 0 8px 18px rgba(8, 16, 32, 0.1);
   }
 
   .pc-price-amount {
