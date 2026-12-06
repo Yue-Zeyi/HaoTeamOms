@@ -34,6 +34,10 @@
         </div>
       </div>
 
+      <div v-if="benefits.length" class="pc-benefits">
+        <span v-for="point in benefits" :key="point">{{ point }}</span>
+      </div>
+
       <div class="pc-price-card">
         <div class="pc-price-grid">
           <div class="pc-price-cell pc-price-main">
@@ -73,6 +77,12 @@
   const badge = computed(() => firstChargeBadge(props.product));
   const isBroadbandProduct = computed(() => isBroadband(props.product));
   const isDeviceProduct = computed(() => isDevice(props.product));
+  const benefits = computed(() =>
+    (props.product.selling_points ?? [])
+      .map((v) => String(v ?? '').trim())
+      .filter(Boolean)
+      .slice(0, 3),
+  );
 
   const themeVars = computed(() => ({
     '--pc-bg1': theme.value.bg1,
@@ -319,6 +329,7 @@
     font-weight: 900;
     line-height: 0.84;
     letter-spacing: -14px;
+    text-shadow: 0 12px 34px rgba(8, 16, 32, 0.16);
   }
 
   .pc-total i {
@@ -443,6 +454,49 @@
     font-size: 34px;
     font-weight: 900;
     letter-spacing: normal;
+    white-space: nowrap;
+  }
+
+  .pc-hero::before {
+    content: '';
+    position: absolute;
+    top: -30px;
+    left: -80px;
+    width: 500px;
+    height: 380px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.12), transparent 68%);
+    pointer-events: none;
+  }
+
+  .pc-total {
+    position: relative;
+    z-index: 1;
+  }
+
+  .pc-benefits {
+    position: absolute;
+    right: 54px;
+    bottom: 292px;
+    left: 54px;
+    z-index: 1;
+    display: flex;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .pc-benefits span {
+    flex: 0 1 auto;
+    padding: 6px 14px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    color: rgba(255, 255, 255, 0.92);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 32px;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
