@@ -14,6 +14,7 @@
             <b :class="{ 'is-compact': item.value.length > 6, 'is-micro': item.value.length > 7 }">{{ item.value }}</b>
           </div>
         </div>
+        <span class="pdt-head-cap" aria-hidden="true"></span>
       </header>
 
       <main class="pdt-body">
@@ -208,7 +209,7 @@
     overflow: hidden;
     background:
       radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 36%),
-      linear-gradient(180deg, var(--pdt-bg1) 0%, var(--pdt-bg2) 72%, #f3f5f8 100%);
+      linear-gradient(180deg, var(--pdt-bg1) 0%, var(--pdt-bg2) 58%, #f3f5f8 82%, #f3f5f8 100%);
   }
 
   .pdt-head::before {
@@ -223,6 +224,17 @@
     height: 300px;
     border: 1px solid rgba(255, 255, 255, 0.16);
     background: rgba(255, 255, 255, 0.04);
+  }
+
+  .pdt-head-cap {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 3;
+    height: 6px;
+    background: #f3f5f8;
+    pointer-events: none;
   }
 
   .pdt-headline {
