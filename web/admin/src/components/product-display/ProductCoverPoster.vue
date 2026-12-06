@@ -240,7 +240,7 @@
 
   .pc-title-row {
     position: absolute;
-    top: 128px;
+    top: 165px;
     left: 54px;
     right: 54px;
     display: flex;
@@ -262,9 +262,9 @@
     min-width: 0;
     margin: 0;
     color: #fff;
-    font-size: 68px;
+    font-size: 62px;
     font-weight: 900;
-    line-height: 1.18;
+    line-height: 1.12;
     letter-spacing: 0.5px;
     overflow: hidden;
     display: -webkit-box;
@@ -275,7 +275,7 @@
 
   .pc-hero {
     position: absolute;
-    top: 220px;
+    top: 285px;
     bottom: 300px;
     left: 54px;
     right: 54px;
@@ -432,7 +432,7 @@
     position: absolute;
     left: 54px;
     right: 54px;
-    bottom: 56px;
+    bottom: 64px;
     min-height: 200px;
     box-sizing: border-box;
     display: flex;
