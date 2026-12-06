@@ -242,12 +242,7 @@ export function detailTips(p: DisplayProduct): string[] {
   const lines: string[] = [];
   lines.push(...lineItems(p.activation_desc, 3));
   lines.push(...lineItems(p.delivery_desc, 2));
-  for (const point of p.selling_points ?? []) {
-    if (lines.length >= 4) break;
-    const text = clean(point);
-    if (text !== '') lines.push(text);
-  }
-  return Array.from(new Set(lines)).slice(0, 4);
+  return Array.from(new Set(lines)).slice(0, 5);
 }
 
 export function tariffLines(p: DisplayProduct): string[] {
