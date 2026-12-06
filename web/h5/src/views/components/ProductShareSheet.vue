@@ -160,6 +160,12 @@
     border-radius: 0;
   }
 
+  /* html2canvas 对大范围 box-shadow/text-shadow 渲染不稳定，截图时统一去掉，避免灰块 */
+  .poster-capture :deep(*) {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
   .pd-share-sheet {
     display: flex;
     flex-direction: column;

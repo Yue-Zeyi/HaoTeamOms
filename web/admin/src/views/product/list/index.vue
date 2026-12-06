@@ -3108,6 +3108,12 @@
     border-radius: 0;
   }
 
+  /* html2canvas 对大范围 box-shadow/text-shadow 渲染不稳定，截图时统一去掉，避免灰块 */
+  .share-capture :deep(*) {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
   /* 图文预览：模板兜底，不生成图片 */
   .display-preview {
     padding-bottom: 20px;
