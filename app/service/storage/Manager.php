@@ -126,7 +126,7 @@ final class Manager
             (new Local())->delete(substr($url, strlen('/storage/')));
             return true;
         }
-        if (!preg_match('#^https?://#i', $url)) {
+        if (!preg_match('#^https?://#i', $url) || !self::canDeleteUrl($url)) {
             return false;
         }
         $path = parse_url($url, PHP_URL_PATH);
@@ -150,6 +150,58 @@ final class Manager
         }
         self::driver()->delete($key);
         return true;
+    }
+
+    /**
+     * 判断 URL 是否属于当前云驱动配置的域名。
+     *
+     * 防止拿一个外部 URL 反推出同路径 key，误删当前 bucket 里的对象。
+     */
+    public static function canDeleteUrl(string $url): bool
+    {
+        $url = trim($url);
+        if (str_starts_with($url, '/storage/')) {
+            return true;
+        }
+        if (!preg_match('#^https?://#i', $url)) {
+            return false;
+        }
+        $code = self::driverCode();
+        if ($code === 'local') {
+            return false;
+        }
+        $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+        if ($host === '') {
+            return false;
+        }
+        $cfg = (array) ((self::config()['providers'][$code] ?? []));
+        $hostOf = static function (mixed $value): string {
+            $value = trim((string) $value);
+            if ($value === '') {
+                return '';
+            }
+            $probe = str_contains($value, '://') ? $value : 'https://' . $value;
+            $host = parse_url($probe, PHP_URL_HOST);
+            return strtolower((string) ($host ?: $value));
+        };
+        $allowed = [
+            $hostOf($cfg['cdn_domain'] ?? ''),
+            $hostOf($cfg['domain'] ?? ''),
+        ];
+        if ($code === 'aliyun') {
+            $bucket = trim((string) ($cfg['bucket'] ?? ''));
+            $endpoint = trim((string) ($cfg['endpoint'] ?? ''));
+            if ($bucket !== '' && $endpoint !== '') {
+                $allowed[] = strtolower($bucket . '.' . $endpoint);
+            }
+        } elseif ($code === 'tencent') {
+            $bucket = trim((string) ($cfg['bucket'] ?? ''));
+            $region = trim((string) ($cfg['region'] ?? ''));
+            if ($bucket !== '' && $region !== '') {
+                $allowed[] = strtolower($bucket . '.cos.' . $region . '.myqcloud.com');
+            }
+        }
+        return in_array($host, array_values(array_filter($allowed)), true);
     }
 
     /** 读取配置（含默认值） */

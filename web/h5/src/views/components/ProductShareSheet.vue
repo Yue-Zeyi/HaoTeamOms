@@ -70,12 +70,13 @@
   const baseLink = computed(() => shopUrl('detail', promoFromLocation(), props.productId));
 
   /**
-   * 主图统一走同源代理：
-   * 有封面时返回封面；无封面时后端按产品数据生成同风格 SVG 兜底。
-   * 模板图片通过后台「图文预览 → 使用此主图」生成后已落库为封面。
+   * 严格图片模式：只使用已生成/上传的产品封面。
+   * 没有封面则不传产品主图，由海报背景兜底。
    */
   const productImage = computed(() =>
-    product.value ? `${location.origin}/h5/share/productImage?id=${product.value.id}&v=2` : '',
+    product.value?.cover_img
+      ? `${location.origin}/h5/share/productImage?id=${product.value.id}&v=2`
+      : '',
   );
 
   const load = async () => {

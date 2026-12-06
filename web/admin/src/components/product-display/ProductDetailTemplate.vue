@@ -19,6 +19,11 @@
         <section class="pdt-card">
           <h2 class="pdt-card-title">资费介绍</h2>
 
+          <div v-if="tariff.originalPlan" class="pdt-original">
+            <span>原套餐</span>
+            <b>{{ tariff.originalPlan }}</b>
+          </div>
+
           <div class="pdt-highlight">
             <span class="pdt-highlight-tag">优惠后</span>
             <b>{{ summary }}</b>
@@ -28,20 +33,26 @@
             <p>{{ firstCharge }}</p>
           </div>
 
-          <div v-if="tariffLines.length" class="pdt-tariff">
+          <div v-if="tariff.lines.length" class="pdt-tariff">
             <span class="pdt-subtitle">资费说明</span>
             <ul>
-              <li v-for="line in tariffLines" :key="line">{{ line }}</li>
+              <li v-for="line in tariff.lines" :key="line">{{ line }}</li>
             </ul>
+          </div>
+
+          <div v-if="tariff.summary" class="pdt-summary-block">
+            <span class="pdt-subtitle">综上所述</span>
+            <p>{{ tariff.summary }}</p>
           </div>
         </section>
 
-        <section v-if="infoRows.length" class="pdt-card pdt-notice">
+        <section v-if="infoRows.length || tariff.extraTips.length" class="pdt-card pdt-notice">
           <h2 class="pdt-card-title">温馨提示</h2>
           <ul class="pdt-notice-list">
             <li v-for="row in infoRows" :key="`row-${row.label}`">
               <b>{{ row.label }}</b>：{{ row.value }}
             </li>
+            <li v-for="line in tariff.extraTips" :key="`tip-${line}`">{{ line }}</li>
           </ul>
         </section>
 
@@ -59,7 +70,7 @@
     DisplayProduct, operatorName, themeOf, monthlyText, generalText, directionalText,
     voiceText, tariffSummary, firstChargeBadge, plainText, detailInfoRows,
     broadbandRateText, isConvergedBroadband,
-    tariffLines as buildTariffLines,
+    tariffContent as buildTariffContent,
   } from './format';
 
   const props = defineProps<{ product: DisplayProduct }>();
@@ -75,7 +86,7 @@
   const title = computed(() => String(props.product.title ?? '').trim() || '产品名称');
   const summary = computed(() => tariffSummary(props.product));
   const firstCharge = computed(() => plainText(props.product.first_charge_desc));
-  const tariffLines = computed(() => buildTariffLines(props.product));
+  const tariff = computed(() => buildTariffContent(props.product));
   const infoRows = computed(() => detailInfoRows(props.product));
   const wrapperHeight = computed(() => Math.ceil(innerHeight.value * scale.value));
 
@@ -296,6 +307,32 @@
     background: var(--pdt-accent);
   }
 
+  .pdt-original {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 12px;
+    padding: 2px 2px 12px;
+    border-bottom: 1px dashed #e6e9ee;
+  }
+
+  .pdt-original span {
+    flex: 0 0 auto;
+    color: #8b94a3;
+    font-size: 20px;
+    line-height: 30px;
+  }
+
+  .pdt-original b {
+    flex: 1;
+    min-width: 0;
+    color: #3c4656;
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 30px;
+    word-break: break-word;
+  }
+
   .pdt-highlight {
     display: flex;
     align-items: flex-start;
@@ -328,11 +365,11 @@
 
   .pdt-charge {
     margin-top: 12px;
-    padding: 18px 22px;
+    padding: 16px 18px;
     overflow: hidden;
-    border-radius: 12px;
-    background: linear-gradient(135deg, #ef4444, #d61f1f);
-    box-shadow: 0 8px 18px rgba(214, 31, 31, 0.18);
+    border-left: 6px solid var(--pdt-accent);
+    border-radius: 10px;
+    background: #f7f8fa;
   }
 
   .pdt-subtitle {
@@ -346,10 +383,10 @@
   .pdt-charge p {
     margin: 0;
     overflow: hidden;
-    color: #fff;
-    font-size: 24px;
-    font-weight: 800;
-    line-height: 36px;
+    color: #263041;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 34px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -360,6 +397,26 @@
 
   .pdt-tariff .pdt-subtitle {
     color: #3c4656;
+  }
+
+  .pdt-summary-block {
+    margin-top: 16px;
+    padding: 16px 18px;
+    border-radius: 12px;
+    background: var(--pdt-soft);
+  }
+
+  .pdt-summary-block .pdt-subtitle {
+    color: var(--pdt-accent);
+  }
+
+  .pdt-summary-block p {
+    margin: 6px 0 0;
+    color: #3c4656;
+    font-size: 21px;
+    line-height: 32px;
+    word-break: break-word;
+    white-space: pre-wrap;
   }
 
   .pdt-tariff ul {

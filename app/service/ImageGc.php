@@ -26,8 +26,7 @@ use think\facade\Log;
  *   海报模板：bg_image
  *
  * 安全策略：
- *   1. 只删 `/storage/` 开头的本地文件，**绝不删云端文件**
- *      （云端对象可能被历史 URL 引用，删了无法恢复；交给存储层生命周期规则）
+ *   1. 只删除「已无任何业务引用」的文件；云端文件仅删除属于当前存储域名/桶的对象
  *   2. 系统内置资源（brand/logo.png、poster/*-default.png）永不删除
  *   3. 所有删除写 audit_logs，可追溯
  */
@@ -58,36 +57,45 @@ class ImageGc
             return false;
         }
 
-        // 只处理本地文件；云端对象不自动删（见类注释）
-        if (!str_starts_with($url, '/storage/')) {
-            return false;
-        }
-
         if (self::referenced($url)) {
             return false;
         }
 
-        $abs = public_path() . ltrim($url, '/');
-        if (!is_file($abs)) {
-            return false;
+        // 本地 /storage 文件
+        if (str_starts_with($url, '/storage/')) {
+            $abs = public_path() . ltrim($url, '/');
+            if (!is_file($abs)) {
+                return false;
+            }
+            $size = (int) filesize($abs);
+            if (!@unlink($abs)) {
+                Log::warning("[image-gc] 删除失败 {$url}（{$reason}）");
+                return false;
+            }
+            self::pruneEmptyDir(dirname($abs));
+            AuditLog::system('system.image_gc', '清理孤儿图片', [
+                'url'    => $url,
+                'size'   => $size,
+                'reason' => $reason,
+            ], ['category' => 'system', 'level' => 1]);
+            return true;
         }
 
-        $size = (int) filesize($abs);
-        if (!@unlink($abs)) {
-            Log::warning("[image-gc] 删除失败 {$url}（{$reason}）");
-            return false;
+        // 云端文件：只允许删除当前驱动域名/桶内的对象
+        if (preg_match('#^https?://#i', $url) && StorageManager::canDeleteUrl($url)) {
+            if (!StorageManager::deleteByUrl($url)) {
+                Log::warning("[image-gc] 云端删除失败 {$url}（{$reason}）");
+                return false;
+            }
+            AuditLog::system('system.image_gc', '清理孤儿图片', [
+                'url'    => $url,
+                'size'   => 0,
+                'reason' => $reason,
+            ], ['category' => 'system', 'level' => 1]);
+            return true;
         }
 
-        // 清空目录时可顺手删掉空目录（不递归，只删一层）
-        self::pruneEmptyDir(dirname($abs));
-
-        AuditLog::system('system.image_gc', '清理孤儿图片', [
-            'url'    => $url,
-            'size'   => $size,
-            'reason' => $reason,
-        ], ['category' => 'system', 'level' => 1]);
-
-        return true;
+        return false;
     }
 
     /**

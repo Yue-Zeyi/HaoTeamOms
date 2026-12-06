@@ -253,12 +253,46 @@ export function detailInfoRows(p: DisplayProduct): Array<{ label: string; value:
     { label: isBroadband(p) ? '安装方式' : '配送方式', value: (isBroadband(p) && !isConvergedBroadband(p)) ? '' : clean(p.delivery_method) },
     { label: '办理年龄', value: ageText(p) },
     { label: '发货地区', value: regionText(p) },
-    { label: '合约期', value: clean(p.contract_period) },
+    { label: '套餐合约', value: clean(p.contract_period) },
     { label: '附加说明', value: isBroadband(p) ? clean(p.broadband_extra) : '' },
   ];
   return rows.filter((row) => row.value !== '');
 }
 
+export interface TariffContent {
+  originalPlan: string;
+  lines: string[];
+  summary: string;
+  extraTips: string[];
+}
+
+function toLines(value: unknown, max: number): string[] {
+  if (Array.isArray(value)) {
+    return value.map((v) => clean(v)).filter(Boolean).slice(0, max);
+  }
+  return lineItems(value, max);
+}
+
+export function tariffContent(p: DisplayProduct): TariffContent {
+  const raw = String(p.tariff_desc ?? '').trim();
+  if (raw.startsWith('{')) {
+    try {
+      const data = JSON.parse(raw) as Record<string, unknown>;
+      if (data && typeof data === 'object') {
+        return {
+          originalPlan: clean(data.original_plan),
+          lines: toLines(data.lines, 20),
+          summary: clean(data.summary),
+          extraTips: toLines(data.extra_tips, 10),
+        };
+      }
+    } catch {
+      /* 兼容历史纯文本 */
+    }
+  }
+  return { originalPlan: '', lines: lineItems(raw, 20), summary: '', extraTips: [] };
+}
+
 export function tariffLines(p: DisplayProduct): string[] {
-  return lineItems(p.tariff_desc, 6);
+  return tariffContent(p).lines;
 }

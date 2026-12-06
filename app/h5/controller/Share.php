@@ -5,7 +5,6 @@ namespace app\h5\controller;
 
 use app\BaseController;
 use app\service\http\HttpClient;
-use app\service\ProductPoster;
 use app\service\SettingService;
 use think\facade\Db;
 use think\Request;
@@ -139,17 +138,8 @@ class Share extends BaseController
             return response('', 404);
         }
         $cover = trim((string) ($row['cover_img'] ?? ''));
-
-        // 未上传封面：用同风格 SVG 主图兜底，保证分享海报仍有产品主图。
-        // 设备商品不使用图文模板，保持原来的无主图行为。
         if ($cover === '') {
-            if ((string) ($row['product_type'] ?? '') === 'device') {
-                return response('', 404);
-            }
-            return response(ProductPoster::svg($row), 200, [
-                'Content-Type'  => 'image/svg+xml; charset=utf-8',
-                'Cache-Control' => 'no-store',
-            ]);
+            return response('', 404);
         }
 
         $headers = [

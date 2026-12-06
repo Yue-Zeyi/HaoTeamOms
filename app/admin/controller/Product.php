@@ -388,9 +388,9 @@ class Product extends BaseController
                 $row[$richField] = \app\service\HtmlSanitizer::clean((string) $row[$richField]);
             }
         }
-        // 资费说明是模板专用纯文本，保留换行但剥掉 HTML
+        // 资费说明改为 JSON 存储：原套餐 / 资费说明 / 综上所述 / 温馨提示补充
         if (array_key_exists('tariff_desc', $row)) {
-            $row['tariff_desc'] = $this->normalizePlainText($row['tariff_desc'], 3000);
+            $row['tariff_desc'] = $this->normalizeTariffDesc($row['tariff_desc']);
         }
         if (array_key_exists('first_charge_desc', $row)) {
             $row['first_charge_desc'] = $this->normalizePlainText($row['first_charge_desc'], 500);
@@ -1107,6 +1107,52 @@ class Product extends BaseController
     }
 
     /** 按字段类型规整值 */
+    /** 详情模板资费 JSON：兼容历史纯文本，统一清洗后存 JSON */
+    private function normalizeTariffDesc(mixed $value): ?string
+    {
+        $raw = trim((string) ($value ?? ''));
+        if ($raw === '') {
+            return null;
+        }
+        $decoded = null;
+        if (str_starts_with($raw, '{')) {
+            $decoded = json_decode($raw, true);
+        }
+        if (!is_array($decoded)) {
+            $decoded = ['lines' => $raw];
+        }
+        $clean = static function (mixed $v, int $max): string {
+            $text = html_entity_decode(strip_tags((string) $v), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $text = str_replace(["\r\n", "\r"], "\n", $text);
+            $text = trim(preg_replace('/[ \t]+/u', ' ', $text) ?? '');
+            return mb_substr($text, 0, $max);
+        };
+        $lines = static function (mixed $v, int $max) use ($clean): array {
+            $items = is_array($v) ? $v : (preg_split('/\r?\n/u', (string) $v) ?: []);
+            $out = [];
+            foreach ($items as $item) {
+                $text = $clean($item, 500);
+                if ($text !== '') {
+                    $out[] = $text;
+                }
+                if (count($out) >= $max) {
+                    break;
+                }
+            }
+            return $out;
+        };
+        $out = [
+            'original_plan' => $clean($decoded['original_plan'] ?? '', 200),
+            'lines'         => $lines($decoded['lines'] ?? '', 20),
+            'summary'       => $clean($decoded['summary'] ?? '', 1000),
+            'extra_tips'    => $lines($decoded['extra_tips'] ?? '', 10),
+        ];
+        if ($out['original_plan'] === '' && $out['lines'] === [] && $out['summary'] === '' && $out['extra_tips'] === []) {
+            return null;
+        }
+        return json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null;
+    }
+
     /** 模板资费说明：纯文本、保留换行、去 HTML、最多 3000 字 */
     private function normalizePlainText(mixed $value, int $max = 3000): ?string
     {

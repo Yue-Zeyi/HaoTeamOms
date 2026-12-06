@@ -18,15 +18,13 @@
     <section class="pd-hero">
       <div
         class="pd-media"
-        :class="{ 'has-cover': !!p.cover_img, 'has-template': !p.cover_img && !isDevice }"
+        :class="{ 'has-cover': !!p.cover_img }"
         :style="{ background: p.cover_img ? '#f3f5f9' : heroBg }"
       >
         <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="pd-cover" />
-        <ProductCoverPoster v-else-if="!isDevice" :product="p" />
-        <div v-else class="pd-poster">
-          <span class="pd-poster-op">设备</span>
-          <b class="pd-poster-value">实物商品</b>
-          <span class="pd-poster-label">正规渠道发货</span>
+        <div v-else class="pd-cover-empty">
+          <van-icon name="photo-o" size="38" />
+          <span>主图整理中</span>
         </div>
       </div>
 
@@ -84,9 +82,15 @@
       </p>
     </section>
 
-    <!-- ============ 无详情图文时：详情模板兜底 ============ -->
-    <section v-if="!isDevice && !hasDetail" class="pd-card pd-template-card">
-      <ProductDetailTemplate :product="p" />
+    <!-- ============ 无详情图文时：严格图片模式不绘制模板 ============ -->
+    <section v-if="!isDevice && !hasDetail" class="pd-card pd-detail-empty">
+      <div class="pd-head">
+        <h2>商品详情</h2>
+      </div>
+      <div class="pd-empty-hint">
+        <van-icon name="info-o" size="30" />
+        <p>商品详情整理中，请稍后再看</p>
+      </div>
     </section>
 
     <!-- ============ 商品详情 / 商品资料 ============ -->
@@ -192,8 +196,6 @@
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
-  import ProductCoverPoster from '../components/product-display/ProductCoverPoster.vue';
-  import ProductDetailTemplate from '../components/product-display/ProductDetailTemplate.vue';
   import { homeRoute, promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
   import { loadRegions, type RegionNode } from '../utils/region';
@@ -460,52 +462,38 @@
   background: #f3f5f9;
 }
 
-.pd-media.has-template {
-  display: block;
-  height: auto;
-  padding: 0;
-  background: transparent;
+.pd-cover-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: rgba(255, 255, 255, 0.75);
+  font-size: 12px;
 }
 
-.pd-template-card {
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
+.pd-detail-empty {
+  padding-top: 0;
+}
+
+.pd-empty-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 34px 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.pd-empty-hint p {
+  margin: 0;
 }
 
 .pd-cover {
   display: block;
   width: 100%;
   height: auto;
-}
-
-.pd-poster {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  color: #fff;
-}
-
-.pd-poster-op {
-  padding: 2px 9px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.16);
-  font-size: 10.5px;
-  line-height: 17px;
-}
-
-.pd-poster-value {
-  margin-top: 10px;
-  font-size: 48px;
-  font-weight: 700;
-  line-height: 54px;
-  letter-spacing: -1.5px;
-}
-
-.pd-poster-label {
-  margin-top: 2px;
-  color: rgba(255, 255, 255, 0.72);
-  font-size: 11px;
 }
 
 /* ---------- 概要卡片 ---------- */

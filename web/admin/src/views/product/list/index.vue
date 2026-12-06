@@ -949,16 +949,53 @@
 
             <a-form :model="form" layout="vertical" class="preview-form">
               <a-form-item
+                label="原套餐"
+                field="tariff_original"
+                extra="展示在详情图「优惠后」套餐上方，可留空"
+              >
+                <a-input
+                  v-model="form.tariff_original"
+                  :max-length="200"
+                  placeholder="如 原套餐59元/月，含30G通用流量"
+                />
+              </a-form-item>
+              <a-form-item
                 label="资费说明"
-                field="tariff_desc"
+                field="tariff_text"
                 extra="仅详情模板使用，按换行分段；优惠后读产品资费摘要，首充要求读首充说明"
               >
                 <a-textarea
-                  v-model="form.tariff_desc"
-                  :max-length="3000"
+                  v-model="form.tariff_text"
+                  :max-length="2000"
                   show-word-limit
                   :auto-size="{ minRows: 4, maxRows: 10 }"
                   placeholder="例如：&#10;激活后72小时内充值200元，否则不发货&#10;首月按天折算"
+                />
+              </a-form-item>
+              <a-form-item
+                label="综上所述"
+                field="tariff_summary"
+                extra="展示在资费说明下方，可留空"
+              >
+                <a-textarea
+                  v-model="form.tariff_summary"
+                  :max-length="1000"
+                  show-word-limit
+                  :auto-size="{ minRows: 3, maxRows: 8 }"
+                  placeholder="如 综上，本套餐适合大流量用户，合约期内保持正常在网即可享受优惠"
+                />
+              </a-form-item>
+              <a-form-item
+                label="温馨提示补充"
+                field="tariff_extra_tips"
+                extra="补充在详情图温馨提示最后，按换行分段，可留空"
+              >
+                <a-textarea
+                  v-model="form.tariff_extra_tips"
+                  :max-length="1000"
+                  show-word-limit
+                  :auto-size="{ minRows: 3, maxRows: 8 }"
+                  placeholder="如 激活后请保持正常在网&#10;到期后按运营商政策续约"
                 />
               </a-form-item>
             </a-form>
@@ -1430,6 +1467,15 @@
   const isBbForm = computed(() => form.value.product_type === 'broadband');
   const isDeviceForm = computed(() => form.value.product_type === 'device');
 
+  // 详情模板的四个输入统一序列化到 tariff_desc(JSON)，预览实时更新
+  watch(
+    () => [form.value?.tariff_original, form.value?.tariff_text, form.value?.tariff_summary, form.value?.tariff_extra_tips],
+    () => {
+      if (!form.value) return;
+      form.value.tariff_desc = buildTariffDesc();
+    },
+  );
+
   const onProductTypeChange = () => {
     if (!isDeviceForm.value) return;
     if (!['basic', 'detail'].includes(formTab.value)) formTab.value = 'basic';
@@ -1618,6 +1664,7 @@
     service_regions: null as Record<string, string[]> | null,
     region_mode: 2,
     activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '', tariff_desc: '', popup_content: '',
+    tariff_original: '', tariff_text: '', tariff_summary: '', tariff_extra_tips: '',
     status: 0,
     take_down_time: '',
   });
@@ -1655,6 +1702,44 @@
     if (v === null || v === undefined || v === '') return null;
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
+  };
+
+  const splitLines = (value: unknown): string[] =>
+    String(value ?? '')
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((v) => v.trim())
+      .filter(Boolean);
+
+  const parseTariffForm = (raw: unknown) => {
+    const text = String(raw ?? '').trim();
+    if (text.startsWith('{')) {
+      try {
+        const d = JSON.parse(text) as Record<string, unknown>;
+        return {
+          original_plan: String(d.original_plan ?? ''),
+          lines: Array.isArray(d.lines) ? splitLines(d.lines.join('\n')).join('\n') : String(d.lines ?? ''),
+          summary: String(d.summary ?? ''),
+          extra_tips: Array.isArray(d.extra_tips) ? splitLines(d.extra_tips.join('\n')).join('\n') : String(d.extra_tips ?? ''),
+        };
+      } catch {
+        /* 兼容历史纯文本 */
+      }
+    }
+    return { original_plan: '', lines: text, summary: '', extra_tips: '' };
+  };
+
+  const buildTariffDesc = (): string => {
+    const data = {
+      original_plan: String(form.value.tariff_original ?? '').trim(),
+      lines: splitLines(form.value.tariff_text),
+      summary: String(form.value.tariff_summary ?? '').trim(),
+      extra_tips: splitLines(form.value.tariff_extra_tips),
+    };
+    if (data.original_plan === '' && data.lines.length === 0 && data.summary === '' && data.extra_tips.length === 0) {
+      return '';
+    }
+    return JSON.stringify(data);
   };
 
   const openEdit = async (row?: ProductRow) => {
@@ -1699,6 +1784,15 @@
         // 首充说明已改为纯文本输入；历史数据可能存的是富文本，这里剥掉标签
         first_charge_desc: stripHtml(d.first_charge_desc),
         tariff_desc: String(d.tariff_desc ?? ''),
+        ...(() => {
+          const t = parseTariffForm(d.tariff_desc);
+          return {
+            tariff_original: t.original_plan,
+            tariff_text: t.lines,
+            tariff_summary: t.summary,
+            tariff_extra_tips: t.extra_tips,
+          };
+        })(),
       };
     } else {
       form.value = blankForm();
@@ -1722,6 +1816,7 @@
 
     saving.value = true;
     try {
+      form.value.tariff_desc = buildTariffDesc();
       await saveProduct(form.value);
       Message.success('保存成功');
       editVisible.value = false;
@@ -2181,7 +2276,9 @@
    * 模板主图由后台「图文预览 → 使用此主图」生成后已保存为封面。
    */
   const sharePosterImage = computed(() =>
-    shareProduct.value ? `/h5/share/productImage?id=${shareProduct.value.id}&v=2` : '',
+    shareProduct.value?.cover_img
+      ? `/h5/share/productImage?id=${shareProduct.value.id}&v=2`
+      : '',
   );
 
   /* ---------------- 产品海报模板 ---------------- */
