@@ -232,7 +232,8 @@ class Product extends BaseController
         $photoDemo = \app\service\PhotoDemo::config();
 
         $detailHtml = \app\service\HtmlSanitizer::clean((string) ($row['detail_content'] ?? ''));
-        $detailPlain = trim(str_replace("\xC2\xA0", ' ', strip_tags($detailHtml)));
+        $detailPlain = html_entity_decode(strip_tags($detailHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        $detailPlain = trim(str_replace("\xC2\xA0", ' ', $detailPlain));
         $hasDetailContent = $detailPlain !== ''
             || preg_match('/<(img|video|table|iframe)\b/i', $detailHtml) === 1;
         $tariffDesc = trim(str_replace(["\r\n", "\r"], "\n", strip_tags((string) ($row['tariff_desc'] ?? ''))));
