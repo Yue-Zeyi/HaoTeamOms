@@ -50,8 +50,26 @@
       </div>
 
       <span class="pc-banner-tag" aria-hidden="true"><i>★</i>超值优惠</span>
-      <svg class="pc-corner-cut" width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
-        <polygon points="0,0 88,0 0,88" fill="#d62222" />
+      <svg class="pc-corner-cut" width="130" height="130" viewBox="0 0 130 130" aria-hidden="true">
+        <defs>
+          <linearGradient id="pcFlap" x1="0" y1="0" x2="130" y2="130" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#f7f9fc" />
+            <stop offset="1" stop-color="#e8ecf3" />
+          </linearGradient>
+          <linearGradient id="pcFlapShade" x1="0" y1="0" x2="130" y2="130" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="rgba(15, 23, 42, 0.16)" />
+            <stop offset="1" stop-color="rgba(15, 23, 42, 0.03)" />
+          </linearGradient>
+          <clipPath id="pcFlapArea">
+            <polygon points="100,0 100,100 0,100" />
+          </clipPath>
+        </defs>
+        <polygon points="0,0 100,0 0,100" fill="#d62222" />
+        <polygon points="100,0 100,100 0,100" fill="url(#pcFlap)" />
+        <g clip-path="url(#pcFlapArea)">
+          <path d="M100,0 L0,100" stroke="url(#pcFlapShade)" stroke-width="18" fill="none" />
+        </g>
+        <path d="M100,0 L0,100" stroke="#ffffff" stroke-width="5" fill="none" />
       </svg>
 
       <div class="pc-spec-tags">
