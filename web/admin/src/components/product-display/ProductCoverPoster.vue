@@ -34,7 +34,7 @@
       </div>
 
 
-      <div class="pc-price-banner" :class="{ 'is-plain': !firstCharge }">
+      <div class="pc-price-banner" :class="{ 'is-plain': !firstCharge, 'is-tight': monthlyAmount.length >= 3 }">
         <div class="pc-price-lead">
           <span v-if="firstCharge" class="pc-first-charge">
             {{ firstCharge.prefix }}<b v-if="firstCharge.amount">{{ firstCharge.amount }}</b>{{ firstCharge.suffix }}
@@ -50,27 +50,6 @@
       </div>
 
       <span class="pc-banner-tag" aria-hidden="true"><i>★</i>超值优惠</span>
-      <svg class="pc-corner-cut" width="130" height="130" viewBox="0 0 130 130" aria-hidden="true">
-        <defs>
-          <linearGradient id="pcFlap" x1="0" y1="0" x2="130" y2="130" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stop-color="#f7f9fc" />
-            <stop offset="1" stop-color="#e8ecf3" />
-          </linearGradient>
-          <linearGradient id="pcFlapShade" x1="0" y1="0" x2="130" y2="130" gradientUnits="userSpaceOnUse">
-            <stop offset="0" stop-color="rgba(15, 23, 42, 0.16)" />
-            <stop offset="1" stop-color="rgba(15, 23, 42, 0.03)" />
-          </linearGradient>
-          <clipPath id="pcFlapArea">
-            <polygon points="100,0 100,100 0,100" />
-          </clipPath>
-        </defs>
-        <polygon points="0,0 100,0 0,100" fill="#d62222" />
-        <polygon points="100,0 100,100 0,100" fill="url(#pcFlap)" />
-        <g clip-path="url(#pcFlapArea)">
-          <path d="M100,0 L0,100" stroke="url(#pcFlapShade)" stroke-width="18" fill="none" />
-        </g>
-        <path d="M100,0 L0,100" stroke="#ffffff" stroke-width="5" fill="none" />
-      </svg>
 
       <div class="pc-spec-tags">
         <span v-for="item in priceMetrics" :key="item.label" class="pc-spec-tag">
@@ -524,7 +503,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    padding: 0 42px 24px;
+    padding: 0 36px 24px 30px;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.72);
     border-radius: 24px;
@@ -561,9 +540,9 @@
     position: relative;
     padding-left: 24px;
     color: #4a5364;
-    font-size: 38px;
+    font-size: 36px;
     font-weight: 700;
-    line-height: 50px;
+    line-height: 48px;
     white-space: nowrap;
   }
 
@@ -580,9 +559,19 @@
 
   .pc-first-charge b {
     color: var(--pc-accent);
-    font-size: 52px;
+    font-size: 50px;
     font-weight: 900;
-    line-height: 50px;
+    line-height: 48px;
+  }
+
+  .pc-price-banner.is-tight .pc-first-charge {
+    font-size: 32px;
+    line-height: 42px;
+  }
+
+  .pc-price-banner.is-tight .pc-first-charge b {
+    font-size: 42px;
+    line-height: 42px;
   }
 
   .pc-price-main {
@@ -633,21 +622,20 @@
     line-height: 1;
   }
 
+  .pc-price-banner.is-tight .pc-price-amount i {
+    font-size: 48px;
+  }
+
+  .pc-price-banner.is-tight .pc-price-amount em {
+    font-size: 36px;
+  }
+
   .pc-price-amount.is-wide b {
-    font-size: 132px;
+    font-size: 120px;
   }
 
   .pc-price-amount.is-xwide b {
-    font-size: 112px;
-  }
-
-  .pc-corner-cut {
-    position: absolute;
-    top: 604px;
-    left: 54px;
-    z-index: 3;
-    display: block;
-    pointer-events: none;
+    font-size: 104px;
   }
 
   .pc-banner-tag {
