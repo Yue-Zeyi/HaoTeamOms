@@ -374,6 +374,18 @@
   const toQuery = () => router.push({ name: 'query' });
   const toOrder = () => router.push(shopRoute('order', { id: (p.value as Detail).id }, promo.value));
 
+  /** 浏览器标题：产品标题 - 资费副标题 - 店铺名 */
+  const updateTitle = () => {
+    const product = p.value;
+    if (!product?.title) return;
+    const title = String(product.title).trim();
+    const subtitle = String(product.subtitle || '').trim();
+    const site = String(cfg.value?.site_name || '').trim();
+    document.title = [title, subtitle && subtitle !== title ? subtitle : '', site]
+      .filter(Boolean)
+      .join(' - ');
+  };
+
   onMounted(async () => {
     try {
       const [res, regionList] = await Promise.all([
@@ -382,7 +394,7 @@
       ]);
       regions.value = regionList;
       p.value = res.data;
-      if (p.value?.title) document.title = p.value.title;
+      updateTitle();
       // 有详情图文时默认展示详情，切到资料由用户主动点
       activeDetailTab.value = 'detail';
       showPopupNotice.value = hasPopupContent.value;
@@ -391,6 +403,7 @@
       return;
     }
     cfg.value = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
+    updateTitle();
     const product = p.value;
     if (product) {
       void initWechatShare({
