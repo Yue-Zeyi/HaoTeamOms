@@ -180,7 +180,7 @@
     <section v-if="p.need_select_number === 1 && !isBroadband" class="card">
       <header class="card-head">
         <h2 class="card-title">在线选号</h2>
-        <span class="card-hint">{{ form.select_number ? `已选 ${form.select_number}` : '归属地随收货地' }}</span>
+        <span v-if="form.select_number" class="card-hint">已选 {{ form.select_number }}</span>
       </header>
 
       <div class="num-tools">
