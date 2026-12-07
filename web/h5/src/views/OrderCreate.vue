@@ -1372,15 +1372,16 @@
 }
 
 .f-err {
-  margin: -3px 0 8px;
-  padding-left: 70px;
+  margin: 0 0 8px;
+  /* 与输入框左边缘对齐：label 70px + gap 10px */
+  padding-left: 80px;
   color: #ee0a24;
   font-size: 11px;
   line-height: 16px;
 }
 
 .f-last {
-  margin: 6px 0 0 70px;
+  margin: 6px 0 0 80px;
   padding: 0;
   border: 0;
   background: transparent;
