@@ -616,16 +616,16 @@
     gap: 6px;
     padding: 0 16px;
     overflow: hidden;
-    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    border: 1.5px solid rgba(255, 255, 255, 0.9);
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.1);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 12px 28px rgba(8, 16, 32, 0.16);
     white-space: nowrap;
   }
 
   .pc-spec-tag b {
     overflow: hidden;
-    color: #ffffff;
+    color: var(--pc-accent);
     font-size: 40px;
     font-weight: 900;
     line-height: 52px;
@@ -634,7 +634,7 @@
 
   .pc-spec-tag i {
     flex: 0 0 auto;
-    color: rgba(255, 255, 255, 0.9);
+    color: #5b6472;
     font-size: 34px;
     font-style: normal;
     font-weight: 700;
