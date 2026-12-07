@@ -100,6 +100,7 @@
 </template>
 
 <script lang="ts" setup>
+  import { setPageSeo } from '../utils/seo';
   import { computed, onMounted, reactive, ref } from 'vue';
   import { useRoute } from 'vue-router';
   import { showToast } from 'vant';
@@ -133,7 +134,7 @@
       const res = await getOrderPhotoInfo(token);
       info.value = res.data;
       contact.value = res.data.contact || '';
-      document.title = res.data.site_name ? `补充材料 · ${res.data.site_name}` : '补充材料';
+      setPageSeo({ title: res.data.site_name ? `补充材料 · ${res.data.site_name}` : '补充材料', noindex: true });
     } catch (e: any) {
       error.value = e?.message || '链接无效或已过期';
     } finally {

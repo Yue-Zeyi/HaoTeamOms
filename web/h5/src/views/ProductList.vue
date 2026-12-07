@@ -139,7 +139,7 @@
         <article v-for="p in list" :key="p.id" class="p-card" @click="goDetail(p.id)">
           <div class="p-body">
             <div class="p-media" :class="{ 'has-img': !!p.cover_img }">
-              <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="p-media-img" />
+              <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="p-media-img" loading="lazy" decoding="async" />
               <template v-else>
                 <b class="p-media-flow">{{ isDevice(p) ? '设备' : isBroadband(p) ? bandwidthOf(p) : flowOf(p) }}</b>
                 <span class="p-media-label">{{ isDevice(p) ? '实物商品' : isBroadband(p) ? '宽带速率' : '通用流量' }}</span>
@@ -550,6 +550,7 @@
   import { promoOf, shopPath, shopRoute, shopUrl } from '../utils/promo';
   import { copyServiceContact } from '../utils/service';
   import { initWechatShare } from '../utils/wechatShare';
+  import { absoluteAsset, setPageSeo } from '../utils/seo';
   import { tagTone } from '../utils/tagTone';
 
   interface ProductPosterData {
@@ -1091,7 +1092,30 @@
     try {
       const c = (await configPromise) ?? {};
       cfg.value = c;
-      if (c.site_name) document.title = String(c.site_name);
+      if (c.site_name) {
+        // 店铺首页 SEO：渠道链接与店铺链接内容相同，canonical 统一指向不带 /c/ 的店铺链接
+        const siteName = String(c.site_name);
+        const shop = promo.value.user;
+        const canonical = shop ? `${location.origin}/site/s/${shop}` : `${location.origin}/site/`;
+        const description = String(c.h5_slogan || '').trim()
+          || `${siteName} 号卡、宽带、设备在线办理，官方正品，售后无忧。`;
+        const logo = absoluteAsset(c.site_logo);
+        const graph: Record<string, any>[] = [
+          { '@type': 'WebSite', name: siteName, url: canonical },
+        ];
+        if (logo) {
+          graph.push({ '@type': 'Organization', name: siteName, url: canonical, logo });
+        }
+        setPageSeo({
+          title: siteName,
+          description,
+          image: logo,
+          url: canonical,
+          type: 'website',
+          siteName,
+          jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+        });
+      }
 
       void initWechatShare({
         title: c.wechat_share?.title || c.site_name || '',

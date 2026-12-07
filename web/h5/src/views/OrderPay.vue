@@ -147,6 +147,7 @@
 
 <script lang="ts" setup>
   import { homeRoute, canShowBack, goBackOrShop } from '../utils/promo';
+  import { setPageSeo } from '../utils/seo';
   import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast, showLoadingToast, closeToast } from 'vant';
@@ -425,7 +426,7 @@
   const onBack = () => goBackOrShop(router);
 
   onMounted(async () => {
-    document.title = '订单支付';
+    setPageSeo({ title: '订单支付', noindex: true });
     if (route.query.wx === '1') {
       showToast('微信授权成功，请继续支付');
     } else if (route.query.wx_error) {

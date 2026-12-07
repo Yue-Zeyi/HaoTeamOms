@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace app\middleware;
 
+use think\facade\Cache;
+use think\facade\Db;
 use think\Request;
 use think\Response;
 
@@ -12,12 +14,21 @@ use think\Response;
  * - /site/*          C 端静态资源（真实文件放行）
  * - / 与 C 端路由    C 端（→ public/site/index.html；public/index.html 为其拷贝）
  * - /admin /h5 /callback /storage 为后端 API 与存储，不在此处理
+ * - /robots.txt /sitemap.xml 动态生成（不落静态文件，避免店铺/商品信息过期）
  */
 class AdminSpa
 {
     public function handle(Request $request, \Closure $next): Response
     {
         $path = trim($request->pathinfo(), '/');
+
+        // SEO：动态 robots / sitemap（必须放在静态回落之前）
+        if ($path === 'robots.txt') {
+            return $this->robots($request);
+        }
+        if ($path === 'sitemap.xml') {
+            return $this->sitemap($request);
+        }
 
         // 管理端
         if ($path === 'manage' || str_starts_with($path, 'manage/')) {
@@ -64,6 +75,117 @@ class AdminSpa
         }
 
         return $next($request);
+    }
+
+    /**
+     * robots.txt：只开放 C 端店铺页，屏蔽后台 / API / 支付 / 结果 / 补照片
+     */
+    private function robots(Request $request): Response
+    {
+        $site = $this->siteUrl($request);
+        $lines = [
+            'User-agent: *',
+            'Allow: /site/',
+            'Disallow: /manage/',
+            'Disallow: /admin/',
+            'Disallow: /h5/',
+            'Disallow: /callback/',
+            'Disallow: /install/',
+            'Disallow: /site/query',
+            'Disallow: /site/pay/',
+            'Disallow: /site/result/',
+            'Disallow: /site/photo/',
+            'Disallow: /storage/',
+            '',
+            'Sitemap: ' . $site . '/sitemap.xml',
+        ];
+        return response(implode("\n", $lines) . "\n", 200)->header([
+            'Content-Type'  => 'text/plain; charset=utf-8',
+            'Cache-Control' => 'public, max-age=3600',
+        ]);
+    }
+
+    /**
+     * sitemap.xml：启用店铺的首页 + 在售商品详情页
+     * 同一商品在不同店铺下各自收录（店铺即独立门面）；渠道链接不入 sitemap。
+     */
+    private function sitemap(Request $request): Response
+    {
+        $site = $this->siteUrl($request);
+        $cacheKey = 'seo:sitemap:' . md5($site);
+        $xml = Cache::get($cacheKey);
+        if (!is_string($xml) || $xml === '') {
+            $shops = Db::name('admins')
+                ->where('status', 1)
+                ->where('shop_code', '<>', '')
+                ->order('id', 'asc')
+                ->limit(500)
+                ->column('shop_code');
+            $products = Db::name('products')
+                ->where('status', 1)
+                ->field('id, updated_at')
+                ->order('id', 'desc')
+                ->limit(2000)
+                ->select()
+                ->toArray();
+
+            $urls = [];
+            foreach ($shops as $code) {
+                $base = $site . '/site/s/' . rawurlencode((string) $code);
+                $urls[] = ['loc' => $base, 'lastmod' => null, 'changefreq' => 'daily', 'priority' => '0.8'];
+                foreach ($products as $product) {
+                    $urls[] = [
+                        'loc'        => $base . '/product/' . (int) $product['id'],
+                        'lastmod'    => $this->isoTime((string) ($product['updated_at'] ?? '')),
+                        'changefreq' => 'weekly',
+                        'priority'   => '0.7',
+                    ];
+                    if (count($urls) >= 20000) {
+                        break 2;
+                    }
+                }
+            }
+
+            $out = '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+            $out .= '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
+            foreach ($urls as $url) {
+                $out .= '  <url><loc>' . $this->xmlEscape($url['loc']) . '</loc>';
+                if ($url['lastmod'] !== null) {
+                    $out .= '<lastmod>' . $url['lastmod'] . '</lastmod>';
+                }
+                $out .= '<changefreq>' . $url['changefreq'] . '</changefreq>';
+                $out .= '<priority>' . $url['priority'] . '</priority></url>' . "\n";
+            }
+            $out .= '</urlset>' . "\n";
+
+            $xml = $out;
+            Cache::set($cacheKey, $xml, 600);
+        }
+
+        return response($xml, 200)->header([
+            'Content-Type'  => 'application/xml; charset=utf-8',
+            'Cache-Control' => 'public, max-age=600',
+        ]);
+    }
+
+    private function siteUrl(Request $request): string
+    {
+        $url = rtrim((string) \app\service\SettingService::get('site_url', ''), '/');
+        return $url !== '' ? $url : rtrim((string) $request->domain(), '/');
+    }
+
+    private function isoTime(string $datetime): ?string
+    {
+        if ($datetime === '') {
+            return null;
+        }
+        $ts = strtotime($datetime);
+        return $ts !== false ? date('Y-m-d\TH:i:sP', $ts) : null;
+    }
+
+    private function xmlEscape(string $value): string
+    {
+        return htmlspecialchars($value, ENT_QUOTES | ENT_XML1, 'UTF-8');
     }
 
     private function serveHtml(string $relative): Response

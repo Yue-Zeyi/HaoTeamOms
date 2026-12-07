@@ -21,7 +21,7 @@
         :class="{ 'has-cover': !!p.cover_img }"
         :style="{ background: p.cover_img ? '#f3f5f9' : heroBg }"
       >
-        <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="pd-cover" />
+        <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="pd-cover" decoding="async" fetchpriority="high" />
         <div v-else class="pd-cover-empty">
           <van-icon name="photo-o" size="38" />
           <span>主图整理中</span>
@@ -202,6 +202,7 @@
   import { buildProductView } from '../utils/productView';
   import { copyServiceContact } from '../utils/service';
   import { initWechatShare } from '../utils/wechatShare';
+  import { absoluteAsset, preloadImage, setPageSeo } from '../utils/seo';
 
   const route = useRoute();
   const router = useRouter();
@@ -374,13 +375,67 @@
   const toQuery = () => router.push({ name: 'query' });
   const toOrder = () => router.push(shopRoute('order', { id: (p.value as Detail).id }, promo.value));
 
-  /** 浏览器标题：产品标题 - 资费副标题 */
-  const updateTitle = () => {
+  /** 页面 SEO：标题 + 描述 + og + canonical + Product 结构化数据 */
+  const applySeo = () => {
     const product = p.value;
     if (!product?.title) return;
-    const title = String(product.title).trim();
-    const subtitle = String(product.subtitle || '').trim();
-    document.title = [title, subtitle && subtitle !== title ? subtitle : ''].filter(Boolean).join(' - ');
+    const title = [product.title, product.subtitle && product.subtitle !== product.title ? product.subtitle : '']
+      .filter(Boolean)
+      .join(' - ');
+    // 描述只用资费副标题：卖点里可能有「仅限私域」等内部渠道限制，不适合出现在搜索结果
+    const description = String(product.subtitle || '').trim() || title;
+    const shop = promo.value.user;
+    // 渠道链接与店铺链接内容相同，canonical 统一指向不带 /c/ 的店铺链接
+    const canonical = shop
+      ? `${location.origin}/site/s/${shop}/product/${product.id}`
+      : `${location.origin}${location.pathname}`;
+    const image = absoluteAsset(product.cover_img);
+    const siteName = String(cfg.value?.site_name || '');
+    const salePrice = Number(product.sale_price ?? 0);
+    const price = salePrice > 0 ? salePrice : Number(product.monthly_fee ?? 0) || 0;
+
+    const productLd: Record<string, any> = {
+      '@type': 'Product',
+      name: product.title,
+      description,
+      sku: String(product.id),
+      url: canonical,
+      offers: {
+        '@type': 'Offer',
+        price: price.toFixed(2),
+        priceCurrency: 'CNY',
+        availability: 'https://schema.org/InStock',
+        url: canonical,
+      },
+    };
+    if (image) productLd.image = [image];
+
+    const graph: Record<string, any>[] = [productLd];
+    if (shop) {
+      graph.push({
+        '@type': 'BreadcrumbList',
+        itemListElement: [
+          {
+            '@type': 'ListItem',
+            position: 1,
+            name: siteName || '店铺首页',
+            item: `${location.origin}/site/s/${shop}`,
+          },
+          { '@type': 'ListItem', position: 2, name: product.title, item: canonical },
+        ],
+      });
+    }
+
+    setPageSeo({
+      title,
+      description,
+      image,
+      url: canonical,
+      type: 'product',
+      siteName,
+      jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+    });
+    preloadImage(image);
   };
 
   onMounted(async () => {
@@ -391,7 +446,7 @@
       ]);
       regions.value = regionList;
       p.value = res.data;
-      updateTitle();
+      applySeo();
       // 有详情图文时默认展示详情，切到资料由用户主动点
       activeDetailTab.value = 'detail';
       showPopupNotice.value = hasPopupContent.value;
@@ -400,6 +455,7 @@
       return;
     }
     cfg.value = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
+    applySeo();
     const product = p.value;
     if (product) {
       void initWechatShare({

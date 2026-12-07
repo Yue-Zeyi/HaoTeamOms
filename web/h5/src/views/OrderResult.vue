@@ -121,6 +121,7 @@
   import { orderProgress, fetchSiteConfig, SiteConfig, getOrderAccess } from '../api';
   import { getOrderToken, getQueryToken, readQueryAuth, saveOrderToken } from '../utils/orderAuth';
   import { copyServiceContact } from '../utils/service';
+  import { setPageSeo } from '../utils/seo';
   import { writeClipboard } from '../utils/clipboard';
 
   const route = useRoute();
@@ -300,7 +301,7 @@
   };
 
   onMounted(async () => {
-    document.title = '提交结果';
+    setPageSeo({ title: '提交结果', noindex: true });
     phone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
     try {
       const orderToken = getOrderToken(orderNo);

@@ -435,6 +435,7 @@
   import { getCaptchaToken } from '../utils/captcha';
   import { canShowBack, goBackOrShop, savedShopNav } from '../utils/promo';
   import { copyServiceContact } from '../utils/service';
+  import { setPageSeo } from '../utils/seo';
   import { writeClipboard } from '../utils/clipboard';
   import {
     getQueryToken, saveQueryAuth, readQueryAuth, getOrderToken, saveOrderToken,
@@ -834,7 +835,7 @@
   };
 
   onMounted(async () => {
-    document.title = '订单查询';
+    setPageSeo({ title: '订单查询', noindex: true });
     clockTimer = window.setInterval(() => {
       now.value = Date.now();
     }, 1000);

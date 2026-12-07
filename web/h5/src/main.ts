@@ -51,7 +51,9 @@ app.mount('#app');
  * favicon 用 site_logo；换图后靠 ?v= 时间戳绕过浏览器缓存。
  */
 function applySiteBrand(cfg: Record<string, any>) {
-  if (cfg?.site_name) document.title = String(cfg.site_name);
+  // 页面自己设置过标题（商品详情/查询/支付等）时不要覆盖，避免异步配置请求把标题改回站点名
+  const placeholder = !document.title || document.title === 'HaoTeam OMS';
+  if (cfg?.site_name && placeholder) document.title = String(cfg.site_name);
 
   const logo = String(cfg?.site_logo || '/storage/brand/logo.png');
   const href = `${logo}${logo.includes('?') ? '&' : '?'}v=${Date.now()}`;

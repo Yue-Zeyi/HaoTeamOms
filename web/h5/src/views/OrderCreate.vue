@@ -434,6 +434,7 @@
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
   import { copyServiceContact } from '../utils/service';
   import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
+  import { setPageSeo } from '../utils/seo';
   import { productFirstChargeText, isDeviceProduct, productSupportedOperatorsText, productDeliveryText } from '../utils/productView';
 
   /**
@@ -932,7 +933,7 @@
       const res = await getProductDetail(route.params.id as string);
       p.value = res.data;
       regions.value = await regionTask;
-      document.title = `办理 ${p.value.title}`;
+      setPageSeo({ title: `办理 ${p.value.title}`, noindex: true });
       // 上次手机号只作为可点击提示，不自动填入（避免帮别人下单时误用）
       lastPhone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
       restoreDraft();
