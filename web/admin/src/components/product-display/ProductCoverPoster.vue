@@ -34,7 +34,7 @@
       </div>
 
 
-      <div class="pc-price-banner" :class="{ 'is-plain': !firstCharge, 'is-tight': monthlyAmount.length >= 3 }">
+      <div class="pc-price-banner" :class="{ 'is-plain': !firstCharge }">
         <div class="pc-price-lead">
           <span v-if="firstCharge" class="pc-first-charge">
             {{ firstCharge.prefix }}<b v-if="firstCharge.amount">{{ firstCharge.amount }}</b>{{ firstCharge.suffix }}
@@ -503,7 +503,7 @@
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    padding: 0 36px 24px 30px;
+    padding: 0 28px 24px 24px;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.72);
     border-radius: 24px;
@@ -564,16 +564,6 @@
     line-height: 48px;
   }
 
-  .pc-price-banner.is-tight .pc-first-charge {
-    font-size: 32px;
-    line-height: 42px;
-  }
-
-  .pc-price-banner.is-tight .pc-first-charge b {
-    font-size: 42px;
-    line-height: 42px;
-  }
-
   .pc-price-main {
     position: relative;
     z-index: 1;
@@ -622,20 +612,12 @@
     line-height: 1;
   }
 
-  .pc-price-banner.is-tight .pc-price-amount i {
-    font-size: 48px;
-  }
-
-  .pc-price-banner.is-tight .pc-price-amount em {
-    font-size: 36px;
-  }
-
   .pc-price-amount.is-wide b {
-    font-size: 120px;
+    font-size: 132px;
   }
 
   .pc-price-amount.is-xwide b {
-    font-size: 104px;
+    font-size: 112px;
   }
 
   .pc-banner-tag {
