@@ -168,7 +168,7 @@
       if (photoTokens[key]) photos[key] = photoTokens[key];
     });
     if (Object.keys(photos).length === 0) {
-      showToast('请选择需要上传的照片');
+      showToast('请先上传所需照片');
       return;
     }
 

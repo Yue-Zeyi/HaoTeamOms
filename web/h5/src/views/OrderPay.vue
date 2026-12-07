@@ -331,7 +331,7 @@
         const st = await wechatOauthStatus();
         if (!st.data.authorized) {
           if (!st.data.oauth_ready) {
-            showToast('微信内支付未配置公众号授权，请改用支付宝');
+            showToast('当前微信支付暂不可用，请改用支付宝');
             return;
           }
           const r = await wechatOauthStart(route.path);
@@ -409,7 +409,7 @@
       closeToast();
       const msg = String(e?.message || '');
       if (/openid/i.test(msg)) {
-        showToast('微信内支付未完成授权，请改用支付宝或联系客服');
+        showToast('微信支付未完成，请重试或改用支付宝');
       } else {
         showToast(msg || '支付创建失败');
       }

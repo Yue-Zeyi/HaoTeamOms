@@ -603,7 +603,7 @@
         needSms.value = smsEnabled.value;
         showToast('请先验证手机号');
       } else {
-        showToast(e.message || '获取订单权限失败');
+        showToast(e.message || '查询权限已失效，请重新验证手机号');
       }
       return '';
     }

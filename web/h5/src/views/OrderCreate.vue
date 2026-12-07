@@ -292,8 +292,7 @@
       <label class="agree">
         <van-checkbox v-model="agreed" icon-size="15" checked-color="#e8542a" />
         <span>
-          我已阅读并同意<em @click.prevent="showPrivacy = true">《个人信息使用授权书》</em>，
-          {{ isDevice ? '授权用于本次设备发货与物流联系' : '授权贵司在合法合规前提下收集与使用本人信息' }}
+          我已阅读并同意<em @click.prevent="showPrivacy = true">《个人信息使用授权书》</em>，{{ isDevice ? '授权用于本次设备发货与物流联系' : '授权平台在合法合规前提下收集与使用本人信息' }}
         </span>
       </label>
     </section>
@@ -598,7 +597,7 @@
         countdownTimer = undefined;
       }
       codeCountdown.value = 0;
-      showToast('信息已修改，请重新核验 / 获取验证码');
+      showToast('信息已修改，请重新完成核验或获取验证码');
     },
   );
 
