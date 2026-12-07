@@ -26,20 +26,7 @@
 
       <div class="recap-main">
         <h1 class="recap-title">{{ p.title }}</h1>
-        <div class="recap-meta">
-          <template v-if="isDevice">
-            <span v-if="needsPay" class="recap-chip is-price"><b>{{ salePriceText }}</b></span>
-            <span v-if="deliveryText !== '—'" class="recap-chip">{{ deliveryText }}</span>
-            <span v-if="supportedOperatorsText" class="recap-chip">支持 {{ supportedOperatorsText }}</span>
-          </template>
-          <template v-else>
-            <span v-if="needsPay" class="recap-chip is-price"><b>{{ salePriceText }}</b></span>
-            <span class="recap-chip"><b>{{ monthlyText }}</b>月租</span>
-            <span class="recap-chip"><b>{{ flowText }}</b>通用</span>
-            <span class="recap-chip"><b>{{ directionalText }}</b>定向</span>
-            <span class="recap-chip">通话 <b>{{ voiceText }}</b></span>
-          </template>
-        </div>
+        <p v-if="p.subtitle" class="recap-sub">{{ p.subtitle }}</p>
       </div>
     </section>
 
