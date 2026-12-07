@@ -361,34 +361,4 @@
     opacity: 0;
     pointer-events: none;
   }
-
-  /* 宽屏：改成两列卡片（图在上、说明与上传在下），行布局不再拉出大片空白 */
-  @media (min-width: 520px) {
-    .mat-row {
-      display: flex;
-      flex-direction: column;
-      margin-bottom: 0;
-    }
-
-    .mat-demo {
-      width: 100%;
-      height: 150px;
-    }
-
-    .mat-body {
-      width: 100%;
-      height: auto;
-      padding: 8px 0 0;
-    }
-
-    .mat-btn {
-      margin-top: 8px;
-      align-self: flex-start;
-    }
-
-    .mat-uploaded-card {
-      grid-column: 1 / -1;
-      margin-bottom: 0;
-    }
-  }
 </style>

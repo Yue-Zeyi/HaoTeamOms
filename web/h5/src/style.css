@@ -325,7 +325,7 @@ button {
 /* ---------- 大屏：C 端固定为手机版宽度并居中 ---------- */
 /* 桌面/平板访问时不能让卡片无限拉宽；固定栏与底部弹层跟随内容同宽 */
 :root {
-  --app-max-width: 560px;
+  --app-max-width: 420px;
 }
 
 #app {
@@ -357,7 +357,7 @@ button {
   margin-left: auto;
 }
 
-@media (min-width: 561px) {
+@media (min-width: 421px) {
   body {
     background: #e9edf3;
   }
