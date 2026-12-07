@@ -622,7 +622,7 @@
 
   .pc-banner-tag {
     position: absolute;
-    top: 574px;
+    top: 548px;
     right: 44px;
     z-index: 3;
     display: inline-flex;
