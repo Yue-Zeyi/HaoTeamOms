@@ -18,18 +18,14 @@
       </header>
 
       <main class="pdt-body">
-        <!-- 原套餐 + 优惠后合并为一个模块，放在资费介绍上方 -->
-        <div v-if="tariff.originalPlan" class="pdt-plan-compare">
-          <p class="pdt-plan-line"><b>原套餐</b>：{{ originalPlanText }}</p>
-          <p class="pdt-plan-line"><b>优惠后</b>：{{ summary }}</p>
+        <!-- 原套餐 + 优惠后合并为一个模块，放在资费介绍上方；未填原套餐时只显示优惠后 -->
+        <div v-if="tariff.originalPlan || summary" class="pdt-plan-compare">
+          <p v-if="tariff.originalPlan" class="pdt-plan-line"><b>原套餐</b>：{{ originalPlanText }}</p>
+          <p v-if="summary" class="pdt-plan-line"><b>优惠后</b>：{{ summary }}</p>
         </div>
 
         <section class="pdt-card">
           <h2 class="pdt-card-title">资费介绍</h2>
-
-          <div v-if="!tariff.originalPlan" class="pdt-plan-compare">
-            <p class="pdt-plan-line"><b>优惠后</b>：{{ summary }}</p>
-          </div>
 
           <div v-if="firstCharge" class="pdt-callout">
             <span class="pdt-callout-label">首充</span>
