@@ -34,9 +34,11 @@
       </div>
 
 
-      <div class="pc-price-banner" :class="{ 'is-plain': !firstChargeText }">
+      <div class="pc-price-banner" :class="{ 'is-plain': !firstCharge }">
         <div class="pc-price-lead">
-          <span v-if="firstChargeText" class="pc-first-charge">{{ firstChargeText }}</span>
+          <span v-if="firstCharge" class="pc-first-charge">
+            {{ firstCharge.prefix }}<b v-if="firstCharge.amount">{{ firstCharge.amount }}</b>{{ firstCharge.suffix }}
+          </span>
         </div>
         <div class="pc-price-main">
           <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
@@ -74,11 +76,13 @@
   const title = computed(() => String(props.product.title ?? '').trim() || '产品名称');
   const total = computed(() => totalData(props.product));
   const age = computed(() => ageText(props.product));
-  const firstChargeText = computed(() => {
+  const firstCharge = computed(() => {
     const desc = String(props.product.first_charge_desc ?? '').replace(/<[^>]+>/g, ' ').trim();
-    if (desc === '') return '';
+    if (desc === '') return null;
     const match = desc.match(/(?:首充|预存|充值)\s*(\d{2,5})\s*元?/);
-    return match ? `激活首充${match[1]}元享受优惠` : '激活首充享受优惠';
+    return match
+      ? { prefix: '激活首充', amount: `${match[1]}元`, suffix: '享受优惠' }
+      : { prefix: '激活首充享受优惠', amount: '', suffix: '' };
   });
   const isBroadbandProduct = computed(() => isBroadband(props.product));
   const isDeviceProduct = computed(() => isDevice(props.product));
@@ -540,6 +544,13 @@
     line-height: 46px;
     white-space: nowrap;
     box-shadow: 0 10px 24px rgba(8, 16, 32, 0.12);
+  }
+
+  .pc-first-charge b {
+    color: #c2181a;
+    font-size: 46px;
+    font-weight: 900;
+    line-height: 46px;
   }
 
   .pc-price-main {
