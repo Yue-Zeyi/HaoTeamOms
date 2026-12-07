@@ -322,20 +322,19 @@ button {
   font-size: 13px;
 }
 
-/* ---------- 大屏：C 端固定为手机版宽度并居中 ---------- */
-/* 桌面/平板访问时不能让卡片无限拉宽；固定栏与底部弹层跟随内容同宽 */
+/* ---------- 大屏：C 端固定为 420px 并居中；手机和平板（≤560）仍铺满 ---------- */
+/* 桌面访问时不能让卡片无限拉宽；固定栏与底部弹层跟随内容同宽 */
 :root {
   --app-max-width: 420px;
 }
 
 #app {
   width: 100%;
-  max-width: var(--app-max-width);
   margin: 0 auto;
   background: var(--bg);
 }
 
-/* 固定栏：左右 0 + 自动外边距 + max-width，居中且不破坏原有动画 */
+/* 固定栏：左右贴边，仅大屏才限制宽度并居中 */
 .van-nav-bar--fixed,
 .h5-bottom-bar,
 .pd-bottom,
@@ -343,32 +342,40 @@ button {
 .bar {
   right: 0;
   left: 0;
-  max-width: var(--app-max-width);
-  margin-right: auto;
-  margin-left: auto;
 }
 
-/* 底部弹层（筛选/规格/客服/海报）在 PC 上不应横跨整屏 */
+/* 底部弹层（筛选/规格/客服/海报）左右贴边 */
 .van-popup--bottom {
   right: 0;
   left: 0;
-  max-width: var(--app-max-width);
-  margin-right: auto;
-  margin-left: auto;
 }
 
-@media (min-width: 421px) {
+@media (min-width: 561px) {
   body {
     background: #e9edf3;
   }
 
   #app {
+    max-width: var(--app-max-width);
     box-shadow: 0 0 48px rgba(21, 33, 56, 0.14);
+  }
+
+  .van-nav-bar--fixed,
+  .h5-bottom-bar,
+  .pd-bottom,
+  .bottom-bar,
+  .bar {
+    max-width: var(--app-max-width);
+    margin-right: auto;
+    margin-left: auto;
   }
 
   /* 弹层默认 width:100% 会把 right 撑开，导致 margin auto 失效；固定成内容宽度才能居中 */
   .van-popup--bottom {
     width: var(--app-max-width);
+    max-width: var(--app-max-width);
+    margin-right: auto;
+    margin-left: auto;
   }
 }
 
