@@ -525,13 +525,12 @@
     }
   }
 
-  /* 内容区：固定高度内部滚动，弹窗高度不随内容变化 */
+  /* 内容区：固定高度内部滚动，弹窗高度不随 Tab / 内容变化 */
   .pd-pane {
     display: flex;
     flex-direction: column;
     gap: 12px;
-    max-height: calc(100vh - 300px);
-    min-height: 320px;
+    height: clamp(360px, calc(100vh - 300px), 760px);
     padding-right: 4px;
     overflow-y: auto;
   }
