@@ -37,7 +37,7 @@
       <div class="pc-price-banner">
         <div class="pc-price-lead">
           <span v-if="firstChargeText" class="pc-first-charge">{{ firstChargeText }}</span>
-          <span class="pc-price-badge">月租低至</span>
+          <span class="pc-price-badge">优惠后每月月租仅需：</span>
         </div>
         <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
           <i>¥</i>
