@@ -616,10 +616,10 @@
     gap: 6px;
     padding: 0 16px;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.36);
+    border: 1.5px solid rgba(255, 255, 255, 0.42);
     border-radius: 999px;
-    background: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.14));
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+    background: rgba(0, 0, 0, 0.18);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
     white-space: nowrap;
   }
 
@@ -634,7 +634,7 @@
 
   .pc-spec-tag i {
     flex: 0 0 auto;
-    color: rgba(255, 255, 255, 0.88);
+    color: rgba(255, 255, 255, 0.9);
     font-size: 34px;
     font-style: normal;
     font-weight: 700;
