@@ -110,6 +110,8 @@ export async function fetchSiteConfig(shopCode?: string): Promise<SiteConfig | n
 
 export interface ProductCard {
   id: number;
+  /** 1=上架 2=下架（下架仅可查看详情，不能下单） */
+  status?: number;
   product_type: string;
   title: string;
   subtitle: string;

@@ -137,7 +137,7 @@
     </section>
 
     <!-- ============ 底部操作栏：全宽按钮，金额直接写在按钮上 ============ -->
-    <div class="pd-bottom">
+    <div v-if="!isOffline" class="pd-bottom">
       <van-button type="danger" block round class="pd-cta" @click="toOrder">
         {{ ctaText }}
       </van-button>
@@ -180,9 +180,8 @@
   </div>
   <div v-else-if="loadError" class="page-error">
     <van-icon name="warning-o" size="38" />
-    <b>产品不存在或已下架</b>
+    <b>产品不存在</b>
     <p>{{ loadError }}</p>
-    <van-button type="danger" round @click="goHome">回首页看看</van-button>
   </div>
   <van-loading v-else class="page-loading" vertical>加载中</van-loading>
 </template>
@@ -196,7 +195,7 @@
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
-  import { homeRoute, promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
+  import { promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
   import { loadRegions, detailRegionDisplay, type RegionNode } from '../utils/region';
   import { buildProductView } from '../utils/productView';
@@ -359,6 +358,9 @@
     return filterFilled(rows);
   });
 
+  /** 下架产品：仍可查看详情，但不展示底部下单按钮 */
+  const isOffline = computed(() => Number(p.value?.status ?? 1) === 2);
+
   /** 支付金额与底部 CTA：付费显示需支付金额，免费显示「立即领取」 */
   const salePriceAmount = computed(() => Number(p.value?.sale_price ?? 0));
   const isFreeProduct = computed(() => salePriceAmount.value <= 0);
@@ -379,9 +381,14 @@
       : ['提交申请', '运营商审核', '快递寄送', '激活使用'];
   });
 
-  const goHome = () => router.replace(homeRoute());
   const toQuery = () => router.push({ name: 'query' });
-  const toOrder = () => router.push(shopRoute('order', { id: (p.value as Detail).id }, promo.value));
+  const toOrder = () => {
+    if (isOffline.value) {
+      showToast('该产品已下架，暂时无法下单');
+      return;
+    }
+    router.push(shopRoute('order', { id: (p.value as Detail).id }, promo.value));
+  };
 
   /** 页面 SEO：标题 + 描述 + og + canonical + Product 结构化数据 */
   const applySeo = () => {
@@ -441,7 +448,8 @@
       url: canonical,
       type: 'product',
       siteName,
-      jsonLd: { '@context': 'https://schema.org', '@graph': graph },
+      noindex: isOffline.value,
+      jsonLd: isOffline.value ? null : { '@context': 'https://schema.org', '@graph': graph },
     });
     preloadImage(image);
   };

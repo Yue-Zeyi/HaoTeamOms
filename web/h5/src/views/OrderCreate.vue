@@ -413,7 +413,7 @@
     ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
-  import { homeRoute, promoOf, canShowBack, goBackOrShop } from '../utils/promo';
+  import { promoOf, canShowBack, goBackOrShop } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
   import { copyServiceContact } from '../utils/service';
@@ -689,11 +689,12 @@
     return { province_list, city_list, county_list };
   });
 
-  const regionDisplay = computed(() =>
-    [form.value.receiver_province, form.value.receiver_city, form.value.receiver_district]
-      .filter((v) => v && v !== '市辖区')
-      .join(' '),
-  );
+  const regionDisplay = computed(() => {
+    // 完整显示省 / 市 / 区三级；直辖市提交值为「市辖区」时展示为省名
+    const province = form.value.receiver_province;
+    const city = form.value.receiver_city === '市辖区' ? province : form.value.receiver_city;
+    return [province, city, form.value.receiver_district].filter((v) => v && v !== '').join(' ');
+  });
   const regionHint = computed(() => regionSummary.value.hint);
 
   const onAreaConfirm = ({ selectedOptions }: any) => {
@@ -917,13 +918,21 @@
       const res = await getProductDetail(route.params.id as string);
       p.value = res.data;
       regions.value = await regionTask;
+      // 下架产品只能看详情，直接下单链接跳回详情页
+      if (Number(p.value.status ?? 1) === 2) {
+        const shop = submitPromo.value.user || (location.pathname.match(/^\/site\/s\/([^/]+)/)?.[1] ?? '');
+        router.replace(shop ? `/s/${shop}/product/${p.value.id}` : `/product/${p.value.id}`);
+        return;
+      }
       setPageSeo({ title: `办理 ${p.value.title}`, noindex: true });
       // 上次手机号只作为可点击提示，不自动填入（避免帮别人下单时误用）
       lastPhone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
       restoreDraft();
     } catch (e: any) {
-      showToast(e.message || '产品不存在或已下架');
-      router.replace(homeRoute());
+      showToast(e.message || '产品不存在');
+      // 已删除的产品不回首页，落到详情页的失效提示
+      const shop = submitPromo.value.user || (location.pathname.match(/^\/site\/s\/([^/]+)/)?.[1] ?? '');
+      router.replace(shop ? `/s/${shop}/product/${route.params.id}` : `/product/${route.params.id}`);
     }
   });
 
@@ -974,11 +983,11 @@
 .recap-flow { font-size: 13px; font-weight: 700; letter-spacing: -0.3px; }
 .recap-main { flex: 1; min-width: 0; }
 .recap-title {
-  margin: 0; font-size: 13px; font-weight: 600; line-height: 18px; color: #1a1a1a;
+  margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; color: #1a1a1a;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .recap-sub {
-  margin: 2px 0 0; font-size: 11px; color: #969799;
+  margin: 3px 0 0; font-size: 12.5px; color: #969799;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .recap-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
@@ -1221,9 +1230,9 @@
   margin: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 18px;
+  line-height: 22px;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

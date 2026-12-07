@@ -221,12 +221,13 @@ class Product extends BaseController
         ]);
     }
 
-    /** GET /h5/product/detail?id= 详情（含下单须知与可发地区） */
+    /** GET /h5/product/detail?id= 详情（含下单须知与可发地区；下架产品也可查看，但不能下单） */
     public function detail(Request $request)
     {
-        $row = Db::name('products')->where('id', (int) $request->get('id', 0))->where('status', 1)->find();
+        // 1=上架 2=下架：下架仍可打开详情只读；删除（记录不存在）返回 404
+        $row = Db::name('products')->where('id', (int) $request->get('id', 0))->whereIn('status', [1, 2])->find();
         if (!$row) {
-            return json_fail(404, '产品不存在或已下架');
+            return json_fail(404, '产品不存在');
         }
 
         // 三照示例图是系统级统一配置（后台「系统设置 → 基础信息 → 材料示例图」）
@@ -241,6 +242,7 @@ class Product extends BaseController
 
         $public = [
             'id'               => (int) $row['id'],
+            'status'           => (int) $row['status'],
             'product_type'     => $row['product_type'],
             'title'            => $row['title'],
             'subtitle'         => $row['subtitle'],
