@@ -53,7 +53,7 @@
       <span class="pc-banner-tag" aria-hidden="true"><i>★</i>超值优惠</span>
 
       <div class="pc-spec-tags">
-        <span v-for="item in priceMetrics" :key="item.label" class="pc-spec-tag">
+        <span v-for="item in priceMetrics" :key="item.label" class="pc-spec-tag" :class="metricClass(item.value)">
           <b>{{ item.value }}</b>
           <i v-if="specLabel(item)">{{ specLabel(item) }}</i>
         </span>
@@ -160,6 +160,7 @@
     if (item.label === '安装方式') return '';
     if (item.label === '发货地区') return '发货';
     if (item.label === '合约期') return '合约';
+    if (item.label === '通话') return '';
     return item.label;
   };
 
@@ -703,6 +704,20 @@
     font-size: 34px;
     font-style: normal;
     font-weight: 700;
+    line-height: 44px;
+  }
+
+  .pc-spec-tag.is-compact b {
+    font-size: 34px;
+    line-height: 48px;
+  }
+
+  .pc-spec-tag.is-micro {
+    padding: 0 12px;
+  }
+
+  .pc-spec-tag.is-micro b {
+    font-size: 30px;
     line-height: 44px;
   }
 
