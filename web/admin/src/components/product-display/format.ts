@@ -1,3 +1,5 @@
+import { regionName, regionsSync } from '@/utils/region';
+
 export interface DisplayProduct {
   id?: number;
   product_type?: string;
@@ -248,11 +250,84 @@ export function tariffSummary(p: DisplayProduct): string {
   return parts.join(' ') || '以实际受理说明为准';
 }
 
+function regionCityNames(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((code) => String(code)).filter((code) => code !== '');
+}
+
+/**
+ * 详情图「发货 / 禁发地区」文案
+ *
+ * service_regions 是**可发省份白名单**（空 = 全国）：
+ *   1 个省          → 仅发某省（部分城市时列出前 5 个城市）
+ *   2~3 个省        → 仅发 A、B、C
+ *   4 个省及以上    → 反推禁发省份：最多列 5 个，超出补「其他地区以运营商审核为准」
+ */
+export function detailRegionRow(p: DisplayProduct): { label: string; value: string } {
+  const entries = p.service_regions && typeof p.service_regions === 'object'
+    ? Object.entries(p.service_regions as Record<string, unknown>).filter(([code]) => /^\d{6}$/.test(code))
+    : [];
+
+  if (entries.length === 0) {
+    // 结构化可发地区为空时，退回上游归属地说明（如「成都」）；没有则按全国可发
+    const desc = clean(p.location_desc);
+    return { label: '发货地区', value: desc !== '' ? desc : '全国可发' };
+  }
+
+  const provinces = regionsSync().map((r) => String(r.code)).filter(Boolean);
+  const nameOf = (code: string) => regionName(code) || code;
+  const allowed = new Set(entries.map(([code]) => String(code)));
+
+  // 地区数据还没加载：先给稳定兜底，加载完成后组件会重算
+  if (provinces.length === 0) {
+    if (entries.length === 1) {
+      return { label: '发货地区', value: `仅发${nameOf(String(entries[0][0]))}` };
+    }
+    if (entries.length <= 3) {
+      return { label: '发货地区', value: `仅发${entries.map(([code]) => nameOf(String(code))).join('、')}` };
+    }
+    return { label: '发货地区', value: '部分省份限发' };
+  }
+
+  // 白名单覆盖全部省份 = 全国可发
+  if (provinces.every((code) => allowed.has(code))) {
+    return { label: '发货地区', value: '全国可发' };
+  }
+
+  if (entries.length === 1) {
+    const [code, cities] = entries[0];
+    const province = nameOf(String(code));
+    const cityCodes = regionCityNames(cities);
+    if (cityCodes.length === 0) {
+      return { label: '发货地区', value: `仅发${province}` };
+    }
+    const shown = cityCodes.slice(0, 5).map((city) => nameOf(city));
+    const suffix = cityCodes.length > 5 ? '等' : '';
+    return { label: '发货地区', value: `仅发${province}（${shown.join('、')}${suffix}）` };
+  }
+
+  if (entries.length <= 3) {
+    const names = entries.map(([code]) => nameOf(String(code)));
+    const partial = entries.some(([, cities]) => regionCityNames(cities).length > 0);
+    return { label: '发货地区', value: `仅发${names.join('、')}${partial ? '（部分城市）' : ''}` };
+  }
+
+  const forbidden = provinces.filter((code) => !allowed.has(code)).map(nameOf);
+  if (forbidden.length === 0) {
+    return { label: '发货地区', value: '全国大部分地区可发' };
+  }
+  const shown = forbidden.slice(0, 5).join('、');
+  return {
+    label: '禁发地区',
+    value: forbidden.length > 5 ? `${shown}，其他地区以运营商审核为准` : shown,
+  };
+}
+
 export function detailInfoRows(p: DisplayProduct): Array<{ label: string; value: string }> {
   const rows = [
     { label: isBroadband(p) ? '安装方式' : '配送方式', value: (isBroadband(p) && !isConvergedBroadband(p)) ? '' : clean(p.delivery_method) },
     { label: '办理年龄', value: ageText(p) },
-    { label: '发货地区', value: regionText(p) },
+    detailRegionRow(p),
     { label: '套餐合约', value: clean(p.contract_period) },
     { label: '附加说明', value: isBroadband(p) ? clean(p.broadband_extra) : '' },
   ];

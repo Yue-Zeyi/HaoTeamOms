@@ -76,12 +76,15 @@
     broadbandRateText, isConvergedBroadband,
     tariffContent as buildTariffContent,
   } from './format';
+  import { loadRegions, regionsSync } from '@/utils/region';
 
   const props = defineProps<{ product: DisplayProduct }>();
   const root = ref<HTMLElement | null>(null);
   const inner = ref<HTMLElement | null>(null);
   const scale = ref(1);
   const innerHeight = ref(1000);
+  /** 地区数据加载完成后自增，驱动「发货 / 禁发地区」重新计算 */
+  const regionTick = ref(0);
   let rootObserver: ResizeObserver | null = null;
   let innerObserver: ResizeObserver | null = null;
 
@@ -96,7 +99,10 @@
     const text = tariff.value.originalPlan.trim();
     return text.replace(/^原套餐\s*[:：,，]?\s*/u, '') || text;
   });
-  const infoRows = computed(() => detailInfoRows(props.product));
+  const infoRows = computed(() => {
+    void regionTick.value;
+    return detailInfoRows(props.product);
+  });
   const wrapperHeight = computed(() => Math.ceil(innerHeight.value * scale.value));
 
   const themeVars = computed(() => ({
@@ -149,6 +155,9 @@
   onMounted(() => {
     measure();
     measureHeight();
+    if (!regionsSync().length) {
+      loadRegions().then(() => { regionTick.value += 1; }).catch(() => {});
+    }
     if (typeof ResizeObserver !== 'undefined') {
       if (root.value) {
         rootObserver = new ResizeObserver(measure);
