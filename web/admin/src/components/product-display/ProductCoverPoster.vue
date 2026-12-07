@@ -37,7 +37,10 @@
       <div class="pc-price-banner">
         <div class="pc-price-lead">
           <span v-if="firstChargeText" class="pc-first-charge">{{ firstChargeText }}</span>
-          <span class="pc-price-badge">月租优惠至</span>
+          <div class="pc-price-badge-row">
+            <span class="pc-price-badge">月租优惠至</span>
+            <span v-if="firstChargeText" class="pc-price-note">首充后长期享优惠月租</span>
+          </div>
         </div>
         <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
           <i>¥</i>
@@ -523,6 +526,20 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
+  }
+
+  .pc-price-badge-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .pc-price-note {
+    color: #7d8797;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 36px;
+    white-space: nowrap;
   }
 
   .pc-first-charge {
