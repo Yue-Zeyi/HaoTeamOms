@@ -125,6 +125,9 @@ class Share extends BaseController
             }
         }
         $shopCode = (string) (Db::name('admins')->where('id', $adminId)->value('shop_code') ?? '');
+        if ($shopCode === '') {
+            $shopCode = \app\service\ShopCode::ensure($adminId);
+        }
         $siteUrl = rtrim((string) SettingService::get('site_url', ''), '/') ?: $request->domain();
 
         $productLink = $shopCode !== '' ? $siteUrl . '/site/s/' . $shopCode . '/product/' . $id : '';

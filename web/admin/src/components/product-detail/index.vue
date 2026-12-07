@@ -28,6 +28,18 @@
 
     <a-spin :loading="loading" style="width: 100%">
       <a-tabs v-if="data" v-model:active-key="tab" type="line" class="pd-tabs">
+        <template #extra>
+          <a-space :size="8" class="pd-quick-actions">
+            <a-button size="small" :loading="linkLoading" @click="copyLink">
+              <template #icon><icon-copy /></template>
+              复制链接
+            </a-button>
+            <a-button size="small" type="primary" :loading="linkLoading" @click="openLink">
+              <template #icon><icon-launch /></template>
+              立即打开
+            </a-button>
+          </a-space>
+        </template>
         <!-- ============ Tab1 基础（含资费与规格） ============ -->
         <a-tab-pane key="base" title="基础">
           <div class="pd-pane">
@@ -223,7 +235,10 @@
 
 <script lang="ts" setup>
   import { computed, ref, watch } from 'vue';
+  import { Message } from '@arco-design/web-vue';
   import { moneyShort } from '@/utils';
+  import { getShareProduct } from '@/api/share';
+  import { writeClipboard } from '@/utils/clipboard';
 
   /**
    * 产品只读详情弹窗
@@ -249,6 +264,73 @@
 
   /** 当前 Tab（弹窗每次重新挂载，默认回「基础」） */
   const tab = ref('base');
+
+  /* ---------------- 下单链接快捷操作 ---------------- */
+
+  const linkLoading = ref(false);
+  const productLink = ref('');
+
+  /** 产品下单链接（当前登录账户的店铺路径，接口内部走 /admin/share/product） */
+  const resolveProductLink = async (): Promise<string> => {
+    if (productLink.value) return productLink.value;
+    const id = Number(data.value?.id ?? 0);
+    if (!id) return '';
+    const res = await getShareProduct(id);
+    productLink.value = String(res?.product_link ?? '');
+    return productLink.value;
+  };
+
+  const copyLink = async () => {
+    linkLoading.value = true;
+    try {
+      const link = await resolveProductLink();
+      if (!link) {
+        Message.warning('当前账户没有店铺标识，无法生成下单链接');
+        return;
+      }
+      const ok = await writeClipboard(link);
+      ok ? Message.success('下单链接已复制') : Message.error('复制失败，请手动复制');
+    } catch (e: any) {
+      Message.error(e?.message || '获取下单链接失败');
+    } finally {
+      linkLoading.value = false;
+    }
+  };
+
+  const openLink = async () => {
+    linkLoading.value = true;
+    // 先同步打开窗口，避免 await 之后被浏览器拦截弹窗
+    const win = window.open('', '_blank');
+    try {
+      const link = await resolveProductLink();
+      if (!link) {
+        win?.close();
+        Message.warning('当前账户没有店铺标识，无法生成下单链接');
+        return;
+      }
+      if (win) {
+        win.opener = null;
+        win.location.replace(link);
+      } else {
+        window.open(link, '_blank', 'noopener,noreferrer');
+      }
+    } catch (e: any) {
+      win?.close();
+      Message.error(e?.message || '获取下单链接失败');
+    } finally {
+      linkLoading.value = false;
+    }
+  };
+
+  // 打开弹窗时静默预取；切换产品时清空缓存
+  watch(
+    () => [props.visible, data.value?.id] as const,
+    ([v]) => {
+      if (!v) return;
+      productLink.value = '';
+      resolveProductLink().catch(() => {});
+    },
+  );
 
   // 组件实例常驻（父页面不销毁），每次打开都要回到第一个 Tab，
   // 否则会停在上次查看的产品所停留的 Tab 上
