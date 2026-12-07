@@ -616,10 +616,10 @@
     gap: 6px;
     padding: 0 16px;
     overflow: hidden;
-    border: 1.5px solid rgba(255, 255, 255, 0.42);
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
     border-radius: 999px;
-    background: rgba(0, 0, 0, 0.18);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    background: rgba(0, 0, 0, 0.1);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
     white-space: nowrap;
   }
 
