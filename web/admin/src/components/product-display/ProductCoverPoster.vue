@@ -501,9 +501,9 @@
     box-sizing: border-box;
     height: 180px;
     display: flex;
-    align-items: center;
+    align-items: flex-end;
     justify-content: space-between;
-    padding: 0 42px;
+    padding: 0 42px 24px;
     overflow: hidden;
     border: 1px solid rgba(255, 255, 255, 0.72);
     border-radius: 24px;
