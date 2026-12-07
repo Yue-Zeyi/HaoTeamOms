@@ -256,6 +256,28 @@ function regionCityNames(value: unknown): string[] {
 }
 
 /**
+ * location_desc 是否真的在描述配送范围
+ *
+ * 上游归属地说明可能是「随机」「收货地」这类无效值，不能直接当配送范围展示；
+ * 只有命中区划名、或带「仅发 / 限发 / 禁发」等限制词时才采用。
+ */
+function isRegionDescription(text: string, regions: Array<{ name: string; children?: Array<{ name: string }> }>): boolean {
+  const value = text.trim();
+  if (value === '') return false;
+  if (/全国|不限/.test(value)) return true;
+  if (/(仅发|限发|禁发|不可发|不发货|除外)/.test(value)) return true;
+  if (regions.length === 0) return false;
+
+  const strip = (s: string) => s.replace(/(省|市|自治区|特别行政区|壮族|回族|维吾尔|自治州|地区|盟)/g, '');
+  const target = strip(value);
+  const names = regions.flatMap((p) => [p.name, ...(p.children ?? []).map((c) => c.name)]);
+  return names.some((name) => {
+    if (!name) return false;
+    return name === value || name.startsWith(value) || strip(name) === target;
+  });
+}
+
+/**
  * 详情图「发货 / 禁发地区」文案
  *
  * service_regions 是**可发省份白名单**（空 = 全国）：
@@ -269,9 +291,12 @@ export function detailRegionRow(p: DisplayProduct): { label: string; value: stri
     : [];
 
   if (entries.length === 0) {
-    // 结构化可发地区为空时，退回上游归属地说明（如「成都」）；没有则按全国可发
+    // 结构化可发地区为空时，退回上游归属地说明（如「成都」）；「随机」这类无效值忽略
     const desc = clean(p.location_desc);
-    return { label: '发货地区', value: desc !== '' ? desc : '全国可发' };
+    return {
+      label: '发货地区',
+      value: desc !== '' && isRegionDescription(desc, regionsSync()) ? desc : '全国可发',
+    };
   }
 
   const provinces = regionsSync().map((r) => String(r.code)).filter(Boolean);

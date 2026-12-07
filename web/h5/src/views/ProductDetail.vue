@@ -198,7 +198,7 @@
   import ProductShareSheet from './components/ProductShareSheet.vue';
   import { homeRoute, promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
-  import { loadRegions, type RegionNode } from '../utils/region';
+  import { loadRegions, detailRegionDisplay, type RegionNode } from '../utils/region';
   import { buildProductView } from '../utils/productView';
   import { copyServiceContact } from '../utils/service';
   import { initWechatShare } from '../utils/wechatShare';
@@ -311,9 +311,6 @@
     return Boolean(String(p.value?.detail_content ?? '').trim());
   });
 
-  /** service_regions 是唯一可执行事实源，摘要由产品展示模型生成 */
-  const regionSummary = computed(() => view.value.regionSummary);
-
   /**
    * 商品资料：只展示已填写字段；空值 / 占位「—」不渲染。
    * 首充要求 / 开卡说明可能是富文本，用 html 标记走 v-html。
@@ -337,15 +334,15 @@
         return plain !== '' && plain !== '—';
       });
 
-    // service_regions 是唯一可执行事实源；forbidden_regions 仅后台快照，不参与 C 端展示
-    const summary = regionSummary.value;
+    // 配送范围：与后台详情图同一套规则（仅发某省 / 仅发 A、B / 禁发地区）
+    const regionRow = detailRegionDisplay(pv.service_regions, regions.value, pv.location_desc || '');
 
     if (isDevice.value) {
       const rows = [
         { label: '产品名称', value: text(pv.title) },
         { label: '发货方式', value: view.value.deliveryText },
         { label: '支持运营商', value: supportedOperatorsText.value },
-        { label: '配送范围', value: summary.text },
+        regionRow,
       ];
       return filterFilled(rows);
     }
@@ -357,7 +354,7 @@
       { label: '合约期限', value: text(pv.contract_period, '') },
       { label: '首充要求', value: view.value.firstChargeHtml || '', html: true },
       { label: '开卡说明', value: text(pv.activation_desc, ''), html: true },
-      { label: '配送范围', value: summary.text },
+      regionRow,
     ];
     return filterFilled(rows);
   });
