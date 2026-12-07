@@ -34,15 +34,17 @@
       </div>
 
 
-      <div class="pc-price-banner">
+      <div class="pc-price-banner" :class="{ 'is-plain': !firstChargeText }">
         <div class="pc-price-lead">
           <span v-if="firstChargeText" class="pc-first-charge">{{ firstChargeText }}</span>
-          <span class="pc-price-badge">优惠后每月月租仅需：</span>
         </div>
-        <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
-          <i>¥</i>
-          <b>{{ monthlyAmount }}</b>
-          <em>{{ priceUnit }}</em>
+        <div class="pc-price-main">
+          <span class="pc-price-caption">优惠后每月月租仅需</span>
+          <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
+            <i>¥</i>
+            <b>{{ monthlyAmount }}</b>
+            <em>{{ priceUnit }}</em>
+          </div>
         </div>
       </div>
 
@@ -504,6 +506,10 @@
     box-shadow: 0 18px 38px rgba(8, 16, 32, 0.16);
   }
 
+  .pc-price-banner.is-plain {
+    justify-content: flex-end;
+  }
+
   .pc-price-banner::after {
     content: '';
     position: absolute;
@@ -526,27 +532,31 @@
   }
 
   .pc-first-charge {
-    color: #5b6472;
+    padding: 8px 20px;
+    border-radius: 14px;
+    background: var(--pc-soft);
+    color: var(--pc-accent);
     font-size: 30px;
-    font-weight: 700;
+    font-weight: 800;
     line-height: 40px;
     white-space: nowrap;
   }
 
-  .pc-price-badge {
+  .pc-price-main {
     position: relative;
     z-index: 1;
-    flex: 0 0 auto;
-    padding: 10px 20px;
-    border: 1px solid var(--pc-accent);
-    border-radius: 12px;
-    background: #ffffff;
-    color: var(--pc-accent);
-    font-size: 32px;
-    font-weight: 900;
-    line-height: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+
+  .pc-price-caption {
+    color: #8b93a1;
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 30px;
     white-space: nowrap;
-    box-shadow: 0 8px 18px rgba(8, 16, 32, 0.1);
   }
 
   .pc-price-amount {
