@@ -172,7 +172,7 @@
       </div>
       <p v-if="errors.receiver_address" class="f-err">{{ errors.receiver_address }}</p>
       <p v-if="regionSummary.limited" class="card-note warn">
-        <van-icon name="info-o" size="12" />选择省市区未找到你所在地址，即代表此地址不发货
+        <van-icon name="info-o" size="12" />若省市区列表中找不到您的地址，说明该地区暂不支持发货
       </p>
     </section>
 
