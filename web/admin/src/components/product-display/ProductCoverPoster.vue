@@ -35,7 +35,7 @@
 
 
       <div class="pc-price-banner" :class="{ 'is-plain': !firstCharge }">
-        <p v-if="firstCharge" class="pc-promise">官方正品 · 正规渠道 · 售后无忧</p>
+        <p v-if="firstCharge" class="pc-promise">精选推荐 · 品质保障 · 售后无忧</p>
         <div class="pc-price-lead">
           <span v-if="firstCharge" class="pc-first-charge">
             {{ firstCharge.prefix }}<b v-if="firstCharge.amount">{{ firstCharge.amount }}</b>{{ firstCharge.suffix }}
