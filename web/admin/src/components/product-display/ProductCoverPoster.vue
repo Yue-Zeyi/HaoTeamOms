@@ -537,19 +537,28 @@
   }
 
   .pc-first-charge {
-    padding: 12px 26px;
-    border-radius: 16px;
-    background: var(--pc-gold);
-    color: var(--pc-gold-text);
+    position: relative;
+    padding-left: 22px;
+    color: #4a5364;
     font-size: 34px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 46px;
     white-space: nowrap;
-    box-shadow: 0 10px 24px rgba(8, 16, 32, 0.12);
+  }
+
+  .pc-first-charge::before {
+    content: '';
+    position: absolute;
+    top: 4px;
+    bottom: 4px;
+    left: 0;
+    width: 6px;
+    border-radius: 3px;
+    background: var(--pc-accent);
   }
 
   .pc-first-charge b {
-    color: #c2181a;
+    color: var(--pc-accent);
     font-size: 46px;
     font-weight: 900;
     line-height: 46px;
