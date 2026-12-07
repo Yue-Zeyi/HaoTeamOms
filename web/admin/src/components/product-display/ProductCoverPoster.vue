@@ -37,10 +37,7 @@
       <div class="pc-price-banner">
         <div class="pc-price-lead">
           <span v-if="firstChargeText" class="pc-first-charge">{{ firstChargeText }}</span>
-          <div class="pc-price-badge-row">
-            <span class="pc-price-badge">月租优惠至</span>
-            <span v-if="firstChargeText" class="pc-price-note">首充后长期享优惠月租</span>
-          </div>
+          <span class="pc-price-badge">月租低至</span>
         </div>
         <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
           <i>¥</i>
@@ -80,7 +77,7 @@
     const desc = String(props.product.first_charge_desc ?? '').replace(/<[^>]+>/g, ' ').trim();
     if (desc === '') return '';
     const match = desc.match(/(?:首充|预存|充值)\s*(\d{2,5})\s*元?/);
-    return match ? `激活首充${match[1]}元` : '激活首充享优惠';
+    return match ? `激活首充${match[1]}元享受优惠` : '激活首充享受优惠';
   });
   const isBroadbandProduct = computed(() => isBroadband(props.product));
   const isDeviceProduct = computed(() => isDevice(props.product));
@@ -526,20 +523,6 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
-  }
-
-  .pc-price-badge-row {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .pc-price-note {
-    color: #7d8797;
-    font-size: 26px;
-    font-weight: 600;
-    line-height: 36px;
-    white-space: nowrap;
   }
 
   .pc-first-charge {
