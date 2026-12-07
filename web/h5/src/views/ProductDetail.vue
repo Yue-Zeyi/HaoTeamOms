@@ -335,7 +335,7 @@
       });
 
     // 配送范围：与后台详情图同一套规则（仅发某省 / 仅发 A、B / 禁发地区）
-    const regionRow = detailRegionDisplay(pv.service_regions, regions.value, pv.location_desc || '');
+    const regionRow = detailRegionDisplay(pv.service_regions, regions.value);
 
     if (isDevice.value) {
       const rows = [
