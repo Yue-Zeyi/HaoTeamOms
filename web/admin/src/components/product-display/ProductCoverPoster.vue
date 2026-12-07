@@ -52,7 +52,7 @@
 
       <span class="pc-banner-tag" aria-hidden="true"><i>★</i>超值优惠</span>
 
-      <div class="pc-spec-tags" :class="specSizeClass">
+      <div class="pc-spec-tags">
         <span v-for="item in priceMetrics" :key="item.label" class="pc-spec-tag">
           <b>{{ item.value }}</b>
           <i v-if="specLabel(item)">{{ specLabel(item) }}</i>
@@ -148,18 +148,12 @@
     ];
   });
 
-  const specSizeClass = computed(() => {
-    const maxLen = priceMetrics.value.reduce((max, item) => Math.max(max, item.value.length), 0);
-    if (maxLen >= 7) return 'is-mid';
-    if (maxLen >= 5) return 'is-compact';
-    return '';
-  });
-
   const specLabel = (item: { label: string; value: string }): string => {
     if (item.value === '—') return '';
     if (item.label === '安装方式') return '';
     if (item.label === '发货地区') return '发货';
     if (item.label === '合约期') return '合约';
+    if (item.label === '通话') return '';
     return item.label;
   };
 
@@ -691,39 +685,19 @@
   .pc-spec-tag b {
     overflow: hidden;
     color: #ffffff;
-    font-size: 40px;
+    font-size: 44px;
     font-weight: 900;
-    line-height: 52px;
+    line-height: 56px;
     text-overflow: ellipsis;
   }
 
   .pc-spec-tag i {
     flex: 0 0 auto;
     color: rgba(255, 255, 255, 0.88);
-    font-size: 34px;
+    font-size: 32px;
     font-style: normal;
     font-weight: 700;
     line-height: 44px;
-  }
-
-  .pc-spec-tags.is-compact .pc-spec-tag b {
-    font-size: 36px;
-  }
-
-  .pc-spec-tags.is-compact .pc-spec-tag i {
-    font-size: 31px;
-  }
-
-  .pc-spec-tags.is-mid .pc-spec-tag {
-    padding: 0 14px;
-  }
-
-  .pc-spec-tags.is-mid .pc-spec-tag b {
-    font-size: 34px;
-  }
-
-  .pc-spec-tags.is-mid .pc-spec-tag i {
-    font-size: 30px;
   }
 
 </style>
