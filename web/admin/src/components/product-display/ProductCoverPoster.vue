@@ -617,7 +617,7 @@
     padding: 0 16px;
     overflow: hidden;
     border: 2px solid rgba(255, 255, 255, 0.55);
-    border-radius: 999px;
+    border-radius: 20px;
     background: rgba(255, 255, 255, 0.12);
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
     white-space: nowrap;
