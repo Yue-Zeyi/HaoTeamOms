@@ -49,6 +49,8 @@
         </div>
       </div>
 
+      <span class="pc-banner-tag" aria-hidden="true"><i>★</i>超值优惠</span>
+
       <div class="pc-spec-tags">
         <span v-for="item in priceMetrics" :key="item.label" class="pc-spec-tag">
           <b>{{ item.value }}</b>
@@ -607,6 +609,32 @@
 
   .pc-price-amount.is-xwide b {
     font-size: 112px;
+  }
+
+  .pc-banner-tag {
+    position: absolute;
+    top: 574px;
+    right: 44px;
+    z-index: 3;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 24px;
+    border-radius: 12px;
+    background: var(--pc-gold);
+    color: var(--pc-gold-text);
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 36px;
+    white-space: nowrap;
+    box-shadow: 0 12px 24px rgba(8, 16, 32, 0.2);
+    transform: rotate(-6deg);
+  }
+
+  .pc-banner-tag i {
+    font-size: 25px;
+    font-style: normal;
+    line-height: 1;
   }
 
   .pc-spec-tags {
