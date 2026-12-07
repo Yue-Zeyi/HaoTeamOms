@@ -50,6 +50,9 @@
       </div>
 
       <span class="pc-banner-tag" aria-hidden="true"><i>★</i>超值优惠</span>
+      <svg class="pc-corner-cut" width="88" height="88" viewBox="0 0 88 88" aria-hidden="true">
+        <polygon points="0,0 88,0 0,88" fill="#d62222" />
+      </svg>
 
       <div class="pc-spec-tags">
         <span v-for="item in priceMetrics" :key="item.label" class="pc-spec-tag">
@@ -456,7 +459,7 @@
     display: inline-block;
     width: max-content;
     max-width: 100%;
-    margin-top: 24px;
+    margin-top: 36px;
     padding: 10px 20px;
     white-space: nowrap;
     border: 1px solid rgba(255, 255, 255, 0.16);
@@ -538,19 +541,19 @@
 
   .pc-first-charge {
     position: relative;
-    padding-left: 22px;
+    padding-left: 24px;
     color: #4a5364;
-    font-size: 34px;
+    font-size: 38px;
     font-weight: 700;
-    line-height: 46px;
+    line-height: 50px;
     white-space: nowrap;
   }
 
   .pc-first-charge::before {
     content: '';
     position: absolute;
-    top: 4px;
-    bottom: 4px;
+    top: 5px;
+    bottom: 5px;
     left: 0;
     width: 6px;
     border-radius: 3px;
@@ -559,9 +562,9 @@
 
   .pc-first-charge b {
     color: var(--pc-accent);
-    font-size: 46px;
+    font-size: 52px;
     font-weight: 900;
-    line-height: 46px;
+    line-height: 50px;
   }
 
   .pc-price-main {
@@ -618,6 +621,15 @@
 
   .pc-price-amount.is-xwide b {
     font-size: 112px;
+  }
+
+  .pc-corner-cut {
+    position: absolute;
+    top: 604px;
+    left: 54px;
+    z-index: 3;
+    display: block;
+    pointer-events: none;
   }
 
   .pc-banner-tag {
