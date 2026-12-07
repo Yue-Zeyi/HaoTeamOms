@@ -315,7 +315,7 @@
   const regionSummary = computed(() => view.value.regionSummary);
 
   /**
-   * 商品资料：固定 8 行，字段缺失给兜底文案，保证结构一致。
+   * 商品资料：只展示已填写字段；空值 / 占位「—」不渲染。
    * 首充要求 / 开卡说明可能是富文本，用 html 标记走 v-html。
    */
   const infoRows = computed(() => {
@@ -327,28 +327,39 @@
       return s !== '' ? s : fallback;
     };
 
+    /** 富文本先剥标签再判断是否为空，避免空白 <p></p> 占一行 */
+    const filterFilled = <T extends { value: string }>(rows: T[]): T[] =>
+      rows.filter((row) => {
+        const plain = String(row.value ?? '')
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/&nbsp;|&#160;/gi, ' ')
+          .trim();
+        return plain !== '' && plain !== '—';
+      });
+
     // service_regions 是唯一可执行事实源；forbidden_regions 仅后台快照，不参与 C 端展示
     const summary = regionSummary.value;
 
     if (isDevice.value) {
-      return [
+      const rows = [
         { label: '产品名称', value: text(pv.title) },
         { label: '发货方式', value: view.value.deliveryText },
-        { label: '支持运营商', value: supportedOperatorsText.value || '—' },
+        { label: '支持运营商', value: supportedOperatorsText.value },
         { label: '配送范围', value: summary.text },
       ];
+      return filterFilled(rows);
     }
 
-    return [
+    const rows = [
       { label: '产品名称', value: text(pv.title) },
-      { label: '办理年龄', value: view.value.ageText || '不限' },
+      { label: '办理年龄', value: view.value.ageText },
       { label: '配送方式', value: view.value.deliveryText },
-      { label: '合约期限', value: text(pv.contract_period) },
-      { label: '号码归属', value: view.value.locationText },
-      { label: '首充要求', value: view.value.firstChargeHtml || '—', html: true },
-      { label: '开卡说明', value: text(pv.activation_desc), html: true },
+      { label: '合约期限', value: text(pv.contract_period, '') },
+      { label: '首充要求', value: view.value.firstChargeHtml || '', html: true },
+      { label: '开卡说明', value: text(pv.activation_desc, ''), html: true },
       { label: '配送范围', value: summary.text },
     ];
+    return filterFilled(rows);
   });
 
   /** 支付金额与底部 CTA：付费显示需支付金额，免费显示「立即领取」 */
