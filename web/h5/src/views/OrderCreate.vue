@@ -1083,16 +1083,8 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- 上传 ---------- */
+/* 办理材料始终一行一个，宽屏也不改成两列 */
 .mat-list { display: flex; flex-direction: column; }
-
-/* 宽屏：材料改成两列卡片，避免行内大片空白 */
-@media (min-width: 520px) {
-  .mat-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-}
 
 /* ---------- 验证 ---------- */
 .verify-row { display: flex; align-items: center; gap: 10px; padding: 4px 0 2px; }
