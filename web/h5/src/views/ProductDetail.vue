@@ -374,16 +374,13 @@
   const toQuery = () => router.push({ name: 'query' });
   const toOrder = () => router.push(shopRoute('order', { id: (p.value as Detail).id }, promo.value));
 
-  /** 浏览器标题：产品标题 - 资费副标题 - 店铺名 */
+  /** 浏览器标题：产品标题 - 资费副标题 */
   const updateTitle = () => {
     const product = p.value;
     if (!product?.title) return;
     const title = String(product.title).trim();
     const subtitle = String(product.subtitle || '').trim();
-    const site = String(cfg.value?.site_name || '').trim();
-    document.title = [title, subtitle && subtitle !== title ? subtitle : '', site]
-      .filter(Boolean)
-      .join(' - ');
+    document.title = [title, subtitle && subtitle !== title ? subtitle : ''].filter(Boolean).join(' - ');
   };
 
   onMounted(async () => {
@@ -403,7 +400,6 @@
       return;
     }
     cfg.value = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
-    updateTitle();
     const product = p.value;
     if (product) {
       void initWechatShare({
