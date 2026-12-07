@@ -39,7 +39,6 @@
           <span v-if="firstChargeText" class="pc-first-charge">{{ firstChargeText }}</span>
         </div>
         <div class="pc-price-main">
-          <span class="pc-price-caption">优惠后每月月租仅需</span>
           <div class="pc-price-amount" :class="{ 'is-wide': monthlyAmount.length > 2, 'is-xwide': monthlyAmount.length > 3 }">
             <i>¥</i>
             <b>{{ monthlyAmount }}</b>
@@ -532,14 +531,15 @@
   }
 
   .pc-first-charge {
-    padding: 8px 20px;
-    border-radius: 14px;
-    background: var(--pc-soft);
-    color: var(--pc-accent);
-    font-size: 30px;
+    padding: 12px 26px;
+    border-radius: 16px;
+    background: var(--pc-gold);
+    color: var(--pc-gold-text);
+    font-size: 34px;
     font-weight: 800;
-    line-height: 40px;
+    line-height: 46px;
     white-space: nowrap;
+    box-shadow: 0 10px 24px rgba(8, 16, 32, 0.12);
   }
 
   .pc-price-main {
@@ -547,16 +547,8 @@
     z-index: 1;
     display: flex;
     flex-direction: column;
-    align-items: flex-end;
-    gap: 2px;
-  }
-
-  .pc-price-caption {
-    color: #8b93a1;
-    font-size: 26px;
-    font-weight: 600;
-    line-height: 30px;
-    white-space: nowrap;
+    align-items: flex-start;
+    gap: 4px;
   }
 
   .pc-price-amount {
