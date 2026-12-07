@@ -35,6 +35,7 @@
 
 
       <div class="pc-price-banner" :class="{ 'is-plain': !firstCharge }">
+        <p v-if="firstCharge" class="pc-promise">官方正品 · 正规渠道 · 售后无忧</p>
         <div class="pc-price-lead">
           <span v-if="firstCharge" class="pc-first-charge">
             {{ firstCharge.prefix }}<b v-if="firstCharge.amount">{{ firstCharge.amount }}</b>{{ firstCharge.suffix }}
@@ -534,6 +535,20 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 10px;
+  }
+
+  .pc-promise {
+    position: absolute;
+    top: 26px;
+    left: 24px;
+    z-index: 1;
+    margin: 0;
+    color: #9aa2b1;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 32px;
+    letter-spacing: 1px;
+    white-space: nowrap;
   }
 
   .pc-first-charge {
