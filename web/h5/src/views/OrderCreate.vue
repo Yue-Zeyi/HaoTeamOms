@@ -29,13 +29,11 @@
         <div class="recap-meta">
           <template v-if="isDevice">
             <span v-if="needsPay" class="recap-chip is-price"><b>{{ salePriceText }}</b></span>
-            <span v-else class="recap-chip is-free">免费</span>
             <span v-if="deliveryText !== '—'" class="recap-chip">{{ deliveryText }}</span>
             <span v-if="supportedOperatorsText" class="recap-chip">支持 {{ supportedOperatorsText }}</span>
           </template>
           <template v-else>
             <span v-if="needsPay" class="recap-chip is-price"><b>{{ salePriceText }}</b></span>
-            <span v-else class="recap-chip is-free">免费</span>
             <span class="recap-chip"><b>{{ monthlyText }}</b>月租</span>
             <span class="recap-chip"><b>{{ flowText }}</b>通用</span>
             <span class="recap-chip"><b>{{ directionalText }}</b>定向</span>
@@ -1283,12 +1281,6 @@
 
 .recap-chip.is-price b {
   color: var(--brand);
-}
-
-.recap-chip.is-free {
-  background: rgba(0, 180, 42, 0.08);
-  color: rgb(var(--green-6));
-  font-weight: 600;
 }
 
 /* 窄屏：主图小一点，给标题和标签留空间 */
