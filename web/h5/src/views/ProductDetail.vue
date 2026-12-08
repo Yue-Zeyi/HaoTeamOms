@@ -122,8 +122,8 @@
       </div>
     </section>
 
-    <!-- ============ 办理流程（设备不展示） ============ -->
-    <section v-if="!isDevice" class="pd-card">
+    <!-- ============ 办理流程（设备与下架商品不展示） ============ -->
+    <section v-if="!isDevice && !isOffline" class="pd-card">
       <div class="pd-head">
         <h2>办理流程</h2>
         <span>4 步完成</span>
