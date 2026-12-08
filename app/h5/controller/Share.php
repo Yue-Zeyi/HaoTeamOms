@@ -106,11 +106,12 @@ class Share extends BaseController
     public function product(Request $request)
     {
         $id = (int) $request->get('id', 0);
-        $row = Db::name('products')->where('id', $id)->where('status', 1)
+        // 下架商品仍可查看详情，分享海报也允许生成（落地页只读）
+        $row = Db::name('products')->where('id', $id)->whereIn('status', [1, 2])
             ->field('id, title, subtitle, cover_img, sale_price, monthly_fee, product_type')
             ->find();
         if (!$row) {
-            return json_fail(404, '产品不存在或已下架');
+            return json_fail(404, '产品不存在');
         }
         return json_ok([
             'id'           => (int) $row['id'],
