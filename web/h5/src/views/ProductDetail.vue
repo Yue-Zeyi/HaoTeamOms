@@ -464,6 +464,8 @@
   };
 
   onMounted(async () => {
+    // 站点配置与商品/区划互不依赖，并行请求
+    const configPromise = fetchSiteConfig(promo.value.user || undefined);
     try {
       const [res, regionList] = await Promise.all([
         getProductDetail(route.params.id as string),
@@ -476,10 +478,12 @@
       activeDetailTab.value = 'detail';
       showPopupNotice.value = hasPopupContent.value;
     } catch (e: any) {
-      loadError.value = e.message || '产品不存在或已下架';
+      loadError.value = e.message || '产品不存在';
+      // 删除/无效商品：软 404 页面，禁止收录
+      setPageSeo({ title: '产品不存在', noindex: true });
       return;
     }
-    cfg.value = (await fetchSiteConfig(promo.value.user || undefined)) ?? {};
+    cfg.value = (await configPromise) ?? {};
     applySeo();
     const product = p.value;
     if (product) {

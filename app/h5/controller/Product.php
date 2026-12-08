@@ -225,7 +225,12 @@ class Product extends BaseController
     public function detail(Request $request)
     {
         // 1=上架 2=下架：下架仍可打开详情只读；删除（记录不存在）返回 404
-        $row = Db::name('products')->where('id', (int) $request->get('id', 0))->whereIn('status', [1, 2])->find();
+        // upstream_raw 是后台排障用的大字段，C 端详情不返回也不读取
+        $row = Db::name('products')
+            ->withoutField('upstream_raw')
+            ->where('id', (int) $request->get('id', 0))
+            ->whereIn('status', [1, 2])
+            ->find();
         if (!$row) {
             return json_fail(404, '产品不存在');
         }

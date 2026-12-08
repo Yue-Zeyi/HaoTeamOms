@@ -979,11 +979,11 @@ class Order extends BaseController
         }
         $rawLog ??= $logs[0] ?? null;
         if ($rawLog) {
-            $rawRequest = (string) $rawLog['request'];
+            $rawRequest = $this->maskRawText((string) $rawLog['request']);
             $decodedResp = json_decode((string) $rawLog['response'], true);
-            $rawResponse = is_array($decodedResp)
+            $rawResponse = $this->maskRawText(is_array($decodedResp)
                 ? (string) ($decodedResp['body'] ?? '')
-                : (string) $rawLog['response'];
+                : (string) $rawLog['response']);
         }
 
         $normalized = null;
@@ -3350,5 +3350,68 @@ class Order extends BaseController
         $siteUrl = trim((string) Db::name('settings')->where('s_key', 'site_url')->value('s_value'));
         $siteUrl = trim((string) json_decode($siteUrl ?: '""', true));
         return $siteUrl !== '' ? $siteUrl : $request->domain();
+    }
+
+    /**
+     * 上游原报文脱敏：身份证 / 手机号 / 姓名 / 地址
+     * 查单原报文只用于排障，不能绕过「查看身份证明文」权限直接暴露完整信息。
+     */
+    private function maskRawText(string $raw): string
+    {
+        if ($raw === '') {
+            return '';
+        }
+        $decoded = json_decode($raw, true);
+        if (is_array($decoded)) {
+            return (string) json_encode(
+                $this->maskRawValue($decoded),
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+            );
+        }
+        // 非 JSON 文本兜底：18 位身份证、11 位手机号
+        return (string) preg_replace(
+            ['/\b(\d{4})\d{10}(\d{4})\b/u', '/\b(1[3-9]\d)\d{4}(\d{4})\b/u'],
+            ['$1**********$2', '$1****$2'],
+            $raw
+        );
+    }
+
+    private function maskRawValue(mixed $value, string $key = ''): mixed
+    {
+        if (is_array($value)) {
+            $out = [];
+            foreach ($value as $k => $v) {
+                $out[$k] = $this->maskRawValue($v, strtolower((string) $k));
+            }
+            return $out;
+        }
+        if (!is_string($value) || $value === '') {
+            return $value;
+        }
+
+        // 先按值特征兜底，避免上游字段名不固定
+        if (preg_match('/^\d{17}[\dXx]$/', $value)) {
+            return substr($value, 0, 4) . str_repeat('*', 10) . substr($value, -4);
+        }
+        if (preg_match('/^1[3-9]\d{9}$/', $value)) {
+            return substr($value, 0, 3) . '****' . substr($value, -4);
+        }
+        if (preg_match('/^(idcard|id_card|idnum|id_num|idno|id_no|certno|cert_no|certificateno|certificate_no)$/', $key)) {
+            return mb_strlen($value) >= 8
+                ? mb_substr($value, 0, 4) . str_repeat('*', 10) . mb_substr($value, -4)
+                : '***';
+        }
+        if (preg_match('/^(phone|mobile|moblie|tel|telephone|receiver_phone|contact_phone)$/', $key)) {
+            return mb_strlen($value) >= 7
+                ? mb_substr($value, 0, 3) . '****' . mb_substr($value, -4)
+                : '***';
+        }
+        if (preg_match('/^(name|realname|real_name|username|fullname|receiver_name|receiver|contact_name|id_name|cert_name)$/', $key)) {
+            return mb_substr($value, 0, 1) . str_repeat('*', max(1, mb_strlen($value) - 1));
+        }
+        if (str_contains($key, 'address')) {
+            return mb_substr($value, 0, 6) . '***';
+        }
+        return $value;
     }
 }
