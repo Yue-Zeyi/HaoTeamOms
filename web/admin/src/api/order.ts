@@ -122,6 +122,9 @@ export interface QueryPreview {
   upstream_status_name: string;
   fields: QueryField[];
   changed_count: number;
+  /** 本次查单的上游原始请求（已脱敏）与响应（不超过 16KB） */
+  raw_request?: string;
+  raw_response?: string;
 }
 
 export interface NewOrderAlert {

@@ -941,6 +941,8 @@ class Order extends BaseController
         $queryKey   = $channel->queryKey();
         $apiOrderId = (string) ($push['api_order_id'] ?: $order['order_no']);
         $upstreamNo = (string) ($order['channel_order_no'] ?? '');
+        // 记录查询前的渠道日志最大 ID，用于事后取本次查单的原始请求/响应
+        $logFromId = (int) Db::name('channel_logs')->max('id');
 
         try {
             if ($queryKey === 'channel_order_no') {
@@ -955,6 +957,33 @@ class Order extends BaseController
             }
         } catch (ChannelHttpException $e) {
             return json_fail(422, '查单失败: ' . $e->getMessage());
+        }
+
+        // 查单详情弹窗展示上游原报文：优先取请求/响应里含目标单号的日志，否则取最新一条
+        $rawRequest = '';
+        $rawResponse = '';
+        $logs = Db::name('channel_logs')
+            ->where('channel_id', $channelId)
+            ->where('direction', 1)
+            ->where('id', '>', $logFromId)
+            ->order('id', 'desc')
+            ->limit(10)
+            ->select()
+            ->toArray();
+        $rawLog = null;
+        foreach ($logs as $logRow) {
+            if (str_contains((string) $logRow['request'], $target) || str_contains((string) $logRow['response'], $target)) {
+                $rawLog = $logRow;
+                break;
+            }
+        }
+        $rawLog ??= $logs[0] ?? null;
+        if ($rawLog) {
+            $rawRequest = (string) $rawLog['request'];
+            $decodedResp = json_decode((string) $rawLog['response'], true);
+            $rawResponse = is_array($decodedResp)
+                ? (string) ($decodedResp['body'] ?? '')
+                : (string) $rawLog['response'];
         }
 
         $normalized = null;
@@ -998,6 +1027,8 @@ class Order extends BaseController
             'upstream_status_name' => (string) ($normalized['upstream_status_name'] ?? ''),
             'fields'          => $fields,
             'changed_count'   => count($changes),
+            'raw_request'     => $rawRequest,
+            'raw_response'    => $rawResponse,
         ]);
     }
 

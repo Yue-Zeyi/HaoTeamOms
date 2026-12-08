@@ -501,6 +501,32 @@
           <a-alert v-else type="warning" class="mb12">
             检测到 {{ queryResult.changed_count }} 项差异，确认后才会写入本系统
           </a-alert>
+          <a-collapse
+            v-if="queryResult.raw_request || queryResult.raw_response"
+            class="query-raw"
+            :bordered="false"
+          >
+            <a-collapse-item key="raw" header="上游原始报文">
+              <div class="query-raw-block">
+                <div class="query-raw-head">
+                  <span>请求（已脱敏）</span>
+                  <a-button size="mini" type="text" @click="copyText(prettyJson(queryResult.raw_request), '上游请求')">
+                    复制
+                  </a-button>
+                </div>
+                <pre class="query-raw-pre">{{ prettyJson(queryResult.raw_request) }}</pre>
+              </div>
+              <div class="query-raw-block">
+                <div class="query-raw-head">
+                  <span>响应（最多保留 16KB）</span>
+                  <a-button size="mini" type="text" @click="copyText(prettyJson(queryResult.raw_response), '上游响应')">
+                    复制
+                  </a-button>
+                </div>
+                <pre class="query-raw-pre">{{ prettyJson(queryResult.raw_response) }}</pre>
+              </div>
+            </a-collapse-item>
+          </a-collapse>
           <a-table
             row-key="key"
             :data="queryResult.fields"
@@ -4011,6 +4037,37 @@
   .query-changed {
     color: rgb(var(--orange-6));
     font-weight: 600;
+  }
+
+  .query-raw {
+    margin-top: 12px;
+  }
+
+  .query-raw-block + .query-raw-block {
+    margin-top: 10px;
+  }
+
+  .query-raw-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--color-text-3);
+  }
+
+  .query-raw-pre {
+    max-height: 240px;
+    margin: 6px 0 0;
+    padding: 10px 12px;
+    overflow: auto;
+    border-radius: 6px;
+    background: var(--color-fill-1);
+    color: var(--color-text-1);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    word-break: break-all;
   }
 
   .query-actions {
