@@ -268,10 +268,6 @@
           <span>首充要求</span>
           <b class="small">{{ firstChargeText }}</b>
         </div>
-        <div class="fee-row">
-          <span>合约期</span>
-          <b class="small">{{ p.contract_period || '无' }}</b>
-        </div>
       </template>
 
       <label class="agree">
