@@ -267,6 +267,11 @@ export function markOrderActivated(id: number) {
   return axios.post('/admin/order/markActivated', { id });
 }
 
+/** 置为结算：财务状态=已结算，订单状态=已完成 */
+export function settleOrder(id: number) {
+  return axios.post('/admin/order/settle', { id });
+}
+
 export interface PhotoSaveResult {
   local_saved: boolean;
   upstream_synced: boolean | null;

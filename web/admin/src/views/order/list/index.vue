@@ -1428,7 +1428,7 @@
   import { serviceRegionsText, loadRegions, type RegionNode } from '@/utils/region';
   import {
     getOrderList, getOrderDetail, getRelatedOrders, pushOrder, noteOrder, cancelOrder, setOrderExpress,
-    markOrderActivated, uploadOrderPhoto, resendOrderPhotos, updateOrder,
+    markOrderActivated, settleOrder, uploadOrderPhoto, resendOrderPhotos, updateOrder,
     checkOrderOnline, checkOrderExpress, refundOrder,
     batchPushOrders, batchNoteOrders, batchReassignOrders,
     batchUpdateOrderStatus, batchArchiveOrders, batchUnarchiveOrders, previewPurgeOrders, batchPurgeOrders,
@@ -2921,6 +2921,7 @@
       case 'push': pushCurrent(); break;
       case 'express': openExpressCurrent(); break;
       case 'activate': markActivatedCurrent(); break;
+      case 'settle': settleCurrent(); break;
       case 'cancel': cancelCurrent(); break;
       case 'blacklist': blacklistCurrent(payload?.target || 'phone'); break;
       default: break;
@@ -3214,6 +3215,8 @@
     afterAction('已标记激活');
   };
   const markActivatedCurrent = () => markOrderActivated(currentId.value).then(() => afterAction('已标记激活'));
+
+  const settleCurrent = () => settleOrder(currentId.value).then(() => afterAction('已置为已结算，订单已完成'));
 
   const openExpress = (row: OrderRow) => {
     expressForm.id = row.id;

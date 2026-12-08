@@ -52,6 +52,7 @@ class Rbac
         'order.cancel'          => ['group' => '订单管理', 'label' => '取消订单', 'high' => true],
         'order.express'         => ['group' => '订单管理', 'label' => '填写物流单号', 'high' => false],
         'order.activate'        => ['group' => '订单管理', 'label' => '标记已激活', 'high' => false],
+        'order.settle'          => ['group' => '订单管理', 'label' => '置为已结算并完成订单', 'high' => true],
         'order.resend_photo'    => ['group' => '订单管理', 'label' => '修改/补传照片', 'high' => false],
         'order.idcard.reveal'   => ['group' => '订单管理', 'label' => '查看身份证明文', 'high' => true],
         'order.refund'          => ['group' => '订单管理', 'label' => '发起退款', 'high' => true],

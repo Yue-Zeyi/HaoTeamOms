@@ -2822,6 +2822,40 @@ class Order extends BaseController
         return json_ok();
     }
 
+    /** POST /admin/order/settle 置为结算：财务状态=已结算，订单状态=已完成 */
+    public function settle(Request $request)
+    {
+        // 数据范围：无 order.view.all 时只能操作自己推广的订单
+        $id = (int) ($request->get('id') ?: $request->post('id', 0));
+        if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
+            return json_fail(403, '无权操作该订单（不在你的推广范围内）');
+        }
+        $order = Db::name('orders')->where('id', $id)->find();
+        if (!$order) {
+            return json_fail(404, '订单不存在');
+        }
+        if ((int) $order['status'] === 4) {
+            return json_fail(422, '订单失败状态不可置为已结算');
+        }
+        if ((int) ($order['financial_status'] ?? 0) === 2 && (int) $order['status'] === 3) {
+            return json_ok(['already' => true]);
+        }
+
+        Db::name('orders')->where('id', $id)->update([
+            'financial_status' => 2,
+            'status'           => 3, // 已完成
+            'updated_at'       => date('Y-m-d H:i:s'),
+        ]);
+        OrderService::addEvent($id, 'manual', '人工置为已结算（订单已完成）', null, (string) $request->adminName);
+        \app\service\AuditLog::write($request, 'order.settle', '置订单为已结算', [], [
+            'category'    => 'order',
+            'target_type' => 'order',
+            'target_id'   => $id,
+            'order_no'    => (string) ($order['order_no'] ?? ''),
+        ]);
+        return json_ok();
+    }
+
     /** POST /admin/order/uploadPhoto 管理端上传临时照片（multipart file）→ 返回 token */
     public function uploadPhoto(Request $request)
     {

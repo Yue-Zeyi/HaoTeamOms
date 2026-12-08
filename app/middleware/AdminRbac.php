@@ -48,6 +48,7 @@ class AdminRbac
         'order/cancel'          => 'order.cancel',
         'order/setexpress'      => 'order.express',
         'order/markactivated'   => 'order.activate',
+        'order/settle'          => 'order.settle',
         'order/uploadphoto'     => 'order.resend_photo',
         'order/resendphotos'    => 'order.resend_photo',
         'order/photolink'       => 'order.resend_photo',

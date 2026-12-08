@@ -627,6 +627,13 @@
             </a-button>
             <a-button v-if="(detailIsDevice ? detail.status === 1 : [2, 3].includes(detail.status)) && perm.has('order.express')" @click="openExpressCurrent">{{ detailIsDevice ? '发货' : '填物流' }}</a-button>
             <a-button v-if="!detailIsDevice && [2, 3].includes(detail.status) && perm.has('order.activate')" @click="markActivatedCurrent">标记已激活</a-button>
+            <a-popconfirm
+              v-if="detail.status !== 4 && detail.financial_status !== 2 && perm.has('order.settle')"
+              content="确认置为已结算？结算状态变为已结算，订单状态变为已完成。"
+              @ok="settleCurrent"
+            >
+              <a-button status="success">置为结算</a-button>
+            </a-popconfirm>
             <a-popconfirm v-if="[1, 2, 5].includes(detail.status) && perm.has('order.cancel')" content="确认将该订单置为失败？置为失败后不可恢复。" @ok="cancelCurrent">
               <a-button status="danger">置为订单失败</a-button>
             </a-popconfirm>
@@ -1281,6 +1288,7 @@
   const pushCurrent = () => emitAction('push', detail.value);
   const openExpressCurrent = () => emitAction('express', detail.value);
   const markActivatedCurrent = () => emitAction('activate', detail.value);
+  const settleCurrent = () => emitAction('settle', detail.value);
   const cancelCurrent = () => emitAction('cancel', detail.value);
   const blacklistCurrent = (target: 'phone' | 'idcard') => emitAction('blacklist', { target, order: detail.value });
 
