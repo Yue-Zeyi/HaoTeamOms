@@ -137,8 +137,17 @@
     </section>
 
     <!-- ============ 底部操作栏：全宽按钮，金额直接写在按钮上 ============ -->
-    <div v-if="!isOffline" class="pd-bottom">
-      <van-button type="danger" block round class="pd-cta" @click="toOrder">
+    <div class="pd-bottom">
+      <van-button
+        v-if="isOffline"
+        block
+        round
+        disabled
+        class="pd-cta is-offline"
+      >
+        该产品已停售
+      </van-button>
+      <van-button v-else type="danger" block round class="pd-cta" @click="toOrder">
         {{ ctaText }}
       </van-button>
     </div>
@@ -908,6 +917,14 @@
   font-size: 15px;
   font-weight: 600;
   letter-spacing: 0.5px;
+}
+
+/* 下架商品：置灰按钮，不允许点击 */
+.pd-cta.is-offline,
+.pd-cta.is-offline[disabled] {
+  color: #fff;
+  background: #c8c9cc;
+  opacity: 1;
 }
 
 /* ---------- 弹层 ---------- */
