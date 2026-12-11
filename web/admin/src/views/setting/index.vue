@@ -359,6 +359,80 @@
                 </a-alert>
               </a-form>
             </section>
+
+            <section class="setting-section">
+              <header class="section-head">
+                <h3 class="section-title">地址智能识别</h3>
+                <p class="section-desc">C 端下单页粘贴收货信息，自动拆分姓名、手机号、身份证、省市区和详细地址</p>
+              </header>
+              <a-form :model="addr" layout="vertical">
+                <a-form-item label="启用地址智能识别">
+                  <a-switch v-model="addr.enabled" />
+                  <span class="inline-hint">关闭后 C 端整个「智能填写」入口隐藏，本地规则和百度都不再使用</span>
+                </a-form-item>
+
+                <a-row :gutter="16">
+                  <a-col :span="10">
+                    <a-form-item label="识别模式">
+                      <a-select v-model="addr.mode">
+                        <a-option value="rule_first">规则优先（推荐，省百度额度）</a-option>
+                        <a-option value="baidu_first">百度优先</a-option>
+                      </a-select>
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="7">
+                    <a-form-item label="超时（秒）">
+                      <a-input-number v-model="addr.timeout" :min="2" :max="15" style="width: 100%" />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="7">
+                    <a-form-item label="每日百度调用上限（0 = 不限制）">
+                      <a-input-number v-model="addr.daily_limit" :min="0" :max="1000000" style="width: 100%" />
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+
+                <a-row :gutter="16">
+                  <a-col :span="12">
+                    <a-form-item label="百度 API Key" field="addr.baidu_api_key">
+                      <a-input v-model="addr.baidu_api_key" placeholder="百度控制台 API Key" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :span="12">
+                    <a-form-item label="百度 Secret Key" field="addr.baidu_secret_key" extra="保存后留空表示不修改">
+                      <a-input-password v-model="addr.baidu_secret_key" placeholder="百度控制台 Secret Key" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+
+                <a-form-item label="百度失败时回退本地规则">
+                  <a-switch v-model="addr.fallback_rules" />
+                  <span class="inline-hint">建议开启；百度超时/额度用尽时仍可手动填写</span>
+                </a-form-item>
+
+                <a-form-item label="测试文本">
+                  <a-textarea v-model="addrTestText" :rows="2" placeholder="张三 13800138000 湖南省长沙市岳麓区xx小区1栋101" />
+                </a-form-item>
+                <a-row :gutter="16" align="center">
+                  <a-col :span="6">
+                    <a-button :disabled="!canEditCurrent" :loading="addrTesting" @click="testAddressParse">
+                      <template #icon><icon-thunderbolt /></template>
+                      测试识别
+                    </a-button>
+                  </a-col>
+                  <a-col :span="18">
+                    <div v-if="addrTestMsg" class="inline-hint">
+                      {{ addrTestMsg }}
+                    </div>
+                  </a-col>
+                </a-row>
+
+                <a-alert type="info" style="margin-top: 12px">
+                  只需百度 API Key + Secret Key，不需要 AppID；地址文本上限 1000 字节。
+                  身份证由本地校验，不发送百度。
+                </a-alert>
+              </a-form>
+            </section>
             </div>
           </a-tab-pane>
 
@@ -1731,7 +1805,7 @@
                       立即更新
                     </a-button>
                     <a-button
-                      v-else-if="updateInfo.source_configured && perm.has('system.update')"
+                      v-else-if="perm.has('system.update')"
                       size="mini"
                       class="sys-check-btn"
                       :loading="updateChecking"
@@ -1739,13 +1813,6 @@
                     >
                       检查更新
                     </a-button>
-                    <a
-                      v-if="perm.has('system.update')"
-                      class="sys-changelog-link"
-                      @click="openUpdateConfig"
-                    >
-                      {{ updateInfo.source_configured ? '更新源设置' : '去配置更新源' }}
-                    </a>
                   </div>
                   <div class="sys-banner-meta">
                     <template v-if="sysInfo.version.installedAt">
@@ -1766,7 +1833,7 @@
                       <a class="sys-error-link" @click="openUpdateError">查看错误</a>
                     </span>
                     <span
-                      v-else-if="updateInfo.source_configured && updateInfo.message && !updateInfo.latest"
+                      v-else-if="updateInfo.message && !updateInfo.latest"
                       class="sys-update-hint"
                     > · {{ updateInfo.message }}</span>
                   </div>
@@ -1785,6 +1852,45 @@
                     <span class="sys-bi-label">存储驱动</span>
                     <span class="sys-bi-value">{{ sysInfo.version.storage.label }}</span>
                   </div>
+                </div>
+              </div>
+
+              <!-- ===== 授权信息：当前域名 / 到期 / 授权编号 ===== -->
+              <div class="panel license-panel mt16">
+                <div class="license-head">
+                  <span class="panel-title">授权信息</span>
+                  <a-tag :color="licenseStatus.color" size="small">{{ licenseStatus.text }}</a-tag>
+                </div>
+                <div class="license-grid">
+                  <div class="license-item">
+                    <span class="license-k">授权域名</span>
+                    <span class="license-v license-mono">{{ sysInfo.license.domain || '-' }}</span>
+                  </div>
+                  <div class="license-item">
+                    <span class="license-k">授权编号</span>
+                    <span class="license-v license-mono">
+                      {{ sysInfo.license.license_no || '-' }}
+                      <a-button
+                        v-if="sysInfo.license.license_no"
+                        type="text"
+                        size="mini"
+                        @click="copyLicenseNo"
+                      >复制</a-button>
+                    </span>
+                  </div>
+                  <div class="license-item">
+                    <span class="license-k">到期时间</span>
+                    <span class="license-v">{{ sysInfo.license.expires_at || '-' }}</span>
+                  </div>
+                  <div class="license-item">
+                    <span class="license-k">剩余天数</span>
+                    <span class="license-v">
+                      <b :class="{ 'lic-warn': Number(sysInfo.license.days_left) <= 30 }">{{ sysInfo.license.days_left ?? 0 }}</b>&nbsp;天
+                    </span>
+                  </div>
+                </div>
+                <div v-if="sysInfo.license.ok === false" class="license-msg">
+                  {{ sysInfo.license.message }}
                 </div>
               </div>
 
@@ -2016,48 +2122,6 @@
       </div>
     </a-modal>
 
-    <!-- ==================== 更新源设置 ==================== -->
-    <a-modal
-      v-model:visible="updateConfigVisible"
-      title="更新源设置"
-      :width="560"
-      :footer="false"
-      :mask-closable="!updateTesting"
-      :closable="!updateTesting"
-    >
-      <a-form :model="updateCfg" layout="vertical">
-        <a-form-item
-          label="更新源目录"
-          field="updateCfg.source_url"
-          extra="公开静态目录即可（COS / OSS / CDN / Nginx），程序读取 {目录}/manifest.json，不需要密钥"
-        >
-          <a-input
-            v-model="updateCfg.source_url"
-            placeholder="https://cdn.example.com/haoteam"
-            allow-clear
-          />
-        </a-form-item>
-        <a-form-item label="打开关于系统时自动检查">
-          <a-switch v-model="updateCfg.auto_check" />
-          <span class="inline-hint">关闭后仍可手动检查</span>
-        </a-form-item>
-        <a-alert
-          v-if="updateTestMsg"
-          class="mb16"
-          :type="updateTestOk ? 'success' : 'warning'"
-          :title="updateTestMsg"
-        >
-          <a v-if="updateInfo.error" class="sys-error-link" @click="openUpdateError">查看错误</a>
-        </a-alert>
-        <div class="update-actions">
-          <a-button :disabled="updateTesting" @click="updateConfigVisible = false">关闭</a-button>
-          <a-button type="primary" :loading="updateTesting" @click="testUpdateSource">
-            保存并检查
-          </a-button>
-        </div>
-      </a-form>
-    </a-modal>
-
     <!-- ==================== 在线更新 ==================== -->
     <a-modal
       v-model:visible="updateModalVisible"
@@ -2230,6 +2294,14 @@
   const ai = reactive<Record<string, any>>({
     enabled: false, base_url: '', api_key: '', model: '', format: 'chat', timeout: 30,
   });
+  const addr = reactive<Record<string, any>>({
+    enabled: false, mode: 'rule_first', baidu_api_key: '', baidu_secret_key: '',
+    timeout: 5, daily_limit: 0, fallback_rules: true,
+  });
+  const addrTestText = ref('张三 13800138000 湖南省长沙市岳麓区xx小区1栋101');
+  const addrTesting = ref(false);
+  const addrTestMsg = ref('');
+  const addrTestOk = ref(true);
   const expressCallbackUrl = computed(() => {
     const base = String(form.site_url || window.location.origin).replace(/\/+$/, '');
     return `${base}/callback/logistics/jumdata`;
@@ -2439,6 +2511,7 @@
 
   const sysInfo = reactive<Record<string, any>>({
     version: { name: '', version: '', release: '', channel: '', siteUrl: '', timezone: '', installedAt: '', installedDays: null, storage: { code: '', label: '' } },
+    license: { ok: true, reason: '', message: '', license_no: '', domain: '', expires_at: '', days_left: 0 },
     server: {
       osName: '', osRelease: '', osMachine: '', hostname: '', cpuCores: null,
       memory: null, disk: null, load: null, uptime: '',
@@ -2465,15 +2538,29 @@
     return Number(d) === 0 ? '今天安装' : `已运行 ${Number(d)} 天`;
   });
 
-  /** 在线更新 */
-  const updateCfg = reactive<Record<string, any>>({ source_url: '', auto_check: true });
+  /** 授权状态标签 */
+  const licenseStatus = computed(() => {
+    const lic = sysInfo.license || {};
+    if (lic.ok === false) {
+      return { text: lic.reason === 'expired' ? '已到期' : '授权异常', color: 'red' };
+    }
+    if (Number(lic.days_left) <= 30) {
+      return { text: '即将到期', color: 'orange' };
+    }
+    return { text: '正常', color: 'green' };
+  });
+
+  /** 复制授权编号 */
+  const copyLicenseNo = async () => {
+    const no = String(sysInfo.license?.license_no || '');
+    if (no === '') return;
+    if (await writeClipboard(no)) Message.success('已复制授权编号');
+  };
+
+  /** 在线更新（更新源固定为授权中心） */
   const unlocking = ref(false);
-  const updateTesting = ref(false);
-  const updateTestMsg = ref('');
-  const updateTestOk = ref(false);
   const updateInfo = reactive<Record<string, any>>({
     current: '',
-    source_configured: false,
     has_new: false,
     latest: null,
     history: [],
@@ -2482,7 +2569,6 @@
     error: '',
   });
   const updateChecking = ref(false);
-  const updateConfigVisible = ref(false);
   const updateModalVisible = ref(false);
   const updating = ref(false);
   const updateResult = ref<Record<string, any> | null>(null);
@@ -2511,16 +2597,14 @@
   };
 
   /** 检查更新（失败只显示提示，不打断关于系统页） */
-  const checkUpdate = async (force = false) => {
+  const checkUpdate = async (_force = false) => {
     if (updateChecking.value) return;
-    if (!force && updateCfg.auto_check === false) return;
     updateChecking.value = true;
     try {
       const r = await axios.get<never, { code: number; data: any }>('/admin/system/updateCheck');
       const d = r.data ?? {};
       Object.assign(updateInfo, {
         current: d.current ?? sysInfo.version.version ?? '',
-        source_configured: !!d.source_configured,
         has_new: !!d.has_new,
         latest: d.latest ?? null,
         history: Array.isArray(d.history) ? d.history : [],
@@ -2534,31 +2618,6 @@
       updateInfo.has_new = false;
     } finally {
       updateChecking.value = false;
-    }
-  };
-
-  const testUpdateSource = async () => {
-    updateTesting.value = true;
-    updateTestMsg.value = '';
-    try {
-      await saveSettings({ update_config: { ...updateCfg } });
-      await checkUpdate(true);
-      updateTestOk.value = !!updateInfo.latest && !updateInfo.error;
-      if (updateInfo.error) {
-        updateTestMsg.value = '检查更新失败';
-        Message.warning('更新源已保存，但检查失败');
-      } else {
-        updateTestMsg.value = updateInfo.latest
-          ? `更新源可用，最新版本 v${updateInfo.latest.version}${updateInfo.has_new ? '（有新版本）' : '（已是最新）'}`
-          : (updateInfo.message || '更新源没有可用版本');
-        Message.success('更新源已保存');
-      }
-    } catch (e: any) {
-      updateTestOk.value = false;
-      updateTestMsg.value = '检查更新失败';
-      updateInfo.error = e?.msg || e?.message || '未知错误';
-    } finally {
-      updateTesting.value = false;
     }
   };
 
@@ -2593,19 +2652,6 @@
   const openUpdateError = () => {
     if (!updateInfo.error) return;
     updateErrorVisible.value = true;
-  };
-
-  /** 关于系统页内的更新源设置弹窗 */
-  const openUpdateConfig = async () => {
-    updateTestMsg.value = '';
-    updateConfigVisible.value = true;
-    try {
-      const r = await getSettings();
-      const cfg = (r.data as any)?.update_config;
-      if (cfg) Object.assign(updateCfg, cfg);
-    } catch {
-      // 读取失败时保留当前表单，保存时仍会走后端校验
-    }
   };
 
   const doUpgrade = async () => {
@@ -3300,10 +3346,10 @@
       }
       if (d.apizes_config) Object.assign(api, d.apizes_config);
       if (d.ai_config) Object.assign(ai, d.ai_config);
+      if (d.address_parse_config) Object.assign(addr, d.address_parse_config);
       if (d.sms_config) Object.assign(sms, d.sms_config);
       if (d.express_subscribe_config) Object.assign(expressSub, d.express_subscribe_config);
       if (d.order_query_config) Object.assign(queryCfg, d.order_query_config);
-      if (d.update_config) Object.assign(updateCfg, d.update_config);
       if (d.order_limit_rules) {
         // 后端已把旧扁平格式归一化成 {enabled, match, rules[]}，直接用
         const rl = d.order_limit_rules;
@@ -3468,6 +3514,35 @@
     }
   };
 
+  /** 测试地址识别：先保存配置，再用示例文本调用 */
+  const testAddressParse = async () => {
+    addrTesting.value = true;
+    addrTestMsg.value = '';
+    try {
+      await saveSettings({ address_parse_config: { ...addr } });
+      const res = await axios.post('/admin/setting/testAddress', { text: addrTestText.value });
+      const d = (res.data as any)?.data ?? res.data;
+      const r = d?.result ?? {};
+      addrTestOk.value = true;
+      addrTestMsg.value = [
+        r.source ? `来源 ${r.source}` : '',
+        [r.province, r.city, r.district].filter(Boolean).join(' / '),
+        r.name ? `姓名 ${r.name}` : '',
+        r.phone ? `手机 ${r.phone}` : '',
+        r.idcard ? '身份证已识别' : (r.idcard_invalid ? '身份证校验失败' : ''),
+        d?.baidu_used_today != null ? `今日百度 ${d.baidu_used_today} 次` : '',
+      ].filter(Boolean).join(' · ');
+      if (r.missing?.length) addrTestMsg.value += ` · 缺失：${r.missing.join(', ')}`;
+      Message.success('识别完成');
+    } catch (e: any) {
+      addrTestOk.value = false;
+      addrTestMsg.value = e?.msg || e?.message || '识别失败';
+      Message.error(addrTestMsg.value);
+    } finally {
+      addrTesting.value = false;
+    }
+  };
+
   /** 测试 AI 接口：先保存当前表单，再发一条极短消息 */
   const testAi = async () => {
     aiTesting.value = true;
@@ -3525,6 +3600,7 @@
       } else if (tab.value === 'api') {
         payload.apizes_config = { ...api };
         payload.ai_config = { ...ai };
+        payload.address_parse_config = { ...addr };
         payload.sms_config = { ...sms };
         payload.express_subscribe_config = { ...expressSub };
       } else if (tab.value === 'pay') {
@@ -3630,8 +3706,6 @@
       canCleanup ? loadCleanup() : Promise.resolve(),
       load(),
     ]);
-    // 「关于系统」耗时较长（查 information_schema + 多表 count），
-    // 且不常看，改为切到该 Tab 时才加载
   });
 
   watch(tab, (v) => {
@@ -3639,7 +3713,7 @@
     if (v !== 'api') apiSecretVisible.value = false;
     if (v === 'about') {
       if (!sysInfo.env.php.version) loadSystem();
-      // 先让关于系统的统计模块渲染，再后台检查更新；更新源失效时不能拖住页面
+      // 先让关于系统的统计模块渲染，再后台检查更新；授权中心不可达时不能拖住页面
       setTimeout(() => {
         if (tab.value === 'about') checkUpdate();
       }, 250);
@@ -4583,6 +4657,94 @@
     color: var(--color-text-3);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+  }
+
+  /* ---------------- 授权信息 ---------------- */
+  .license-panel {
+    padding: 16px 18px;
+  }
+
+  .license-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+
+  .license-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.6fr 1.2fr 0.8fr;
+  }
+
+  .license-item {
+    min-width: 0;
+    padding: 0 18px;
+    border-left: 1px solid var(--color-border-2);
+  }
+
+  .license-item:first-child {
+    padding-left: 0;
+    border-left: none;
+  }
+
+  .license-k {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .license-v {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--color-text-1);
+    font-size: 14px;
+    font-weight: 500;
+    word-break: break-all;
+  }
+
+  .license-mono {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+  }
+
+  @media (min-width: 901px) {
+    .license-mono {
+      white-space: nowrap;
+    }
+  }
+
+  .lic-warn {
+    color: rgb(var(--orange-6));
+  }
+
+  .license-msg {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-radius: 4px;
+    background: rgba(var(--red-6), 0.08);
+    color: rgb(var(--red-6));
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  @media (max-width: 900px) {
+    .license-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      row-gap: 14px;
+    }
+    .license-item:nth-child(odd) {
+      padding-left: 0;
+      border-left: none;
+    }
+    .license-item:nth-child(even) {
+      padding-left: 16px;
+    }
+    .license-item:nth-child(n + 3) {
+      padding-top: 14px;
+      border-top: 1px solid var(--color-border-2);
+    }
   }
 
   /**

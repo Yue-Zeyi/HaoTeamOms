@@ -39,72 +39,144 @@ class System extends BaseController
             return $deny;
         }
 
+        // 关于系统是排障页：任何一块子系统读取失败都不能让整个接口 500。
+        // 失败项写错误日志，并在 errors 里返回，其余信息照常展示。
+        $errors = [];
+        $safe = static function (string $key, callable $fn, mixed $default) use (&$errors): mixed {
+            try {
+                return $fn();
+            } catch (\Throwable $e) {
+                $errors[$key] = $e->getMessage();
+                \think\facade\Log::error(sprintf(
+                    '[system.info] %s: %s @ %s:%d',
+                    $key,
+                    $e->getMessage(),
+                    $e->getFile(),
+                    $e->getLine()
+                ));
+                return $default;
+            }
+        };
+
         // ---- 版本 ----
         // name 是软件产品名（固定），不是 settings.site_name（站长可配的业务品牌）
-        $ver = VersionService::current();
-        $install = AppInfo::installMeta();
-        $version = [
-            'version' => $ver['version'],
-            'release' => $ver['build'],
-            'channel' => $ver['channel'],
+        $version = $safe('version', static function (): array {
+            $ver = VersionService::current();
+            $install = AppInfo::installMeta();
+            return [
+                'version' => $ver['version'],
+                'release' => $ver['build'],
+                'channel' => $ver['channel'],
+                'name'    => 'HaoTeam OMS',
+                'timezone' => date_default_timezone_get(),
+                'installedAt' => $install['installedAt'],
+                'installedDays' => $install['installedDays'],
+                'storage' => AppInfo::storageDriver(),
+            ];
+        }, [
+            'version' => VersionService::version(),
+            'release' => '',
+            'channel' => 'stable',
             'name'    => 'HaoTeam OMS',
             'timezone' => date_default_timezone_get(),
-            'installedAt' => $install['installedAt'],
-            'installedDays' => $install['installedDays'],
-            'storage' => AppInfo::storageDriver(),
-        ];
+            'installedAt' => '',
+            'installedDays' => null,
+            'storage' => ['code' => 'unknown', 'label' => '不可用'],
+        ]);
 
         // ---- 服务器资源 ----
-        $os = ServerInfo::os();
-        $server = [
-            'osFamily'  => $os['family'],
-            'osName'    => $os['name'],
-            'osRelease' => $os['release'],
-            'osMachine' => $os['machine'],
-            'hostname'  => $os['hostname'],
-            'cpuCores'  => ServerInfo::cpuCores(),
-            'memory'    => self::fmtUsage(ServerInfo::memory()),
-            'disk'      => self::fmtUsage(ServerInfo::disk(root_path())),
-            'load'      => ServerInfo::load(),
-            'uptime'    => ServerInfo::duration((int) (ServerInfo::uptime() ?? 0)),
-            'phpMemory' => EnvInfo::requestMemory(),
-            'rootPath'  => root_path(),
-        ];
+        $server = $safe('server', static function (): array {
+            $os = ServerInfo::os();
+            return [
+                'osFamily'  => $os['family'],
+                'osName'    => $os['name'],
+                'osRelease' => $os['release'],
+                'osMachine' => $os['machine'],
+                'hostname'  => $os['hostname'],
+                'cpuCores'  => ServerInfo::cpuCores(),
+                'memory'    => self::fmtUsage(ServerInfo::memory()),
+                'disk'      => self::fmtUsage(ServerInfo::disk(root_path())),
+                'load'      => ServerInfo::load(),
+                'uptime'    => ServerInfo::duration((int) (ServerInfo::uptime() ?? 0)),
+                'phpMemory' => EnvInfo::requestMemory(),
+                'rootPath'  => root_path(),
+            ];
+        }, [
+            'osFamily' => '', 'osName' => '', 'osRelease' => '', 'osMachine' => '', 'hostname' => '',
+            'cpuCores' => null, 'memory' => null, 'disk' => null, 'load' => null, 'uptime' => '',
+            'phpMemory' => ['used' => '', 'peak' => '', 'limit' => ''],
+            'rootPath' => root_path(),
+        ]);
 
         // ---- 环境版本 ----
-        $db = EnvInfo::database();
-        $env = [
-            'php'       => EnvInfo::php(),
-            'framework' => EnvInfo::framework(),
-            'webServer' => EnvInfo::webServer(),
-            'extensions' => EnvInfo::extensions(),
-            'database'  => [
-                'version'  => $db['version'],
-                'name'     => $db['name'],
-                'tables'   => $db['tables'],
-                'size'     => $db['size'],
-                'sizeText' => $db['sizeText'],
-                'charset'  => $db['charset'],
-            ],
-        ];
+        $env = $safe('env', static function (): array {
+            $db = EnvInfo::database();
+            return [
+                'php'       => EnvInfo::php(),
+                'framework' => EnvInfo::framework(),
+                'webServer' => EnvInfo::webServer(),
+                'extensions' => EnvInfo::extensions(),
+                'database'  => [
+                    'version'  => $db['version'],
+                    'name'     => $db['name'],
+                    'tables'   => $db['tables'],
+                    'size'     => $db['size'],
+                    'sizeText' => $db['sizeText'],
+                    'charset'  => $db['charset'],
+                ],
+            ];
+        }, [
+            'php' => ['version' => PHP_VERSION, 'sapi' => PHP_SAPI, 'timezone' => date_default_timezone_get(), 'limits' => []],
+            'framework' => ['name' => 'ThinkPHP', 'version' => ''],
+            'webServer' => '',
+            'extensions' => ['required' => [], 'requiredMissing' => [], 'recommended' => [], 'recommendedMissing' => [], 'healthy' => false],
+            'database' => ['version' => '', 'name' => '', 'tables' => 0, 'size' => 0, 'sizeText' => '', 'charset' => ''],
+        ]);
 
         // ---- 应用数据（渠道适配器不再展示） ----
-        $app = [
-            'tables' => AppInfo::tables(),
-        ];
+        $app = $safe('app', static fn (): array => ['tables' => AppInfo::tables()], ['tables' => []]);
 
         // ---- 定时任务 ----
-        $cron = CronHealth::check();
+        $cron = $safe('cron', static fn (): array => CronHealth::check(), []);
 
-        return json_ok([
+        // ---- 授权（关于系统页展示，当前域名 + 到期 + 授权编号） ----
+        $license = $safe('license', static function (): array {
+            $lic = \app\service\License::status();
+            return [
+                'ok'         => !$lic['blocked'],
+                'reason'     => $lic['reason'],
+                'message'    => $lic['message'],
+                'license_no' => $lic['license_no'],
+                'domain'     => (string) ($lic['payload']['domain'] ?? $lic['domain']),
+                'expires_at' => $lic['expires_at'],
+                'days_left'  => $lic['days_left'],
+            ];
+        }, [
+            'ok' => false,
+            'reason' => 'unavailable',
+            'message' => '授权信息读取失败，请检查 runtime/license 与 config/license.php',
+            'license_no' => '',
+            'domain' => '',
+            'expires_at' => '',
+            'days_left' => 0,
+        ]);
+
+        $payload = [
             'version' => $version,
+            'license' => $license,
             'server'  => $server,
             'env'     => $env,
             'app'     => $app,
             'cron'    => $cron,
             'cronHealthy' => CronHealth::healthy($cron),
-            'updateLock' => UpdateService::lockInfo(),
-        ]);
+            'updateLock' => $safe('updateLock', static fn (): array => UpdateService::lockInfo(), [
+                'active' => false, 'action' => '', 'at' => '', 'age' => 0,
+            ]),
+        ];
+        if ($errors !== []) {
+            $payload['errors'] = $errors;
+        }
+        return json_ok($payload);
     }
 
     /**
@@ -115,15 +187,17 @@ class System extends BaseController
      */
     public function updateCheck(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'system.info')) {
+        if ($deny = Rbac::guardAny($request, ['system.info', 'system.update'])) {
             return $deny;
         }
         try {
-            return json_ok(UpdateService::check());
+            $data = UpdateService::check();
+            unset($data['_download_url']);
+            return json_ok($data);
         } catch (\Throwable $e) {
             return json_ok([
                 'current'           => VersionService::version(),
-                'source_configured' => UpdateService::sourceUrl() !== '',
+                'center_url'        => UpdateService::centerUrl(),
                 'has_new'           => false,
                 'latest'            => null,
                 'history'           => [],

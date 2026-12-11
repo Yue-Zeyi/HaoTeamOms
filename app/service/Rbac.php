@@ -255,4 +255,20 @@ class Rbac
         ], ['category' => 'system']);
         return json_fail(403, '没有该操作权限，请联系管理员开通');
     }
+
+    /** 控制器内联校验：满足任一权限点即放行 */
+    public static function guardAny(\think\Request $request, array $permissions): ?\think\Response\Json
+    {
+        if (!empty($request->isSuper)) {
+            return null;
+        }
+        if (self::canAny((int) $request->adminId, $permissions)) {
+            return null;
+        }
+        \app\service\AuditLog::warn($request, 'rbac.denied', '权限不足被拦截', [
+            'permission' => implode('|', $permissions),
+            'path'       => $request->pathinfo(),
+        ], ['category' => 'system']);
+        return json_fail(403, '没有该操作权限，请联系管理员开通');
+    }
 }

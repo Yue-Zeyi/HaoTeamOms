@@ -18,6 +18,7 @@ define('ROOT_PATH', dirname(__DIR__, 2));
 define('LOCK_FILE', ROOT_PATH . '/install/install.lock');
 define('ENV_FILE', ROOT_PATH . '/.env');
 define('SQL_FILE', ROOT_PATH . '/install/HaoTeamOms.sql');
+define('LICENSE_CENTER', 'https://omslicense.haokajituan.com');
 
 session_start();
 
@@ -135,9 +136,84 @@ TTL = 86400
 [CRYPT]
 IDCARD_AES_KEY = {$db['aes_key']}
 IDCARD_HMAC_KEY = {$db['hmac_key']}
+
+[LICENSE]
+CODE = {$db['license_no']}
+DOMAIN = {$db['license_domain']}
+CENTER = {$db['license_center']}
 ENV;
 
     return (bool) @file_put_contents(ENV_FILE, $tpl . "\n", LOCK_EX);
+}
+
+/** 域名规范化（与授权中心一致：小写、去端口/路径/末尾点，保留 www 与子域名层级） */
+function license_domain(string $raw): string
+{
+    $host = trim($raw);
+    if (str_contains($host, '://')) {
+        $host = (string) (parse_url($host, PHP_URL_HOST) ?: '');
+    } else {
+        $host = (string) preg_split('/[\/?#]/', $host)[0];
+    }
+    $host = strtolower(rtrim(trim($host), '.'));
+    if (preg_match('/^([^:]+):\d+$/', $host, $m)) {
+        $host = strtolower($m[1]);
+    }
+    if ($host !== '' && function_exists('idn_to_ascii')) {
+        $ascii = idn_to_ascii($host, IDNA_DEFAULT, INTL_IDNA_VARIANT_UTS46);
+        if (is_string($ascii) && $ascii !== '') {
+            $host = $ascii;
+        }
+    }
+    return $host;
+}
+
+/**
+ * 调用授权中心激活。
+ *
+ * @return array{ok:bool,msg:string,license?:string}
+ */
+function license_activate(string $no, string $domain): array
+{
+    $no = strtoupper(trim($no));
+    $domain = license_domain($domain);
+    if ($no === '' || $domain === '') {
+        return ['ok' => false, 'msg' => '授权编号与授权域名不能为空'];
+    }
+    if (!preg_match('/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $domain)) {
+        return ['ok' => false, 'msg' => '授权域名格式不正确（只填主机名，如 oms.example.com）'];
+    }
+
+    $payload = json_encode(['license_no' => $no, 'domain' => $domain], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    $ch = curl_init(rtrim(LICENSE_CENTER, '/') . '/api/activate');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_POSTFIELDS     => $payload,
+        CURLOPT_HTTPHEADER     => ['Content-Type: application/json', 'Accept: application/json'],
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT        => 10,
+    ]);
+    $body = curl_exec($ch);
+    $error = curl_error($ch);
+    $status = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($body === false || $body === '') {
+        return ['ok' => false, 'msg' => '无法连接授权中心：' . ($error !== '' ? $error : 'HTTP ' . $status)];
+    }
+    $json = json_decode((string) $body, true);
+    if (!is_array($json)) {
+        return ['ok' => false, 'msg' => '授权中心返回异常（HTTP ' . $status . '）'];
+    }
+    if ((int) ($json['code'] ?? -1) !== 0) {
+        return ['ok' => false, 'msg' => (string) ($json['msg'] ?? '授权校验失败')];
+    }
+    $license = (string) ($json['data']['license'] ?? '');
+    if ($license === '') {
+        return ['ok' => false, 'msg' => '授权中心未返回授权文件'];
+    }
+    return ['ok' => true, 'msg' => '授权校验通过', 'license' => $license];
 }
 
 /**
@@ -397,12 +473,36 @@ if ($isPost) {
             $user = trim((string) ($_POST['user'] ?? ''));
             $pass = (string) ($_POST['pass'] ?? '');
             $adminPass = (string) ($_POST['admin_pass'] ?? '');
+            $licenseNo = strtoupper(trim((string) ($_POST['license_no'] ?? '')));
+            $licenseDomain = license_domain((string) ($_POST['license_domain'] ?? ''));
 
             if ($name === '' || $user === '') {
                 $errors[] = '数据库名与用户名不能为空';
             }
             if (strlen($adminPass) < 8 || !preg_match('/[A-Za-z]/', $adminPass) || !preg_match('/\d/', $adminPass)) {
                 $errors[] = '管理员密码至少 8 位，且需同时包含字母和数字';
+            }
+            if ($licenseNo === '' || $licenseDomain === '') {
+                $errors[] = '授权编号与授权域名不能为空';
+            } elseif (!preg_match('/^(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/', $licenseDomain)) {
+                $errors[] = '授权域名格式不正确（只填主机名，如 oms.example.com）';
+            }
+
+            if (!$errors) {
+                // 先向授权中心激活：失败则不建库、不写 .env，避免留下半安装状态
+                $lic = license_activate($licenseNo, $licenseDomain);
+                if (!$lic['ok']) {
+                    $errors[] = '授权激活失败：' . $lic['msg'];
+                }
+            }
+
+            if (!$errors) {
+                $licenseDir = ROOT_PATH . '/runtime/license';
+                if (!is_dir($licenseDir) && !@mkdir($licenseDir, 0755, true)) {
+                    $errors[] = '无法创建目录 runtime/license';
+                } elseif (@file_put_contents($licenseDir . '/license.txt', (string) $lic['license'], LOCK_EX) === false) {
+                    $errors[] = '写入授权文件失败，请检查 runtime 目录写权限';
+                }
             }
 
             if (!$errors) {
@@ -422,6 +522,9 @@ if ($isPost) {
                         'jwt_key'  => rand_key(32),
                         'aes_key'  => rand_key(32),
                         'hmac_key' => rand_key(32),
+                        'license_no' => $licenseNo,
+                        'license_domain' => $licenseDomain,
+                        'license_center' => LICENSE_CENTER,
                     ]);
                     if (!$envOk) {
                         $errors[] = '写入 .env 失败，请检查根目录写权限';
@@ -434,10 +537,12 @@ if ($isPost) {
                             @file_put_contents(
                                 LOCK_FILE,
                                 "installed_at=" . date('Y-m-d H:i:s') . "\n"
-                                . "php=" . PHP_VERSION . "\n",
+                                . "php=" . PHP_VERSION . "\n"
+                                . "license=" . $licenseNo . "\n",
                                 LOCK_EX
                             );
                             $_SESSION['install_steps'] = array_merge($result['steps'], [
+                                '校验授权（' . $licenseNo . ' · ' . $licenseDomain . '）',
                                 '写入 .env 配置',
                                 '设置管理员密码',
                                 '生成安装锁 install/install.lock',
@@ -674,6 +779,19 @@ $steps = $_SESSION['install_steps'] ?? [];
           <div class="field">
             <label>密码</label>
             <input name="pass" type="password" value="" placeholder="数据库密码">
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label>授权编号</label>
+              <input name="license_no" value="<?= h((string) ($_POST['license_no'] ?? '')) ?>" placeholder="HT-XXXX-XXXX-XXXX-XXXX">
+              <div class="hint">由授权方提供，安装时自动向授权中心校验</div>
+            </div>
+            <div class="field">
+              <label>授权域名（精确主机名）</label>
+              <input name="license_domain" value="<?= h((string) ($_POST['license_domain'] ?? license_domain((string) ($_SERVER['HTTP_HOST'] ?? '')))) ?>" placeholder="oms.example.com">
+              <div class="hint">须与授权时登记的域名完全一致；子域名独立授权</div>
+            </div>
           </div>
 
           <div class="field">

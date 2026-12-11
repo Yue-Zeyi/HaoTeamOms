@@ -36,6 +36,15 @@ class Login extends BaseController
     /** POST /admin/login/login */
     public function login(Request $request)
     {
+        // 授权校验：续费后登录时自动拉取最新授权；到期/吊销则拒绝登录
+        \app\service\License::refreshIfStale();
+        if (\app\service\License::blocked()) {
+            return json_fail(403, \app\service\License::message(), [
+                'license_blocked' => true,
+                'reason'          => \app\service\License::status()['reason'],
+            ]);
+        }
+
         $data = $request->only(['username', 'password']);
         validate([
             'username' => 'require',

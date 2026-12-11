@@ -30,6 +30,30 @@
       </div>
     </section>
 
+    <!-- ============ 智能填写 ============ -->
+    <section v-if="siteCfg.address_parse_enabled" class="card smart-card">
+      <div class="smart-head">
+        <span class="smart-title"><van-icon name="edit" size="15" /> 智能填写</span>
+        <span class="smart-desc">{{ isDevice ? '粘贴姓名、电话和地址，自动拆分' : '粘贴姓名、电话、身份证和地址，自动拆分' }}</span>
+      </div>
+      <div class="smart-body">
+        <textarea
+          v-model="smartText"
+          class="smart-input"
+          maxlength="300"
+          :placeholder="isDevice
+            ? '例如：张三 13800138000 北京市朝阳区建国路88号'
+            : '例如：张三 13800138000 湖南省长沙市岳麓区xx小区1栋101'"
+        />
+        <div class="smart-foot">
+          <span class="smart-tip">识别不一定精准，请注意核对！</span>
+          <van-button size="small" type="primary" round :loading="parsingAddress" @click="doParseAddress">
+            识别并填写
+          </van-button>
+        </div>
+      </div>
+    </section>
+
     <!-- ============ 1. 实名信息 / 收货人信息 ============ -->
     <section class="card">
       <header class="card-head">
@@ -405,7 +429,7 @@
   import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router';
   import { showConfirmDialog, showToast, showImagePreview } from 'vant';
   import {
-    getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree, fetchSiteConfig,
+    getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree, fetchSiteConfig, parseAddress,
     ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
@@ -445,6 +469,8 @@
     receiver_address: '',
     select_number: '',
   });
+  const smartText = ref('');
+  const parsingAddress = ref(false);
   const photoTokens = ref<Record<string, string>>({
     idcard_front: '', idcard_back: '', idcard_hand: '', photo4: '',
   });
@@ -470,15 +496,17 @@
   const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
 
   const loadPhotoDemo = async () => {
-    const cfg = window.__SITE_CONFIG__?.photo_demo;
-    if (cfg?.front) {
-      photoDemo.value = { ...photoDemo.value, ...cfg };
-      return;
-    }
+    // 下单页自己拉一次配置：智能填写开关可能刚在后台改过，
+    // 不能只依赖 main.ts 启动时的全局缓存。
     const fresh = await fetchSiteConfig(submitPromo.value.user || undefined);
     if (fresh) {
       siteCfg.value = fresh;
       if (fresh.photo_demo) photoDemo.value = { ...photoDemo.value, ...fresh.photo_demo };
+      return;
+    }
+    const cfg = window.__SITE_CONFIG__?.photo_demo;
+    if (cfg?.front) {
+      photoDemo.value = { ...photoDemo.value, ...cfg };
     }
   };
 
@@ -686,9 +714,10 @@
   });
 
   const regionDisplay = computed(() => {
-    // 完整显示省 / 市 / 区三级；直辖市提交值为「市辖区」时展示为省名
+    // 始终展示省 / 市 / 区三级；直辖市提交值为「市辖区」时用省名代替
     const province = form.value.receiver_province;
-    const city = form.value.receiver_city === '市辖区' ? province : form.value.receiver_city;
+    const rawCity = form.value.receiver_city;
+    const city = rawCity === '市辖区' ? province : rawCity;
     return [province, city, form.value.receiver_district].filter((v) => v && v !== '').join(' ');
   });
   const regionHint = computed(() => regionSummary.value.hint);
@@ -701,6 +730,73 @@
     form.value.receiver_city = rawCity === form.value.receiver_province ? '市辖区' : rawCity;
     form.value.receiver_district = dOpt?.text ?? '';
     showArea.value = false;
+  };
+
+  /** 粘贴收货信息，自动拆分并回填 */
+  const doParseAddress = async () => {
+    const text = smartText.value.trim();
+    if (!text) {
+      showToast('请先粘贴收货信息');
+      return;
+    }
+    const f = form.value;
+    const hasInput = [f.receiver_name, f.receiver_phone, f.receiver_idcard, f.receiver_address]
+      .some((v) => v !== '');
+    if (hasInput) {
+      try {
+        await showConfirmDialog({
+          title: '覆盖已填写内容？',
+          message: '智能识别会覆盖姓名、手机号、身份证和地址，请确认。',
+          confirmButtonText: '继续识别',
+        });
+      } catch {
+        return;
+      }
+    }
+
+    parsingAddress.value = true;
+    try {
+      const res = await parseAddress(text);
+      const d = res.data;
+      if (d.name) form.value.receiver_name = d.name;
+      if (d.phone) form.value.receiver_phone = d.phone;
+      if (d.idcard && !isDevice.value) form.value.receiver_idcard = d.idcard;
+      if (d.address) form.value.receiver_address = d.address.slice(0, 100);
+
+      if (d.province && d.city && d.district && d.district_code) {
+        form.value.receiver_province = d.province;
+        form.value.receiver_city = d.city;
+        form.value.receiver_district = d.district;
+      }
+
+      const e: Record<string, string> = {};
+      if (!d.name) e.receiver_name = '未识别到姓名，请补充';
+      if (!d.phone) e.receiver_phone = '未识别到手机号，请补充';
+      if (!isDevice.value && !d.idcard) {
+        e.receiver_idcard = d.idcard_invalid ? '身份证校验位不正确，请核对' : '未识别到身份证号，请补充';
+      }
+      if (!d.district || d.conflict || (d.candidates?.length ?? 0) > 0) {
+        e.region = '请选择收货地区';
+      }
+      errors.value = e;
+
+      if (d.idcard_invalid) showToast('身份证校验位不正确，未自动填入');
+      if (d.conflict || (d.candidates?.length ?? 0) > 0) {
+        showToast('识别到多个地区，请手动选择');
+        showArea.value = true;
+      } else if (e.region) {
+        showToast('请补充收货区县');
+        showArea.value = true;
+      } else if (d.missing?.length) {
+        showToast('部分信息未识别，请补充');
+      } else {
+        showToast('已识别，请核对后提交');
+      }
+    } catch (e: any) {
+      showToast(e?.message || '识别失败，请手动填写');
+    } finally {
+      parsingAddress.value = false;
+    }
   };
 
   /* ---------------- 选号 ---------------- */
@@ -763,7 +859,7 @@
       if (!f.receiver_idcard) e.receiver_idcard = '请填写身份证号';
       else if (!isValidIdcard(f.receiver_idcard)) e.receiver_idcard = '身份证号格式或校验位不正确';
     }
-    if (!f.receiver_province || !f.receiver_city) e.region = '请选择收货地区';
+    if (!f.receiver_province || !f.receiver_city || !f.receiver_district) e.region = '请选择收货地区（省/市/区）';
     if (!f.receiver_address) e.receiver_address = '请填写详细地址';
 
     if (p.value?.need_select_number === 1 && !f.select_number) e.select_number = '请选择一个号码';
@@ -933,6 +1029,27 @@
   });
 
   watch(form, saveDraft, { deep: true });
+
+  // 用户补全字段后及时清掉对应错误提示
+  watch(
+    form,
+    (f) => {
+      if (!Object.keys(errors.value).length) return;
+      const e = { ...errors.value };
+      const map: Record<string, string> = {
+        receiver_name: 'receiver_name',
+        receiver_phone: 'receiver_phone',
+        receiver_idcard: 'receiver_idcard',
+        receiver_address: 'receiver_address',
+      };
+      Object.entries(map).forEach(([field, key]) => {
+        if ((f as any)[field]) delete e[key];
+      });
+      if (f.receiver_province && f.receiver_city && f.receiver_district) delete e.region;
+      errors.value = e;
+    },
+    { deep: true },
+  );
 
   onBeforeRouteLeave(async () => {
     if (submitted) return true;
@@ -1686,5 +1803,82 @@
   align-items: center;
   justify-content: center;
   min-height: 60vh;
+}
+
+/* ---------- 智能填写 ---------- */
+.smart-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.smart-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 16px 0;
+  background: #fff;
+  border: none;
+  text-align: left;
+}
+
+.smart-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+
+.smart-desc {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #969799;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.smart-body {
+  padding: 10px 16px 14px;
+}
+
+.smart-input {
+  box-sizing: border-box;
+  width: 100%;
+  height: 92px;
+  padding: 10px 12px;
+  border: 1px solid #ebedf0;
+  border-radius: 8px;
+  background: #fafafa;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: none;
+  scroll-margin-top: 70px;
+  scroll-margin-bottom: 120px;
+}
+
+.smart-input:focus {
+  border-color: #ee0a24;
+  background: #fff;
+  outline: none;
+}
+
+.smart-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.smart-tip {
+  color: #969799;
+  font-size: 11px;
 }
 </style>

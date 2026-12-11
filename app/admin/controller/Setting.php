@@ -19,6 +19,7 @@ class Setting extends BaseController
         'apizes_config',
         'express_subscribe_config',
         'ai_config',
+        'address_parse_config',
         'pay_config',
         'wechat_config',
         'site_url',
@@ -40,7 +41,6 @@ class Setting extends BaseController
         'login_protect',
         'auth_config',
         'storage_config',
-        'update_config',
     ];
 
     /** 敏感字段路径：返回前端时统一打码，保存时留空/保留掩码表示不修改 */
@@ -53,6 +53,9 @@ class Setting extends BaseController
         ],
         'ai_config' => [
             ['api_key'],
+        ],
+        'address_parse_config' => [
+            ['baidu_secret_key'],
         ],
         'pay_config' => [
             ['alipay', 'private_key'],
@@ -93,8 +96,7 @@ class Setting extends BaseController
         if ($key === 'sms_config') return ['setting.api', 'setting.security'];
         if ($key === 'order_limit_rules') return ['setting.risk'];
         if ($key === 'order_query_config') return ['setting.security'];
-        if ($key === 'update_config') return ['system.update', 'setting.write'];
-        if (in_array($key, ['apizes_config', 'express_subscribe_config', 'ai_config'], true)) {
+        if (in_array($key, ['apizes_config', 'express_subscribe_config', 'ai_config', 'address_parse_config'], true)) {
             return ['setting.api'];
         }
         return ['setting.site'];
@@ -249,7 +251,7 @@ class Setting extends BaseController
             if (!Rbac::canAny((int) $request->adminId, self::permissionsForKey($key))) {
                 return json_fail(403, '没有权限修改该设置项');
             }
-            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'pay_config', 'sms_config', 'login_protect', 'auth_config', 'storage_config', 'update_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'address_parse_config', 'pay_config', 'sms_config', 'login_protect', 'auth_config', 'storage_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             // 敏感字段：空值或固定掩码「********」一律视为不修改
@@ -264,19 +266,19 @@ class Setting extends BaseController
             if ($key === 'storage_config') {
                 $value = $this->mergeStorageSecrets($value);
             }
-            // 在线更新源：公开静态目录地址，不允许携带账号密码
-            if ($key === 'update_config') {
-                $url = trim((string) ($value['source_url'] ?? ''));
-                if ($url !== '' && !preg_match('#^https?://[^\s/]+#i', $url)) {
-                    return json_fail(422, '更新源地址必须是 http/https URL');
-                }
-                if (preg_match('#^https?://[^/@]+@#i', $url)) {
-                    return json_fail(422, '更新源地址不能包含账号密码');
-                }
+            if ($key === 'address_parse_config') {
                 $value = [
-                    'source_url' => rtrim($url, '/'),
-                    'auto_check' => !empty($value['auto_check']),
+                    'enabled' => !empty($value['enabled']),
+                    'mode' => ($value['mode'] ?? '') === 'baidu_first' ? 'baidu_first' : 'rule_first',
+                    'baidu_api_key' => trim((string) ($value['baidu_api_key'] ?? '')),
+                    'baidu_secret_key' => trim((string) ($value['baidu_secret_key'] ?? '')),
+                    'timeout' => max(2, min(15, (int) ($value['timeout'] ?? 5))),
+                    'daily_limit' => max(0, min(1000000, (int) ($value['daily_limit'] ?? 0))),
+                    'fallback_rules' => !empty($value['fallback_rules']),
                 ];
+                if ($value['enabled'] && ($value['baidu_api_key'] === '' || $value['baidu_secret_key'] === '')) {
+                    return json_fail(422, '启用地址智能识别时必须填写百度 API Key 和 Secret Key');
+                }
             }
             if ($key === 'apizes_config') {
                 if (!empty($value['enabled'])) {
@@ -459,6 +461,28 @@ class Setting extends BaseController
      *
      * 通道 enabled 由 gateways 反推，不再接受前端传值。
      */
+    /** POST /admin/setting/testAddress 测试地址识别（使用已保存的配置） */
+    public function testAddress(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'setting.api')) {
+            return $deny;
+        }
+        $text = trim((string) $request->post('text', ''));
+        if ($text === '') {
+            $text = '张三 13800138000 湖南省长沙市岳麓区麓谷街道xx小区1栋101';
+        }
+        try {
+            $result = \app\service\address\Parser::parse($text);
+        } catch (\Throwable $e) {
+            return json_fail(422, $e->getMessage());
+        }
+        return json_ok([
+            'ok' => true,
+            'result' => $result,
+            'baidu_used_today' => \app\service\address\Baidu::usedToday(),
+        ]);
+    }
+
     private function normalizePayConfig(array $in): array
     {
         $allowed = [
@@ -824,6 +848,7 @@ class Setting extends BaseController
                 'enabled' => false, 'base_url' => '', 'api_key' => '', 'model' => '',
                 'format' => 'chat', 'timeout' => 30,
             ],
+            'address_parse_config' => \app\service\address\Config::defaults(),
             'wechat_config' => \app\service\wechat\Config::defaults(),
             'pay_config' => [
                 // 未支付订单的支付窗口（分钟）                'order_timeout_minutes' => 15,
@@ -858,10 +883,6 @@ class Setting extends BaseController
                 'provider' => 'apizes', 'sign_name' => '', 'template_code' => '', 'ip_daily_limit' => 20,
                 'daily_total_limit' => 500,
                 'code_length' => 6, 'expire_seconds' => 300, 'daily_limit' => 5,
-            ],
-            'update_config' => [
-                'source_url' => '',
-                'auto_check' => true,
             ],
             default => '',
         };

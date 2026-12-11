@@ -83,6 +83,9 @@ class OrderService
             throw new RuntimeException('该产品已下架或不存在');
         }
         $isDevice = ProductType::isDevice((string) ($product['product_type'] ?? ''));
+        if (trim((string) ($in['receiver_district'] ?? '')) === '') {
+            throw new RuntimeException('请选择收货区县');
+        }
         self::checkRegion($product, (string) $in['receiver_province'], (string) $in['receiver_city']);
 
         // 2. 身份证校验（格式 + 校验位 + 年龄）；设备不需要身份证
@@ -221,6 +224,9 @@ class OrderService
             (string) $in['receiver_city'],
             (string) ($in['receiver_district'] ?? '')
         );
+        if ($regionCodes[2] === '') {
+            throw new RuntimeException('区县选择不正确，请重新选择');
+        }
 
         $order = [
             'order_no'              => self::genOrderNo(),

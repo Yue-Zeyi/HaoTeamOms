@@ -45,6 +45,14 @@ class AdminAuth
             return $next($request);
         }
 
+        // 授权到期/吊销/域名不符：已有会话也立即失效（只放行登录接口，由登录控制器返回明确提示）
+        if (\app\service\License::blocked()) {
+            return json_fail(403, \app\service\License::message(), [
+                'license_blocked' => true,
+                'reason'          => \app\service\License::status()['reason'],
+            ]);
+        }
+
         $token = $request->header('authorization', '');
         if (str_starts_with(strtolower($token), 'bearer ')) {
             $token = trim(substr($token, 7));

@@ -4,17 +4,20 @@ declare(strict_types=1);
 namespace app\service\system;
 
 use app\service\http\HttpFactory;
-use app\service\SettingService;
+use app\service\License;
 use think\facade\Db;
 
 /**
- * 在线更新（参考 jtiot 的极简全量更新）
+ * 在线更新（授权中心统一发版）
  *
  * 链路：
- *   公开 manifest.json → 下载全量 zip → sha256 → 备份代码+数据库
- *   → 全量覆盖 → 执行全部 database/update_*.sql → 清缓存 → 写版本
+ *   授权中心 /api/update/check（带 license_no + domain）
+ *   → 验签更新 manifest → 下载全量 zip（COS 签名地址）
+ *   → sha256 → 备份代码+数据库 → 全量覆盖
+ *   → 执行全部 database/update_*.sql → 清缓存 → 写版本
  *
  * 约束：
+ *   - 1.3.2 起不再支持静态更新源，更新唯一入口是授权中心
  *   - 不使用 exec / mysqldump / composer
  *   - 不建迁移状态表：database/update_*.sql 必须幂等，每次升级全部执行
  *   - .env、runtime、install/install.lock、用户上传照片永不覆盖
@@ -42,11 +45,21 @@ final class UpdateService
         'public/storage/photos_tmp',
     ];
 
-    /** 更新源配置 */
-    public static function sourceUrl(): string
+    /** 授权中心地址（与心跳使用同一个 CENTER 配置） */
+    public static function centerUrl(): string
     {
-        $cfg = (array) SettingService::get('update_config', []);
-        return rtrim(trim((string) ($cfg['source_url'] ?? '')), '/');
+        return License::center();
+    }
+
+    /** 当前授权身份；未配置授权时直接拒绝更新 */
+    private static function identity(): array
+    {
+        $no = License::licenseNo();
+        $domain = License::currentDomain();
+        if ($no === '' || $domain === '') {
+            throw new \RuntimeException('系统尚未授权，无法检查更新');
+        }
+        return [$no, $domain];
     }
 
     public static function lockPath(): string
@@ -94,95 +107,129 @@ final class UpdateService
     // ==================== 检查更新 ====================
 
     /**
-     * 读公开更新源 manifest.json，与当前版本比较（只读）
+     * 向授权中心检查更新（只读）
      *
      * @return array<string,mixed>
      */
     public static function check(): array
     {
         $current = VersionService::version();
-        $source = self::sourceUrl();
+        [$licenseNo, $domain] = self::identity();
+        $center = rtrim(self::centerUrl(), '/');
         $out = [
             'current'           => $current,
-            'source_configured' => $source !== '',
-            'source_url'        => $source,
+            'center_url'        => $center,
             'has_new'           => false,
             'latest'            => null,
             'history'           => [],
             'backup'            => self::backupInfo(),
             'message'           => '',
+            '_download_url'     => '',
         ];
-        if ($source === '') {
-            $out['message'] = '未配置更新源（关于系统 → 更新源设置）';
+
+        try {
+            $resp = HttpFactory::client()->post($center . '/api/update/check', [
+                'timeout' => 12,
+                'json' => [
+                    'license_no' => $licenseNo,
+                    'domain' => $domain,
+                    'current_version' => $current,
+                    'php_version' => PHP_VERSION,
+                    'channel' => 'stable',
+                ],
+                'headers' => ['Accept' => 'application/json'],
+            ]);
+            $raw = (string) $resp->getBody();
+        } catch (\Throwable $e) {
+            throw new \RuntimeException('授权中心连接失败：' . $e->getMessage());
+        }
+        $json = json_decode($raw, true);
+        if (!is_array($json)) {
+            throw new \RuntimeException('授权中心返回异常');
+        }
+        if ((int) ($json['code'] ?? -1) !== 0) {
+            throw new \RuntimeException((string) ($json['msg'] ?? '检查更新失败'));
+        }
+        $data = (array) ($json['data'] ?? []);
+        if (empty($data['has_update'])) {
+            $out['message'] = (string) ($data['message'] ?? '已是最新版本');
+            $out['history'] = self::changelogHistory();
             return $out;
         }
 
-        $manifestUrl = self::manifestUrl($source);
-        $manifest = json_decode(self::httpGet($manifestUrl), true);
-        if (!is_array($manifest) || !is_array($manifest['latest'] ?? null)) {
-            throw new \RuntimeException('更新源 manifest.json 格式不正确');
+        $manifest = (array) ($data['manifest'] ?? []);
+        $payload = self::verifyManifest($manifest);
+        $version = (string) ($payload['version'] ?? '');
+        if ($version === '' || empty($payload['file']) || empty($payload['sha256'])) {
+            throw new \RuntimeException('更新 manifest 缺少必要字段');
         }
-
-        $latest = $manifest['latest'];
-        if (empty($latest['version']) || empty($latest['file'])) {
-            throw new \RuntimeException('manifest.json 缺少 latest.version 或 latest.file');
+        if (!VersionService::newerThan($version, $current)) {
+            $out['message'] = '已是最新版本';
+            $out['history'] = self::changelogHistory();
+            return $out;
         }
-
+        $phpMin = (string) ($payload['php_min'] ?? '');
+        $phpMax = (string) ($payload['php_max'] ?? '');
+        $phpShort = implode('.', array_slice(explode('.', PHP_VERSION), 0, 2));
+        if ($phpMin !== '' && version_compare($phpShort, $phpMin, '<')) {
+            throw new \RuntimeException("新版本要求 PHP >= {$phpMin}，当前为 " . PHP_VERSION);
+        }
+        if ($phpMax !== '' && version_compare($phpShort, $phpMax, '>')) {
+            throw new \RuntimeException("新版本仅支持 PHP <= {$phpMax}，当前为 " . PHP_VERSION);
+        }
         $out['latest'] = [
-            'version'     => (string) $latest['version'],
-            'build'       => (string) ($latest['build'] ?? ''),
-            'channel'     => (string) ($latest['channel'] ?? 'stable'),
-            'changelog'   => (string) ($latest['changelog'] ?? ''),
-            'released_at' => (string) ($latest['released_at'] ?? ''),
-            'file'        => (string) $latest['file'],
-            'size'        => (int) ($latest['size'] ?? 0),
-            'sha256'      => (string) ($latest['sha256'] ?? ''),
+            'version'     => $version,
+            'build'       => (string) ($payload['build'] ?? ''),
+            'channel'     => (string) ($payload['channel'] ?? 'stable'),
+            'changelog'   => (string) ($payload['changelog'] ?? ''),
+            'released_at' => (string) ($payload['published_at'] ?? ''),
+            'file'        => (string) $payload['file'],
+            'size'        => (int) ($payload['size'] ?? 0),
+            'sha256'      => (string) $payload['sha256'],
+            'min_version' => (string) ($payload['min_version'] ?? ''),
+            'php_min'     => (string) ($payload['php_min'] ?? ''),
+            'php_max'     => (string) ($payload['php_max'] ?? ''),
         ];
-        $out['has_new'] = VersionService::newerThan($out['latest']['version'], $current);
-        $out['history'] = self::mergeHistory($out['history'], self::normalizeHistory($manifest['history'] ?? []), self::changelogHistory());
-        $out['message'] = $out['has_new'] ? '' : '已是最新版本';
+        $download = (array) ($data['download'] ?? []);
+        $out['_download_url'] = (string) ($download['url'] ?? '');
+        if ($out['_download_url'] === '') {
+            throw new \RuntimeException('授权中心未返回下载地址');
+        }
+        $out['has_new'] = true;
+        $out['history'] = self::mergeHistory([], self::changelogHistory());
         return $out;
     }
 
-    private static function manifestUrl(string $source): string
+    /** 校验授权中心签名的更新 manifest，返回 payload */
+    private static function verifyManifest(array $manifest): array
     {
-        $path = (string) (parse_url($source, PHP_URL_PATH) ?? '');
-        $base = str_ends_with(strtolower($path), '.json')
-            ? $source
-            : $source . '/manifest.json';
-        return $base . (str_contains($base, '?') ? '&' : '?') . 't=' . time();
-    }
-
-    private static function packageUrl(string $source, string $file): string
-    {
-        if (preg_match('#^https?://#i', $file)) {
-            return $file;
+        $payloadB64 = (string) ($manifest['payload'] ?? '');
+        $signatureB64 = (string) ($manifest['signature'] ?? '');
+        if ($payloadB64 === '' || $signatureB64 === '') {
+            throw new \RuntimeException('更新 manifest 未签名');
         }
-        $path = (string) (parse_url($source, PHP_URL_PATH) ?? '');
-        $base = str_ends_with(strtolower($path), '.json')
-            ? dirname($source)
-            : $source;
-        return rtrim($base, '/') . '/' . ltrim($file, '/');
-    }
-
-    private static function normalizeHistory(mixed $history): array
-    {
-        if (!is_array($history)) {
-            return [];
+        $payload = base64_decode($payloadB64, true);
+        $signature = base64_decode($signatureB64, true);
+        if ($payload === false || $signature === false) {
+            throw new \RuntimeException('更新 manifest 编码错误');
         }
-        $out = [];
-        foreach ($history as $row) {
-            if (!is_array($row) || empty($row['version'])) {
-                continue;
-            }
-            $out[] = [
-                'version'     => (string) $row['version'],
-                'build'       => (string) ($row['build'] ?? ''),
-                'released_at' => (string) ($row['released_at'] ?? ''),
-                'changelog'   => (string) ($row['changelog'] ?? ''),
-            ];
+        $publicKey = (string) (config('update.public_key') ?? '');
+        if ($publicKey === '') {
+            throw new \RuntimeException('缺少更新验签公钥');
         }
-        return array_slice($out, 0, 30);
+        $key = openssl_pkey_get_public($publicKey);
+        if ($key === false || openssl_verify($payload, $signature, $key, OPENSSL_ALGO_SHA256) !== 1) {
+            throw new \RuntimeException('更新包签名校验失败，已中止');
+        }
+        $data = json_decode($payload, true);
+        if (!is_array($data)) {
+            throw new \RuntimeException('更新 manifest 内容无效');
+        }
+        $expectKey = (string) (config('update.key_id') ?? '');
+        if ($expectKey !== '' && (string) ($data['key_id'] ?? '') !== $expectKey) {
+            throw new \RuntimeException('更新签名密钥不匹配');
+        }
+        return $data;
     }
 
     /** 合并多个更新日志列表，按版本号去重并倒序 */
@@ -242,7 +289,10 @@ final class UpdateService
             }
 
             $latest = $info['latest'];
-            $url = self::packageUrl(self::sourceUrl(), (string) $latest['file']);
+            $url = (string) ($info['_download_url'] ?? '');
+            if ($url === '') {
+                throw new \RuntimeException('授权中心未返回下载地址');
+            }
             $expectSha = strtolower((string) ($latest['sha256'] ?? ''));
 
             if (is_file($pkg)) {
@@ -375,21 +425,6 @@ final class UpdateService
 
     // ==================== 下载/解压 ====================
 
-    private static function httpGet(string $url): string
-    {
-        self::assertHttpUrl($url);
-        // manifest 很小，超时必须短：更新源失效时不能把关于系统页拖住 60 秒
-        $resp = HttpFactory::client()->get($url, [
-            'timeout'         => 8,
-            'connect_timeout' => 3,
-        ]);
-        $code = $resp->getStatusCode();
-        if ($code >= 400) {
-            throw new \RuntimeException("下载失败: HTTP {$code}（{$url}）");
-        }
-        return (string) $resp->getBody();
-    }
-
     private static function httpDownload(string $url, string $to): void
     {
         self::assertHttpUrl($url);
@@ -413,7 +448,7 @@ final class UpdateService
     {
         $parts = parse_url($url);
         if (!is_array($parts) || !in_array(strtolower((string) ($parts['scheme'] ?? '')), ['http', 'https'], true) || empty($parts['host'])) {
-            throw new \RuntimeException('更新源地址必须是 http/https URL');
+            throw new \RuntimeException('下载地址必须是 http/https URL');
         }
     }
 

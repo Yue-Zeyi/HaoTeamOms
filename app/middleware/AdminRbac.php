@@ -106,6 +106,7 @@ class AdminRbac
 
         // 系统设置
         'setting/testapizes'    => 'setting.api',
+        'setting/testaddress'   => 'setting.api',
         'system/updateupgrade'  => 'system.update',
         'system/updaterollback' => 'system.update',
         'system/updateunlock'  => 'system.update',

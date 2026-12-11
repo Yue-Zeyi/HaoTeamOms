@@ -61,6 +61,8 @@ export interface SiteConfig {
     desc: string;
     image: string;
   };
+  /** 地址智能识别开关 */
+  address_parse_enabled?: boolean;
   /** 店铺主人名字（后端按店铺标识码解析） */
   shop_owner_name?: string;
   /** 店铺标识码 */
@@ -317,6 +319,35 @@ export interface SubmitResult {
 
 export function submitOrder(data: OrderSubmitInput) {
   return http.post<never, HttpResponse<SubmitResult>>('/h5/order/submit', data);
+}
+
+export interface ParsedAddress {
+  name: string;
+  phone: string;
+  idcard: string;
+  idcard_invalid: boolean;
+  province: string;
+  city: string;
+  district: string;
+  address: string;
+  province_code: string;
+  city_code: string;
+  district_code: string;
+  confidence: 'high' | 'medium' | 'low';
+  source: string;
+  baidu_used: boolean;
+  baidu_error: string;
+  missing: string[];
+  conflict: boolean;
+  candidates: Array<{
+    province: string; city: string; district: string;
+    province_code: string; city_code: string; district_code: string;
+  }>;
+}
+
+/** 粘贴收货信息，智能解析姓名/手机号/身份证/省市区/详址 */
+export function parseAddress(text: string) {
+  return http.post<never, HttpResponse<ParsedAddress>>('/h5/order/parseAddress', { text });
 }
 
 /**

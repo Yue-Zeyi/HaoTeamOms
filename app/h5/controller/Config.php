@@ -85,6 +85,8 @@ class Config extends BaseController
 
         // 微信分享卡片（只暴露开关与展示文案，不暴露 AppID/Secret）
         $config['wechat_share'] = \app\service\wechat\Config::publicShare();
+        // 地址智能识别开关（关闭后 C 端整个「智能填写」入口隐藏）
+        $config['address_parse_enabled'] = !empty(\app\service\address\Config::get()['enabled']);
 
         return json_ok($config);
     }

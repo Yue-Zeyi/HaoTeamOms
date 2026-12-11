@@ -22,7 +22,7 @@ class H5ShopGate
         }
 
         $path = strtolower(trim($request->pathinfo(), '/'));
-        $protected = $path === 'h5/order/submit'
+        $protected = in_array($path, ['h5/order/submit', 'h5/order/parseaddress'], true)
             || str_starts_with($path, 'h5/product/')
             || str_starts_with($path, 'h5/number/')
             || str_starts_with($path, 'h5/upload/');

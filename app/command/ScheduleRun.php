@@ -98,6 +98,9 @@ class ScheduleRun extends Command
         if ($hm === '04:00') {
             $tasks['product:sync'] = [];
         }
+        if ($hm === '05:00') {
+            $tasks['license:heartbeat'] = [];
+        }
         if ($hm === '09:00') {
             $tasks['notify:report'] = [];
         }

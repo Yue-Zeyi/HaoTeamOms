@@ -15,5 +15,7 @@ return [
         'logistics:subscribe' => \app\command\LogisticsSubscribe::class,
         'follow:tick' => \app\command\FollowTick::class,
         'follow:backfill' => \app\command\FollowBackfill::class,
+        'license:activate' => \app\command\LicenseActivate::class,
+        'license:heartbeat' => \app\command\LicenseHeartbeat::class,
     ],
 ];

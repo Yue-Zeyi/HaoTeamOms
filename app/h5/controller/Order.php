@@ -21,9 +21,57 @@ use think\Request;
  */
 class Order extends BaseController
 {
+    /**
+     * POST /h5/order/parseAddress
+     * 粘贴收货信息，解析姓名/手机号/身份证/省市区/详细地址。
+     */
+    public function parseAddress(Request $request)
+    {
+        if (empty(\app\service\address\Config::get()['enabled'])) {
+            return json_fail(403, '地址智能识别未启用');
+        }
+        $text = trim((string) $request->post('text', ''));
+        if ($text === '') {
+            return json_fail(422, '请粘贴收货信息');
+        }
+        if (strlen($text) > 1000) {
+            return json_fail(422, '地址文本过长（最多 1000 字节，约 300 个汉字）');
+        }
+
+        $cache = Cache::store('file');
+        $ipKey = 'addr:parse:ip:' . md5((string) $request->ip());
+        $ipCount = (int) $cache->get($ipKey, 0);
+        if ($ipCount >= 10) {
+            return json_fail(429, '识别过于频繁，请稍后再试');
+        }
+        $shop = (string) ($request->shopSession['shop'] ?? '');
+        $shopKey = 'addr:parse:shop:' . md5($shop . '|' . $request->ip());
+        $shopCount = (int) $cache->get($shopKey, 0);
+        if ($shopCount >= 30) {
+            return json_fail(429, '识别过于频繁，请稍后再试');
+        }
+        $cache->set($ipKey, $ipCount + 1, 60);
+        $cache->set($shopKey, $shopCount + 1, 3600);
+
+        try {
+            $data = \app\service\address\Parser::parse($text);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        } catch (\Throwable $e) {
+            // 不把内部异常原文暴露给 C 端
+            return json_fail(500, '地址识别失败，请手动填写');
+        }
+        return json_ok($data);
+    }
+
     /** POST /h5/order/submit 提交订单 */
     public function submit(Request $request)
     {
+        // 授权到期/吊销后停止新下单；浏览、查单、支付不受影响
+        if (\app\service\License::blocked()) {
+            return json_fail(403, \app\service\License::message());
+        }
+
         $data = $request->only([
             'product_id', 'receiver_name', 'receiver_phone', 'receiver_idcard',
             'receiver_province', 'receiver_city', 'receiver_district', 'receiver_address',
@@ -40,6 +88,7 @@ class Order extends BaseController
                 'receiver_phone|手机号' => 'require|mobile',
                 'receiver_province|省份' => 'require',
                 'receiver_city|城市'   => 'require',
+                'receiver_district|区县' => 'require',
                 'receiver_address|详细地址' => 'require|max:255',
             ])->check($data);
         } catch (\think\exception\ValidateException $e) {
