@@ -350,6 +350,7 @@
 
         <!-- 排行表 -->
         <a-table
+          v-if="rankData.list.length"
           :data="rankData.list"
           :loading="rankLoading"
           :bordered="false"
@@ -424,7 +425,7 @@
           </template>
         </a-table>
 
-        <a-empty v-if="!rankLoading && !rankData.list.length" description="该时间范围内暂无订单" />
+        <a-empty v-else-if="!rankLoading" description="该时间范围内暂无订单" />
       </a-spin>
     </a-drawer>
 
@@ -453,6 +454,7 @@
         </div>
 
         <a-table
+          v-if="channelData.list.length"
           :data="channelData.list"
           :loading="channelLoading"
           :bordered="false"
@@ -519,7 +521,7 @@
           </template>
         </a-table>
 
-        <a-empty v-if="!channelLoading && !channelData.list.length" description="暂无渠道账户" />
+        <a-empty v-else-if="!channelLoading" description="暂无渠道账户" />
       </a-spin>
     </a-drawer>
 

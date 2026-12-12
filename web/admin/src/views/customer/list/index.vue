@@ -40,7 +40,7 @@
               <template #icon><icon-qrcode /></template>
               我的活码
             </a-button>
-            <a-button @click="perfVisible = true">服务人业绩</a-button>
+            <a-button v-if="perm.has('customer.view.all')" @click="perfVisible = true">服务人业绩</a-button>
           </a-space>
         </a-col>
         <a-col :span="12" class="toolbar-right">
@@ -376,6 +376,7 @@
       </a-alert>
       <a-spin :loading="bindLoading" style="width: 100%">
         <a-table
+          v-if="bindRows.length"
           :data="bindRows"
           :pagination="false"
           row-key="id"
@@ -400,7 +401,7 @@
             </a-table-column>
           </template>
         </a-table>
-        <a-empty v-if="!bindLoading && !bindRows.length" description="没有可绑定的订单" />
+        <a-empty v-else-if="!bindLoading" description="没有可绑定的订单" />
       </a-spin>
     </a-modal>
 
@@ -456,7 +457,17 @@
 
     <!-- 服务人业绩 -->
     <a-modal v-model:visible="perfVisible" title="服务人业绩" :footer="false" :width="760">
-      <a-table :data="stats.service_perf" :pagination="false" row-key="service_admin_id" size="small" :bordered="false">
+      <p class="perf-hint">
+        按客户归属的服务人统计已关联订单；订单需先关联到客户才会计入。仅具备「查看全部客户」权限的账号可查看团队数据。
+      </p>
+      <a-table
+        v-if="stats.service_perf.length"
+        :data="stats.service_perf"
+        :pagination="false"
+        row-key="service_admin_id"
+        size="small"
+        :bordered="false"
+      >
         <template #columns>
           <a-table-column title="服务人" :width="150">
             <template #cell="{ record }">{{ record.name }}</template>
@@ -471,7 +482,7 @@
           </a-table-column>
         </template>
       </a-table>
-      <a-empty v-if="!stats.service_perf.length" description="暂无业绩数据" />
+      <a-empty v-else description="暂无业绩数据" />
     </a-modal>
   </div>
 </template>
@@ -1049,6 +1060,13 @@
     background: var(--color-fill-1);
     border-radius: 6px;
     text-align: left;
+  }
+
+  .perf-hint {
+    margin: 0 0 12px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 1.7;
   }
 
   .danger-item { color: rgb(var(--red-6)); }

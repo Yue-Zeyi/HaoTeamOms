@@ -182,12 +182,12 @@ class Customer extends BaseController
                 . ' SUM(COALESCE(o.commission, 0)) AS commission')
             ->group('c.service_admin_id')
             ->order('orders', 'desc')->limit(10)->select()->toArray();
-        // 复用同一数据范围：把客户 ID 条件套进聚合查询
+        // 普通员工只能看自己作为服务人的业绩，不能借“推广过我”的客户看到其他服务人
         if (!DataScope::customerAll($request)) {
             $serviceRows = Db::name('customers')->alias('c')
                 ->leftJoin('orders o', 'o.customer_id = c.id')
-                ->where('c.status', 1);
-            DataScope::applyCustomer($serviceRows, $request, 'c');
+                ->where('c.status', 1)
+                ->where('c.service_admin_id', (int) $request->adminId);
             $serviceRows = $serviceRows
                 ->field('c.service_admin_id, COUNT(DISTINCT c.id) AS customers, COUNT(o.id) AS orders,'
                     . ' SUM(CASE WHEN o.pay_status = 1 THEN o.pay_amount ELSE 0 END) AS amount,'
