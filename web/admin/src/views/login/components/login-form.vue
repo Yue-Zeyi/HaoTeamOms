@@ -428,19 +428,19 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 42px;
-    height: 42px;
+    width: 36px;
+    height: 36px;
     padding: 3px;
     cursor: pointer;
     background: #fff;
     border: 1px solid var(--color-border-2);
-    border-radius: 10px;
+    border-radius: 8px;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
     img {
       display: block;
-      width: 100%;
-      height: 100%;
+      width: 30px;
+      height: 30px;
       object-fit: contain;
     }
 
