@@ -44,4 +44,54 @@ final class NotificationLink
         // 兜底：通知日志
         return '/logs/index?tab=notify';
     }
+
+    /**
+     * 把后台 SPA 路由拼成可从企业微信/邮件打开的绝对地址
+     *
+     * site_url 可能配成根域名，也可能配成 C 端入口 .../site；
+     * 后台固定挂在 /manage/，所以先把 .../site 去掉再拼。
+     */
+    public static function adminUrl(string $siteBase, string $path): string
+    {
+        $root = self::rootOf($siteBase);
+        if ($root === '') {
+            return '';
+        }
+        $path = '/' . ltrim($path, '/');
+        if ($path === '/manage') {
+            return $root . '/manage';
+        }
+        if (str_starts_with($path, '/manage/')) {
+            return $root . $path;
+        }
+        return $root . '/manage' . $path;
+    }
+
+    /**
+     * 企业微信应用消息深链
+     *
+     * 先经过 deepLink 入口：企微内自动 OAuth 登录，普通浏览器回后台目标页。
+     */
+    public static function wecomDeepLink(string $siteBase, string $path): string
+    {
+        $root = self::rootOf($siteBase);
+        if ($root === '') {
+            return '';
+        }
+        $path = '/' . ltrim($path, '/');
+        if ($path !== '/manage' && !str_starts_with($path, '/manage/')) {
+            $path = '/manage' . $path;
+        }
+        return $root . '/admin/wecom/deepLink?redirect=' . rawurlencode($path);
+    }
+
+    private static function rootOf(string $siteBase): string
+    {
+        $base = rtrim(trim($siteBase), '/');
+        if ($base === '') {
+            return '';
+        }
+        $root = preg_replace('#/site$#i', '', $base);
+        return rtrim($root !== null && $root !== '' ? $root : $base, '/');
+    }
 }

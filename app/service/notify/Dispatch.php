@@ -271,7 +271,7 @@ final class Dispatch
             return [
                 'admin_id'     => (int) $admin['id'],
                 'wecom_userid' => $userid,
-                'link'         => $base . $path,
+                'link'         => NotificationLink::wecomDeepLink($base, $path),
             ];
         }
 

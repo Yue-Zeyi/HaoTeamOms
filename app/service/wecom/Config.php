@@ -94,7 +94,13 @@ final class Config
             && $c['encoding_aes_key'] !== '';
     }
 
-    /** 对外展示的站点地址（回调/可信域名） */
+    /**
+     * 对外展示的站点根地址（回调 / 管理端 OAuth / 后台链接）
+     *
+     * site_url 可能被配置成 C 端入口（如 https://bankala.cn/site），
+     * 但 /admin、/callback、/manage 都挂在站点根，必须先去掉末尾 /site；
+     * 否则会拼出 /site/manage/...、/site/callback/... 这类错误地址。
+     */
     public static function siteBase(): string
     {
         $c = self::all();
@@ -103,10 +109,17 @@ final class Config
             if (!preg_match('#^https?://#i', $domain)) {
                 $domain = 'https://' . $domain;
             }
-            return rtrim($domain, '/');
+            return self::rootOf($domain);
         }
         $site = (string) SettingService::get('site_url', '');
-        return $site !== '' ? rtrim($site, '/') : '';
+        return $site !== '' ? self::rootOf($site) : '';
+    }
+
+    private static function rootOf(string $url): string
+    {
+        $url = rtrim(trim($url), '/');
+        $stripped = preg_replace('#/site$#i', '', $url);
+        return rtrim($stripped !== null && $stripped !== '' ? $stripped : $url, '/');
     }
 
     /** 订单通知回调地址 */

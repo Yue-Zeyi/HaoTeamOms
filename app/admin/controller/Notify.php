@@ -246,7 +246,7 @@ class Notify extends BaseController
             $target = [
                 'admin_id'     => (int) $request->adminId,
                 'wecom_userid' => $userid,
-                'link'         => $base . '/dashboard/index',
+                'link'         => NotificationLink::wecomDeepLink($base, '/dashboard/index'),
             ];
         }
 

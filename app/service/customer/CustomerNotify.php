@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace app\service\customer;
 
+use app\service\notify\NotificationLink;
 use app\service\notify\Push;
 use app\service\notify\channels\WecomApp;
 use app\service\wecom\Config;
@@ -29,7 +30,7 @@ final class CustomerNotify
         if ($base === '') {
             return;
         }
-        $link = $base . '/manage/customers/list?customer_id=' . $customerId;
+        $link = NotificationLink::wecomDeepLink($base, '/customers/list?customer_id=' . $customerId);
         $newName = self::adminName($newAdminId);
         $push = new Push(
             'customer.transfer',

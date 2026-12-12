@@ -43,6 +43,8 @@ class AdminAuth
         'wecom/oauth',
         'admin/wecom/qrlogin',
         'wecom/qrlogin',
+        'admin/wecom/deeplink',
+        'wecom/deeplink',
         'admin/wecom/oauthcallback',
         'wecom/oauthcallback',
         'admin/wecom/sidebaroauth',

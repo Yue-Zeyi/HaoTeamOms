@@ -76,11 +76,11 @@
       </a-button>
 
       <template v-if="wecomEnabled">
-        <div class="wecom-quick">
+        <div class="other-login">
+          <span class="other-login-label">其它登录方式</span>
           <a-tooltip content="企业微信登录（仅限已绑定员工）" position="top">
-            <button type="button" class="wecom-quick-btn" aria-label="企业微信登录" @click="wecomLogin">
-              <icon-wechat />
-              <span>企业微信登录</span>
+            <button type="button" class="wecom-icon-btn" aria-label="企业微信登录" @click="wecomLogin">
+              <img :src="wecomLogo" alt="企业微信" />
             </button>
           </a-tooltip>
         </div>
@@ -104,6 +104,7 @@
   import { getLoginPolicy, LoginPolicy } from '@/api/user';
   import { setToken } from '@/utils/auth';
   import { DEFAULT_ROUTE_NAME } from '@/router/constants';
+  import wecomLogo from '@/assets/images/wecom-logo.png';
 
   const router = useRouter();
   const brandStore = useBrandStore();
@@ -289,16 +290,18 @@
       /**
        * 登录后跳转
        *
-       * ⚠️ 路由守卫回填的 redirect 是**路由 name**（如 `Workplace`），
-       * 而不是 path。直接 router.push('Workplace') 会被当成路径解析成
-       * /manage/Workplace → 404。所以必须用 { name } 形式。
+       * 路由守卫现在回填的是 fullPath（含 query），也可能来自旧逻辑的路由 name。
+       * 两种情况都要兼容；若带 /manage/ 前缀先去掉，避免 router base 重复。
        */
       const raw = router.currentRoute.value.query.redirect;
-      const redirectName = typeof raw === 'string' ? raw : '';
-      if (redirectName && router.hasRoute(redirectName)) {
-        router.push({ name: redirectName });
-      } else if (redirectName.startsWith('/')) {
-        router.push(redirectName);
+      let redirectTarget = typeof raw === 'string' ? raw : '';
+      if (redirectTarget === '/manage' || redirectTarget.startsWith('/manage/')) {
+        redirectTarget = redirectTarget.slice('/manage'.length) || '/';
+      }
+      if (redirectTarget && router.hasRoute(redirectTarget.split('?')[0])) {
+        router.push({ name: redirectTarget.split('?')[0] });
+      } else if (redirectTarget.startsWith('/')) {
+        router.push(redirectTarget);
       } else {
         router.push({ name: DEFAULT_ROUTE_NAME });
       }
@@ -407,29 +410,43 @@
     border-radius: 6px;
   }
 
-  .wecom-quick {
+  .other-login {
     display: flex;
+    align-items: center;
     justify-content: center;
-    margin-top: 12px;
+    gap: 12px;
+    margin-top: 16px;
   }
 
-  .wecom-quick-btn {
-    display: inline-flex;
+  .other-login-label {
+    color: var(--color-text-3);
+    font-size: 13px;
+    line-height: 20px;
+  }
+
+  .wecom-icon-btn {
+    display: flex;
     align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 12px;
-    color: rgb(var(--green-6));
-    font-size: 12px;
-    line-height: 1;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    padding: 4px;
     cursor: pointer;
-    border: 1px solid rgb(var(--green-3));
-    border-radius: 14px;
-    background: rgba(var(--green-6), 0.06);
-    transition: background 0.2s;
+    background: #fff;
+    border: 1px solid var(--color-border-2);
+    border-radius: 8px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+
+    img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
 
     &:hover {
-      background: rgba(var(--green-6), 0.12);
+      border-color: rgb(var(--arcoblue-4));
+      box-shadow: 0 2px 8px rgba(22, 93, 255, 0.12);
     }
   }
 

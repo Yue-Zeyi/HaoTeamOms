@@ -63,6 +63,42 @@ class Wecom extends BaseController
         return redirect($url);
     }
 
+    /**
+     * GET /admin/wecom/deepLink 后台通知深链入口
+     *
+     * 企业微信消息里点开后：企微内置浏览器直接走 OAuth 自动登录；
+     * 普通浏览器则回到后台目标页（未登录时由后台登录页接管）。
+     */
+    public function deepLink(Request $request)
+    {
+        $target = $this->safeRedirect((string) $request->get('redirect', '/manage/'));
+        $cfg = Config::all();
+        $base = Config::siteBase();
+        $ua = strtolower((string) $request->header('user-agent', ''));
+
+        if (!str_contains($ua, 'wxwork')
+            || !$cfg['enabled']
+            || !$cfg['oauth_enabled']
+            || !Config::ready()
+            || $base === '') {
+            return redirect($target);
+        }
+
+        $state = bin2hex(random_bytes(16));
+        Cache::store('file')->set('wecom:oauth:' . $state, ['redirect' => $target], 600);
+        $callback = $base . '/admin/wecom/oauthCallback';
+        $url = 'https://open.weixin.qq.com/connect/oauth2/authorize?' . http_build_query([
+            'appid'         => $cfg['corp_id'],
+            'redirect_uri'  => $callback,
+            'response_type' => 'code',
+            'scope'         => 'snsapi_base',
+            'state'         => $state,
+            'agentid'       => $cfg['agent_id'],
+        ]) . '#wechat_redirect';
+
+        return redirect($url);
+    }
+
     /** GET /admin/wecom/oauth 跳转企业微信授权 */
     public function oauth(Request $request)
     {
