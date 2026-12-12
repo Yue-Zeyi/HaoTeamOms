@@ -7,6 +7,9 @@ import viteImagemin from 'vite-plugin-imagemin';
 
 export default function configImageminPlugin() {
   const imageminPlugin = viteImagemin({
+    // 只处理图片；企业微信官方 logo 已手工压到 9KB，pngquant 在当前环境会报错，直接跳过
+    filter: (file: string) =>
+      /\.(png|jpe?g|gif|svg|webp)$/i.test(file) && !file.includes('wecom-logo'),
     gifsicle: {
       optimizationLevel: 7,
       interlaced: false,
