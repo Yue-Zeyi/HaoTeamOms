@@ -208,7 +208,15 @@
           <div class="section-block">
             <div class="section-head-row">
               <b>标签</b>
-              <span class="cell-sub">仅手工标签可编辑</span>
+              <a-space size="small">
+                <span class="cell-sub">仅手工标签可编辑</span>
+                <a-button
+                  v-if="perm.has('customer.tags')"
+                  size="mini"
+                  :loading="wecomTagPushing"
+                  @click="pushTagsToWecom"
+                >同步到企微</a-button>
+              </a-space>
             </div>
             <div class="tag-edit">
               <a-tag
@@ -746,14 +754,29 @@
 
   /* ---------------- 标签 / 备注 ---------------- */
   const newTag = ref('');
+  const wecomTagPushing = ref(false);
   const allTags = computed(() => (detail.value?.tags ?? []).map((t: any) => t.tag));
 
   const saveTags = async (tags: string[]) => {
-    if (!detail.value) return;
-    await axios.post('/admin/customer/tags', { id: detail.value.customer.id, tags });
+    if (!detail.value) return null;
+    const res: any = await axios.post('/admin/customer/tags', { id: detail.value.customer.id, tags });
     await openDetail({ id: detail.value.customer.id });
     load();
+    return res?.data?.wecom_sync ?? null;
   };
+
+  const tagSyncTip = (sync: any, okText: string) => {
+    if (sync?.ok) {
+      Message.success(`${okText}，已同步企微`);
+      return;
+    }
+    if (sync?.msg && !sync?.skipped) {
+      Message.warning(`${okText}，但企微同步失败：${sync.msg}`);
+      return;
+    }
+    Message.success(okText);
+  };
+
   const addTag = async () => {
     const tag = newTag.value.trim();
     if (!tag) return;
@@ -762,17 +785,35 @@
       return;
     }
     try {
-      await saveTags([...manualTags.value, tag]);
+      const sync = await saveTags([...manualTags.value, tag]);
       newTag.value = '';
+      tagSyncTip(sync, '已添加');
     } catch (e: any) {
       Message.error(e?.msg || e?.message || '添加失败');
     }
   };
   const removeTag = async (tag: string) => {
     try {
-      await saveTags(manualTags.value.filter((t: string) => t !== tag));
+      const sync = await saveTags(manualTags.value.filter((t: string) => t !== tag));
+      tagSyncTip(sync, '已删除');
     } catch (e: any) {
       Message.error(e?.msg || e?.message || '删除失败');
+    }
+  };
+
+  const pushTagsToWecom = async () => {
+    if (!detail.value || wecomTagPushing.value) return;
+    wecomTagPushing.value = true;
+    try {
+      const res: any = await axios.post('/admin/customer/pushTags', { id: detail.value.customer.id });
+      const sync = res?.data?.wecom_sync;
+      if (sync?.ok) Message.success(sync.msg || '已同步到企微');
+      else if (sync?.skipped) Message.warning(sync.msg || '未开启企微标签同步');
+      else Message.error(sync?.msg || '同步失败');
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '同步失败');
+    } finally {
+      wecomTagPushing.value = false;
     }
   };
 

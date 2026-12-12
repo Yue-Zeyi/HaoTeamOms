@@ -2,11 +2,11 @@
   <div class="navbar" :class="{ 'is-collapsed': collapsedMenu }">
     <div class="left-side">
       <a-space :size="10">
-        <div class="brand-logo">
+        <div v-if="appStore.device !== 'mobile'" class="brand-logo">
           <img v-if="brandStore.displayLogo" :src="brandStore.displayLogo" alt="" class="brand-img" />
           <icon-sim-card v-else />
         </div>
-        <span v-if="!collapsedMenu" class="brand-name">{{ brandStore.displayName }}</span>
+        <span v-if="!collapsedMenu && appStore.device !== 'mobile'" class="brand-name">{{ brandStore.displayName }}</span>
         <icon-menu-fold
           v-if="!topMenu && appStore.device === 'mobile'"
           style="font-size: 22px; cursor: pointer"

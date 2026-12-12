@@ -66,8 +66,8 @@ final class CustomerService
      */
     public static function upsertWecom(array $data): int
     {
-        $corp = trim((string) ($data['corp_id'] ?? ''));
-        $external = trim((string) ($data['external_userid'] ?? ''));
+        $corp = self::safeString($data['corp_id'] ?? '', 64);
+        $external = self::safeString($data['external_userid'] ?? '', 64);
         if ($external === '') {
             throw new RuntimeException('缺少外部联系人 ID');
         }
@@ -79,11 +79,11 @@ final class CustomerService
             ->find();
 
         $fields = [
-            'name'              => mb_substr(trim((string) ($data['name'] ?? '')), 0, 100),
-            'avatar'            => mb_substr(trim((string) ($data['avatar'] ?? '')), 0, 500),
-            'gender'            => max(0, min(2, (int) ($data['gender'] ?? 0))),
-            'staff_remark'      => mb_substr(trim((string) ($data['remark'] ?? '')), 0, 100),
-            'unionid'           => mb_substr(trim((string) ($data['unionid'] ?? '')), 0, 64),
+            'name'              => self::safeString($data['name'] ?? '', 100),
+            'avatar'            => self::safeString($data['avatar'] ?? '', 500),
+            'gender'            => max(0, min(2, is_scalar($data['gender'] ?? 0) ? (int) $data['gender'] : 0)),
+            'staff_remark'      => self::safeString($data['remark'] ?? '', 100),
+            'unionid'           => self::safeString($data['unionid'] ?? '', 64),
             'last_active_at'    => $now,
         ];
 
@@ -98,43 +98,55 @@ final class CustomerService
             }
             $update['updated_at'] = $now;
             if (empty($existing['wecom_added_at'])) {
-                $update['wecom_added_at'] = (string) ($data['wecom_added_at'] ?? $now);
+                $update['wecom_added_at'] = self::safeString($data['wecom_added_at'] ?? '', 19) ?: $now;
             }
             if (empty($existing['source_state']) && !empty($data['source_state'])) {
-                $update['source_state'] = (string) $data['source_state'];
+                $update['source_state'] = self::safeString($data['source_state'], 64);
             }
             if (empty($existing['source_channel_id']) && !empty($data['source_channel_id'])) {
-                $update['source_channel_id'] = (int) $data['source_channel_id'];
+                $update['source_channel_id'] = is_scalar($data['source_channel_id']) ? (int) $data['source_channel_id'] : null;
             }
             if (empty($existing['source_type']) && !empty($data['source_type'])) {
-                $update['source_type'] = (string) $data['source_type'];
+                $update['source_type'] = self::safeString($data['source_type'], 20);
             }
             if (empty($existing['service_admin_id']) && !empty($data['service_admin_id'])) {
-                $update['service_admin_id'] = (int) $data['service_admin_id'];
+                $update['service_admin_id'] = is_scalar($data['service_admin_id']) ? (int) $data['service_admin_id'] : null;
             }
             Db::name('customers')->where('id', $id)->update($update);
         } else {
             $id = (int) Db::name('customers')->insertGetId(array_merge($fields, [
                 'corp_id'          => $corp,
                 'external_userid'  => $external,
-                'service_admin_id' => !empty($data['service_admin_id']) ? (int) $data['service_admin_id'] : null,
+                'service_admin_id' => !empty($data['service_admin_id']) && is_scalar($data['service_admin_id'])
+                    ? (int) $data['service_admin_id'] : null,
                 'promo_admin_id'   => null,
-                'source_channel_id' => !empty($data['source_channel_id']) ? (int) $data['source_channel_id'] : null,
-                'source_state'     => mb_substr((string) ($data['source_state'] ?? ''), 0, 64) ?: null,
-                'source_type'      => mb_substr((string) ($data['source_type'] ?? 'contact_way'), 0, 20),
+                'source_channel_id' => !empty($data['source_channel_id']) && is_scalar($data['source_channel_id'])
+                    ? (int) $data['source_channel_id'] : null,
+                'source_state'     => self::safeString($data['source_state'] ?? '', 64) ?: null,
+                'source_type'      => self::safeString($data['source_type'] ?? 'contact_way', 20) ?: 'contact_way',
                 'status'           => 1,
-                'wecom_added_at'   => (string) ($data['wecom_added_at'] ?? $now),
+                'wecom_added_at'   => self::safeString($data['wecom_added_at'] ?? '', 19) ?: $now,
                 'created_at'       => $now,
                 'updated_at'       => $now,
             ]));
         }
 
-        $relationAdmin = (int) ($data['service_admin_id'] ?? 0);
+        $relationAdmin = is_scalar($data['service_admin_id'] ?? 0) ? (int) $data['service_admin_id'] : 0;
         if ($relationAdmin > 0) {
-            self::upsertStaff($id, $relationAdmin, (string) ($data['relation_type'] ?? 'adder'), $now);
+            self::upsertStaff($id, $relationAdmin, self::safeString($data['relation_type'] ?? 'adder', 20) ?: 'adder', $now);
         }
 
         return $id;
+    }
+
+    /** 企微接口偶尔返回数组/对象，统一转成安全字符串 */
+    private static function safeString(mixed $value, int $limit = 0): string
+    {
+        if (!is_scalar($value)) {
+            return '';
+        }
+        $text = trim((string) $value);
+        return $limit > 0 ? mb_substr($text, 0, $limit) : $text;
     }
 
     public static function upsertStaff(int $customerId, int $adminId, string $relation = 'service', string $addedAt = ''): void

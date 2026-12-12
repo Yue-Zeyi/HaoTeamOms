@@ -186,6 +186,8 @@
         <p v-if="cfg.site_service_qr || cfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
       </div>
     </van-popup>
+
+    <AiCardChat :current-product-id="p.id" :current-product-title="p.title" mode="detail" />
   </div>
   <div v-else-if="loadError" class="page-error">
     <van-icon name="warning-o" size="38" />
@@ -204,6 +206,7 @@
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
+  import AiCardChat from '../components/AiCardChat.vue';
   import { promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
   import { loadRegions, detailRegionDisplay, type RegionNode } from '../utils/region';

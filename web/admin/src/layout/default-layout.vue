@@ -26,10 +26,17 @@
           :visible="drawerVisible"
           placement="left"
           :footer="false"
+          :header="false"
           mask-closable
           :closable="false"
+          class="mobile-menu-drawer"
           @cancel="drawerCancel"
         >
+          <div class="drawer-brand">
+            <img v-if="brandStore.displayLogo" :src="brandStore.displayLogo" alt="" class="drawer-brand-logo" />
+            <icon-sim-card v-else class="drawer-brand-fallback" />
+            <span class="drawer-brand-name">{{ brandStore.displayName }}</span>
+          </div>
           <Menu />
         </a-drawer>
         <a-layout class="layout-content" :style="paddingStyle">
@@ -49,6 +56,7 @@
   import { ref, computed, watch, provide, onMounted } from 'vue';
   import { useRouter, useRoute } from 'vue-router';
   import { useAppStore, useUserStore } from '@/store';
+  import { useBrandStore } from '@/store/modules/brand';
   import NavBar from '@/components/navbar/index.vue';
   import Menu from '@/components/menu/index.vue';
   import Footer from '@/components/footer/index.vue';
@@ -61,6 +69,7 @@
   const isInit = ref(false);
   const appStore = useAppStore();
   const userStore = useUserStore();
+  const brandStore = useBrandStore();
   const router = useRouter();
   const route = useRoute();
   const permission = usePermission();
@@ -176,5 +185,40 @@
     overflow-y: hidden;
     background-color: var(--color-fill-2);
     transition: padding 0.2s cubic-bezier(0.34, 0.69, 0.1, 1);
+  }
+
+  .mobile-menu-drawer {
+    :deep(.arco-drawer-body) {
+      padding: 0;
+    }
+  }
+
+  .drawer-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 60px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--color-border-2);
+  }
+
+  .drawer-brand-logo {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+  }
+
+  .drawer-brand-fallback {
+    font-size: 28px;
+    color: rgb(var(--primary-6));
+  }
+
+  .drawer-brand-name {
+    overflow: hidden;
+    color: var(--color-text-1);
+    font-weight: 600;
+    font-size: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 </style>

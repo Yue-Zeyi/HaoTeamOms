@@ -214,6 +214,61 @@ export function getProductDetail(id: number | string) {
   return http.get<never, HttpResponse<ProductDetail>>('/h5/product/detail', { params: { id } });
 }
 
+/* ---------------- AI 选卡 ---------------- */
+
+export interface AiCardStatus {
+  enabled: boolean;
+  greeting: string;
+  max_turns: number;
+  max_products: number;
+}
+
+export interface AiChatProduct {
+  id: number;
+  title: string;
+  cover_img: string;
+  product_type: string;
+  operator: string;
+  operator_label?: string;
+  monthly_fee: string | null;
+  data_general: string;
+  data_directional: string;
+  voice_minutes: string;
+  contract_period: string;
+  sale_price: number;
+  selling_points: string[];
+  age_min: number | null;
+  age_max: number | null;
+  status: number;
+}
+
+export interface AiChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface AiChatContext {
+  current_product_id?: number;
+  focus_product_id?: number;
+  last_recommended_ids?: number[];
+}
+
+export function getAiCardStatus() {
+  return http.get<never, HttpResponse<AiCardStatus>>('/h5/ai/status');
+}
+
+export function aiCardChat(payload: {
+  messages: AiChatMessage[];
+  context?: AiChatContext;
+  profile?: { province?: string; city?: string; age?: number };
+}) {
+  return http.post<never, HttpResponse<{
+    reply: string;
+    products: AiChatProduct[];
+    need_human: boolean;
+  }>>('/h5/ai/chat', payload);
+}
+
 export function getNumbers(productId: number | string, province: string, city: string, page = 1, search = '') {
   return http.get<never, HttpResponse<{ list: string[]; page: number }>>('/h5/number/list', {
     params: { productId, province, city, page, search },

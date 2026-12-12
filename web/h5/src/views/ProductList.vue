@@ -533,6 +533,8 @@
         </div>
       </div>
     </van-popup>
+
+    <AiCardChat />
   </div>
 </template>
 
@@ -546,6 +548,7 @@
     ProductCard, ShareConfig, SiteConfig, OPERATOR_LIST,
   } from '../api';
   import NoticePopup from './components/NoticePopup.vue';
+  import AiCardChat from '../components/AiCardChat.vue';
   import SharePoster from './components/SharePoster.vue';
   import { promoOf, shopPath, shopRoute, shopUrl } from '../utils/promo';
   import { copyServiceContact } from '../utils/service';

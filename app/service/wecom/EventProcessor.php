@@ -66,6 +66,15 @@ final class EventProcessor
         }
         if ($type === 'change_external_contact') {
             self::applyExternalContact($event);
+            return;
+        }
+        // 企微标签库新增/修改/删除：整体重拉一次映射，保证标签 ID 能翻译成中文名
+        if ($type === 'change_external_tag') {
+            try {
+                TagSync::pull();
+            } catch (\Throwable $e) {
+                Log::warning('[wecom] 标签库回调同步失败：' . $e->getMessage());
+            }
         }
     }
 
@@ -105,6 +114,16 @@ final class EventProcessor
         $userid = (string) ($event['UserID'] ?? '');
         $state = (string) ($event['State'] ?? '');
         if ($external === '') {
+            return;
+        }
+
+        // 客户资料/标签在企微侧被编辑时，按单客户回拉一次
+        if (in_array($change, ['edit_external_contact', 'update_external_contact'], true)) {
+            try {
+                TagSync::pullCustomerByExternal($external);
+            } catch (\Throwable $e) {
+                Log::warning('[wecom] 客户标签回拉失败：' . $e->getMessage());
+            }
             return;
         }
 
@@ -162,7 +181,7 @@ final class EventProcessor
                 if ($follow !== []) {
                     $first = (array) ($follow[0] ?? []);
                     $data['remark'] = (string) ($first['remark'] ?? '');
-                    $data['wecom_tags'] = array_values(array_filter(array_map('strval', (array) ($first['tags'] ?? []))));
+                    $data['wecom_tags'] = TagSync::normalizeTagIds((array) ($first['tags'] ?? []));
                 }
             } catch (\Throwable $e) {
                 Log::warning('[wecom] 拉取外部联系人详情失败：' . $e->getMessage());

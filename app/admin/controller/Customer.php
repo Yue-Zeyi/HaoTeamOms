@@ -457,6 +457,7 @@ class Customer extends BaseController
             (array) $request->post('tags', [])
         ))));
 
+        $oldTags = Db::name('customer_tags')->where('customer_id', $id)->where('tag_type', 'manual')->column('tag');
         Db::name('customer_tags')->where('customer_id', $id)->where('tag_type', 'manual')->delete();
         $now = date('Y-m-d H:i:s');
         if ($tags !== []) {
@@ -472,10 +473,39 @@ class Customer extends BaseController
             }
             Db::name('customer_tags')->insertAll($rows);
         }
-        AuditLog::write($request, 'customer.tags', '修改客户标签', ['customer_id' => $id, 'tags' => $tags], [
+        try {
+            $sync = \app\service\wecom\TagSync::pushCustomerTags($id, $oldTags, $tags, (int) $request->adminId);
+        } catch (\Throwable $e) {
+            $sync = ['ok' => false, 'msg' => '企微同步异常：' . $e->getMessage()];
+        }
+        AuditLog::write($request, 'customer.tags', '修改客户标签', [
+            'customer_id' => $id, 'tags' => $tags, 'wecom_sync' => $sync,
+        ], [
             'category' => 'customer', 'target_type' => 'customer', 'target_id' => $id,
         ]);
-        return json_ok(['tags' => $tags]);
+        return json_ok(['tags' => $tags, 'wecom_sync' => $sync]);
+    }
+
+    /** POST /admin/customer/pushTags {id} 把本地手工标签补齐到企微 */
+    public function pushTags(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'customer.tags')) {
+            return $deny;
+        }
+        $id = (int) $request->post('id', 0);
+        if ($id <= 0 || !DataScope::canAccessCustomer($id, $request)) {
+            return json_fail(403, '客户不存在或无权操作');
+        }
+        $tags = Db::name('customer_tags')->where('customer_id', $id)->where('tag_type', 'manual')->column('tag');
+        try {
+            $sync = \app\service\wecom\TagSync::pushCustomerTags($id, [], $tags, (int) $request->adminId);
+        } catch (\Throwable $e) {
+            $sync = ['ok' => false, 'msg' => '企微同步异常：' . $e->getMessage()];
+        }
+        AuditLog::write($request, 'customer.push_tags', '同步客户标签到企微', [
+            'customer_id' => $id, 'tags' => $tags, 'wecom_sync' => $sync,
+        ], ['category' => 'customer', 'target_type' => 'customer', 'target_id' => $id]);
+        return json_ok(['wecom_sync' => $sync]);
     }
 
     /** POST /admin/customer/transfer {id, service_admin_id} */

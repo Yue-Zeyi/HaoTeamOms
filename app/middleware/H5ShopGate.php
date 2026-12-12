@@ -27,7 +27,8 @@ class H5ShopGate
         $protected = in_array($path, ['h5/order/submit', 'h5/order/parseaddress'], true)
             || str_starts_with($path, 'h5/product/')
             || str_starts_with($path, 'h5/number/')
-            || str_starts_with($path, 'h5/upload/');
+            || str_starts_with($path, 'h5/upload/')
+            || str_starts_with($path, 'h5/ai/');
         if (!$protected) {
             return $next($request);
         }

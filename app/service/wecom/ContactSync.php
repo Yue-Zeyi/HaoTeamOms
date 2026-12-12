@@ -19,7 +19,7 @@ final class ContactSync
      */
     public static function run(int $onlyAdmin = 0, int $limit = 100, bool $dryRun = false): array
     {
-        $out = ['admins' => 0, 'seen' => 0, 'created' => 0, 'updated' => 0, 'failed' => 0, 'skipped' => 0, 'messages' => []];
+        $out = ['admins' => 0, 'seen' => 0, 'created' => 0, 'updated' => 0, 'failed' => 0, 'skipped' => 0, 'tag_failed' => 0, 'messages' => []];
         if (!Config::contactsReady()) {
             $out['messages'][] = '企业微信客户联系未启用或 Secret 未配置';
             return $out;
@@ -71,16 +71,21 @@ final class ContactSync
                 $list = $client->get('/cgi-bin/externalcontact/list', ['userid' => $userid]);
                 $ids = (array) ($list['external_userid'] ?? []);
             } catch (\Throwable $e) {
+                $msg = $e->getMessage();
+                if (str_contains($msg, '84061')) {
+                    // 成员未开通客户联系：这是配置问题，跳过而不是记为同步失败
+                    $out['skipped']++;
+                    $out['messages'][] = "#{$adminId} {$userid} 未开通客户联系，已跳过"
+                        . '（企微「客户联系 → 权限配置 → 成员范围」添加该成员，并确认「可调用接口的应用」选中本应用）';
+                    continue;
+                }
                 $out['failed']++;
-                $hint = str_contains($e->getMessage(), '84061')
-                    ? '（该成员未开通客户联系功能，请在企微「客户联系 → 权限配置 → 成员范围」中添加）'
-                    : '';
-                $out['messages'][] = "#{$adminId} {$userid} 拉取客户列表失败：{$e->getMessage()}{$hint}";
+                $out['messages'][] = "#{$adminId} {$userid} 拉取客户列表失败：{$msg}";
                 continue;
             }
 
             foreach (array_slice($ids, 0, max(1, $limit)) as $external) {
-                $external = (string) $external;
+                $external = self::str($external);
                 if ($external === '') {
                     continue;
                 }
@@ -96,7 +101,7 @@ final class ContactSync
                     $follows = (array) ($res['follow_user'] ?? []);
                     $first = [];
                     foreach ($follows as $f) {
-                        if ((string) ($f['userid'] ?? '') === $userid) {
+                        if (self::str($f['userid'] ?? '') === $userid) {
                             $first = (array) $f;
                             break;
                         }
@@ -105,25 +110,33 @@ final class ContactSync
                         $first = (array) $follows[0];
                     }
 
+                    $createdAt = $first['createtime'] ?? 0;
                     $customerId = CustomerService::upsertWecom([
                         'corp_id'           => $corp,
                         'external_userid'   => $external,
-                        'name'              => (string) ($ext['name'] ?? ''),
-                        'avatar'            => (string) ($ext['avatar'] ?? ''),
-                        'gender'            => (int) ($ext['gender'] ?? 0),
-                        'unionid'           => (string) ($ext['unionid'] ?? ''),
-                        'remark'            => (string) ($first['remark'] ?? ''),
+                        'name'              => self::str($ext['name'] ?? ''),
+                        'avatar'            => self::str($ext['avatar'] ?? ''),
+                        'gender'            => is_scalar($ext['gender'] ?? 0) ? (int) $ext['gender'] : 0,
+                        'unionid'           => self::str($ext['unionid'] ?? ''),
+                        'remark'            => self::str($first['remark'] ?? ''),
                         'service_admin_id'  => $adminId,
-                        'source_state'      => (string) ($first['state'] ?? ''),
+                        'source_state'      => self::str($first['state'] ?? ''),
                         'source_type'       => 'import',
-                        'wecom_added_at'    => !empty($first['createtime'])
-                            ? date('Y-m-d H:i:s', (int) $first['createtime']) : $now,
+                        'wecom_added_at'    => is_scalar($createdAt) && (int) $createdAt > 0
+                            ? date('Y-m-d H:i:s', (int) $createdAt) : $now,
                         'relation_type'     => 'adder',
                     ]);
-                    if (Config::all()['tag_sync_enabled']) {
-                        TagSync::applyToCustomer($customerId, (array) ($first['tags'] ?? []));
-                    }
                     if ($exists) $out['updated']++; else $out['created']++;
+
+                    // 客户档案已经同步成功，标签失败单独计数，不把整条客户记为失败
+                    if (Config::all()['tag_sync_enabled']) {
+                        try {
+                            TagSync::applyToCustomer($customerId, TagSync::normalizeTagIds((array) ($first['tags'] ?? [])));
+                        } catch (\Throwable $e) {
+                            $out['tag_failed']++;
+                            $out['messages'][] = "{$external} 客户已同步，但标签同步失败：" . $e->getMessage();
+                        }
+                    }
                 } catch (\Throwable $e) {
                     $out['failed']++;
                     $out['messages'][] = "{$external} 同步失败：{$e->getMessage()}";
@@ -132,5 +145,10 @@ final class ContactSync
         }
 
         return $out;
+    }
+
+    private static function str(mixed $value): string
+    {
+        return is_scalar($value) ? trim((string) $value) : '';
     }
 }

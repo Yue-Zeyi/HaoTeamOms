@@ -8,7 +8,38 @@
       <van-icon name="warning-o" size="42" color="#ff7d00" />
       <div class="state-title">无法打开客户助手</div>
       <div class="state-desc">{{ error }}</div>
-      <van-button type="primary" size="small" round @click="retry">重试</van-button>
+      <div v-if="permissionError" class="permission-help">
+        <div v-if="operatorUserid" class="permission-meta">
+          当前企微成员：{{ operatorUserid }}
+          <span v-if="operatorAgentId"> · 应用 AgentID：{{ operatorAgentId }}</span>
+        </div>
+        请确认该成员在「客户联系 → 权限配置 → 成员范围」和「应用可见范围」内；
+        并确认聊天工具栏添加在同一个自建应用下。可信域名必须是 HTTPS。
+      </div>
+      <div class="state-actions">
+        <van-button
+          v-if="needPickCustomer"
+          type="primary"
+          size="small"
+          round
+          @click="openCustomerPicker"
+        >选择客户</van-button>
+        <van-button
+          v-if="canSyncCustomer"
+          type="primary"
+          size="small"
+          round
+          :loading="syncingCustomer"
+          @click="syncCurrentCustomer"
+        >同步该客户</van-button>
+        <van-button
+          size="small"
+          round
+          :type="canSyncCustomer || needPickCustomer ? 'default' : 'primary'"
+          :plain="canSyncCustomer || needPickCustomer"
+          @click="retry"
+        >重试</van-button>
+      </div>
     </div>
 
     <template v-else>
@@ -47,6 +78,10 @@
         </div>
       </header>
 
+      <div v-if="manualSelected" class="manual-tip">
+        手动选择的客户仅可查看资料；发送消息请从企微聊天工具栏重新进入。
+      </div>
+
       <van-tabs v-model:active="tab" sticky offset-top="0" class="main-tabs">
         <!-- ============ 客户 ============ -->
         <van-tab title="客户">
@@ -64,7 +99,17 @@
             </section>
 
             <section class="card">
-              <div class="card-title"><span>标签</span></div>
+              <div class="card-title">
+                <span>标签</span>
+                <van-button
+                  v-if="can.tags"
+                  size="mini"
+                  plain
+                  type="primary"
+                  :loading="tagSyncing"
+                  @click="pushTagsToWecom"
+                >同步到企微</van-button>
+              </div>
               <div class="tag-list">
                 <van-tag
                   v-for="t in manualTags"
@@ -81,6 +126,27 @@
               <div v-if="can.tags" class="inline-add">
                 <van-field v-model="tagInput" placeholder="新增标签" maxlength="20" />
                 <van-button size="small" type="primary" plain @click="addTag">添加</van-button>
+              </div>
+            </section>
+
+            <section class="card">
+              <div class="card-title">
+                <span>快捷话术</span>
+                <span class="muted">发送到当前聊天</span>
+              </div>
+              <div class="quick-send-grid">
+                <van-button
+                  v-for="t in quickTemplates"
+                  :key="t.key"
+                  size="small"
+                  plain
+                  type="primary"
+                  :disabled="!canSendToChat || sendLoading"
+                  @click="sendToChat('text', { text: t.text })"
+                >{{ t.label }}</van-button>
+              </div>
+              <div v-if="!canSendToChat" class="muted">
+                手动选择客户时仅可查看；发送请从企微聊天工具栏进入。
               </div>
             </section>
 
@@ -121,6 +187,15 @@
                   <div class="oi-right">
                     <div class="oi-money">¥{{ money(o.pay_amount) }}</div>
                     <van-tag size="small" :type="orderTagType(o.status)">{{ o.status_text }}</van-tag>
+                    <van-button
+                      v-if="can.link"
+                      size="mini"
+                      plain
+                      type="primary"
+                      class="oi-send"
+                      :disabled="!canSendToChat || sendLoading"
+                      @click.stop="sendToChat('order', { order_id: o.id })"
+                    >发送进度</van-button>
                   </div>
                 </div>
                 <van-button
@@ -202,7 +277,17 @@
                       佣金 ¥{{ p.upstream_commission }} · {{ p.rebate_type === 2 ? '秒返' : '月返' }}
                     </span>
                     <span v-else class="muted">{{ p.sale_price > 0 ? '售价 ¥' + p.sale_price : '免费申领' }}</span>
-                    <van-button v-if="can.link" size="mini" type="primary" @click="openProductCard(p)">发卡片</van-button>
+                    <div class="pc-actions">
+                      <van-button
+                        v-if="can.link"
+                        size="mini"
+                        plain
+                        type="primary"
+                        :disabled="!canSendToChat || sendLoading"
+                        @click="sendToChat('product', { product_id: p.id })"
+                      >发送</van-button>
+                      <van-button v-if="can.link" size="mini" type="primary" @click="openProductCard(p)">发卡片</van-button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -218,7 +303,7 @@
               <div class="card-title"><span>快捷链接</span></div>
               <van-cell
                 v-if="quickLinks.shop"
-                title="复制店铺链接"
+                title="复制店铺首页（不识别客户）"
                 icon="shop-o"
                 is-link
                 @click="copyText(quickLinks.shop)"
@@ -237,12 +322,36 @@
                 is-link
                 @click="copyText(quickLinks.photo)"
               />
+              <div v-if="quickLinks.query || quickLinks.photo" class="quick-send-row">
+                <van-button
+                  v-if="quickLinks.query"
+                  size="mini"
+                  plain
+                  type="primary"
+                  :disabled="!canSendToChat || sendLoading"
+                  @click="sendToChat('query')"
+                >发送查单链接</van-button>
+                <van-button
+                  v-if="quickLinks.photo"
+                  size="mini"
+                  plain
+                  type="primary"
+                  :disabled="!canSendToChat || sendLoading"
+                  @click="sendToChat('photo')"
+                >发送补照片链接</van-button>
+              </div>
+              <div class="muted">
+                普通店铺链接无法获取企微客户身份；要自动关联客户，请用下方「专属下单链接」或产品卡片。
+              </div>
               <div v-if="!quickLinks.shop" class="muted">暂无可发送的链接</div>
             </section>
 
             <section class="card">
               <div class="card-title"><span>专属下单链接</span></div>
-              <div class="muted">客户打开链接下单，订单会自动关联到该客户。</div>
+              <div class="muted">
+                客户打开专属链接后，订单会自动关联到该客户，并在同一浏览器保留 7 天客户身份；
+                普通店铺链接无法自动识别企微客户。
+              </div>
               <van-button
                 v-if="can.link"
                 class="block-btn"
@@ -338,6 +447,53 @@
           </div>
         </div>
       </van-popup>
+
+      <!-- 手动选择客户 -->
+      <van-popup
+        v-model:show="customerPickerVisible"
+        position="bottom"
+        round
+        :style="{ height: '80%' }"
+      >
+        <div class="customer-picker">
+          <div class="popup-title">选择客户</div>
+          <van-search
+            v-model="customerKeyword"
+            placeholder="搜索姓名 / 手机号 / 外部联系人 ID"
+            @search="searchCustomers"
+            @clear="searchCustomers"
+          />
+          <div class="customer-list">
+            <div
+              v-for="c in customerList"
+              :key="c.id"
+              class="customer-item"
+              @click="chooseCustomer(c)"
+            >
+              <div class="ci-avatar">{{ (c.name || '客').slice(0, 1) }}</div>
+              <div class="ci-main">
+                <div class="ci-name">{{ c.name || '未命名客户' }}</div>
+                <div class="ci-sub">{{ c.primary_phone || '未登记手机号' }} · {{ c.external_userid }}</div>
+                <div v-if="c.tags?.length" class="ci-tags">
+                  <van-tag v-for="t in c.tags.slice(0, 3)" :key="t" size="mini" plain>{{ t }}</van-tag>
+                </div>
+              </div>
+              <van-icon name="arrow" color="#c9cdd4" />
+            </div>
+            <div v-if="customerLoading" class="list-loading"><van-loading size="18" /></div>
+            <van-empty v-else-if="!customerList.length" image="search" description="没有匹配的客户" />
+            <van-button
+              v-if="customerList.length < customerTotal"
+              block
+              plain
+              size="small"
+              class="more-btn"
+              :loading="customerLoading"
+              @click="loadMoreCustomers"
+            >加载更多</van-button>
+          </div>
+        </div>
+      </van-popup>
     </template>
   </div>
 </template>
@@ -350,11 +506,25 @@
     exchange, getToken, setToken, clearToken, oauthUrl,
     getContext, getProducts, getOrders, getJsConfig, getAdmins,
     saveTags, addNote, transferCustomer, completeRun, deferRun,
-    createLink, createProductCard,
+    createLink, createProductCard, pushTags, syncCustomer,
+    getCustomers, prepareSend,
   } from './api';
 
   const loading = ref(true);
   const error = ref('');
+  const canSyncCustomer = ref(false);
+  const syncingCustomer = ref(false);
+  const externalFromChat = ref(false);
+  const needPickCustomer = ref(false);
+  const customerPickerVisible = ref(false);
+  const customerKeyword = ref('');
+  const customerLoading = ref(false);
+  const customerList = ref<any[]>([]);
+  const customerTotal = ref(0);
+  const customerPage = ref(1);
+  const sendLoading = ref(false);
+  const operatorUserid = ref('');
+  const operatorAgentId = ref('');
   const external = ref('');
   const data = ref<any>(null);
   const tab = ref(0);
@@ -380,10 +550,47 @@
     { label: '失败', value: 4 },
     { label: '异常', value: 5 },
   ];
+
+  const canSendToChat = computed(() => !!external.value && externalFromChat.value);
+  const manualSelected = computed(() => !!external.value && !externalFromChat.value);
+  const permissionError = computed(() => /fail_no permission/i.test(error.value));
+  const quickTemplates = computed(() => {
+    const c = customer.value || {};
+    const name = c.name || '您好';
+    const latest = orderList.value[0] || {};
+    const product = latest.product_title || '号卡';
+    return [
+      {
+        key: 'welcome',
+        label: '欢迎语',
+        text: `${name}您好，我是您的专属客服，有任何号卡问题可以直接问我。`,
+      },
+      {
+        key: 'follow',
+        label: '进度跟进',
+        text: `${name}您好，您办理的${product}正在处理中，有结果我会第一时间同步给您。`,
+      },
+      {
+        key: 'logistics',
+        label: '物流通知',
+        text: latest.express_no
+          ? `${name}您好，您的订单${latest.order_no}已发货，物流单号${latest.express_no}，请注意查收。`
+          : `${name}您好，您的订单正在处理中，发货后我会把物流单号发给您。`,
+      },
+      {
+        key: 'activate',
+        label: '激活提醒',
+        text: latest.select_number
+          ? `${name}您好，您的号码${latest.select_number}已激活，首充后即可正常使用。`
+          : `${name}您好，号码激活后请完成首充，即可正常使用。`,
+      },
+    ];
+  });
   const manualTags = computed(() => (data.value?.tags || []).filter((t: any) => t.tag_type === 'manual').map((t: any) => t.tag));
   const wecomTags = computed(() => (data.value?.tags || []).filter((t: any) => t.tag_type !== 'manual').map((t: any) => t.tag));
 
   const tagInput = ref('');
+  const tagSyncing = ref(false);
   const noteInput = ref('');
 
   const products = ref<any[]>([]);
@@ -432,6 +639,9 @@
   async function boot() {
     loading.value = true;
     error.value = '';
+    canSyncCustomer.value = false;
+    externalFromChat.value = false;
+    needPickCustomer.value = false;
     const q = new URLSearchParams(location.search);
     if (q.get('wecom_error')) {
       error.value = q.get('wecom_error') || '企业微信授权失败';
@@ -457,14 +667,16 @@
       }
       external.value = await resolveExternal();
       if (!external.value) {
-        error.value = '未获取到当前客户，请从企业微信聊天工具栏重新打开。';
+        error.value = '未获取到当前客户，请从企业微信聊天工具栏重新打开，或手动选择客户。';
+        needPickCustomer.value = true;
         loading.value = false;
         return;
       }
       await loadContext();
     } catch (e: any) {
-      if (e?.code === 401 && getToken()) return; // 拦截器正在跳转 OAuth
+      if (e?.code === 401) return; // 拦截器已清 token 并跳转 OAuth
       error.value = e?.message || '加载失败';
+      needPickCustomer.value = /fail_no permission/i.test(error.value) || !external.value;
       loading.value = false;
     }
   }
@@ -474,22 +686,42 @@
     const fromQuery = (q.get('external_userid') || '').trim();
     // 规范做法：JS-SDK getCurExternalContact 才是当前会话客户；
     // URL 参数只作为 JS-SDK 不可用时的兜底，后端仍会校验员工-客户关系。
+    let jsError = '';
     try {
       const byWx = await getExternalByJsSdk();
-      if (byWx) return byWx;
-    } catch {
-      /* fallback */
+      if (byWx) {
+        externalFromChat.value = true;
+        return byWx;
+      }
+    } catch (e: any) {
+      // 401 交给拦截器跳 OAuth，不要把“登录状态已变更”当成客户获取失败
+      if (e?.code === 401) throw e;
+      jsError = e?.message || 'JS-SDK 调用失败';
     }
-    return fromQuery;
+    if (fromQuery) {
+      externalFromChat.value = true;
+      return fromQuery;
+    }
+    if (jsError) {
+      needPickCustomer.value = true;
+      if (/fail_without context/i.test(jsError)) {
+        throw new Error('当前页面不在与客户的单聊中。请打开与客户的 1 对 1 聊天，再从聊天工具栏进入；也可以手动选择客户。');
+      }
+      throw new Error(`未获取到当前客户（${jsError}），请从企业微信聊天工具栏重新打开，或手动选择客户。`);
+    }
+    needPickCustomer.value = true;
+    return '';
   }
 
   async function loadContext() {
     loading.value = true;
     error.value = '';
+    canSyncCustomer.value = false;
     try {
       const res = await getContext(external.value);
       if (!res?.found) {
         error.value = res?.message || '客户档案不存在';
+        canSyncCustomer.value = !!external.value;
         loading.value = false;
         return;
       }
@@ -510,6 +742,94 @@
   async function refreshContext() {
     showToast('正在刷新…');
     await loadContext();
+  }
+
+  async function syncCurrentCustomer() {
+    if (!external.value || syncingCustomer.value) return;
+    syncingCustomer.value = true;
+    try {
+      await syncCustomer(external.value);
+      showToast('客户已同步');
+      await loadContext();
+    } catch (e: any) {
+      showToast(e?.message || '同步失败');
+    } finally {
+      syncingCustomer.value = false;
+    }
+  }
+
+  /* ---------------- 手动选择客户 ---------------- */
+  async function openCustomerPicker() {
+    customerPickerVisible.value = true;
+    await searchCustomers();
+  }
+
+  async function searchCustomers() {
+    customerPage.value = 1;
+    customerList.value = [];
+    await loadCustomers();
+  }
+
+  async function loadCustomers() {
+    customerLoading.value = true;
+    try {
+      const res = await getCustomers(customerKeyword.value.trim(), customerPage.value);
+      const list = Array.isArray(res?.list) ? res.list : [];
+      customerList.value = customerPage.value === 1 ? list : [...customerList.value, ...list];
+      customerTotal.value = Number(res?.total ?? customerList.value.length);
+    } catch (e: any) {
+      showToast(e?.message || '客户加载失败');
+    } finally {
+      customerLoading.value = false;
+    }
+  }
+
+  async function loadMoreCustomers() {
+    if (customerLoading.value) return;
+    customerPage.value += 1;
+    await loadCustomers();
+  }
+
+  async function chooseCustomer(c: any) {
+    const externalId = String(c?.external_userid || '').trim();
+    if (externalId === '') {
+      showToast('该客户缺少企微外部联系人 ID');
+      return;
+    }
+    external.value = externalId;
+    externalFromChat.value = false;
+    customerPickerVisible.value = false;
+    needPickCustomer.value = false;
+    error.value = '';
+    await loadContext();
+  }
+
+  /* ---------------- 发送到当前聊天 ---------------- */
+  async function sendToChat(type: string, extra: Record<string, any> = {}) {
+    if (!canSendToChat.value) {
+      showToast('手动选择客户仅可查看；发送请从企微聊天工具栏进入');
+      return;
+    }
+    if (sendLoading.value) return;
+    sendLoading.value = true;
+    try {
+      const res = await prepareSend(external.value, type, extra);
+      const payload = res?.payload;
+      if (!payload) throw new Error('发送内容生成失败');
+      const wx = await ensureWx();
+      await new Promise<void>((resolve, reject) => {
+        wx.invoke('sendChatMessage', payload, (result: any) => {
+          const msg = String(result?.err_msg || '');
+          if (msg === 'sendChatMessage:ok') resolve();
+          else reject(new Error(msg || '发送失败'));
+        });
+      });
+      showToast('已发送到当前聊天');
+    } catch (e: any) {
+      showToast(e?.message || '发送失败');
+    } finally {
+      sendLoading.value = false;
+    }
   }
 
   async function loadProducts() {
@@ -557,6 +877,18 @@
     }
   }
 
+  function tagSyncTip(sync: any, okText: string) {
+    if (sync?.ok) {
+      showToast(`${okText}，已同步企微`);
+      return;
+    }
+    if (sync?.msg && !sync?.skipped) {
+      showToast(`${okText}，但企微同步失败：${sync.msg}`);
+      return;
+    }
+    showToast(okText);
+  }
+
   async function addTag() {
     const tag = tagInput.value.trim();
     if (!tag) return;
@@ -565,10 +897,10 @@
       return;
     }
     try {
-      await saveTags(external.value, [...manualTags.value, tag]);
+      const res = await saveTags(external.value, [...manualTags.value, tag]);
       tagInput.value = '';
       await loadContext();
-      showToast('已添加');
+      tagSyncTip(res?.wecom_sync, '已添加');
     } catch (e: any) {
       showToast(e?.message || '添加失败');
     }
@@ -576,10 +908,28 @@
 
   async function removeTag(tag: string) {
     try {
-      await saveTags(external.value, manualTags.value.filter((t: string) => t !== tag));
+      const res = await saveTags(external.value, manualTags.value.filter((t: string) => t !== tag));
       await loadContext();
+      tagSyncTip(res?.wecom_sync, '已删除');
     } catch (e: any) {
       showToast(e?.message || '删除失败');
+    }
+  }
+
+  async function pushTagsToWecom() {
+    if (!external.value || tagSyncing.value) return;
+    tagSyncing.value = true;
+    try {
+      const res = await pushTags(external.value);
+      const sync = res?.wecom_sync;
+      if (sync?.ok) showToast(sync.msg || '已同步到企微');
+      else if (sync?.skipped) showToast(sync.msg || '未开启企微标签同步');
+      else showToast(sync?.msg || '同步失败');
+      await loadContext();
+    } catch (e: any) {
+      showToast(e?.message || '同步失败');
+    } finally {
+      tagSyncing.value = false;
     }
   }
 
@@ -839,38 +1189,75 @@
     return (window as any).wx;
   }
 
+  let wxReadyPromise: Promise<any> | null = null;
+
+  async function ensureWx(): Promise<any> {
+    if (wxReadyPromise) return wxReadyPromise;
+    wxReadyPromise = (async () => {
+      const cfg = await getJsConfig(location.href.split('#')[0]);
+      operatorUserid.value = String(cfg.operatorUserid || '');
+      operatorAgentId.value = String(cfg.agentId || '');
+      const wx = await loadWx();
+      const configPart = cfg.config || {
+        timestamp: cfg.timestamp,
+        nonceStr: cfg.nonceStr,
+        signature: cfg.signature,
+      };
+      const agentPart = cfg.agent || configPart;
+      const jsApiList = cfg.jsApiList || ['getCurExternalContact', 'sendChatMessage'];
+      await new Promise<void>((resolve, reject) => {
+        wx.config({
+          beta: true,
+          debug: false,
+          appId: cfg.corpId,
+          timestamp: configPart.timestamp,
+          nonceStr: configPart.nonceStr,
+          signature: configPart.signature,
+          jsApiList,
+        });
+        wx.ready(() => resolve());
+        wx.error((err: any) => reject(new Error(err?.errMsg || 'JS-SDK 配置失败')));
+      });
+      await new Promise<void>((resolve, reject) => {
+        if (!wx.agentConfig) return resolve();
+        wx.agentConfig({
+          corpid: cfg.corpId,
+          agentid: Number(cfg.agentId),
+          timestamp: agentPart.timestamp,
+          nonceStr: agentPart.nonceStr,
+          signature: agentPart.signature,
+          jsApiList,
+          success: () => resolve(),
+          fail: (err: any) => reject(new Error(err?.errMsg || 'agentConfig 配置失败')),
+        });
+      });
+      return wx;
+    })().catch((e) => {
+      // 失败后允许用户重试/重新打开时重新签名
+      wxReadyPromise = null;
+      throw e;
+    });
+    return wxReadyPromise;
+  }
+
   async function getExternalByJsSdk(): Promise<string> {
-    const cfg = await getJsConfig(location.href.split('#')[0]);
-    const wx = await loadWx();
-    await new Promise<void>((resolve, reject) => {
-      wx.config({
-        beta: true,
-        debug: false,
-        appId: cfg.corpId,
-        timestamp: cfg.timestamp,
-        nonceStr: cfg.nonceStr,
-        signature: cfg.signature,
-        jsApiList: cfg.jsApiList || ['getCurExternalContact'],
-      });
-      wx.ready(() => resolve());
-      wx.error((err: any) => reject(new Error(err?.errMsg || 'JS-SDK 配置失败')));
-    });
-    await new Promise<void>((resolve) => {
-      if (!wx.agentConfig) return resolve();
-      wx.agentConfig({
-        corpid: cfg.corpId,
-        agentid: Number(cfg.agentId),
-        timestamp: cfg.timestamp,
-        nonceStr: cfg.nonceStr,
-        signature: cfg.signature,
-        jsApiList: cfg.jsApiList || ['getCurExternalContact'],
-        success: () => resolve(),
-        fail: () => resolve(),
-      });
-    });
-    return await new Promise<string>((resolve) => {
+    const wx = await ensureWx();
+    return await new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const finish = (value: string, error = '') => {
+        if (settled) return;
+        settled = true;
+        if (error) reject(new Error(error));
+        else resolve(value);
+      };
+      setTimeout(() => finish('', 'getCurExternalContact 超时'), 2500);
       wx.invoke('getCurExternalContact', {}, (res: any) => {
-        resolve(String(res?.userId || res?.userid || res?.external_userid || ''));
+        const err = String(res?.err_msg || res?.errmsg || '');
+        if (err && err !== 'ok') {
+          finish('', err);
+          return;
+        }
+        finish(String(res?.userId || res?.userid || res?.external_userid || ''));
       });
     });
   }
@@ -904,6 +1291,40 @@
     color: var(--wecom-text-3);
     line-height: 1.7;
     font-size: 13px;
+  }
+
+  .state-actions {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+    margin-top: 4px;
+  }
+
+  .permission-help {
+    max-width: 310px;
+    padding: 10px 12px;
+    color: #ad6800;
+    font-size: 12px;
+    line-height: 1.7;
+    text-align: left;
+    background: #fff7e8;
+    border-radius: 8px;
+  }
+
+  .permission-meta {
+    margin-bottom: 4px;
+    font-weight: 600;
+  }
+
+  .manual-tip {
+    padding: 8px 12px;
+    margin: 0 12px 8px;
+    color: #ad6800;
+    font-size: 11px;
+    line-height: 1.6;
+    background: #fff7e8;
+    border-radius: 6px;
   }
 
   .hero {
@@ -1014,6 +1435,19 @@
     font-weight: 600;
   }
 
+  .quick-send-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .quick-send-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
   .card :deep(.van-cell) {
     padding-left: 0;
     padding-right: 0;
@@ -1111,6 +1545,10 @@
   .oi-right {
     flex: 0 0 auto;
     text-align: right;
+  }
+
+  .oi-send {
+    margin-top: 6px;
   }
 
   .oi-money {
@@ -1225,6 +1663,12 @@
     margin-top: 8px;
   }
 
+  .pc-actions {
+    display: flex;
+    flex: 0 0 auto;
+    gap: 6px;
+  }
+
   .commission {
     color: #f53f3f;
     font-size: 12px;
@@ -1253,6 +1697,72 @@
     font-size: 16px;
     font-weight: 600;
     margin-bottom: 14px;
+  }
+
+  .customer-picker {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    padding: 18px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .customer-picker :deep(.van-search) {
+    padding: 0 0 10px;
+    background: transparent;
+  }
+
+  .customer-list {
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .customer-item {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    padding: 11px 0;
+    border-bottom: 1px solid #f0f1f3;
+  }
+
+  .ci-avatar {
+    display: flex;
+    flex: 0 0 36px;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    background: linear-gradient(135deg, #165dff, #5b8dff);
+    border-radius: 50%;
+  }
+
+  .ci-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ci-name {
+    color: #1d2129;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .ci-sub {
+    margin-top: 2px;
+    overflow: hidden;
+    color: var(--wecom-text-3);
+    font-size: 11px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .ci-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 4px;
   }
 
   .defer-list {

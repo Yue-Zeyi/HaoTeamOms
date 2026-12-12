@@ -69,6 +69,12 @@ http.interceptors.response.use(
       const e = new Error(res.msg || '请求失败') as Error & { code?: number; data?: any };
       e.code = res.code;
       e.data = res.data;
+      // HTTP 401 会走 error 分支；必须在这里也清 token 并重新走 OAuth，
+      // 否则侧栏会一直拿着过期 token 显示“登录状态已变更”。
+      if (res.code === 401 && !String(err?.config?.url || '').includes('/wecom/exchange')) {
+        clearToken();
+        location.href = oauthUrl();
+      }
       return Promise.reject(e);
     }
     return Promise.reject(new Error(err?.message || '网络请求失败'));
@@ -82,6 +88,27 @@ export async function exchange(oneTime: string): Promise<any> {
 
 export async function getContext(external: string): Promise<any> {
   const res: any = await http.get('/admin/wecomSidebar/context', { params: { external_userid: external } });
+  return res.data;
+}
+
+export async function syncCustomer(external: string): Promise<any> {
+  const res: any = await http.post('/admin/wecomSidebar/syncCustomer', { external_userid: external });
+  return res.data;
+}
+
+export async function getCustomers(keyword = '', page = 1): Promise<any> {
+  const res: any = await http.get('/admin/wecomSidebar/customers', {
+    params: { keyword: keyword || undefined, page, pageSize: 20 },
+  });
+  return res.data;
+}
+
+export async function prepareSend(external: string, type: string, extra: Record<string, any> = {}): Promise<any> {
+  const res: any = await http.post('/admin/wecomSidebar/sendPayload', {
+    external_userid: external,
+    type,
+    ...extra,
+  });
   return res.data;
 }
 
@@ -101,6 +128,11 @@ export async function getProducts(external: string, keyword = '', operator = '',
 
 export async function saveTags(external: string, tags: string[]): Promise<any> {
   const res: any = await http.post('/admin/wecomSidebar/tags', { external_userid: external, tags });
+  return res.data;
+}
+
+export async function pushTags(external: string): Promise<any> {
+  const res: any = await http.post('/admin/wecomSidebar/pushTags', { external_userid: external });
   return res.data;
 }
 

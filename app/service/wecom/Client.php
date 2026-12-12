@@ -116,22 +116,52 @@ final class Client
     /** JS-SDK ticket（缓存 2 小时，过期前 5 分钟刷新） */
     public function jsapiTicket(): string
     {
+        return $this->ticket('jsapi', '/cgi-bin/get_jsapi_ticket', []);
+    }
+
+    /**
+     * 企业微信 agentConfig 专用 ticket
+     *
+     * wx.config 用 get_jsapi_ticket；wx.agentConfig 必须用
+     * ticket/get?type=agent_config，两者不能混用，否则 agentConfig 验签失败，
+     * getCurExternalContact 永远拿不到当前客户。
+     */
+    public function agentJsapiTicket(): string
+    {
+        return $this->ticket('agent', '/cgi-bin/ticket/get', ['type' => 'agent_config']);
+    }
+
+    /** @param array<string,string> $query */
+    private function ticket(string $kind, string $path, array $query): string
+    {
         $cfg = Config::all();
         $cache = \think\facade\Cache::store('file');
-        $key = 'wecom:jsapi:' . md5($cfg['corp_id'] . '|' . $cfg['agent_id']);
+        $key = 'wecom:' . $kind . '_ticket:' . md5($cfg['corp_id'] . '|' . $cfg['agent_id']);
         $cached = $cache->get($key);
         if (is_array($cached) && !empty($cached['ticket']) && (int) ($cached['expire'] ?? 0) > time() + 300) {
             return (string) $cached['ticket'];
         }
 
-        $data = $this->get('/cgi-bin/get_jsapi_ticket');
+        $data = $this->get($path, $query);
         $ticket = (string) ($data['ticket'] ?? '');
         if ($ticket === '') {
-            throw new RuntimeException('企业微信 JS-SDK ticket 获取失败');
+            throw new RuntimeException('企业微信 JS-SDK ticket 获取失败（' . $kind . '）');
         }
         $expire = time() + max(300, (int) ($data['expires_in'] ?? 7200));
         $cache->set($key, ['ticket' => $ticket, 'expire' => $expire], max(300, $expire - time() - 300));
         return $ticket;
+    }
+
+    /** 创建企业标签 */
+    public function addCorpTag(array $payload): array
+    {
+        return $this->post('/cgi-bin/externalcontact/add_corp_tag', $payload);
+    }
+
+    /** 给外部联系人打标签 */
+    public function markTag(array $payload): array
+    {
+        return $this->post('/cgi-bin/externalcontact/mark_tag', $payload);
     }
 
     /**

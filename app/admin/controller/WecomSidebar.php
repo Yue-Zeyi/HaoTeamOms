@@ -8,9 +8,12 @@ use app\service\AuditLog;
 use app\service\customer\CustomerService;
 use app\service\DataScope;
 use app\service\follow\FollowEngine;
+use app\service\ImageStore;
 use app\service\OrderService;
 use app\service\Rbac;
+use app\service\SettingService;
 use app\service\wecom\Config;
+use think\facade\Cache;
 use think\facade\Db;
 use think\Request;
 
@@ -50,6 +53,13 @@ class WecomSidebar extends BaseController
         try {
             CustomerService::refreshStats((int) $customer['id']);
             $customer = Db::name('customers')->where('id', (int) $customer['id'])->find();
+        } catch (\Throwable) {
+        }
+
+        // 打开客户助手时顺带拉一次企微标签（60 秒缓存），
+        // 这样员工在企微侧改过的标签不用再手动点“同步客户”。
+        try {
+            \app\service\wecom\TagSync::pullCustomer((int) $customer['id']);
         } catch (\Throwable) {
         }
         if (!$caps['commission']) {
@@ -132,6 +142,220 @@ class WecomSidebar extends BaseController
             ] : null,
             'quick_links' => $quick,
         ]);
+    }
+
+    /** GET /admin/wecomSidebar/customers?keyword= 手动选客户兜底（JS-SDK 拿不到当前客户时） */
+    public function customers(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'wecom.sidebar')) {
+            return $deny;
+        }
+        $keyword = trim((string) $request->get('keyword', ''));
+        $page = max(1, (int) $request->get('page', 1));
+        $pageSize = min(50, max(1, (int) $request->get('pageSize', 20)));
+
+        $q = Db::name('customers')->alias('c')
+            ->where('c.status', 1)
+            ->where('c.external_userid', '<>', '');
+        DataScope::applyCustomer($q, $request, 'c');
+        if ($keyword !== '') {
+            $q->where(function ($w) use ($keyword) {
+                $w->whereLike('c.name', '%' . $keyword . '%')
+                    ->whereOr('c.primary_phone', 'like', '%' . $keyword . '%')
+                    ->whereOr('c.external_userid', 'like', '%' . $keyword . '%');
+            });
+        }
+
+        $total = (clone $q)->count();
+        $rows = $q->field('c.id,c.name,c.primary_phone,c.external_userid,c.avatar,c.last_active_at,c.wecom_added_at')
+            ->order('c.last_active_at', 'desc')->order('c.id', 'desc')
+            ->page($page, $pageSize)->select()->toArray();
+        $ids = array_map(static fn($row) => (int) $row['id'], $rows);
+        $tagMap = [];
+        if ($ids !== []) {
+            foreach (Db::name('customer_tags')->whereIn('customer_id', $ids)->order('id', 'asc')->select()->toArray() as $tag) {
+                $tagMap[(int) $tag['customer_id']][] = (string) $tag['tag'];
+            }
+        }
+        foreach ($rows as &$row) {
+            $row['tags'] = $tagMap[(int) $row['id']] ?? [];
+        }
+        unset($row);
+
+        return json_ok(['list' => $rows, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize]);
+    }
+
+    /**
+     * POST /admin/wecomSidebar/sendPayload
+     *
+     * 侧栏只负责生成要发送的卡片/文本，真正发送由前端 wx.invoke('sendChatMessage') 完成。
+     * 这样链接生成、客户校验、限流和审计都在服务端。
+     */
+    public function sendPayload(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'customer.link')) {
+            return $deny;
+        }
+        $customer = $this->customerByExternal((string) $request->post('external_userid', ''));
+        if ($customer === null) {
+            return json_fail(404, '客户档案不存在');
+        }
+        if ((int) $customer['status'] !== 1) {
+            return json_fail(422, '客户已停用，无法发送');
+        }
+        if ($deny = $this->accessGuard($customer, $request)) {
+            return $deny;
+        }
+        $type = (string) $request->post('type', '');
+        if (!in_array($type, ['product', 'order', 'query', 'photo', 'text'], true)) {
+            return json_fail(422, '不支持的发送类型');
+        }
+
+        $cache = Cache::store('file');
+        $hour = date('YmdH');
+        $adminKey = 'wecom:send:admin:' . (int) $request->adminId . ':' . $hour;
+        $customerKey = 'wecom:send:customer:' . (int) $customer['id'] . ':' . $hour;
+        $adminCount = (int) $cache->get($adminKey, 0);
+        $customerCount = (int) $cache->get($customerKey, 0);
+        if ($adminCount >= 120 || $customerCount >= 30) {
+            return json_fail(429, '发送过于频繁，请稍后再试');
+        }
+        $cache->set($adminKey, $adminCount + 1, 3600);
+        $cache->set($customerKey, $customerCount + 1, 3600);
+
+        $base = Config::siteBase();
+        if ($base === '') {
+            return json_fail(422, '站点域名未配置');
+        }
+        $logo = ImageStore::url((string) SettingService::get('site_logo', '/storage/brand/logo.png'));
+        $payload = null;
+        $targetId = 0;
+        $summary = '';
+
+        try {
+            switch ($type) {
+                case 'product':
+                    $productId = (int) $request->post('product_id', 0);
+                    $product = Db::name('products')->where('id', $productId)->where('status', 1)->find();
+                    if (!$product) {
+                        return json_fail(422, '产品不存在或已下架');
+                    }
+                    $link = CustomerService::createLink((int) $customer['id'], (int) $request->adminId, $productId, 7);
+                    $productUrl = (string) $link['url'];
+                    if (!preg_match('#^https?://#i', $productUrl)) {
+                        $productUrl = $base . '/' . ltrim($productUrl, '/');
+                    }
+                    $descBits = [];
+                    if ($product['monthly_fee'] !== null && $product['monthly_fee'] !== '') {
+                        $descBits[] = '月租 ¥' . $product['monthly_fee'];
+                    }
+                    foreach (['data_general', 'contract_period'] as $field) {
+                        if (trim((string) ($product[$field] ?? '')) !== '') {
+                            $descBits[] = trim((string) $product[$field]);
+                        }
+                    }
+                    $payload = [
+                        'msgtype' => 'link',
+                        'link' => [
+                            'title' => mb_substr((string) $product['title'], 0, 60),
+                            'desc' => mb_substr($descBits !== [] ? implode(' · ', $descBits) : (string) $product['subtitle'], 0, 120),
+                            'link' => $productUrl,
+                            'imgUrl' => ImageStore::url((string) ($product['cover_img'] ?? '')) ?: $logo,
+                        ],
+                    ];
+                    $targetId = $productId;
+                    $summary = '侧边栏发送产品：' . $product['title'];
+                    break;
+
+                case 'order':
+                    $orderId = (int) $request->post('order_id', 0);
+                    $order = Db::name('orders')->where('id', $orderId)->where('customer_id', (int) $customer['id'])->find();
+                    if (!$order) {
+                        return json_fail(422, '订单不存在或不属于该客户');
+                    }
+                    $snap = json_decode((string) ($order['product_snapshot'] ?? ''), true) ?: [];
+                    $lines = [
+                        '订单号：' . (string) $order['order_no'],
+                        '产品：' . (string) ($snap['title'] ?? ''),
+                        '状态：' . (OrderService::STATUS_LABELS[(int) $order['status']] ?? ''),
+                    ];
+                    $express = trim((string) ($order['express_company'] ?? '') . ' ' . (string) ($order['express_no'] ?? ''));
+                    if ($express !== '') {
+                        $lines[] = '物流：' . $express;
+                    }
+                    if (!empty($order['select_number'])) {
+                        $lines[] = '号码：' . (string) $order['select_number'];
+                    }
+                    $payload = ['msgtype' => 'text', 'text' => implode("\n", $lines)];
+                    $targetId = $orderId;
+                    $summary = '侧边栏发送订单进度：' . $order['order_no'];
+                    break;
+
+                case 'query':
+                    if ($base === '') {
+                        return json_fail(422, '站点域名未配置');
+                    }
+                    $payload = [
+                        'msgtype' => 'link',
+                        'link' => [
+                            'title' => '订单查询',
+                            'desc' => '输入手机号查询订单进度',
+                            'link' => $base . '/site/query',
+                            'imgUrl' => $logo,
+                        ],
+                    ];
+                    $summary = '侧边栏发送查单链接';
+                    break;
+
+                case 'photo':
+                    if ($base === '') {
+                        return json_fail(422, '站点域名未配置');
+                    }
+                    $latest = Db::name('orders')->where('customer_id', (int) $customer['id'])
+                        ->whereNotNull('photo_link_token')
+                        ->where('photo_link_expires_at', '>', date('Y-m-d H:i:s'))
+                        ->order('id', 'desc')->find();
+                    if (!$latest) {
+                        return json_fail(422, '该客户暂无可补传照片的订单');
+                    }
+                    $payload = [
+                        'msgtype' => 'link',
+                        'link' => [
+                            'title' => '材料照片补传',
+                            'desc' => '点击上传 / 补传办理材料',
+                            'link' => $base . '/site/photo/' . $latest['photo_link_token'],
+                            'imgUrl' => $logo,
+                        ],
+                    ];
+                    $targetId = (int) $latest['id'];
+                    $summary = '侧边栏发送补照片链接';
+                    break;
+
+                case 'text':
+                    $text = trim((string) $request->post('text', ''));
+                    if ($text === '') {
+                        return json_fail(422, '发送内容不能为空');
+                    }
+                    $payload = ['msgtype' => 'text', 'text' => mb_substr($text, 0, 500)];
+                    $summary = '侧边栏发送快捷话术';
+                    break;
+            }
+        } catch (\Throwable $e) {
+            return json_fail(422, '生成发送内容失败：' . $e->getMessage());
+        }
+
+        if (!is_array($payload)) {
+            return json_fail(422, '发送内容生成失败');
+        }
+
+        AuditLog::write($request, 'wecom.sidebar_send', $summary, [
+            'customer_id' => (int) $customer['id'],
+            'type' => $type,
+            'target_id' => $targetId,
+            'text' => $type === 'text' ? mb_substr((string) ($payload['text'] ?? ''), 0, 200) : null,
+        ], ['category' => 'customer', 'target_type' => 'customer', 'target_id' => (int) $customer['id']]);
+
+        return json_ok(['payload' => $payload, 'summary' => $summary]);
     }
 
     /** GET /admin/wecomSidebar/orders?external_userid=&status=&page= */
@@ -275,6 +499,10 @@ class WecomSidebar extends BaseController
             fn($v) => mb_substr(trim((string) $v), 0, 50),
             (array) $request->post('tags', [])
         ))));
+        $oldTags = Db::name('customer_tags')
+            ->where('customer_id', (int) $customer['id'])
+            ->where('tag_type', 'manual')
+            ->column('tag');
         Db::name('customer_tags')->where('customer_id', (int) $customer['id'])->where('tag_type', 'manual')->delete();
         if ($tags !== []) {
             $rows = [];
@@ -290,10 +518,132 @@ class WecomSidebar extends BaseController
             }
             Db::name('customer_tags')->insertAll($rows);
         }
+        try {
+            $sync = \app\service\wecom\TagSync::pushCustomerTags(
+                (int) $customer['id'],
+                $oldTags,
+                $tags,
+                (int) $request->adminId
+            );
+        } catch (\Throwable $e) {
+            $sync = ['ok' => false, 'msg' => '企微同步异常：' . $e->getMessage()];
+        }
         AuditLog::write($request, 'wecom.sidebar_tags', '侧边栏修改客户标签', [
-            'customer_id' => (int) $customer['id'], 'tags' => $tags,
+            'customer_id' => (int) $customer['id'], 'tags' => $tags, 'wecom_sync' => $sync,
         ], ['category' => 'customer', 'target_type' => 'customer', 'target_id' => (int) $customer['id']]);
-        return json_ok(['tags' => $tags]);
+        return json_ok(['tags' => $tags, 'wecom_sync' => $sync]);
+    }
+
+    /** POST /admin/wecomSidebar/syncCustomer {external_userid} 当前聊天客户不在本地时按需同步 */
+    public function syncCustomer(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'wecom.sidebar')) {
+            return $deny;
+        }
+        $external = trim((string) $request->post('external_userid', ''));
+        if ($external === '') {
+            return json_fail(422, '缺少外部联系人 ID');
+        }
+        if (!Config::contactsReady()) {
+            return json_fail(422, '企业微信客户联系未启用');
+        }
+        try {
+            $res = (new \app\service\wecom\Client('contacts'))->getExternalContact($external);
+        } catch (\Throwable $e) {
+            return json_fail(422, '读取企微客户失败：' . $e->getMessage());
+        }
+        $ext = (array) ($res['external_contact'] ?? []);
+        $follows = (array) ($res['follow_user'] ?? []);
+        if ($follows === []) {
+            return json_fail(422, '该客户尚未添加任何员工');
+        }
+
+        $myUserid = (string) Db::name('admins')->where('id', (int) $request->adminId)->value('wecom_userid');
+        $first = [];
+        foreach ($follows as $follow) {
+            if ((string) ($follow['userid'] ?? '') === $myUserid) {
+                $first = (array) $follow;
+                break;
+            }
+        }
+        if ($first === []) {
+            $first = (array) $follows[0];
+        }
+        $followUserid = (string) ($first['userid'] ?? '');
+        $serviceAdminId = $followUserid !== ''
+            ? (int) Db::name('admins')->where('wecom_userid', $followUserid)->value('id')
+            : 0;
+        if ($serviceAdminId <= 0) {
+            $serviceAdminId = (int) $request->adminId;
+        }
+
+        $createdAt = $first['createtime'] ?? 0;
+        $customerId = CustomerService::upsertWecom([
+            'corp_id' => (string) Config::all()['corp_id'],
+            'external_userid' => $external,
+            'name' => $ext['name'] ?? '',
+            'avatar' => $ext['avatar'] ?? '',
+            'gender' => $ext['gender'] ?? 0,
+            'unionid' => $ext['unionid'] ?? '',
+            'remark' => $first['remark'] ?? '',
+            'service_admin_id' => $serviceAdminId,
+            'source_state' => $first['state'] ?? '',
+            'source_type' => 'import',
+            'wecom_added_at' => is_scalar($createdAt) && (int) $createdAt > 0
+                ? date('Y-m-d H:i:s', (int) $createdAt) : date('Y-m-d H:i:s'),
+            'relation_type' => 'adder',
+        ]);
+
+        if (Config::all()['tag_sync_enabled']) {
+            try {
+                \app\service\wecom\TagSync::applyToCustomer(
+                    $customerId,
+                    \app\service\wecom\TagSync::normalizeTagIds((array) ($first['tags'] ?? []))
+                );
+            } catch (\Throwable) {
+            }
+        }
+
+        AuditLog::write($request, 'wecom.sidebar_sync_customer', '侧边栏按需同步企微客户', [
+            'external_userid' => $external,
+            'customer_id' => $customerId,
+            'service_admin_id' => $serviceAdminId,
+        ], ['category' => 'customer', 'target_type' => 'customer', 'target_id' => $customerId]);
+
+        return json_ok(['customer_id' => $customerId]);
+    }
+
+    /** POST /admin/wecomSidebar/pushTags {external_userid} 手动把本地标签补齐到企微 */
+    public function pushTags(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'customer.tags')) {
+            return $deny;
+        }
+        $customer = $this->customerByExternal((string) $request->post('external_userid', ''));
+        if ($customer === null) {
+            return json_fail(404, '客户档案不存在');
+        }
+        if ($deny = $this->accessGuard($customer, $request)) {
+            return $deny;
+        }
+        $tags = Db::name('customer_tags')
+            ->where('customer_id', (int) $customer['id'])
+            ->where('tag_type', 'manual')
+            ->column('tag');
+        try {
+            $sync = \app\service\wecom\TagSync::pushCustomerTags(
+                (int) $customer['id'],
+                [],
+                $tags,
+                (int) $request->adminId
+            );
+        } catch (\Throwable $e) {
+            $sync = ['ok' => false, 'msg' => '企微同步异常：' . $e->getMessage()];
+        }
+        AuditLog::write($request, 'wecom.sidebar_push_tags', '侧边栏同步客户标签到企微', [
+            'customer_id' => (int) $customer['id'], 'tags' => $tags, 'wecom_sync' => $sync,
+        ], ['category' => 'customer', 'target_type' => 'customer', 'target_id' => (int) $customer['id']]);
+        return json_ok(['wecom_sync' => $sync]);
     }
 
     /** POST /admin/wecomSidebar/note {external_userid, content} */

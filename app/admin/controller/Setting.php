@@ -330,9 +330,28 @@ class Setting extends BaseController
                         }
                     }
                 }
-                $value = array_intersect_key($value, array_flip(['enabled', 'base_url', 'api_key', 'model', 'format', 'timeout']));
+                $value = array_intersect_key($value, array_flip([
+                    'enabled', 'base_url', 'api_key', 'model', 'format', 'timeout',
+                    'reasoning_mode', 'max_tokens',
+                    'h5_enabled', 'h5_greeting', 'h5_daily_limit', 'h5_ip_daily_limit',
+                    'h5_max_turns', 'h5_max_products',
+                ]));
                 $value['format'] = ($value['format'] ?? 'chat') === 'responses' ? 'responses' : 'chat';
                 $value['timeout'] = min(120, max(5, (int) ($value['timeout'] ?? 30)));
+                $reasoningMode = (string) ($value['reasoning_mode'] ?? 'auto');
+                $value['reasoning_mode'] = in_array($reasoningMode, ['auto', 'standard', 'reasoning'], true)
+                    ? $reasoningMode
+                    : 'auto';
+                $value['max_tokens'] = max(0, min(128000, (int) ($value['max_tokens'] ?? 0)));
+                if ($value['reasoning_mode'] === 'reasoning' && $value['max_tokens'] > 0 && $value['max_tokens'] < 1500) {
+                    return json_fail(422, '推理模型的最大输出 tokens 建议不低于 1500');
+                }
+                $value['h5_enabled'] = !empty($value['h5_enabled']);
+                $value['h5_greeting'] = mb_substr(trim((string) ($value['h5_greeting'] ?? '')), 0, 200);
+                $value['h5_daily_limit'] = max(1, min(5000, (int) ($value['h5_daily_limit'] ?? 200)));
+                $value['h5_ip_daily_limit'] = max(1, min(500, (int) ($value['h5_ip_daily_limit'] ?? 30)));
+                $value['h5_max_turns'] = max(2, min(20, (int) ($value['h5_max_turns'] ?? 10)));
+                $value['h5_max_products'] = max(1, min(5, (int) ($value['h5_max_products'] ?? 3)));
             }
             if ($key === 'wecom_config') {
                 $value = [
@@ -915,6 +934,13 @@ class Setting extends BaseController
             'ai_config' => [
                 'enabled' => false, 'base_url' => '', 'api_key' => '', 'model' => '',
                 'format' => 'chat', 'timeout' => 30,
+                'reasoning_mode' => 'auto', 'max_tokens' => 0,
+                'h5_enabled' => false,
+                'h5_greeting' => '告诉我你的预算、主要用途和收货地，我帮你筛 1-3 张合适的卡。',
+                'h5_daily_limit' => 200,
+                'h5_ip_daily_limit' => 30,
+                'h5_max_turns' => 10,
+                'h5_max_products' => 3,
             ],
             'address_parse_config' => \app\service\address\Config::defaults(),
             'wechat_config' => \app\service\wechat\Config::defaults(),

@@ -171,8 +171,12 @@ class Ai extends BaseController
         try {
             $text = AiClient::chat('你是接口连通性测试助手。', '只回复两个字：正常');
         } catch (\RuntimeException $e) {
-            return json_fail(422, $e->getMessage());
+            return json_fail(422, $e->getMessage(), ['meta' => AiClient::lastMeta()]);
         }
-        return json_ok(['ok' => true, 'msg' => '连接正常，模型回复：' . mb_substr($text, 0, 40)]);
+        return json_ok([
+            'ok'   => true,
+            'msg'  => '连接正常，模型回复：' . mb_substr($text, 0, 40),
+            'meta' => AiClient::lastMeta(),
+        ]);
     }
 }

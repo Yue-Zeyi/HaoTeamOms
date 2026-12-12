@@ -185,7 +185,7 @@
                 <a-col :span="6">
                   <a-form-item label="密钥 secret_key" field="api.secret_key" extra="默认掩码显示；点「查看」载入明文，留空或保持掩码保存不会修改">
                     <div class="secret-row">
-                      <a-input-password
+                      <a-input-password autocomplete="new-password"
                         v-model="api.secret_key"
                         :visibility="!apiSecretVisible"
                         :invisible-button="true"
@@ -263,12 +263,12 @@
                 <a-row :gutter="16">
                   <a-col :span="12">
                     <a-form-item label="appId">
-                      <a-input v-model="expressSub.app_id" placeholder="聚美智数分配的 appId" allow-clear />
+                      <a-input v-model="expressSub.app_id" autocomplete="off" placeholder="聚美智数分配的 appId" allow-clear />
                     </a-form-item>
                   </a-col>
                   <a-col :span="12">
                     <a-form-item label="appSecret" extra="留空或保持掩码保存表示不修改">
-                      <a-input-password v-model="expressSub.app_secret" placeholder="聚美智数分配的 appSecret" />
+                      <a-input-password autocomplete="new-password" v-model="expressSub.app_secret" placeholder="聚美智数分配的 appSecret" />
                     </a-form-item>
                   </a-col>
                 </a-row>
@@ -304,47 +304,46 @@
             <section class="setting-section">
               <header class="section-head">
                 <h3 class="section-title">AI 对话接口</h3>
-                <p class="section-desc">OpenAI 兼容接口，用于产品管理 / 推广海报里的「AI 推广文案生成」</p>
+                <p class="section-desc">OpenAI 兼容接口，用于产品管理 / 推广海报的「AI 推广文案生成」，以及 C 端店铺的 AI 选卡咨询</p>
               </header>
               <a-form :model="ai" layout="vertical">
-                <a-form-item label="启用 AI 接口">
+                <a-form-item label="启用 AI 接口" extra="关闭时后台「生成推广文案」和 C 端 AI 选卡都不可用">
                   <a-switch v-model="ai.enabled" />
-                  <span class="inline-hint">关闭时后台「生成推广文案」会提示未配置</span>
                 </a-form-item>
 
                 <a-row :gutter="16">
-                  <a-col :span="12">
+                  <a-col :xs="24" :sm="24" :md="12">
                     <a-form-item label="接口地址 base_url" field="ai.base_url">
                       <a-input v-model="ai.base_url" placeholder="https://api.openai.com/v1" allow-clear />
                     </a-form-item>
                   </a-col>
-                  <a-col :span="6">
+                  <a-col :xs="12" :sm="12" :md="6">
                     <a-form-item label="模型 ID" field="ai.model">
                       <a-input v-model="ai.model" placeholder="如 gpt-4o-mini" allow-clear />
                     </a-form-item>
                   </a-col>
-                  <a-col :span="6">
+                  <a-col :xs="12" :sm="12" :md="6">
                     <a-form-item label="接口格式">
                       <a-select v-model="ai.format">
-                        <a-option value="chat">chat（/chat/completions）</a-option>
-                        <a-option value="responses">responses（/responses）</a-option>
+                        <a-option value="chat">chat</a-option>
+                        <a-option value="responses">responses</a-option>
                       </a-select>
                     </a-form-item>
                   </a-col>
                 </a-row>
 
                 <a-row :gutter="16">
-                  <a-col :span="12">
+                  <a-col :xs="24" :sm="12" :md="12">
                     <a-form-item label="接口密钥 api_key" field="ai.api_key" extra="保存后留空表示不修改">
-                      <a-input-password v-model="ai.api_key" placeholder="sk-..." allow-clear />
+                      <a-input-password autocomplete="new-password" v-model="ai.api_key" placeholder="sk-..." allow-clear />
                     </a-form-item>
                   </a-col>
-                  <a-col :span="4">
+                  <a-col :xs="12" :sm="6" :md="4">
                     <a-form-item label="超时（秒）">
                       <a-input-number v-model="ai.timeout" :min="5" :max="120" style="width: 100%" />
                     </a-form-item>
                   </a-col>
-                  <a-col :span="8">
+                  <a-col :xs="12" :sm="6" :md="8">
                     <a-form-item label="连通性测试" extra="发送一句极短测试，会消耗少量 token">
                       <a-button type="outline" :disabled="!canEditCurrent" :loading="aiTesting" @click="testAi">
                         <template #icon><icon-thunderbolt /></template>
@@ -357,6 +356,71 @@
                   base_url 需包含版本前缀（如 <code>/v1</code>）；系统按「chat」或「responses」自动拼接
                   <code>/chat/completions</code> 或 <code>/responses</code>。
                 </a-alert>
+
+                <a-row :gutter="16" class="ai-model-row">
+                  <a-col :xs="24" :sm="12" :md="12">
+                    <a-form-item
+                      label="模型类型"
+                      extra="推理模型会先思考再回答，思考也占用输出 tokens；思考过程只在服务端读取，不会展示给客户"
+                    >
+                      <a-select v-model="ai.reasoning_mode">
+                        <a-option value="auto">自动（推荐）</a-option>
+                        <a-option value="standard">普通对话模型</a-option>
+                        <a-option value="reasoning">推理模型</a-option>
+                      </a-select>
+                    </a-form-item>
+                  </a-col>
+                  <a-col :xs="24" :sm="12" :md="12">
+                    <a-form-item label="最大输出 tokens（0 = 自动）">
+                      <a-input-number
+                        v-model="ai.max_tokens"
+                        :min="0"
+                        :max="128000"
+                        :step="1000"
+                        placeholder="0 = 自动"
+                        style="width: 100%"
+                      />
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+
+                <div class="ai-block">
+                  <header class="ai-block-head">
+                    <h4>C 端 AI 选卡</h4>
+                    <p>店铺首页、商品列表和商品详情页的 AI 咨询入口</p>
+                  </header>
+                  <a-form-item label="启用 C 端 AI 选卡" extra="需同时开启上方「启用 AI 接口」；关闭后入口立即隐藏">
+                    <a-switch v-model="ai.h5_enabled" />
+                  </a-form-item>
+                  <a-form-item label="欢迎语" extra="显示在对话窗口的第一条消息">
+                    <a-input v-model="ai.h5_greeting" :max-length="200" show-word-limit placeholder="告诉客户可以咨询什么" />
+                  </a-form-item>
+                  <a-row :gutter="16">
+                    <a-col :xs="24" :sm="12" :md="6">
+                      <a-form-item label="单店铺每日上限">
+                        <a-input-number v-model="ai.h5_daily_limit" :min="1" :max="5000" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :sm="12" :md="6">
+                      <a-form-item label="单 IP 每日上限">
+                        <a-input-number v-model="ai.h5_ip_daily_limit" :min="1" :max="500" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :sm="12" :md="6">
+                      <a-form-item label="最大对话轮数">
+                        <a-input-number v-model="ai.h5_max_turns" :min="2" :max="20" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                    <a-col :xs="24" :sm="12" :md="6">
+                      <a-form-item label="单次推荐商品数">
+                        <a-input-number v-model="ai.h5_max_products" :min="1" :max="5" style="width: 100%" />
+                      </a-form-item>
+                    </a-col>
+                  </a-row>
+                  <p class="hint-line">
+                    推荐内容只来自当前在售商品，AI 不会生成商品或修改价格；咨询超时/限流时引导客户转人工。
+                  </p>
+                </div>
               </a-form>
             </section>
 
@@ -400,7 +464,7 @@
                   </a-col>
                   <a-col :span="12">
                     <a-form-item label="百度 Secret Key" field="addr.baidu_secret_key" extra="保存后留空表示不修改">
-                      <a-input-password v-model="addr.baidu_secret_key" placeholder="百度控制台 Secret Key" allow-clear />
+                      <a-input-password autocomplete="new-password" v-model="addr.baidu_secret_key" placeholder="百度控制台 Secret Key" allow-clear />
                     </a-form-item>
                   </a-col>
                 </a-row>
@@ -520,7 +584,7 @@
                   <a-row :gutter="16">
                     <a-col :xs="24" :md="8">
                       <a-form-item label="APPID">
-                        <a-input v-model="pay.alipay.app_id" allow-clear  />
+                        <a-input v-model="pay.alipay.app_id" autocomplete="off" allow-clear  />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="16">
@@ -572,7 +636,7 @@
                   <a-row :gutter="16">
                     <a-col :xs="24" :md="8">
                       <a-form-item label="APPID" extra="商户号绑定的 AppID；JSAPI 支付也使用该 AppID">
-                        <a-input v-model="pay.wxpay.app_id" allow-clear  />
+                        <a-input v-model="pay.wxpay.app_id" autocomplete="off" allow-clear  />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="8">
@@ -582,10 +646,10 @@
                     </a-col>
                     <a-col :xs="24" :md="8">
                       <a-form-item v-if="pay.wxpay.version === 'v2'" label="API 密钥">
-                        <a-input-password v-model="pay.wxpay.api_key" allow-clear  />
+                        <a-input-password autocomplete="new-password" v-model="pay.wxpay.api_key" allow-clear  />
                       </a-form-item>
                       <a-form-item v-else label="APIv3 密钥">
-                        <a-input-password v-model="pay.wxpay.api_v3_key" allow-clear  />
+                        <a-input-password autocomplete="new-password" v-model="pay.wxpay.api_v3_key" allow-clear  />
                       </a-form-item>
                     </a-col>
                   </a-row>
@@ -624,7 +688,7 @@
                   <a-row v-if="pay.wxpay.methodList.includes('jsapi')" :gutter="16">
                     <a-col :xs="24" :md="12">
                       <a-form-item label="公众号 AppSecret" extra="仅 JSAPI 支付获取 openid 时需要；H5 / 扫码支付不需要">
-                        <a-input-password v-model="pay.wxpay.app_secret" placeholder="保存后留空表示不修改" />
+                        <a-input-password autocomplete="new-password" v-model="pay.wxpay.app_secret" placeholder="保存后留空表示不修改" />
                       </a-form-item>
                     </a-col>
                   </a-row>
@@ -663,7 +727,7 @@
                     </a-col>
                     <a-col :xs="24" :md="6">
                       <a-form-item v-if="pay.epay.version === 'v1'" label="商户密钥 Key">
-                        <a-input-password v-model="pay.epay.key" allow-clear  />
+                        <a-input-password autocomplete="new-password" v-model="pay.epay.key" allow-clear  />
                       </a-form-item>
                       <a-form-item v-else label="公众号 APPID（选填）">
                         <a-input v-model="pay.epay.sub_appid" allow-clear  />
@@ -708,12 +772,12 @@
                 <a-row :gutter="16">
                   <a-col :xs="24" :md="12">
                     <a-form-item label="公众号 AppID">
-                      <a-input v-model="wechatCfg.app_id" placeholder="wx..." allow-clear />
+                      <a-input v-model="wechatCfg.app_id" autocomplete="off" placeholder="wx..." allow-clear />
                     </a-form-item>
                   </a-col>
                   <a-col :xs="24" :md="12">
                     <a-form-item label="公众号 AppSecret" extra="保存后留空表示不修改">
-                      <a-input-password v-model="wechatCfg.app_secret" placeholder="保存后留空表示不修改" allow-clear />
+                      <a-input-password autocomplete="new-password" v-model="wechatCfg.app_secret" placeholder="保存后留空表示不修改" allow-clear />
                     </a-form-item>
                   </a-col>
                 </a-row>
@@ -777,7 +841,7 @@
                   </a-col>
                   <a-col :xs="24" :md="12">
                     <a-form-item label="应用 Secret" extra="保存后留空表示不修改">
-                      <a-input-password v-model="wecomCfg.app_secret" placeholder="保存后留空表示不修改" allow-clear />
+                      <a-input-password autocomplete="new-password" v-model="wecomCfg.app_secret" placeholder="保存后留空表示不修改" allow-clear />
                     </a-form-item>
                   </a-col>
                   <a-col :xs="24" :md="12">
@@ -857,11 +921,11 @@
                     没有活码时使用主系统二维码。未绑定企微的员工仍按原规则使用自己的店铺二维码
                   </span>
                 </a-form-item>
-                <a-form-item label="企微标签同步">
+                <a-form-item label="客户标签双向同步">
                   <a-switch v-model="wecomCfg.tag_sync_enabled" />
-                  <span class="wecom-hint">外部联系人的企微标签同步为客户标签</span>
-                  <a-button type="outline" size="mini" class="ml12" :loading="wecomTagSyncing" :disabled="!canEditCurrent" @click="syncWecomTags">
-                    同步标签库
+                  <span class="wecom-hint">需先开启上方「客户联系」；后台/侧边栏保存客户标签时自动写入企微，打开客户助手或同步客户时回写企微标签</span>
+                  <a-button type="outline" size="mini" class="ml12" :disabled="!canEditCurrent || !wecomCfg.contact_enabled" @click="openWecomTagLibrary">
+                    企微标签库
                   </a-button>
                   <a-button
                     v-if="perm.has('wecom.sync')"
@@ -869,10 +933,14 @@
                     size="mini"
                     class="ml8"
                     :loading="wecomCustomerSyncing"
-                    :disabled="!canEditCurrent"
+                    :disabled="!canEditCurrent || !wecomCfg.contact_enabled"
                     @click="syncWecomCustomers"
                   >同步客户</a-button>
                 </a-form-item>
+                <a-alert type="info" class="mb16">
+                  「企微标签库」可以查看企微标签分组、本地映射名称和使用客户数，并支持从企微刷新；
+                  「同步客户」会把客户档案和企微标签拉回本地；给客户打标签并保存时会自动写入企微。
+                </a-alert>
                 <a-form-item label="手机号自动关联">
                   <a-switch v-model="wecomCfg.auto_link_enabled" />
                   <span class="wecom-hint">下单手机号唯一匹配已有客户时自动关联；关闭后只认专属链接/手工绑定</span>
@@ -1269,7 +1337,7 @@
                             :min="1"
                             class="num-field"
                           />
-                          <a-input-password
+                          <a-input-password autocomplete="new-password"
                             v-else-if="f.secret"
                             v-model="providerCfg[flatKey(f)]"
                             :placeholder="f.required ? '必填' : '可选'"
@@ -1371,7 +1439,7 @@
                         :span="12"
                       >
                         <a-form-item :label="f.label">
-                          <a-input-password
+                          <a-input-password autocomplete="new-password"
                             v-if="f.secret"
                             v-model="storageCfg[storageFlatKey(f)]"
                             :placeholder="f.required ? '必填' : '可选'"
@@ -1544,7 +1612,7 @@
                     </a-col>
                     <a-col :xs="24" :md="8">
                       <a-form-item label="密码 / 授权码" extra="QQ / 腾讯企业邮用授权码，不是登录密码">
-                        <a-input-password v-model="notifyCfg.mail.password" placeholder="留空表示不修改" allow-clear />
+                        <a-input-password autocomplete="new-password" v-model="notifyCfg.mail.password" placeholder="留空表示不修改" allow-clear />
                       </a-form-item>
                     </a-col>
                     <a-col :xs="24" :md="8">
@@ -2449,6 +2517,58 @@
       </a-table>
     </a-modal>
 
+    <!-- 企微标签库 -->
+    <a-modal
+      v-model:visible="wecomTagLibraryVisible"
+      title="企微标签库"
+      :footer="false"
+      :width="780"
+      unmount-on-close
+    >
+      <div class="tag-lib-toolbar">
+        <a-input
+          v-model="wecomTagLibraryKeyword"
+          placeholder="搜索分组 / 标签 / 本地名称"
+          allow-clear
+          style="width: 240px"
+        />
+        <a-space>
+          <span class="cell-sub">
+            共 {{ wecomTagLibraryMeta.tags || 0 }} 个，已映射 {{ wecomTagLibraryMeta.mapped || 0 }} 个
+          </span>
+          <a-button type="outline" :loading="wecomTagLibraryLoading" @click="refreshWecomTagLibrary">
+            从企微刷新
+          </a-button>
+        </a-space>
+      </div>
+      <a-table
+        :data="filteredWecomTagLibrary"
+        :loading="wecomTagLibraryLoading"
+        :pagination="{ pageSize: 10, showTotal: true }"
+        row-key="wecom_tag_id"
+        :bordered="false"
+        size="small"
+        :scroll="{ x: 700 }"
+      >
+        <template #columns>
+          <a-table-column title="分组" data-index="group_name" :width="140" />
+          <a-table-column title="企微标签" data-index="name" :width="180" />
+          <a-table-column title="本地名称" data-index="local_tag" :width="180" />
+          <a-table-column title="使用客户" data-index="customer_count" :width="90" align="center" />
+          <a-table-column title="状态" :width="90" align="center">
+            <template #cell="{ record }">
+              <a-tag :color="record.status === 1 ? 'green' : 'gray'" size="small">
+                {{ record.status === 1 ? '已映射' : '未映射' }}
+              </a-tag>
+            </template>
+          </a-table-column>
+        </template>
+      </a-table>
+      <div class="inline-hint" style="margin-top: 12px">
+        这里只展示企微标签库和本地映射，不会修改客户标签；客户标签请在客户详情或侧边栏里修改。
+      </div>
+    </a-modal>
+
     <!-- 企业微信成员同步 / 绑定 -->
     <a-modal
       v-model:visible="wecomMembersVisible"
@@ -2539,7 +2659,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
   import axios from 'axios';
   import ChangelogText from '@/components/changelog-text/index.vue';
@@ -2625,6 +2745,14 @@
   });
   const ai = reactive<Record<string, any>>({
     enabled: false, base_url: '', api_key: '', model: '', format: 'chat', timeout: 30,
+    reasoning_mode: 'auto',
+    max_tokens: 0,
+    h5_enabled: false,
+    h5_greeting: '告诉我你的预算、主要用途和收货地，我帮你筛 1-3 张合适的卡。',
+    h5_daily_limit: 200,
+    h5_ip_daily_limit: 30,
+    h5_max_turns: 10,
+    h5_max_products: 3,
   });
   const addr = reactive<Record<string, any>>({
     enabled: false, mode: 'rule_first', baidu_api_key: '', baidu_secret_key: '',
@@ -2693,7 +2821,19 @@
   });
   const wecomTesting = ref(false);
   const wecomRetrying = ref(false);
-  const wecomTagSyncing = ref(false);
+  const wecomTagLibraryVisible = ref(false);
+  const wecomTagLibraryLoading = ref(false);
+  const wecomTagLibrary = ref<any[]>([]);
+  const wecomTagLibraryMeta = ref<any>({});
+  const wecomTagLibraryKeyword = ref('');
+  const filteredWecomTagLibrary = computed(() => {
+    const keyword = wecomTagLibraryKeyword.value.trim().toLowerCase();
+    if (keyword === '') return wecomTagLibrary.value;
+    return wecomTagLibrary.value.filter((row: any) =>
+      [row.group_name, row.name, row.local_tag]
+        .some((v) => String(v || '').toLowerCase().includes(keyword))
+    );
+  });
   const wecomCustomerSyncing = ref(false);
   const wecomMembersVisible = ref(false);
   const wecomMembersLoading = ref(false);
@@ -3944,6 +4084,7 @@
         d.app ? '应用 token 正常' : '',
         d.agent ? `应用连接正常${d.agent_name ? `（${d.agent_name}）` : ''}` : '',
         d.contacts ? '客户联系接口正常' : '',
+        d.jsapi ? 'JS-SDK 签名正常' : '',
       ].filter(Boolean);
       Message.success(parts.join('，') || d.message || '连接成功');
       if (d.message && String(d.message).includes('异常')) Message.warning(d.message);
@@ -3972,17 +4113,29 @@
     }
   };
 
-  const syncWecomTags = async () => {
-    wecomTagSyncing.value = true;
+  const openWecomTagLibrary = async () => {
+    wecomTagLibraryVisible.value = true;
+    await refreshWecomTagLibrary();
+  };
+
+  const refreshWecomTagLibrary = async () => {
+    wecomTagLibraryLoading.value = true;
     try {
+      // 先保存当前表单，避免刚打开「客户联系」但还没保存就去拉标签库
       await saveSettings({ wecom_config: { ...wecomCfg } });
       const res: any = await axios.post('/admin/wecom/syncTags');
       const d = res?.data ?? {};
-      Message.success(`标签库同步完成：${d.groups ?? 0} 组 / ${d.tags ?? 0} 个标签`);
+      wecomTagLibrary.value = Array.isArray(d.list) ? d.list : [];
+      wecomTagLibraryMeta.value = {
+        groups: d.groups ?? 0,
+        tags: d.tags ?? 0,
+        mapped: d.mapped ?? 0,
+      };
+      Message.success(`已拉取 ${d.tags ?? 0} 个企微标签，已映射 ${d.mapped ?? 0} 个`);
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '标签同步失败');
+      Message.error(e?.msg || e?.message || '企微标签库拉取失败');
     } finally {
-      wecomTagSyncing.value = false;
+      wecomTagLibraryLoading.value = false;
     }
   };
 
@@ -3992,7 +4145,11 @@
       await saveSettings({ wecom_config: { ...wecomCfg } });
       const res: any = await axios.post('/admin/wecom/syncCustomers', { limit: 30 });
       const d = res?.data ?? {};
-      Message.success(`客户同步：新增 ${d.created ?? 0} / 更新 ${d.updated ?? 0} / 失败 ${d.failed ?? 0} / 跳过 ${d.skipped ?? 0}`);
+      const tagFailed = Number(d.tag_failed ?? 0);
+      const summary = `客户同步：新增 ${d.created ?? 0} / 更新 ${d.updated ?? 0} / 失败 ${d.failed ?? 0} / 跳过 ${d.skipped ?? 0}`
+        + (tagFailed > 0 ? ` / 标签失败 ${tagFailed}` : '');
+      if (Number(d.failed ?? 0) > 0 || tagFailed > 0) Message.warning(summary);
+      else Message.success(summary);
       const msgs = Array.isArray(d.messages) ? d.messages.slice(0, 3) : [];
       if (msgs.length) {
         Message.info({ content: msgs.join('；'), duration: 8000 });
@@ -4098,10 +4255,19 @@
       await saveSettings({ ai_config: { ...ai } });
       const res = await axios.post('/admin/ai/test');
       const d = (res.data as any)?.data ?? res.data;
-      if (d?.ok) Message.success(d.msg);
-      else Message.error(d?.msg ?? '连接失败');
+      if (d?.ok) {
+        const meta = d.meta || {};
+        const bits: string[] = [];
+        if (meta.had_reasoning) bits.push('识别到推理过程');
+        if (meta.reasoning_tokens) bits.push(`推理 ${meta.reasoning_tokens} tokens`);
+        if (meta.max_tokens) bits.push(`上限 ${meta.max_tokens} tokens`);
+        Message.success(d.msg + (bits.length ? `（${bits.join('，')}）` : ''));
+      } else {
+        Message.error(d?.msg ?? '连接失败');
+      }
     } catch (e: any) {
-      Message.error(e?.message || '连接失败');
+      const maxTokens = e?.data?.meta?.max_tokens;
+      Message.error((e?.message || '连接失败') + (maxTokens ? `（当前上限 ${maxTokens} tokens）` : ''));
     } finally {
       aiTesting.value = false;
     }
@@ -4240,7 +4406,33 @@
     }
   };
 
+  /**
+   * 阻止浏览器把后台登录账号/密码自动填进配置项。
+   *
+   * 设置页有大量 appId / appSecret / 密钥输入框，Chrome 会误判成登录表单；
+   * 模板里已给密码框加 new-password，这里再兜底处理懒加载 Tab 和后续新增字段。
+   */
+  let autofillObserver: MutationObserver | null = null;
+  const hardenAutofill = () => {
+    document.querySelectorAll('.setting-section input').forEach((node) => {
+      const input = node as HTMLInputElement;
+      if (input.type === 'password') {
+        input.setAttribute('autocomplete', 'new-password');
+      } else if (['text', 'email', 'tel', 'url'].includes(input.type)) {
+        input.setAttribute('autocomplete', 'off');
+      }
+      input.setAttribute('data-lpignore', 'true');
+      input.setAttribute('data-1p-ignore', 'true');
+    });
+  };
+
   onMounted(async () => {
+    hardenAutofill();
+    const root = document.querySelector('.setting-section')?.parentElement;
+    if (root) {
+      autofillObserver = new MutationObserver(() => hardenAutofill());
+      autofillObserver.observe(root, { childList: true, subtree: true });
+    }
     // 只请求当前账号有权限看到的 Tab，避免无权限页面加载时弹 403
     const canNotify = perm.has('notify.admin');
     const canSecurity = canViewTab('security');
@@ -4274,6 +4466,11 @@
         if (tab.value === 'about') checkUpdate();
       }, 250);
     }
+  });
+
+  onBeforeUnmount(() => {
+    autofillObserver?.disconnect();
+    autofillObserver = null;
   });
 </script>
 
@@ -4309,6 +4506,13 @@
     color: var(--color-text-3);
     font-size: 12px;
     line-height: 1.6;
+  }
+  .tag-lib-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
   }
 .update-lock-alert { margin-bottom: 12px; }
 .setting-tabs {
@@ -4467,6 +4671,55 @@
     margin-left: 10px;
     color: var(--color-text-3);
     font-size: 12px;
+  }
+
+  /**
+   * AI 设置里的 C 端分组
+   *
+   * 外层 setting-section 是浅灰底，这里用白底卡片分组，
+   * 避免再用 a-divider 时文字带白底、像浮在灰底上的标签。
+   */
+  .ai-model-row {
+    margin-top: 4px;
+  }
+
+  .ai-block {
+    padding: 16px 18px;
+    margin-top: 18px;
+    background: var(--color-bg-2);
+    border-radius: 8px;
+    :deep(.arco-input-wrapper),
+    :deep(.arco-textarea-wrapper),
+    :deep(.arco-select-view) {
+      background-color: var(--color-fill-1);
+    }
+
+    :deep(.arco-form-item) {
+      margin-bottom: 18px;
+    }
+
+    .hint-line {
+      margin-top: 0;
+    }
+  }
+
+  .ai-block-head {
+    margin-bottom: 14px;
+
+    h4 {
+      margin: 0;
+      color: var(--color-text-1);
+      font-weight: 500;
+      font-size: 14px;
+      line-height: 22px;
+    }
+
+    p {
+      margin: 4px 0 0;
+      color: var(--color-text-3);
+      font-size: 12px;
+      line-height: 18px;
+    }
   }
 
   /** 密钥输入 + 查看按钮：输入框占满剩余宽度，避免窄列里按钮把输入框挤没 */

@@ -420,6 +420,9 @@ class Wecom extends BaseController
         if ($url === '' || !preg_match('#^https?://#i', $url)) {
             return json_fail(422, 'url 不合法');
         }
+        if (!str_starts_with(strtolower($url), 'https://')) {
+            return json_fail(422, '企业微信 JS-SDK 必须使用 HTTPS 页面');
+        }
         $host = strtolower((string) (parse_url($url, PHP_URL_HOST) ?? ''));
         $allowed = [];
         $baseHost = strtolower((string) (parse_url(Config::siteBase(), PHP_URL_HOST) ?? ''));
@@ -431,21 +434,41 @@ class Wecom extends BaseController
         }
 
         try {
-            $ticket = (new Client('app'))->jsapiTicket();
+            $normalTicket = (new Client('app'))->jsapiTicket();
+            $agentTicket = (new Client('app'))->agentJsapiTicket();
         } catch (\Throwable $e) {
             return json_fail(422, $e->getMessage());
         }
         $nonce = bin2hex(random_bytes(8));
         $ts = time();
-        $signature = sha1('jsapi_ticket=' . $ticket . '&noncestr=' . $nonce . '&timestamp=' . $ts . '&url=' . $url);
+        $sign = static fn(string $ticket): string => sha1(
+            'jsapi_ticket=' . $ticket . '&noncestr=' . $nonce . '&timestamp=' . $ts . '&url=' . $url
+        );
         $cfg = Config::all();
+        $operatorUserid = (string) Db::name('admins')->where('id', (int) $request->adminId)->value('wecom_userid');
+        $configSig = $sign($normalTicket);
+        $agentSig = $sign($agentTicket);
         return json_ok([
-            'corpId'    => (string) $cfg['corp_id'],
-            'agentId'   => (string) $cfg['agent_id'],
-            'timestamp' => $ts,
-            'nonceStr'  => $nonce,
-            'signature' => $signature,
-            'jsApiList' => ['getCurExternalContact'],
+            'corpId'        => (string) $cfg['corp_id'],
+            'agentId'       => (string) $cfg['agent_id'],
+            'operatorUserid' => $operatorUserid,
+            'timestamp'     => $ts,
+            'nonceStr'      => $nonce,
+            'signature'     => $configSig,
+            'agentTimestamp' => $ts,
+            'agentNonceStr'  => $nonce,
+            'agentSignature' => $agentSig,
+            'config' => [
+                'timestamp' => $ts,
+                'nonceStr'  => $nonce,
+                'signature' => $configSig,
+            ],
+            'agent' => [
+                'timestamp' => $ts,
+                'nonceStr'  => $nonce,
+                'signature' => $agentSig,
+            ],
+            'jsApiList' => ['getCurExternalContact', 'sendChatMessage'],
         ]);
     }
 
@@ -456,7 +479,7 @@ class Wecom extends BaseController
             return json_fail(422, '请先填写企业 ID、AgentID 和应用 Secret');
         }
 
-        $out = ['app' => false, 'agent' => false, 'contacts' => false, 'message' => ''];
+        $out = ['app' => false, 'agent' => false, 'contacts' => false, 'jsapi' => false, 'message' => ''];
         try {
             Token::get('app', true);
             $out['app'] = true;
@@ -466,6 +489,14 @@ class Wecom extends BaseController
             $out['message'] = '应用连接正常';
         } catch (\Throwable $e) {
             return json_fail(422, '连接失败：' . $e->getMessage(), $out);
+        }
+
+        try {
+            (new Client('app'))->jsapiTicket();
+            (new Client('app'))->agentJsapiTicket();
+            $out['jsapi'] = true;
+        } catch (\Throwable $e) {
+            $out['message'] .= '；JS-SDK ticket 异常：' . $e->getMessage();
         }
 
         $cfg = Config::all();
@@ -503,13 +534,14 @@ class Wecom extends BaseController
         }
         try {
             $res = \app\service\wecom\TagSync::pull();
+            $lib = \app\service\wecom\TagSync::library(false);
         } catch (\Throwable $e) {
             return json_fail(422, $e->getMessage());
         }
-        AuditLog::write($request, 'wecom.sync_tags', '同步企微标签库', $res, [
+        AuditLog::write($request, 'wecom.sync_tags', '拉取企微标签库', $res, [
             'category' => 'customer', 'target_type' => 'wecom_tag',
         ]);
-        return json_ok($res);
+        return json_ok(array_merge($res, $lib));
     }
 
     /** POST /admin/wecom/syncCustomers 批量同步客户档案（单次限量） */
