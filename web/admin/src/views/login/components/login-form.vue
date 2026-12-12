@@ -104,7 +104,7 @@
   import { getLoginPolicy, LoginPolicy } from '@/api/user';
   import { setToken } from '@/utils/auth';
   import { DEFAULT_ROUTE_NAME } from '@/router/constants';
-  import wecomLogo from '@/assets/images/wecom-logo.png';
+  import wecomLogo from '@/assets/images/wecom.svg?url';
 
   const router = useRouter();
   const brandStore = useBrandStore();
@@ -413,7 +413,7 @@
   .other-login {
     display: flex;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     gap: 12px;
     margin-top: 16px;
   }
@@ -428,13 +428,13 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
-    padding: 4px;
+    width: 42px;
+    height: 42px;
+    padding: 3px;
     cursor: pointer;
     background: #fff;
     border: 1px solid var(--color-border-2);
-    border-radius: 8px;
+    border-radius: 10px;
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
     img {
