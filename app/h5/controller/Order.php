@@ -100,8 +100,13 @@ class Order extends BaseController
             $data['promo_user'] = (string) ($request->shopSession['shop'] ?? '');
             $data['source'] = (string) ($request->shopSession['channel'] ?? '');
         }
-        // 客户身份只信签名 Cookie，不接受 body 传 customer_id
+        // 客户身份只信签名 Cookie，不接受 body 传 customer_id；且必须属于当前店铺
         $customerSession = \app\service\customer\CustomerSession::read($request);
+        $currentShop = (string) ($request->shopSession['shop'] ?? '');
+        if ($customerSession !== null
+            && ($currentShop === '' || (string) ($customerSession['shop'] ?? '') !== $currentShop)) {
+            $customerSession = null;
+        }
         if ($customerSession) {
             $data['wecom_customer_id'] = (int) $customerSession['customer_id'];
             $data['wecom_customer_admin_id'] = (int) $customerSession['admin_id'];

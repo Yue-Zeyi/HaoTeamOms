@@ -270,6 +270,15 @@ function validatePackage(string $zipPath, string $version): void
                     throw new RuntimeException('更新包包含禁止目录: ' . $name);
                 }
             }
+            if (str_starts_with($name, 'public/storage/')) {
+                $allowed = $name === 'public/storage/regions.json'
+                    || $name === 'public/storage/.gitkeep'
+                    || str_starts_with($name, 'public/storage/brand/')
+                    || preg_match('#^public/storage/poster/[^/]*-default\.png$#i', $name) === 1;
+                if (!$allowed) {
+                    throw new RuntimeException('更新包包含用户上传文件: ' . $name);
+                }
+            }
         }
         $metaRaw = $zip->getFromName('version.json');
         $meta = is_string($metaRaw) ? json_decode($metaRaw, true) : null;

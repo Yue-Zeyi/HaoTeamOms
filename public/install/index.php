@@ -356,7 +356,7 @@ function set_admin_password(string $password): array
         $hash = password_hash($password, PASSWORD_DEFAULT);
         $stmt = $pdo->prepare("UPDATE admins SET password_hash = ? WHERE username = 'admin'");
         $stmt->execute([$hash]);
-        return [$stmt->rowCount() >= 0, '管理员密码已设置'];
+        return [$stmt->rowCount() === 1, '管理员密码已设置'];
     } catch (Throwable $e) {
         return [false, '设置管理员密码失败：' . $e->getMessage()];
     }

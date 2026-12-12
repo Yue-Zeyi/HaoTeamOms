@@ -5,7 +5,7 @@
       <QueryFilter
         :model="queryForm"
         :items="queryItems"
-        @search="load"
+        @search="onSearch"
         @reset="resetQuery"
       />
       <a-divider style="margin: 4px 0 12px 0" />
@@ -1632,6 +1632,10 @@
   };
   const onPageSizeChange = (size: number) => {
     pagination.pageSize = size;
+    pagination.current = 1;
+    load();
+  };
+  const onSearch = () => {
     pagination.current = 1;
     load();
   };

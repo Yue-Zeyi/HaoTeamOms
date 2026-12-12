@@ -63,6 +63,11 @@ class Entry extends BaseController
                 (string) $customer['shop']
             );
         }
+        // 客户 Cookie 可能是上一个店铺留下的：进入不同店铺时清掉，
+        // 防止 B 店下单被 combined 归属覆盖成 A 店的推广人。
+        $existingCustomer = CustomerSession::read($request);
+        $clearCustomer = $existingCustomer !== null
+            && (!$customer || (string) $existingCustomer['shop'] !== $shop);
 
         [$token, $exp] = ShopSession::issue($shop, $channelCode);
         $response = json_ok([
@@ -81,6 +86,8 @@ class Entry extends BaseController
         ShopSession::attachCookie($response, $request, $token, $exp);
         if ($customerToken !== null) {
             CustomerSession::attachCookie($response, $request, $customerToken, $customerExp);
+        } elseif ($clearCustomer) {
+            CustomerSession::clearCookie($response, $request);
         }
         return $response;
     }

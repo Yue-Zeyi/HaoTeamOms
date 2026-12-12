@@ -13,6 +13,7 @@ const RISK: AppRouteRecordRaw = {
     icon: 'icon-safe',
     order: 7,
     permission: 'risk.view',
+    permissionAny: ['risk.view', 'risk.hits'],
   },
   children: [
     {

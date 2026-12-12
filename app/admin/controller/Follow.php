@@ -72,6 +72,9 @@ class Follow extends BaseController
         if (!$order) {
             return json_fail(404, '订单不存在');
         }
+        if (!DataScope::canAccessOrder($orderId, $request)) {
+            return json_fail(403, '无权操作该订单');
+        }
         if (!in_array((int) $order['status'], [1, 2, 5], true)) {
             return json_fail(422, '只有待处理/已提交/异常订单可以启动跟进');
         }

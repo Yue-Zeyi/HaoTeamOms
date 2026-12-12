@@ -186,7 +186,11 @@ class WxpayClient implements PayInterface
             }
             $pairs[] = $k . '=' . $v;
         }
-        return strtoupper(md5(implode('&', $pairs) . '&key=' . (string) ($this->cfg['api_key'] ?? '')));
+        $key = trim((string) ($this->cfg['api_key'] ?? ''));
+        if ($key === '') {
+            throw new RuntimeException('微信支付 V2 API 密钥未配置，无法签名');
+        }
+        return strtoupper(md5(implode('&', $pairs) . '&key=' . $key));
     }
 
     // ==================== V3 ====================
@@ -588,9 +592,21 @@ class WxpayClient implements PayInterface
 
     public function notify(array $params): array
     {
-        // V3 回调是 JSON（controller 已解析），V2 是 XML
-        if (isset($params['resource'])) {
+        // 回调版本必须与当前配置一致，禁止 V3 配置接受 V2 XML（否则空 api_key 可伪造）
+        if ($this->isV3()) {
+            if (!isset($params['resource'])) {
+                return [
+                    'ok' => false, 'order_no' => '', 'amount' => 0, 'transaction_id' => '', 'raw' => $params,
+                    'reply' => '{"code":"FAIL","message":"回调版本不匹配"}',
+                ];
+            }
             return $this->notifyV3($params);
+        }
+        if (isset($params['resource'])) {
+            return [
+                'ok' => false, 'order_no' => '', 'amount' => 0, 'transaction_id' => '', 'raw' => $params,
+                'reply' => '<xml><return_code><![CDATA[FAIL]]></return_code><return_msg><![CDATA[回调版本不匹配]]></return_msg></xml>',
+            ];
         }
         return $this->notifyV2($params);
     }
@@ -606,6 +622,12 @@ class WxpayClient implements PayInterface
             return $fail;
         }
         if (($params['return_code'] ?? '') !== 'SUCCESS' || ($params['result_code'] ?? '') !== 'SUCCESS') {
+            return $fail;
+        }
+        // 防跨商户伪造：appid / mch_id / 交易号必须匹配
+        if ((string) ($params['appid'] ?? '') !== (string) ($this->cfg['app_id'] ?? '')
+            || (string) ($params['mch_id'] ?? '') !== (string) ($this->cfg['mch_id'] ?? '')
+            || trim((string) ($params['transaction_id'] ?? '')) === '') {
             return $fail;
         }
         return [
@@ -629,6 +651,9 @@ class WxpayClient implements PayInterface
             'reply' => '{"code":"FAIL","message":"验签失败"}',
         ];
         $ok = '{"code":"SUCCESS","message":"成功"}';
+        if ((string) ($params['event_type'] ?? '') !== 'TRANSACTION.SUCCESS') {
+            return $fail;
+        }
 
         // 验签：平台公钥（微信支付公钥模式）
         $platformPub = (string) ($this->cfg['platform_public_key'] ?? '');
@@ -662,6 +687,12 @@ class WxpayClient implements PayInterface
         }
         $appId = trim((string) ($this->cfg['app_id'] ?? ''));
         if ($appId !== '' && (string) ($plain['appid'] ?? '') !== $appId) {
+            return $fail;
+        }
+        if ((string) ($plain['trade_state'] ?? '') !== 'SUCCESS') {
+            return $fail;
+        }
+        if ((string) ($plain['amount']['currency'] ?? 'CNY') !== 'CNY') {
             return $fail;
         }
 

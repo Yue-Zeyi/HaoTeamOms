@@ -111,6 +111,19 @@ function skipPath(string $rel): bool
             return true;
         }
     }
+    // 只打包系统内置 storage 资源，用户上传的 editor/poster/photos 一律排除
+    if (str_starts_with($rel, 'public/storage/')) {
+        if ($rel === 'public/storage/regions.json' || $rel === 'public/storage/.gitkeep') {
+            return false;
+        }
+        if (str_starts_with($rel, 'public/storage/brand/')) {
+            return false;
+        }
+        if (preg_match('#^public/storage/poster/[^/]*-default\.png$#i', $rel)) {
+            return false;
+        }
+        return true;
+    }
     return false;
 }
 

@@ -239,15 +239,17 @@ class Rbac
                 $perms[$p] = true;   // 去重
             }
         }
-        Db::name('admin_permissions')->where('admin_id', $adminId)->delete();
-        if ($perms) {
-            $rows = [];
-            $now = date('Y-m-d H:i:s');
-            foreach (array_keys($perms) as $p) {
-                $rows[] = ['admin_id' => $adminId, 'permission' => $p, 'created_at' => $now];
+        Db::transaction(static function () use ($adminId, $perms): void {
+            Db::name('admin_permissions')->where('admin_id', $adminId)->delete();
+            if ($perms) {
+                $rows = [];
+                $now = date('Y-m-d H:i:s');
+                foreach (array_keys($perms) as $p) {
+                    $rows[] = ['admin_id' => $adminId, 'permission' => $p, 'created_at' => $now];
+                }
+                Db::name('admin_permissions')->insertAll($rows);
             }
-            Db::name('admin_permissions')->insertAll($rows);
-        }
+        });
         self::flush($adminId);
     }
 

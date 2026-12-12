@@ -27,7 +27,22 @@ class SettingService
             return self::$cache[$key] = $default;
         }
         $decoded = json_decode((string) $raw, true);
-        return self::$cache[$key] = ($decoded === null && $raw !== 'null') ? $raw : $decoded;
+        $value = ($decoded === null && $raw !== 'null') ? $raw : $decoded;
+        if ($key === 'site_url' && is_string($value)) {
+            $value = self::siteRoot($value);
+        }
+        return self::$cache[$key] = $value;
+    }
+
+    /**
+     * 站点根地址：兼容 site_url 被配置成 C 端入口 .../site 的情况。
+     * 后台 /manage、回调 /callback、H5 路由 /site 都基于站点根拼接。
+     */
+    public static function siteRoot(string $url): string
+    {
+        $url = rtrim(trim($url), '/');
+        $root = preg_replace('#/site$#i', '', $url);
+        return rtrim($root !== null && $root !== '' ? $root : $url, '/');
     }
 
     /** 保存配置（JSON 编码） */

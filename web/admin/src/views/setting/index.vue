@@ -2547,6 +2547,7 @@
   import { getSettings, saveSettings } from '@/api/channel';
   import usePermission from '@/hooks/permission';
   import { useBrandStore } from '@/store/modules/brand';
+  import { getToken } from '@/utils/auth';
 
   const perm = usePermission();
   const brandStore = useBrandStore();
@@ -3810,7 +3811,7 @@
     const fd = new FormData();
     fd.append('file', file);
     fd.append('scene', 'products');
-    const token = localStorage.getItem('token') ?? '';
+    const token = getToken();
     const resp = await fetch('/admin/upload/image', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
@@ -3991,7 +3992,11 @@
       await saveSettings({ wecom_config: { ...wecomCfg } });
       const res: any = await axios.post('/admin/wecom/syncCustomers', { limit: 30 });
       const d = res?.data ?? {};
-      Message.success(`客户同步：新增 ${d.created ?? 0} / 更新 ${d.updated ?? 0} / 失败 ${d.failed ?? 0}`);
+      Message.success(`客户同步：新增 ${d.created ?? 0} / 更新 ${d.updated ?? 0} / 失败 ${d.failed ?? 0} / 跳过 ${d.skipped ?? 0}`);
+      const msgs = Array.isArray(d.messages) ? d.messages.slice(0, 3) : [];
+      if (msgs.length) {
+        Message.info({ content: msgs.join('；'), duration: 8000 });
+      }
     } catch (e: any) {
       Message.error(e?.msg || e?.message || '客户同步失败');
     } finally {
@@ -4251,6 +4256,12 @@
       canCleanup ? loadCleanup() : Promise.resolve(),
       load(),
     ]);
+    if (tab.value === 'about') {
+      if (!sysInfo.env.php.version) await loadSystem();
+      setTimeout(() => {
+        if (tab.value === 'about') checkUpdate();
+      }, 250);
+    }
   });
 
   watch(tab, (v) => {

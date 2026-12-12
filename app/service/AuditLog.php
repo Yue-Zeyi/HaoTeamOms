@@ -49,6 +49,8 @@ class AuditLog
         'password', 'old_password', 'new_password', 'confirm_password',
         'password_hash', 'api_key', 'secret', 'secret_key', 'private_key',
         'api_token', 'token', 'secret_id', 'key', 'receiver_idcard', 'idcard',
+        'receiver_name', 'receiver_phone', 'receiver_province', 'receiver_city',
+        'receiver_district', 'receiver_address', 'express_no', 'select_number',
     ];
 
     /**

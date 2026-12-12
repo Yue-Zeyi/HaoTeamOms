@@ -232,6 +232,9 @@ class Wecom extends BaseController
         if (!$admin) {
             return json_fail(404, '账户不存在');
         }
+        if (!$this->canManageBinding($request, $admin)) {
+            return json_fail(403, '只有超级管理员可以操作其他账户的企业微信绑定');
+        }
         $base = Config::siteBase();
         if ($base === '' || !Config::ready()) {
             return json_fail(422, '企业微信未配置或站点域名缺失');
@@ -663,6 +666,9 @@ class Wecom extends BaseController
         if (!$admin) {
             return json_fail(404, '账户不存在');
         }
+        if (!$this->canManageBinding($request, $admin)) {
+            return json_fail(403, '只有超级管理员可以操作其他账户的企业微信绑定');
+        }
 
         $occupied = Db::name('admins')
             ->where('wecom_userid', $userid)
@@ -709,11 +715,15 @@ class Wecom extends BaseController
         if ($adminId <= 0) {
             return json_fail(422, '缺少账户 ID');
         }
-        if (!Db::name('admins')->where('id', $adminId)->value('id')) {
+        $admin = Db::name('admins')->where('id', $adminId)->field('id,is_super,wecom_userid')->find();
+        if (!$admin) {
             return json_fail(404, '账户不存在');
         }
+        if (!$this->canManageBinding($request, $admin)) {
+            return json_fail(403, '只有超级管理员可以操作其他账户的企业微信绑定');
+        }
 
-        $old = (string) Db::name('admins')->where('id', $adminId)->value('wecom_userid');
+        $old = (string) ($admin['wecom_userid'] ?? '');
         Db::name('admins')->where('id', $adminId)->update([
             'wecom_userid'    => null,
             'wecom_name'      => null,
@@ -766,6 +776,20 @@ class Wecom extends BaseController
             'state' => $way['state'],
         ], ['category' => 'customer', 'target_type' => 'admin', 'target_id' => (int) $request->adminId]);
         return json_ok($way);
+    }
+
+    /**
+     * 是否允许操作目标账户的企微绑定
+     *
+     * 超管可管理全部；普通 admin.write 只能操作自己的绑定，
+     * 防止把攻击者企微绑到超管后通过 OAuth 接管超管。
+     */
+    private function canManageBinding(Request $request, array $target): bool
+    {
+        if (!empty($request->isSuper)) {
+            return true;
+        }
+        return (int) ($target['id'] ?? 0) === (int) $request->adminId;
     }
 
     private function loginUrl(): string

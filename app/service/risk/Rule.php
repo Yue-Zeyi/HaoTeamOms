@@ -47,7 +47,6 @@ final class Rule
     public const ACTIONS = [
         'reject'  => ['label' => '直接拒绝',     'hint' => 'C 端弹出提示，不允许下单'],
         'captcha' => ['label' => '要求人机验证', 'hint' => '用户需通过一次无感验证才能继续'],
-        'sms'     => ['label' => '要求短信验证', 'hint' => '用户需完成一次短信验证码校验'],
         'log'     => ['label' => '仅记录不拦截', 'hint' => '只写命中记录，下单照常进行'],
     ];
 
@@ -95,6 +94,10 @@ final class Rule
         }
 
         $action = (string) ($row['action'] ?? 'reject');
+        // 旧配置的「短信验证」没有对应实现，统一降级为人机验证，避免死路拦截
+        if ($action === 'sms') {
+            $action = 'captcha';
+        }
         if (!isset(self::ACTIONS[$action])) {
             $action = 'reject';
         }

@@ -137,6 +137,7 @@
   import { onMounted, reactive, ref } from 'vue';
   import { Message } from '@arco-design/web-vue';
   import { IconPlus } from '@arco-design/web-vue/es/icon';
+  import { getToken } from '@/utils/auth';
 
   type Box = { x: number; y: number; w: number; h: number };
 
@@ -217,7 +218,7 @@
       const fd = new FormData();
       fd.append('file', file);
       fd.append('scene', 'poster');
-      const token = localStorage.getItem('token') ?? '';
+      const token = getToken();
       const resp = await fetch('/admin/upload/image', {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
@@ -355,7 +356,7 @@
       }
       if (props.template?.id) body.id = props.template.id;
 
-      const token = localStorage.getItem('token') ?? '';
+      const token = getToken();
       const resp = await fetch('/admin/poster_template/save', {
         method: 'POST',
         headers: {

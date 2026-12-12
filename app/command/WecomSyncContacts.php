@@ -33,13 +33,14 @@ class WecomSyncContacts extends Command
 
         $r = ContactSync::run($onlyAdmin, $limit, $dryRun);
         $output->writeln(sprintf(
-            '%s 账户 %d / 客户 %d / 新增 %d / 更新 %d / 失败 %d',
+            '%s 账户 %d / 客户 %d / 新增 %d / 更新 %d / 失败 %d / 跳过 %d',
             date('Y-m-d H:i:s'),
             $r['admins'],
             $r['seen'],
             $r['created'],
             $r['updated'],
-            $r['failed']
+            $r['failed'],
+            $r['skipped'] ?? 0
         ));
         foreach ($r['messages'] as $msg) {
             $output->writeln('  - ' . $msg);

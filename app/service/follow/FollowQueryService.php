@@ -303,7 +303,7 @@ final class FollowQueryService
         $query = Db::name('orders')->alias('o')
             ->whereIn('o.status', [1, 2, 5])
             ->whereRaw('NOT EXISTS (SELECT 1 FROM order_follow_instances i WHERE i.order_id = o.id)');
-        if (!self::canAll($request) && !Rbac::can((int) $request->adminId, 'follow.flow')) {
+        if (!self::canAll($request)) {
             $query->where('o.promo_user_id', (int) $request->adminId);
         }
         return $query;

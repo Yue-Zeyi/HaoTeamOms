@@ -69,6 +69,18 @@ final class CustomerSession
         ]);
     }
 
+    /** 进入其他店铺时清掉旧客户身份，避免跨店归因 */
+    public static function clearCookie($response, Request $request): void
+    {
+        $response->cookie(self::COOKIE, '', [
+            'expire'   => -1,
+            'path'     => '/',
+            'httponly' => true,
+            'secure'   => $request->isSsl(),
+            'samesite' => 'lax',
+        ]);
+    }
+
     private static function sign(string $payload): string
     {
         $base = (string) Env::get('jwt.key', '');

@@ -41,6 +41,9 @@ class Config extends BaseController
         foreach (self::PUBLIC_KEYS as $key) {
             $config[$key] = isset($rows[$key]) ? (json_decode($rows[$key], true) ?? '') : '';
         }
+        if (is_string($config['site_url'])) {
+            $config['site_url'] = \app\service\SettingService::siteRoot($config['site_url']);
+        }
 
         // 2) 用户覆盖（?u= 解析出的店铺标识码）
         $shopCode = strtolower(trim((string) $request->get('u', '')));

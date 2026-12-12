@@ -334,7 +334,10 @@
             showToast('当前微信支付暂不可用，请改用支付宝');
             return;
           }
-          const r = await wechatOauthStart(route.path);
+          const returnPath = route.fullPath.startsWith('/site/')
+            ? route.fullPath
+            : `/site${route.fullPath}`;
+          const r = await wechatOauthStart(returnPath);
           window.location.href = r.data.url;
           return;
         }
@@ -357,11 +360,17 @@
       }
 
       switch (d.pay_type) {
-        case 'redirect':
-          // 跳转第三方收银台；返回后靠轮询同步
-          window.location.href = d.pay_url as string;
+        case 'redirect': {
+          // 跳转第三方收银台；只允许 http(s)，禁止 javascript:/data: 等伪协议
+          const payUrl = String(d.pay_url || '');
+          if (!/^https?:\/\//i.test(payUrl)) {
+            showToast('支付地址异常，请更换支付方式');
+            break;
+          }
+          window.location.href = payUrl;
           startPoll();
           break;
+        }
 
         case 'qrcode':
           qrContent.value = d.qr_content || '';

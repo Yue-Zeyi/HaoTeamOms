@@ -417,8 +417,8 @@ class OrderService
         if (!$order) {
             return ['ok' => false, 'msg' => '订单不存在'];
         }
-        if ((int) $order['status'] === 4) {
-            return ['ok' => false, 'msg' => '订单已失败，不可重提'];
+        if (!in_array((int) $order['status'], [1, 5], true)) {
+            return ['ok' => false, 'msg' => '只有待处理或异常订单可以重提上游'];
         }
         // 未支付订单不能推上游（免费单下单即 pay_status=1，不受影响）
         if ((int) ($order['pay_status'] ?? 0) !== 1) {

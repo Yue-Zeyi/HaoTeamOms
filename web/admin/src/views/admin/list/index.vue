@@ -20,7 +20,7 @@
     </a-row>
 
     <a-card class="general-card" :bordered="false">
-      <QueryFilter :model="queryForm" :items="queryItems" @search="load" @reset="resetQuery" />
+      <QueryFilter :model="queryForm" :items="queryItems" @search="onSearch" @reset="resetQuery" />
       <a-divider style="margin: 4px 0 12px 0" />
 
       <a-row class="toolbar" align="center">
@@ -486,6 +486,7 @@
   import AdminPerformanceDrawer from '@/components/admin-performance-drawer/index.vue';
   import { getShareConfig, ShareConfig } from '@/api/share';
   import { moneyShort, numShort } from '@/utils';
+  import { getToken } from '@/utils/auth';
 
   const userStore = useUserStore();
   const myId = computed(() => Number((userStore as any).accountId ?? 0));
@@ -532,10 +533,16 @@
     },
   ];
 
+  const onSearch = () => {
+    page.value = 1;
+    load();
+  };
+
   const resetQuery = () => {
     queryForm.keyword = '';
     queryForm.shopCode = '';
     queryForm.status = undefined;
+    page.value = 1;
     load();
   };
   const onPageChange = (p: number) => {
@@ -736,7 +743,7 @@
     const fd = new FormData();
     fd.append('file', file);
     fd.append('scene', 'shop');
-    const token = localStorage.getItem('token') ?? '';
+    const token = getToken();
     const resp = await fetch('/admin/upload/image', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },

@@ -433,7 +433,7 @@
     ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
-  import { promoOf, canShowBack, goBackOrShop } from '../utils/promo';
+  import { promoOf, canShowBack, goBackOrShop, shopRoute } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
   import { copyServiceContact } from '../utils/service';
@@ -1012,8 +1012,11 @@
       regions.value = await regionTask;
       // 下架产品只能看详情，直接下单链接跳回详情页
       if (Number(p.value.status ?? 1) === 2) {
-        const shop = submitPromo.value.user || (location.pathname.match(/^\/site\/s\/([^/]+)/)?.[1] ?? '');
-        router.replace(shop ? `/s/${shop}/product/${p.value.id}` : `/product/${p.value.id}`);
+        if (submitPromo.value.user) {
+          router.replace(shopRoute('detail', { id: p.value.id }, submitPromo.value));
+        } else {
+          router.replace(`/product/${p.value.id}`);
+        }
         return;
       }
       setPageSeo({ title: `办理 ${p.value.title}`, noindex: true });
@@ -1023,8 +1026,11 @@
     } catch (e: any) {
       showToast(e.message || '产品不存在');
       // 已删除的产品不回首页，落到详情页的失效提示
-      const shop = submitPromo.value.user || (location.pathname.match(/^\/site\/s\/([^/]+)/)?.[1] ?? '');
-      router.replace(shop ? `/s/${shop}/product/${route.params.id}` : `/product/${route.params.id}`);
+      if (submitPromo.value.user) {
+        router.replace(shopRoute('detail', { id: route.params.id }, submitPromo.value));
+      } else {
+        router.replace(`/product/${route.params.id}`);
+      }
     }
   });
 

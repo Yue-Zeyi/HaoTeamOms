@@ -133,7 +133,7 @@ cd web/h5 && pnpm install && pnpm run dev
    * * * * * cd /站点目录 && php think schedule:run >> runtime/schedule.log 2>&1
    ```
 
-   `schedule:run` 自动处理：定时下架、通知分发、超时关单、数据清理、商品同步、经营日报、物流订阅。周期可在「系统设置 → 关于系统 → 定时任务」查看；单任务命令保留用于手动排障。
+   `schedule:run` 自动处理：定时下架、通知分发、超时关单、数据清理、商品同步、经营日报。物流轨迹订阅按运单计费，不放入自动调度，需要时执行 `php think logistics:subscribe --limit=200`；单任务命令保留用于手动排障。
 
 > 部署包包含 `vendor`、前后台构建产物、`install/` 与建表脚本；不包含 `.env`、`install.lock`、`runtime` 日志和用户上传图片。
 

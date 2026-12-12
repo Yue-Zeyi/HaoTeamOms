@@ -18,6 +18,7 @@ const ORDER: AppRouteRecordRaw = {
     icon: 'icon-list',
     order: 3,
     permission: 'order.view',
+    permissionAny: ['order.view', 'order.refund'],
   },
   children: [
     {

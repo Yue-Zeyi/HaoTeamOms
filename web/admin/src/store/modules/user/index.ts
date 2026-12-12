@@ -51,6 +51,7 @@ const useUserStore = defineStore('user', {
       const d = res.data as any;
       this.setInfo({
         name: d.name,
+        accountId: d.id ? String(d.id) : undefined,
         isSuper: Boolean(d.is_super),
         permissions: Array.isArray(d.permissions) ? d.permissions : [],
         infoLoaded: true,

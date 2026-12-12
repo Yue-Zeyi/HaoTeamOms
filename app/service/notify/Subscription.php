@@ -164,6 +164,8 @@ final class Subscription
 
         $webhooks = [];
         $seen = [];
+        $oldAdmin = Db::name('admins')->where('id', $adminId)->find();
+        $oldSecrets = $oldAdmin ? array_column(self::personalWebhooks($oldAdmin), 'secret', 'id') : [];
         foreach ((array) ($incoming['personal_webhooks'] ?? []) as $w) {
             if (!is_array($w)) {
                 continue;
@@ -177,13 +179,17 @@ final class Subscription
                 $id = 'pw_' . bin2hex(random_bytes(4));
             }
             $seen[$id] = true;
+            $secret = trim((string) ($w['secret'] ?? ''));
+            if ($secret === '' || str_contains($secret, '***')) {
+                $secret = (string) ($oldSecrets[$id] ?? '');
+            }
             $webhooks[] = [
                 'id'      => $id,
                 'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '我的机器人',
                 'url'     => $url,
                 'format'  => isset(\app\service\notify\channels\Webhook::FORMATS[(string) ($w['format'] ?? '')])
                     ? (string) $w['format'] : 'wecom',
-                'secret'  => (string) ($w['secret'] ?? ''),
+                'secret'  => $secret,
                 'enabled' => (bool) ($w['enabled'] ?? true),
             ];
         }

@@ -40,6 +40,7 @@ final class RecipientResolver
         $isOrderEvent = $refType === 'order';
         $isSystemEvent = str_starts_with($event, 'system.');
         $isRefundRequest = $event === 'order.refund_request';
+        $isGlobalReport = $event === 'report.daily';
 
         foreach ($admins as $admin) {
             $adminId = (int) $admin['id'];
@@ -57,6 +58,11 @@ final class RecipientResolver
                 }
             }
             if ($isSystemEvent && !$isSuper && !Rbac::can($adminId, 'notify.admin')) {
+                continue;
+            }
+            if ($isGlobalReport && !$isSuper
+                && !Rbac::can($adminId, 'dashboard.view.all')
+                && !Rbac::can($adminId, 'notify.admin')) {
                 continue;
             }
 

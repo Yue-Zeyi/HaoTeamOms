@@ -622,7 +622,8 @@ class Customer extends BaseController
         $ok = 0;
         $skipped = [];
         foreach (Db::name('orders')->whereIn('id', $orderIds)->field('id,customer_id')->select()->toArray() as $o) {
-            if ((int) ($o['customer_id'] ?? 0) !== $id) {
+            if ((int) ($o['customer_id'] ?? 0) !== $id
+                || !DataScope::canAccessOrder((int) $o['id'], $request)) {
                 $skipped[] = (int) $o['id'];
                 continue;
             }
@@ -664,11 +665,14 @@ class Customer extends BaseController
         if ($phones === []) {
             return json_ok(['list' => [], 'total' => 0]);
         }
-        $rows = Db::name('orders')
+        $q = Db::name('orders')
             ->whereIn('receiver_phone', $phones)
             ->where(function ($q) {
                 $q->whereNull('customer_id')->whereOr('customer_id', 0);
-            })
+            });
+        // 预览历史订单也必须遵守订单数据范围，不能只靠客户权限
+        DataScope::applyOrder($q, $request);
+        $rows = $q
             ->field('id,order_no,receiver_name,receiver_phone,status,pay_amount,created_at')
             ->order('id', 'desc')->limit(100)->select()->toArray();
         return json_ok(['list' => $rows, 'total' => count($rows)]);
@@ -704,6 +708,10 @@ class Customer extends BaseController
         $ok = 0;
         $skipped = [];
         foreach (Db::name('orders')->whereIn('id', $orderIds)->field('id,receiver_phone,customer_id')->select()->toArray() as $o) {
+            if (!DataScope::canAccessOrder((int) $o['id'], $request)) {
+                $skipped[] = (int) $o['id'];
+                continue;
+            }
             $phone = CustomerService::normalizePhone((string) $o['receiver_phone']);
             if (!in_array($phone, $phones, true)) {
                 $skipped[] = (int) $o['id'];

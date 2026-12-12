@@ -244,6 +244,14 @@ abstract class AbstractChannel implements ChannelInterface
             if ($bodyLen > 16384) {
                 $body = substr($body, 0, 16384) . '...[truncated total=' . $bodyLen . ']';
             }
+            // 上游响应同样可能含姓名/手机号/身份证/地址，先按结构脱敏
+            $decoded = json_decode($body, true);
+            if (is_array($decoded)) {
+                $body = json_encode(self::maskSensitive($decoded), JSON_UNESCAPED_UNICODE) ?: $body;
+            } else {
+                $body = preg_replace('/1[3-9]\d{9}/', '138****0000', $body) ?? $body;
+                $body = preg_replace('/\b\d{17}[\dXx]\b/u', '******************', $body) ?? $body;
+            }
             Db::name('channel_logs')->insert([
                 'channel_id' => $this->channelId ?: null,
                 'direction'  => 1,

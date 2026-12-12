@@ -16,7 +16,7 @@ final class AdminToken
 {
     /**
      * @param array $admin 至少含 id/username/name/is_super/token_version
-     * @return array{token:string, name:string, username:string, is_super:bool, permissions:array, remember:bool, expires_in:int, expires_at:string, login_via:string}
+     * @return array{token:string,id:int,name:string,username:string,is_super:bool,permissions:array,remember:bool,expires_in:int,expires_at:string,login_via:string}
      */
     public static function issue(array $admin, bool $remember = false, string $via = 'password'): array
     {
@@ -35,6 +35,7 @@ final class AdminToken
 
         return [
             'token'       => $token,
+            'id'          => (int) $admin['id'],
             'name'        => (string) ($admin['name'] ?? $admin['username']),
             'username'    => (string) $admin['username'],
             'is_super'    => (int) ($admin['is_super'] ?? 0) === 1,

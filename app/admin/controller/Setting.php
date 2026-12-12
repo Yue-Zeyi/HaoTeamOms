@@ -72,6 +72,8 @@ class Setting extends BaseController
         ],
         'wecom_config' => [
             ['app_secret'],
+            ['callback_token'],
+            ['encoding_aes_key'],
         ],
         'login_protect' => [
             ['providers', 'geetest', 'captcha_key'],
@@ -138,6 +140,9 @@ class Setting extends BaseController
             } else {
                 $config[$key] = $stored ?? $default;
             }
+            if ($key === 'site_url' && is_string($config[$key])) {
+                $config[$key] = \app\service\SettingService::siteRoot($config[$key]);
+            }
             if (isset(self::SECRET_PATHS[$key]) && is_array($config[$key])) {
                 $config[$key] = $this->maskSecrets($key, $config[$key]);
             }
@@ -157,6 +162,9 @@ class Setting extends BaseController
         foreach ($keys as $k) {
             $raw = $rows[$k] ?? null;
             $out[$k] = $raw === null ? '' : (json_decode($raw, true) ?? '');
+        }
+        if (is_string($out['site_url'])) {
+            $out['site_url'] = \app\service\SettingService::siteRoot($out['site_url']);
         }
         return json_ok($out);
     }
@@ -400,6 +408,9 @@ class Setting extends BaseController
                     'enabled'    => !empty($value['enabled']),
                     'token_days' => $days >= 1 && $days <= 365 ? $days : 30,
                 ];
+            }
+            if ($key === 'site_url' && is_string($value)) {
+                $value = \app\service\SettingService::siteRoot($value);
             }
             $normalized[$key] = $value;
         }

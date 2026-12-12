@@ -134,6 +134,21 @@ final class Client
         return $ticket;
     }
 
+    /**
+     * 配置了客户联系功能的成员 UserID 列表
+     *
+     * 只有这些成员才能调用 externalcontact/list；
+     * 其他成员直接调用会返回 84061（not external contact）。
+     */
+    public function getFollowUserList(): array
+    {
+        $res = $this->get('/cgi-bin/externalcontact/get_follow_user_list');
+        return array_values(array_filter(array_map(
+            'strval',
+            (array) ($res['follow_user'] ?? [])
+        ), static fn($v) => $v !== ''));
+    }
+
     /** 创建联系我二维码 */
     public function createContactWay(array $payload): array
     {

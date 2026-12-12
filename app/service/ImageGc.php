@@ -63,8 +63,8 @@ class ImageGc
 
         // 本地 /storage 文件
         if (str_starts_with($url, '/storage/')) {
-            $abs = public_path() . ltrim($url, '/');
-            if (!is_file($abs)) {
+            $abs = self::safeLocalStoragePath($url);
+            if ($abs === null || !is_file($abs)) {
                 return false;
             }
             $size = (int) filesize($abs);
@@ -96,6 +96,26 @@ class ImageGc
         }
 
         return false;
+    }
+
+    /**
+     * 把 /storage/xxx 解析成真实路径，并强制限制在 public/storage 之内。
+     *
+     * 任何 ../、反斜杠、空字节或符号链接逃逸都返回 null，防止
+     * /storage/../../.env 被当成图片删除。
+     */
+    private static function safeLocalStoragePath(string $url): ?string
+    {
+        if (str_contains($url, '..') || str_contains($url, '\\') || str_contains($url, "\0")) {
+            return null;
+        }
+        $storageRoot = realpath(public_path() . 'storage');
+        $abs = realpath(public_path() . ltrim($url, '/'));
+        if ($storageRoot === false || $abs === false) {
+            return null;
+        }
+        $storageRoot = rtrim($storageRoot, DIRECTORY_SEPARATOR) . DIRECTORY_SEPARATOR;
+        return str_starts_with($abs, $storageRoot) ? $abs : null;
     }
 
     /**

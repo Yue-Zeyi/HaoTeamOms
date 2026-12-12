@@ -388,12 +388,12 @@ class EpayClient implements PayInterface
         return openssl_verify($this->signString($params), base64_decode($sign), $key, OPENSSL_ALGO_SHA256) === 1;
     }
 
-    /** 响应验签（有 sign 才验） */
+    /** 响应验签；配置了平台公钥后必须带签名 */
     private function verifyResponse(array $resp): bool
     {
         $sign = (string) ($resp['sign'] ?? '');
         if ($sign === '') {
-            return true; // 部分部署未开启响应签名
+            return trim((string) ($this->cfg['platform_public_key'] ?? '')) === '';
         }
         return $this->verifyRsa($resp, $sign);
     }

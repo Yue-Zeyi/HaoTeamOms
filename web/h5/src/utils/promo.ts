@@ -8,6 +8,7 @@
  */
 
 const SHOP_RE = /^[a-z0-9_-]{1,16}$/;
+const CHANNEL_RE = /^[a-z0-9_-]{1,32}$/;
 const STORAGE_SHOP = 'hz_shop_nav';
 const STORAGE_CHANNEL = 'hz_shop_channel';
 
@@ -23,7 +24,7 @@ export function promoOf(params: Record<string, any> | undefined | null): PromoPa
   const channel = String((params?.channel ?? '') as string).toLowerCase().trim();
   return {
     user: SHOP_RE.test(shop) ? shop : '',
-    channel: SHOP_RE.test(channel) ? channel : '',
+    channel: CHANNEL_RE.test(channel) ? channel : '',
   };
 }
 

@@ -20,7 +20,7 @@
     </a-row>
 
     <a-card class="general-card" :bordered="false">
-      <QueryFilter :model="queryForm" :items="queryItems" @search="load" @reset="resetQuery" />
+      <QueryFilter :model="queryForm" :items="queryItems" @search="onSearch" @reset="resetQuery" />
       <a-divider style="margin: 4px 0 12px 0" />
 
       <a-row class="toolbar" align="center">
@@ -150,7 +150,7 @@
           field="code"
           :extra="form.id ? '创建后不可修改（已用于历史归因与已发出的链接）' : '留空自动生成，如 xhs001；只能小写字母/数字/下划线/短横线'"
         >
-          <a-input v-model="form.code" :disabled="!!form.id" placeholder="留空自动生成">
+          <a-input v-model="form.code" :disabled="!!form.id" placeholder="留空自动生成" :max-length="32" show-word-limit>
             <template v-if="form.code" #prefix>/c/</template>
           </a-input>
         </a-form-item>
@@ -295,10 +295,16 @@
   ]);
 
 
+  const onSearch = () => {
+    page.value = 1;
+    load();
+  };
+
   const resetQuery = () => {
     queryForm.keyword = '';
     queryForm.platform = '';
     queryForm.status = undefined;
+    page.value = 1;
     load();
   };
   const onPageChange = (p: number) => {

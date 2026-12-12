@@ -117,7 +117,10 @@ class AdminAudit
             'password', 'old_password', 'new_password', 'confirm_password',
             'api_key', 'secret', 'secret_key', 'private_key', 'public_key',
             'platform_public_key', 'api_token', 'key', 'api_v3_key',
-            'receiver_idcard', 'idcard', 'photos', 'files', 'service_regions',
+            'receiver_idcard', 'idcard', 'receiver_name', 'receiver_phone',
+            'receiver_province', 'receiver_city', 'receiver_district', 'receiver_address',
+            'express_no', 'select_number',
+            'photos', 'files', 'service_regions',
             'methods', 'pay_config', 'apizes_config', 'sms_config',
         ];
         foreach ($drop as $k) {

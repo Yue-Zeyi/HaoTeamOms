@@ -20,6 +20,7 @@
   import { onBeforeUnmount, ref, shallowRef, watch } from 'vue';
   import '@wangeditor/editor/dist/css/style.css';
   import { Editor, Toolbar } from '@wangeditor/editor-for-vue';
+  import { getToken } from '@/utils/auth';
 
   type IEditor = import('@wangeditor/editor').IDomEditor;
 
@@ -47,7 +48,7 @@
           const fd = new FormData();
           fd.append('file', file);
           fd.append('scene', 'editor');
-          const token = localStorage.getItem('token') ?? '';
+          const token = getToken();
           const resp = await fetch('/admin/upload/image', {
             method: 'POST',
             headers: { Authorization: `Bearer ${token}` },

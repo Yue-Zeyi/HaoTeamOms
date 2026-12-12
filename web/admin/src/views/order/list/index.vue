@@ -1437,6 +1437,7 @@
   import { blacklistFromOrder } from '@/api/risk';
   import { getSalesAll, getAdminList } from '@/api/admin';
   import { moneyShort } from '@/utils';
+  import { getToken } from '@/utils/auth';
   import ProductDetail from '@/components/product-detail/index.vue';
   import OrderDetailDrawer from '@/components/order-detail-drawer/index.vue';
   import { serviceRegionsText, loadRegions, type RegionNode } from '@/utils/region';
@@ -2252,7 +2253,7 @@
       if (queryForm.productId) params.append('productId', String(queryForm.productId));
       if (queryForm.dateRange?.[0]) params.append('createdAtStart', queryForm.dateRange[0]);
       if (queryForm.dateRange?.[1]) params.append('createdAtEnd', queryForm.dateRange[1]);
-      const token = localStorage.getItem('token') ?? '';
+      const token = getToken();
       const resp = await fetch(`/admin/order/export?${params.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
       });

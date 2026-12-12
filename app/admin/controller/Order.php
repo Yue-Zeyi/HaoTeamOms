@@ -251,7 +251,7 @@ class Order extends BaseController
         }
 
         $page     = max(1, (int) $request->get('page', 1));
-        $pageSize = min(50, max(1, (int) $request->get('pageSize', 15)));
+        $pageSize = min(100, max(1, (int) $request->get('pageSize', 15)));
 
         $total = (clone $query)->count();
         $rows  = $query->order('id', 'desc')->page($page, $pageSize)
@@ -565,14 +565,20 @@ class Order extends BaseController
         }
         $masked = '';
         if (!empty($row['receiver_idcard_cipher'])) {
-            $plain  = Crypto::decryptIdcard($row['receiver_idcard_cipher']);
-            $masked = mask_idcard($plain);
-            if ($reveal) {
-                $row['receiver_idcard_plain'] = $plain;
-                // detail 里带上订单号：追查泄露时一眼能定位是哪一单（只记单号，不记明文）
-                OrderService::addEvent($id, 'manual', '后台查看身份证明文', [
-                    'order_no' => (string) $row['order_no'],
-                ], (string) $request->adminName);
+            try {
+                $plain  = Crypto::decryptIdcard($row['receiver_idcard_cipher']);
+                $masked = mask_idcard($plain);
+                if ($reveal) {
+                    $row['receiver_idcard_plain'] = $plain;
+                    // detail 里带上订单号：追查泄露时一眼能定位是哪一单（只记单号，不记明文）
+                    OrderService::addEvent($id, 'manual', '后台查看身份证明文', [
+                        'order_no' => (string) $row['order_no'],
+                    ], (string) $request->adminName);
+                }
+            } catch (\Throwable) {
+                // 密钥变更/密文损坏不能让整个订单详情 500
+                $masked = '******（证件解密失败）';
+                $row['idcard_error'] = 1;
             }
         }
         $row['receiver_idcard_masked'] = $masked;
@@ -1226,6 +1232,9 @@ class Order extends BaseController
      */
     public function update(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'order.edit')) {
+            return $deny;
+        }
         // 数据范围：无 order.view.all 时只能操作自己推广的订单
         $id = (int) ($request->get('id') ?: $request->post('id', 0));
         if ($id > 0 && !DataScope::canAccessOrder($id, $request)) {
@@ -1340,6 +1349,13 @@ class Order extends BaseController
         if (array_key_exists('status', $request->post())) {
             $st = (int) $request->post('status');
             if ($st >= 1 && $st <= 5 && $st !== (int) $order['status']) {
+                // 通用编辑不能绕过取消/结算的高危权限
+                if ($st === 4 && !Rbac::can((int) $request->adminId, 'order.cancel')) {
+                    return json_fail(403, '没有取消订单权限');
+                }
+                if ($st === 3 && !Rbac::can((int) $request->adminId, 'order.settle')) {
+                    return json_fail(403, '没有置为完成的权限');
+                }
                 $update['status'] = $st;
                 $changed[] = '主状态→' . (OrderService::STATUS_LABELS[$st] ?? $st);
             }
@@ -1349,6 +1365,14 @@ class Order extends BaseController
             if (array_key_exists($f, $request->post())) {
                 $v = $request->post($f);
                 $v = ($v === '' || $v === null) ? null : (int) $v;
+                if ($f === 'financial_status' && $v === 2
+                    && !Rbac::can((int) $request->adminId, 'order.settle')) {
+                    return json_fail(403, '没有结算权限');
+                }
+                if ($f === 'active_status' && $v === 2
+                    && !Rbac::can((int) $request->adminId, 'order.activate')) {
+                    return json_fail(403, '没有标记已激活权限');
+                }
                 if ($order[$f] !== $v) {
                     $update[$f] = $v;
                     $changed[] = $label;
@@ -2062,6 +2086,15 @@ class Order extends BaseController
         $active = $hasActive ? (int) $activeRaw : null;
         if ($hasActive && !in_array($active, [1, 2], true)) {
             return json_fail(422, '激活状态不正确');
+        }
+        if ($hasStatus && $status === 4 && !Rbac::can((int) $request->adminId, 'order.cancel')) {
+            return json_fail(403, '没有取消订单权限');
+        }
+        if ($hasStatus && $status === 3 && !Rbac::can((int) $request->adminId, 'order.settle')) {
+            return json_fail(403, '没有置为完成的权限');
+        }
+        if ($hasActive && $active === 2 && !Rbac::can((int) $request->adminId, 'order.activate')) {
+            return json_fail(403, '没有标记已激活权限');
         }
         $reason = trim((string) $request->post('reason', ''));
         $reason = $reason !== '' ? mb_substr($reason, 0, 255) : '';
@@ -3388,9 +3421,8 @@ class Order extends BaseController
     /** 照片外链域名：优先 settings.site_url，回退请求域名 */
     private function photoBaseUrl(Request $request): string
     {
-        $siteUrl = trim((string) Db::name('settings')->where('s_key', 'site_url')->value('s_value'));
-        $siteUrl = trim((string) json_decode($siteUrl ?: '""', true));
-        return $siteUrl !== '' ? $siteUrl : $request->domain();
+        $siteUrl = (string) SettingService::get('site_url', '');
+        return $siteUrl !== '' ? SettingService::siteRoot($siteUrl) : $request->domain();
     }
 
     /**

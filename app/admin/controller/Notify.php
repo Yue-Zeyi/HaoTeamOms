@@ -56,10 +56,12 @@ class Notify extends BaseController
 
         $cfg = Manager::config();
 
-        // webhook url 脱敏
+        // webhook url / secret 脱敏
         foreach ($cfg['channels']['webhook'] as &$w) {
             $w['url'] = RecipientResolver::maskUrl((string) $w['url']);
             $w['url_set'] = true;
+            $w['secret_set'] = (string) ($w['secret'] ?? '') !== '';
+            unset($w['secret']);
         }
         unset($w);
 
@@ -286,7 +288,14 @@ class Notify extends BaseController
             'wecom_bound'       => trim((string) ($admin['wecom_userid'] ?? '')) !== ''
                 && (int) ($admin['wecom_status'] ?? 0) !== 2,
             'wecom_ready'       => (bool) (Manager::channel('wecom_app')?->ready()),
-            'personal_webhooks' => Subscription::personalWebhooks($admin),
+            'personal_webhooks' => array_map(
+                static function (array $w): array {
+                    $w['secret_set'] = (string) ($w['secret'] ?? '') !== '';
+                    unset($w['secret']);
+                    return $w;
+                },
+                Subscription::personalWebhooks($admin)
+            ),
             'shared_webhooks'   => array_values(array_map(
                 static fn($w) => [
                     'id'      => (string) $w['id'],
@@ -344,6 +353,8 @@ class Notify extends BaseController
         $webhooks = Subscription::personalWebhooks($admin);
         foreach ($webhooks as &$w) {
             $w['url'] = RecipientResolver::maskUrl((string) $w['url']);
+            $w['secret_set'] = (string) ($w['secret'] ?? '') !== '';
+            unset($w['secret']);
         }
         unset($w);
 

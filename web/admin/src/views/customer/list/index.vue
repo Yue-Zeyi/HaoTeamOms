@@ -30,7 +30,7 @@
     </a-row>
 
     <a-card class="general-card" :bordered="false">
-      <QueryFilter :model="queryForm" :items="queryItems" @search="load" @reset="resetQuery" />
+      <QueryFilter :model="queryForm" :items="queryItems" @search="onSearch" @reset="resetQuery" />
       <a-divider style="margin: 4px 0 12px 0" />
 
       <a-row class="toolbar" align="center">
@@ -600,6 +600,11 @@
     } catch {
       /* 看板失败不影响列表 */
     }
+  };
+
+  const onSearch = () => {
+    page.value = 1;
+    load();
   };
 
   const resetQuery = () => {

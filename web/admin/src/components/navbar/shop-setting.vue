@@ -121,6 +121,7 @@
   import { computed, reactive, ref, watch } from 'vue';
   import { Message } from '@arco-design/web-vue';
   import axios from 'axios';
+  import { getToken } from '@/utils/auth';
 
   const props = defineProps<{ visible: boolean }>();
   const emit = defineEmits<{ 'update:visible': [boolean] }>();
@@ -196,7 +197,7 @@
     const fd = new FormData();
     fd.append('file', file);
     fd.append('scene', 'shop');
-    const token = localStorage.getItem('token') ?? '';
+    const token = getToken();
     const resp = await fetch('/admin/upload/image', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },

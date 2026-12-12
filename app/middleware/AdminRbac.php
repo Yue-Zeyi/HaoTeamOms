@@ -119,6 +119,7 @@ class AdminRbac
         // 系统设置
         'setting/testapizes'    => 'setting.api',
         'setting/testaddress'   => 'setting.api',
+        'ai/test'               => 'setting.api',
         'system/updateupgrade'  => 'system.update',
         'system/updaterollback' => 'system.update',
         'system/updateunlock'  => 'system.update',
@@ -183,6 +184,9 @@ class AdminRbac
         }
 
         $path = strtolower(trim($request->pathinfo(), '/'));
+        // 路由允许 .html 后缀，权限表却按物理路径查；不剥后缀会导致
+        // /admin/product/save.html 绕过 MAP，配合 _method 覆盖即可执行写操作。
+        $path = preg_replace('/\.[a-z0-9]+$/i', '', $path) ?? $path;
         // 多应用模式 pathinfo 可能是 controller/action，也可能仍带 admin/ 前缀
         $action = str_starts_with($path, 'admin/') ? substr($path, 6) : $path;
         $permission = self::MAP[$path] ?? self::MAP[$action] ?? null;
@@ -196,7 +200,7 @@ class AdminRbac
         }
 
         // 默认拒绝：未登记的写接口不再“仅需登录”放行，避免新接口忘登记即越权
-        $method = strtoupper($request->method());
+        $method = strtoupper($request->method(true));
         if ($permission === null
             && !in_array($method, ['GET', 'HEAD', 'OPTIONS'], true)
             && !in_array($path, self::SELF_GUARDED, true)

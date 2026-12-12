@@ -175,6 +175,7 @@
         setToken(d.token, false);
         userStore.setInfo({
           name: d.name,
+          accountId: d.id ? String(d.id) : undefined,
           isSuper: Boolean(d.is_super),
           permissions: Array.isArray(d.permissions) ? d.permissions : [],
           infoLoaded: true,
@@ -195,7 +196,11 @@
   /** 跳转企业微信授权（整页跳转，不在 SPA 内路由） */
   const wecomLogin = () => {
     const raw = router.currentRoute.value.query.redirect;
-    const redirect = typeof raw === 'string' && raw.startsWith('/') ? raw : '/manage/';
+    let redirect = typeof raw === 'string' && raw.startsWith('/') ? raw : '/manage/';
+    // 守卫保存的是 SPA 路径（/orders/list?...），企微回调只接受 /manage 下的地址
+    if (!/^\/manage(\/|$)/.test(redirect)) {
+      redirect = `/manage${redirect.startsWith('/') ? '' : '/'}${redirect}`;
+    }
     // 企微客户端内自动 OAuth；普通浏览器展示企微官方扫码登录页
     const inWeCom = /wxwork/i.test(navigator.userAgent);
     const entry = inWeCom ? '/admin/wecom/oauth' : '/admin/wecom/qrLogin';
