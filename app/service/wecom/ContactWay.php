@@ -50,29 +50,44 @@ final class ContactWay
                 }
             })
             ->find();
-        if ($existing && !empty($existing['qr_code'])) {
-            return [
-                'id'        => (int) $existing['id'],
-                'state'     => (string) $existing['state_short'],
-                'qr_code'   => (string) $existing['qr_code'],
-                'config_id' => (string) ($existing['config_id'] ?? ''),
-            ];
+        if ($existing) {
+            $existingQr = (string) ($existing['qr_code'] ?? '');
+            // 旧版本用 scene=1 创建（小程序场景）不会返回 qr_code；
+            // 或曾用 qrImg?key= 拼过错误二维码。这两类记录直接作废，重新建 scene=2 的活码。
+            $invalidQr = $existingQr === ''
+                || str_contains($existingQr, 'open.work.weixin.qq.com/wwopen/sso/qrImg');
+            if (!$invalidQr) {
+                return [
+                    'id'        => (int) $existing['id'],
+                    'state'     => (string) $existing['state_short'],
+                    'qr_code'   => $existingQr,
+                    'config_id' => trim((string) ($existing['config_id'] ?? '')),
+                ];
+            }
+            Db::name('wecom_contact_ways')->where('id', (int) $existing['id'])->update([
+                'status' => 0,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
         }
 
         $state = 'cw_' . bin2hex(random_bytes(6));
         $payload = [
             'type'        => 1,
-            'scene'       => 1,
+            'scene'       => 2,
             'skip_verify' => true,
             'state'       => $state,
             'user'        => [$userid],
             'remark'      => mb_substr($name !== '' ? $name : ('客户添加 ' . ($admin['name'] ?: $admin['username'])), 0, 30),
         ];
         $res = (new Client('contacts'))->createContactWay($payload);
-        $configId = (string) ($res['config_id'] ?? '');
-        $qr = (string) ($res['qr_code'] ?? '');
-        if ($configId === '' || $qr === '') {
-            throw new RuntimeException('企业微信未返回活码地址');
+        $configId = trim((string) ($res['config_id'] ?? ''));
+        $qr = trim((string) ($res['qr_code'] ?? ''));
+        if ($configId === '') {
+            throw new RuntimeException('企业微信未返回活码 config_id，请检查客户联系接口权限');
+        }
+        // 官方文档：qr_code 仅在 scene=2（通过二维码联系）时返回
+        if ($qr === '') {
+            throw new RuntimeException('企业微信未返回活码二维码，请确认接口使用 scene=2 且客户联系权限正常');
         }
 
         $now = date('Y-m-d H:i:s');

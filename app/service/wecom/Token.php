@@ -21,12 +21,14 @@ final class Token
     public static function get(string $type = 'app', bool $force = false): string
     {
         $cfg = Config::all();
-        $secret = $type === 'contacts' ? $cfg['contacts_secret'] : $cfg['app_secret'];
+        // 新版客户联系不再单独下发 Secret：统一使用自建应用 Secret，
+        // 应用需在「客户联系 → 权限配置 → 可调用接口的应用」中配置。
+        $secret = (string) $cfg['app_secret'];
         $corpId = $cfg['corp_id'];
 
         if ($corpId === '' || $secret === '') {
             throw new RuntimeException($type === 'contacts'
-                ? '企业微信客户联系 Secret 未配置'
+                ? '企业微信客户联系未配置：请在「客户联系 → 权限配置 → 可调用接口的应用」配置自建应用'
                 : '企业微信 CorpID / AppSecret 未配置');
         }
 
@@ -67,8 +69,7 @@ final class Token
         $cache = Cache::store('file');
         $cfg = Config::all();
         foreach (['app', 'contacts'] as $type) {
-            $secret = $type === 'contacts' ? $cfg['contacts_secret'] : $cfg['app_secret'];
-            $cache->delete('wecom:token:' . md5($cfg['corp_id'] . '|' . $type . '|' . $secret));
+            $cache->delete('wecom:token:' . md5($cfg['corp_id'] . '|' . $type . '|' . (string) $cfg['app_secret']));
         }
     }
 }

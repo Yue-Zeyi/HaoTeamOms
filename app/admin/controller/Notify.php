@@ -117,13 +117,24 @@ class Notify extends BaseController
                 return json_fail(422, 'Webhook 地址需以 http:// 或 https:// 开头');
             }
 
+            // 签名密钥：前端不展示该字段，传空/掩码表示沿用旧值
+            $secret = trim((string) ($w['secret'] ?? ''));
+            if ($secret === '' || str_contains($secret, '***')) {
+                foreach ($old['channels']['webhook'] as $ow) {
+                    if ($ow['id'] === $id) {
+                        $secret = (string) ($ow['secret'] ?? '');
+                        break;
+                    }
+                }
+            }
+
             $webhooks[] = [
                 'id'      => $id,
                 'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '未命名',
                 'url'     => $url,
                 'format'  => isset(\app\service\notify\channels\Webhook::FORMATS[(string) ($w['format'] ?? '')])
                     ? (string) $w['format'] : 'wecom',
-                'secret'  => (string) ($w['secret'] ?? ''),
+                'secret'  => $secret,
                 'shared'  => (bool) ($w['shared'] ?? true),
                 'enabled' => (bool) ($w['enabled'] ?? true),
             ];
@@ -150,12 +161,15 @@ class Notify extends BaseController
         ];
 
         // ---- 默认订阅 ----
+        // 通道可能是固定通道（site/mail/wecom_app），也可能是具体 webhook 目标 id。
+        // 只按 Manager::LABELS 校验会把「群机器人 · 名称」的勾选全部过滤掉。
+        $webhookIds = array_column($webhooks, 'id');
         $defaults = [];
         foreach (Event::CATALOG as $code => $meta) {
             $row = is_array($in['defaults'][$code] ?? null) ? $in['defaults'][$code] : [];
             $channels = array_values(array_unique(array_filter(
                 array_map('strval', (array) ($row['channels'] ?? [])),
-                fn($c) => isset(Manager::LABELS[$c])
+                fn($c) => isset(Manager::LABELS[$c]) || in_array($c, $webhookIds, true)
             )));
             $defaults[$code] = [
                 'enabled'  => (bool) ($row['enabled'] ?? $meta['defaultOn']),
@@ -218,6 +232,22 @@ class Notify extends BaseController
                 return json_fail(422, '你的账号还没填通知邮箱，请先在「通知设置」里填写');
             }
             $target = ['to' => [$myMail]];
+        } elseif ($channel === 'wecom_app') {
+            // 测试企微应用消息：发给当前登录人，必须已绑定企微成员
+            $me = Db::name('admins')->where('id', (int) $request->adminId)->find();
+            $userid = trim((string) ($me['wecom_userid'] ?? ''));
+            if ($userid === '' || (int) ($me['wecom_status'] ?? 0) === 2) {
+                return json_fail(422, '你的账号还没绑定企业微信成员，请先到「企业微信 → 同步成员 / 绑定账户」绑定');
+            }
+            $base = \app\service\wecom\Config::siteBase();
+            if ($base === '') {
+                return json_fail(422, '站点地址未配置，企微消息无法生成跳转链接');
+            }
+            $target = [
+                'admin_id'     => (int) $request->adminId,
+                'wecom_userid' => $userid,
+                'link'         => $base . '/dashboard/index',
+            ];
         }
 
         $res = $notifier->send($push, $target);
@@ -252,8 +282,23 @@ class Notify extends BaseController
         return json_ok([
             'use_default'       => (bool) ($personal['use_default'] ?? false),
             'notify_email'      => (string) ($admin['notify_email'] ?? ''),
+            // 企微通道可用性：未绑定成员或应用消息未启用时，勾选也不会投递
+            'wecom_bound'       => trim((string) ($admin['wecom_userid'] ?? '')) !== ''
+                && (int) ($admin['wecom_status'] ?? 0) !== 2,
+            'wecom_ready'       => (bool) (Manager::channel('wecom_app')?->ready()),
             'personal_webhooks' => Subscription::personalWebhooks($admin),
-            'subscriptions'     => $personal['subscriptions'] ?? [],
+            'shared_webhooks'   => array_values(array_map(
+                static fn($w) => [
+                    'id'      => (string) $w['id'],
+                    'name'    => (string) $w['name'],
+                    'enabled' => (bool) $w['enabled'],
+                ],
+                array_filter(
+                    (array) ($global['channels']['webhook'] ?? []),
+                    static fn($w) => !empty($w['shared'])
+                )
+            )),
+            'subscriptions'     => (object) ($personal['subscriptions'] ?? []),
             'effective'         => $effective,
             'global_defaults'   => $global['defaults'],
             'events'            => Event::groups(),
@@ -306,7 +351,7 @@ class Notify extends BaseController
             'use_default'       => (bool) ($personal['use_default'] ?? false),
             'notify_email'      => (string) ($admin['notify_email'] ?? ''),
             'personal_webhooks' => $webhooks,
-            'subscriptions'     => $personal['subscriptions'] ?? [],
+            'subscriptions'     => (object) ($personal['subscriptions'] ?? []),
             'effective'         => $effective,
             'events'            => Event::groups(),
             'formats'           => array_map(

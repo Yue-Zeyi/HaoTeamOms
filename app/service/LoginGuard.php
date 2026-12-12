@@ -55,8 +55,7 @@ final class LoginGuard
         }
 
         // ── 1. 账号 + IP 是否已锁定（避免攻击者锁死其他 IP 的管理员）
-        $lockKey = $this->lockKey($username, $ip);
-        $lockTtl = (int) Cache::store('file')->get($lockKey, 0);
+        $lockTtl = $this->currentLockTtl($username, $ip);
         if ($lockTtl > 0) {
             $remain = max(1, $lockTtl - time());
             $minutes = (int) ceil($remain / 60);
@@ -82,7 +81,10 @@ final class LoginGuard
         }
 
         $failCount = $this->failCount($username);
-        $needCaptcha = $failCount >= (int) ($this->cfg['captcha_after'] ?? 3);
+        // provider=none 时前端拿不到任何验证题目，不能再要求 captcha_token，
+        // 否则会陷入「提示需要人机验证但页面没有验证」的死循环。
+        $captchaOff = (string) ($this->cfg['captcha_provider'] ?? 'pow') === 'none';
+        $needCaptcha = !$captchaOff && $failCount >= (int) ($this->cfg['captcha_after'] ?? 3);
 
         return [
             'blocked'      => false,
@@ -116,6 +118,7 @@ final class LoginGuard
             $minutes = max(1, (int) ($this->cfg['lock_minutes'] ?? 15));
             $until   = time() + $minutes * 60;
             Cache::store('file')->set($this->lockKey($username, $ip), $until, $minutes * 60);
+            $this->rememberLockIp($username, $ip, $minutes);
             // 锁定期内保留失败计数，解锁后自动过期
             $locked = true;
         }
@@ -129,15 +132,75 @@ final class LoginGuard
         Cache::store('file')->delete($this->failKey($username));
         if ($ip !== '') {
             Cache::store('file')->delete($this->lockKey($username, $ip));
+            Cache::store('file')->delete($this->legacyLockKey($username, $ip));
+            $this->forgetLockIp($username, $ip);
         }
         // 兼容旧版本按账号锁定的 key
-        Cache::store('file')->delete($this->lockKey($username, ''));
+        Cache::store('file')->delete($this->legacyLockKey($username, ''));
     }
 
-    /** 后台解锁（运维排查后手动放行） */
-    public function unlock(string $username): void
+    /**
+     * 后台解锁（运维排查后手动放行）
+     *
+     * 锁是按「账号 + IP」存的，后台只有一个账号名，所以锁定时会额外登记
+     * 该账号用过的 IP；解锁时逐个删除。旧版本没有登记表，额外尝试最后登录 IP。
+     */
+    public function unlock(string $username, string $ip = ''): void
     {
-        $this->success($username);
+        $ips = $this->lockIps($username);
+        foreach ($ips as $one) {
+            Cache::store('file')->delete($this->lockKey($username, $one));
+            Cache::store('file')->delete($this->legacyLockKey($username, $one));
+        }
+        Cache::store('file')->delete($this->lockIndexKey($username));
+
+        Cache::store('file')->delete($this->failKey($username));
+        if ($ip !== '') {
+            Cache::store('file')->delete($this->lockKey($username, $ip));
+            Cache::store('file')->delete($this->legacyLockKey($username, $ip));
+        }
+        Cache::store('file')->delete($this->legacyLockKey($username, ''));
+    }
+
+    /**
+     * 账号当前是否被登录锁定（账户管理列表展示 + 解锁按钮）
+     *
+     * @return array{locked: bool, remain: int, minutes: int}
+     */
+    public function lockStatus(string $username, string $ip = ''): array
+    {
+        if (!$this->enabled()) {
+            return ['locked' => false, 'remain' => 0, 'minutes' => 0];
+        }
+
+        $remain = 0;
+        foreach ($this->lockIps($username) as $one) {
+            $ttl = (int) Cache::store('file')->get($this->lockKey($username, $one), 0);
+            if ($ttl > 0) {
+                $remain = max($remain, $ttl - time());
+            }
+        }
+
+        // 旧版本的 key 没有 IP 登记表，只能按最后登录 IP 兜底判断
+        if ($ip !== '') {
+            $legacy = (int) Cache::store('file')->get($this->legacyLockKey($username, $ip), 0);
+            if ($legacy > 0) {
+                $remain = max($remain, $legacy - time());
+            }
+        }
+
+        // 更老/未知 IP 的锁无法枚举：失败次数已达阈值时保守显示为锁定，
+        // 管理员点「解锁」会同时清空失败计数，不会把正常账户卡住。
+        if ($remain <= 0 && $this->failCount($username) >= (int) ($this->cfg['max_fail'] ?? 5)) {
+            $remain = max(1, (int) ($this->cfg['lock_minutes'] ?? 15) * 60);
+        }
+
+        $remain = max(0, $remain);
+        return [
+            'locked'  => $remain > 0,
+            'remain'  => $remain,
+            'minutes' => $remain > 0 ? (int) ceil($remain / 60) : 0,
+        ];
     }
 
     public function failCount(string $username): int
@@ -153,14 +216,90 @@ final class LoginGuard
         return max(0, $max - $this->failCount($username));
     }
 
-    private function failKey(string $username): string
+    /** 当前账号的锁（新 key 优先；遇到旧 key 时迁移到新 key 并登记 IP） */
+    private function currentLockTtl(string $username, string $ip): int
     {
-        return 'lg:fail:' . md5(strtolower(trim($username)));
+        $ttl = (int) Cache::store('file')->get($this->lockKey($username, $ip), 0);
+        if ($ttl > 0) {
+            return $ttl;
+        }
+
+        $legacy = (int) Cache::store('file')->get($this->legacyLockKey($username, $ip), 0);
+        if ($legacy > 0) {
+            $ttl = max(1, $legacy - time());
+            Cache::store('file')->set($this->lockKey($username, $ip), $legacy, $ttl);
+            $this->rememberLockIp($username, $ip, (int) ceil($ttl / 60));
+            Cache::store('file')->delete($this->legacyLockKey($username, $ip));
+            return $legacy;
+        }
+
+        return 0;
     }
 
+    /** 记录被锁账号用过的 IP，供后台解锁时精确清理 */
+    private function rememberLockIp(string $username, string $ip, int $minutes): void
+    {
+        if ($ip === '') {
+            return;
+        }
+        $key = $this->lockIndexKey($username);
+        $ips = Cache::store('file')->get($key, []);
+        $ips = is_array($ips) ? array_values(array_unique(array_map('strval', $ips))) : [];
+        if (!in_array($ip, $ips, true)) {
+            $ips[] = $ip;
+        }
+        Cache::store('file')->set($key, $ips, max(3600, $minutes * 60 + 3600));
+    }
+
+    private function forgetLockIp(string $username, string $ip): void
+    {
+        $key = $this->lockIndexKey($username);
+        $ips = Cache::store('file')->get($key, []);
+        if (!is_array($ips)) {
+            return;
+        }
+        $ips = array_values(array_filter($ips, static fn($one) => (string) $one !== $ip));
+        if ($ips === []) {
+            Cache::store('file')->delete($key);
+        } else {
+            Cache::store('file')->set($key, $ips, 3600);
+        }
+    }
+
+    /** 该账号登记过的锁定 IP */
+    private function lockIps(string $username): array
+    {
+        $ips = Cache::store('file')->get($this->lockIndexKey($username), []);
+        return is_array($ips) ? array_values(array_filter(array_map('strval', $ips), static fn($ip) => $ip !== '')) : [];
+    }
+
+    private function failKey(string $username): string
+    {
+        return 'lg:fail:' . $this->userHash($username);
+    }
+
+    /**
+     * 新 key 带账号前缀，便于按账号枚举该账号的所有 IP 锁。
+     * 旧 key 仅 md5(username|ip)，无法枚举，保留兼容读取/迁移。
+     */
     private function lockKey(string $username, string $ip = ''): string
     {
+        return 'lg:lock:' . $this->userHash($username) . ':' . md5($ip);
+    }
+
+    private function legacyLockKey(string $username, string $ip = ''): string
+    {
         return 'lg:lock:' . md5(strtolower(trim($username)) . '|' . $ip);
+    }
+
+    private function lockIndexKey(string $username): string
+    {
+        return 'lg:lockips:' . $this->userHash($username);
+    }
+
+    private function userHash(string $username): string
+    {
+        return md5(strtolower(trim($username)));
     }
 
     private function ipKey(string $ip): string

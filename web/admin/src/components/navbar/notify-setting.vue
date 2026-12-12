@@ -2,16 +2,23 @@
   <a-drawer
     :visible="visible"
     title="通知设置"
-    :width="640"
+    :width="820"
     :footer="false"
     unmount-on-close
     @cancel="emit('update:visible', false)"
   >
     <a-spin :loading="loading" style="width: 100%">
-      <a-form-item label="使用系统默认订阅">
+      <a-form-item label="完全使用系统默认订阅">
         <a-switch v-model="form.use_default" />
-        <span class="hint">开启后下面的事件订阅全部继承系统默认（个人 Webhook 与邮箱不受影响）</span>
+        <span class="hint">开启后忽略下面所有个人事件配置，完全继承管理后台默认值</span>
       </a-form-item>
+
+      <a-alert v-if="form.use_default" type="warning" class="nt-alert">
+        当前完全使用系统默认订阅，下面的事件开关不会生效。
+        <template #action>
+          <a-button size="mini" type="outline" @click="form.use_default = false">改为个人配置</a-button>
+        </template>
+      </a-alert>
 
       <!-- 通知邮箱 -->
       <section class="nt-section">
@@ -65,8 +72,14 @@
       <section class="nt-section">
         <header class="nt-head">
           <h4>事件订阅</h4>
-          <p v-if="form.use_default" class="is-muted">当前使用系统默认，关闭上面的开关可单独配置</p>
-          <p v-else>只影响你自己的通知，不影响其他人</p>
+          <p v-if="form.use_default" class="is-muted">当前完全使用系统默认，关闭上面的开关可单独配置</p>
+          <p v-else>只覆盖你改过的事件；没有改过的事件仍继承系统默认，且不影响其他人</p>
+          <p v-if="!allWebhooks.length" class="is-muted">
+            还没有可用的 Webhook 群机器人；超管在「系统设置 → 消息通知 → Webhook 目标」添加共享群机器人后会出现在这里。
+          </p>
+          <p v-if="!wecomAvailable" class="is-muted">
+            当前账号未绑定企业微信，或「企业微信 → 应用消息通知」未开启；此时勾选「企业微信」不会投递。
+          </p>
         </header>
 
         <div class="nt-sub">
@@ -76,6 +89,10 @@
               <span class="nt-row-name">
                 <span class="nt-name">{{ e.label }}</span>
                 <span class="nt-desc">{{ e.hint }}</span>
+                <span
+                  v-if="subOf(e.value).enabled && !subOf(e.value).channels.length"
+                  class="nt-warn"
+                >已开启但未选通道，不会发送</span>
               </span>
               <span class="nt-row-on">
                 <a-switch
@@ -93,7 +110,10 @@
                 >
                   <a-checkbox value="site">站内信</a-checkbox>
                   <a-checkbox value="mail">邮件</a-checkbox>
-                  <a-checkbox v-for="w in enabledWebhooks" :key="w.id" :value="w.id">{{ w.name || 'Webhook' }}</a-checkbox>
+                  <a-checkbox value="wecom_app" :disabled="!wecomAvailable">企业微信</a-checkbox>
+                  <a-checkbox v-for="w in allWebhooks" :key="w.id" :value="w.id">
+                    群机器人 · {{ w.name || '未命名' }}{{ w._shared ? '（共享）' : '' }}
+                  </a-checkbox>
                 </a-checkbox-group>
               </span>
             </div>
@@ -127,16 +147,40 @@
   const form = reactive<Record<string, any>>({
     use_default: false,
     notify_email: '',
+    wecom_bound: false,
+    wecom_ready: false,
     personal_webhooks: [] as Array<Record<string, any>>,
+    shared_webhooks: [] as Array<Record<string, any>>,
     subscriptions: {} as Record<string, any>,
     effective: {} as Record<string, any>,
   });
 
   const mailError = ref('');
 
+  /**
+   * PHP 空数组会被编码成 JSON `[]`；如果直接赋给 subscriptions，
+   * 后续用 order.shipped 这类字符串键写入时，JSON.stringify 会丢掉这些键。
+   * 统一归一化成普通对象，保证第一次个人配置也能保存。
+   */
+  const normalizeMap = (v: any): Record<string, any> => {
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+    return { ...v };
+  };
+
+  /** 企业微信通道是否真的可用（已绑定成员 + 应用消息已启用） */
+  const wecomAvailable = computed(() => !!form.wecom_bound && !!form.wecom_ready);
+
   const enabledWebhooks = computed(() =>
     (form.personal_webhooks as Array<Record<string, any>>).filter((w) => w.enabled)
   );
+
+  /** 个人 Webhook + 全局共享 Webhook；共享目标由超管统一维护 */
+  const allWebhooks = computed<Array<Record<string, any>>>(() => [
+    ...(form.shared_webhooks as Array<Record<string, any>>)
+      .filter((w) => w.enabled !== false)
+      .map((w) => ({ ...w, _shared: true })),
+    ...enabledWebhooks.value.map((w) => ({ ...w, _shared: false })),
+  ]);
 
   /** 取某事件当前展示的订阅（未单独配置时展示有效值 = 继承来的） */
   const subOf = (event: string) => {
@@ -186,9 +230,12 @@
       Object.assign(meta, { events: d.events ?? [], formats: d.formats ?? [] });
       form.use_default = !!d.use_default;
       form.notify_email = d.notify_email ?? '';
+      form.wecom_bound = !!d.wecom_bound;
+      form.wecom_ready = !!d.wecom_ready;
       form.personal_webhooks = d.personal_webhooks ?? [];
-      form.subscriptions = d.subscriptions ?? {};
-      form.effective = d.effective ?? {};
+      form.shared_webhooks = d.shared_webhooks ?? [];
+      form.subscriptions = normalizeMap(d.subscriptions);
+      form.effective = normalizeMap(d.effective);
     } finally {
       loading.value = false;
     }
@@ -209,7 +256,7 @@
         use_default: !!form.use_default,
         notify_email: mail,
         personal_webhooks: form.personal_webhooks,
-        subscriptions: form.subscriptions,
+        subscriptions: normalizeMap(form.subscriptions),
       });
       Message.success('已保存');
       emit('update:visible', false);
@@ -245,6 +292,10 @@
     margin-top: 4px;
     color: rgb(var(--red-6));
     font-size: 12px;
+  }
+
+  .nt-alert {
+    margin-bottom: 14px;
   }
 
   .nt-section {
@@ -300,7 +351,7 @@
   .nt-row {
     display: grid;
     // 名称吃掉剩余 / 开关 48 / 通道 148
-    grid-template-columns: minmax(0, 1fr) 48px 148px;
+    grid-template-columns: minmax(0, 1fr) 48px minmax(260px, 1.2fr);
     align-items: center;
     gap: 6px;
     min-height: 52px;
@@ -327,6 +378,12 @@
 
   .nt-desc {
     color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 15px;
+  }
+
+  .nt-warn {
+    color: rgb(var(--orange-6));
     font-size: 11px;
     line-height: 15px;
   }

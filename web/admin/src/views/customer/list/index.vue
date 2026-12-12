@@ -44,7 +44,7 @@
           </a-space>
         </a-col>
         <a-col :span="12" class="toolbar-right">
-          <span class="hint">客户来自企业微信外部联系人，专属链接下单自动关联</span>
+          <span class="hint">活码用于客户扫码加你并自动建档；专属链接用于客户下单归因</span>
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -421,12 +421,37 @@
     </a-modal>
 
     <!-- 我的活码 -->
-    <a-modal v-model:visible="qrVisible" title="我的企业微信活码" :footer="false" :width="440">
-      <div v-if="qrInfo" class="qr-wrap">
-        <img :src="qrInfo.qr_code" alt="企业微信活码" class="qr-img" />
-        <div class="qr-tip">客户扫码添加后自动进入客户档案，并归属到你的店铺。</div>
-      </div>
-      <a-empty v-else description="暂未生成活码" />
+    <a-modal v-model:visible="qrVisible" title="我的企业微信活码" :footer="false" :width="480">
+      <a-spin :loading="qrLoading" style="width: 100%">
+        <template v-if="qrInfo">
+          <div class="qr-wrap">
+            <img :src="qrInfo.qr_code" alt="企业微信活码" class="qr-img" />
+            <div class="qr-tip">
+              客户扫码添加你后，企微回调会自动建立客户档案，并把客户归属到你的店铺。
+            </div>
+            <div class="qr-meta">活码标识：<span class="cell-mono">{{ qrInfo.state }}</span></div>
+            <div class="qr-actions">
+              <a-button size="small" type="outline" @click="copyQrCode">复制活码链接</a-button>
+            </div>
+            <div class="qr-note">
+              这是「员工联系我活码」，不是客户专属下单链接。<br />
+              它会自动作为你店铺 C 端「联系客服」二维码；如果店铺设置里上传了自定义客服二维码，则以自定义为准。<br />
+              客户专属下单链接请在客户详情里生成。
+            </div>
+          </div>
+        </template>
+        <a-result
+          v-else-if="qrError"
+          status="warning"
+          title="活码生成失败"
+          :subtitle="qrError"
+        >
+          <template #extra>
+            <a-button type="primary" size="small" @click="openMyContactWay">重试</a-button>
+          </template>
+        </a-result>
+        <a-empty v-else description="暂未生成活码" />
+      </a-spin>
     </a-modal>
 
     <!-- 服务人业绩 -->
@@ -476,7 +501,11 @@
   });
 
   const queryForm = reactive<Record<string, any>>({
-    keyword: '',
+    name: '',
+    phone: '',
+    externalUserid: '',
+    remark: '',
+    staffRemark: '',
     serviceAdminId: undefined,
     promoAdminId: undefined,
     status: undefined,
@@ -488,8 +517,12 @@
 
   const queryItems = computed(() => {
     const items: any[] = [
-      { field: 'keyword', label: '客户', type: 'input', placeholder: '姓名/手机号/备注/外部 ID', primary: true },
-      { field: 'status', label: '状态', type: 'select', options: statusOptions },
+      { field: 'name', label: '客户姓名', type: 'input', placeholder: '客户姓名', primary: true },
+      { field: 'phone', label: '手机号', type: 'input', placeholder: '手机号', primary: true },
+      { field: 'status', label: '状态', type: 'select', options: statusOptions, primary: true },
+      { field: 'externalUserid', label: '外部联系人 ID', type: 'input', placeholder: '外部联系人 ID' },
+      { field: 'remark', label: '客户备注', type: 'input', placeholder: '客户备注' },
+      { field: 'staffRemark', label: '员工备注', type: 'input', placeholder: '员工备注' },
     ];
     if (perm.has('admin.view')) {
       items.push(
@@ -533,7 +566,11 @@
       const params: Record<string, any> = {
         page: page.value,
         pageSize: pageSize.value,
-        keyword: queryForm.keyword || undefined,
+        name: queryForm.name || undefined,
+        phone: queryForm.phone || undefined,
+        externalUserid: queryForm.externalUserid || undefined,
+        remark: queryForm.remark || undefined,
+        staffRemark: queryForm.staffRemark || undefined,
         serviceAdminId: queryForm.serviceAdminId || undefined,
         promoAdminId: queryForm.promoAdminId || undefined,
         status: queryForm.status ?? undefined,
@@ -567,7 +604,11 @@
 
   const resetQuery = () => {
     Object.assign(queryForm, {
-      keyword: '',
+      name: '',
+      phone: '',
+      externalUserid: '',
+      remark: '',
+      staffRemark: '',
       serviceAdminId: undefined,
       promoAdminId: undefined,
       status: undefined,
@@ -898,13 +939,28 @@
   /* ---------------- 活码 ---------------- */
   const qrVisible = ref(false);
   const qrInfo = ref<any>(null);
+  const qrLoading = ref(false);
+  const qrError = ref('');
   const openMyContactWay = async () => {
+    qrVisible.value = true;
+    qrLoading.value = true;
+    qrInfo.value = null;
+    qrError.value = '';
     try {
       const res: any = await axios.post('/admin/wecom/contactWay', {});
       qrInfo.value = res?.data ?? null;
-      qrVisible.value = true;
+      if (!qrInfo.value?.qr_code) {
+        qrError.value = '企业微信未返回二维码地址，请检查客户联系接口权限';
+      }
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '生成活码失败');
+      qrError.value = e?.msg || e?.message || '生成活码失败';
+    } finally {
+      qrLoading.value = false;
+    }
+  };
+  const copyQrCode = async () => {
+    if (qrInfo.value?.qr_code && (await writeClipboard(String(qrInfo.value.qr_code)))) {
+      Message.success('已复制活码链接');
     }
   };
 
@@ -977,6 +1033,18 @@
   .qr-wrap { text-align: center; }
   .qr-img { width: 260px; height: 260px; object-fit: contain; }
   .qr-tip { margin-top: 12px; color: var(--color-text-3); font-size: 12px; line-height: 1.6; }
+  .qr-meta { margin-top: 8px; color: var(--color-text-3); font-size: 12px; }
+  .qr-actions { margin-top: 10px; }
+  .qr-note {
+    margin-top: 14px;
+    padding: 9px 12px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 1.7;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+    text-align: left;
+  }
 
   .danger-item { color: rgb(var(--red-6)); }
 </style>

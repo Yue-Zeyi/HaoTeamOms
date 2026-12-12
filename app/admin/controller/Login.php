@@ -108,9 +108,12 @@ class Login extends BaseController
             ]);
 
             $remain = max(0, $guard->remainAttempts($username));
+            $captchaCfg = CaptchaManager::config();
+            $needCaptcha = (string) ($captchaCfg['captcha_provider'] ?? 'pow') !== 'none'
+                && $pre['fail_count'] + 1 >= (int) ($captchaCfg['captcha_after'] ?? 3);
             return json_fail(1001, '账号或密码错误', [
                 'remain_fail'  => $remain,
-                'need_captcha' => $pre['fail_count'] + 1 >= (int) (CaptchaManager::config()['captcha_after'] ?? 3),
+                'need_captcha' => $needCaptcha,
                 'locked'       => $fail['locked'],
             ]);
         }

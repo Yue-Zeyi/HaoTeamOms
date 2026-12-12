@@ -18,7 +18,7 @@ final class EventMap
 {
     /** addEvent 的 type → 通知事件（null = 不通知） */
     public const ORDER_TYPE_MAP = [
-        'h5_create'       => null,          // 新订单走右下角独立卡片，不进通知中心
+        'h5_create'       => 'order.created', // 默认关闭的「新订单」事件，可单独订阅企微/群机器人
         'pay_success'     => null,          // 支付成功不单独通知
         'push'            => null,          // 成功不通知；失败由 push_fail 单独处理
         'push_fail'       => 'order.problem',

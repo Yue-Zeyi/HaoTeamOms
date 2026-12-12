@@ -114,13 +114,15 @@ final class Manager
         ];
 
         // 默认订阅：只保留目录里存在的事件，缺失的用 Event::defaults() 补
+        // 通道既可以是固定通道，也可以是具体 webhook 目标 id；只按 LABELS 过滤会把群机器人勾选吃掉
+        $webhookIds = array_column($webhooks, 'id');
         $eventDefaults = Event::defaults();
         $outDefaults = [];
         foreach (Event::CATALOG as $code => $meta) {
             $row = $merged['defaults'][$code] ?? [];
             $channels = array_values(array_unique(array_filter(
                 array_map('strval', (array) ($row['channels'] ?? [])),
-                fn($c) => isset(self::LABELS[$c])
+                fn($c) => isset(self::LABELS[$c]) || in_array($c, $webhookIds, true)
             )));
             $outDefaults[$code] = [
                 'enabled' => (bool) ($row['enabled'] ?? $meta['defaultOn']),

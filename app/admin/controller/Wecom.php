@@ -16,7 +16,7 @@ use think\facade\Log;
 use think\Request;
 
 /**
- * 企业微信（阶段 1：员工侧）
+ * 企业微信（员工侧）
  *
  * - 公开：status / oauth / oauthCallback / exchange（登录页用）
  * - 受权限保护：test / members / bind / unbind
@@ -33,6 +33,34 @@ class Wecom extends BaseController
             'ready'         => Config::ready(),
             'label'         => '企业微信登录',
         ]);
+    }
+
+    /**
+     * GET /admin/wecom/qrLogin 浏览器扫码登录
+     *
+     * 企微客户端内用 oauth（自动授权）；普通浏览器用官方 Web 登录组件展示二维码。
+     * 扫码成功后仍回到 oauthCallback 换 JWT。
+     */
+    public function qrLogin(Request $request)
+    {
+        $cfg = Config::all();
+        $base = Config::siteBase();
+        $login = $this->loginUrl();
+        if (!$cfg['enabled'] || !Config::ready() || $base === '') {
+            return redirect($login . '?wecom_error=' . rawurlencode('企业微信登录未配置'));
+        }
+        $redirect = $this->safeRedirect((string) $request->get('redirect', '/manage/'));
+        $state = bin2hex(random_bytes(16));
+        Cache::store('file')->set('wecom:oauth:' . $state, ['redirect' => $redirect], 600);
+        $callback = $base . '/admin/wecom/oauthCallback';
+        $url = 'https://login.work.weixin.qq.com/wwlogin/sso/login?' . http_build_query([
+            'login_type'  => 'CorpApp',
+            'appid'       => $cfg['corp_id'],
+            'agentid'     => $cfg['agent_id'],
+            'redirect_uri' => $callback,
+            'state'       => $state,
+        ]);
+        return redirect($url);
     }
 
     /** GET /admin/wecom/oauth 跳转企业微信授权 */
@@ -402,13 +430,14 @@ class Wecom extends BaseController
         }
 
         $cfg = Config::all();
-        if ($cfg['contacts_secret'] !== '') {
+        if ($cfg['contact_enabled']) {
             try {
                 Token::get('contacts', true);
-                (new Client('contacts'))->get('/cgi-bin/externalcontact/get_corp_tag_list');
+                (new Client('contacts'))->post('/cgi-bin/externalcontact/get_corp_tag_list', []);
                 $out['contacts'] = true;
             } catch (\Throwable $e) {
-                $out['message'] .= '；客户联系接口异常：' . $e->getMessage();
+                $out['message'] .= '；客户联系接口异常：' . $e->getMessage()
+                    . '（请确认「客户联系 → 权限配置 → 可调用接口的应用」已选中本自建应用）';
             }
         }
 

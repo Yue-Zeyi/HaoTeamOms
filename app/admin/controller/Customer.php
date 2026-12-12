@@ -36,6 +36,7 @@ class Customer extends BaseController
 
         DataScope::applyCustomer($q, $request, 'c');
 
+        // 关键词仅保留向后兼容；页面使用下面的独立字段筛选
         $keyword = trim((string) $request->get('keyword', ''));
         if ($keyword !== '') {
             $q->where(function ($w) use ($keyword) {
@@ -45,6 +46,32 @@ class Customer extends BaseController
                     ->whereOr('c.primary_phone', 'like', '%' . $keyword . '%')
                     ->whereOr('c.external_userid', 'like', '%' . $keyword . '%');
             });
+        }
+        $name = trim((string) $request->get('name', ''));
+        if ($name !== '') {
+            $q->whereLike('c.name', '%' . $name . '%');
+        }
+        $phone = \app\service\customer\CustomerService::normalizePhone((string) $request->get('phone', ''));
+        if ($phone !== '') {
+            $q->where(function ($w) use ($phone) {
+                $w->where('c.primary_phone', $phone)
+                    ->whereOrRaw(
+                        'EXISTS (SELECT 1 FROM customer_phones cp WHERE cp.customer_id = c.id AND cp.phone_normalized = ?)',
+                        [$phone]
+                    );
+            });
+        }
+        $externalUserid = trim((string) $request->get('externalUserid', ''));
+        if ($externalUserid !== '') {
+            $q->whereLike('c.external_userid', '%' . $externalUserid . '%');
+        }
+        $remark = trim((string) $request->get('remark', ''));
+        if ($remark !== '') {
+            $q->whereLike('c.remark', '%' . $remark . '%');
+        }
+        $staffRemark = trim((string) $request->get('staffRemark', ''));
+        if ($staffRemark !== '') {
+            $q->whereLike('c.staff_remark', '%' . $staffRemark . '%');
         }
         $serviceId = (int) $request->get('serviceAdminId', 0);
         if ($serviceId > 0) {

@@ -50,7 +50,7 @@
         :pagination="{ total, current: page, pageSize, showTotal: true }"
         :bordered="false"
         row-key="id"
-        :scroll="{ x: 1220 }"
+        :scroll="{ x: 1280 }"
         @page-change="onPageChange"
       >
         <template #columns>
@@ -159,13 +159,17 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="最后登录" :width="130">
+          <a-table-column title="最后登录" :width="150">
             <template #cell="{ record }">
               <div v-if="record.last_login_at">
                 <div class="cell-title">{{ shortTime(record.last_login_at) }}</div>
                 <div class="cell-sub">{{ record.last_login_ip || '—' }}</div>
               </div>
               <span v-else class="cell-sub">从未登录</span>
+              <div v-if="record.locked" class="lock-row">
+                <a-tag color="red" size="small">锁定 {{ record.lock_minutes }} 分钟</a-tag>
+                <a-link v-if="perm.has('admin.write')" @click="unlockUser(record)">解锁</a-link>
+              </div>
             </template>
           </a-table-column>
 
@@ -474,7 +478,7 @@
     IconUserGroup, IconThunderbolt, IconShareAlt, IconBarChart,
   } from '@arco-design/web-vue/es/icon';
   import {
-    getAdminList, getAdminDetail, saveAdmin, toggleAdminStatus, resetAdminPassword, deleteAdmin,
+    getAdminList, getAdminDetail, saveAdmin, toggleAdminStatus, resetAdminPassword, deleteAdmin, unlockAdmin,
     AdminUser, PermGroups,
   } from '@/api/admin';
   import { useUserStore } from '@/store';
@@ -895,6 +899,19 @@
     }
   };
 
+  /** 解除登录失败锁定（不影响账号启用状态与密码） */
+  const unlockUser = async (row: AdminUser) => {
+    try {
+      await unlockAdmin(row.id);
+      row.locked = false;
+      row.lock_remain = 0;
+      row.lock_minutes = 0;
+      Message.success('已解除登录锁定');
+    } catch (e: any) {
+      Message.error(e?.response?.data?.msg || e?.message || '解锁失败');
+    }
+  };
+
   const resetVisible = ref(false);
   const resetPwd = ref('');
   const resetFormModel = reactive({ password: '' });
@@ -991,6 +1008,13 @@
     font-size: 12px;
     line-height: 17px;
     white-space: nowrap;
+  }
+
+  .lock-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 4px;
   }
 
   // ===== 顶部统计卡（与风控/渠道页一致）=====

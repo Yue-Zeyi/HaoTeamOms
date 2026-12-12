@@ -41,6 +41,8 @@ class AdminAuth
         'wecom/status',
         'admin/wecom/oauth',
         'wecom/oauth',
+        'admin/wecom/qrlogin',
+        'wecom/qrlogin',
         'admin/wecom/oauthcallback',
         'wecom/oauthcallback',
         'admin/wecom/sidebaroauth',

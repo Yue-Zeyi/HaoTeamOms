@@ -28,6 +28,7 @@ class AdminRbac
         'admin/save'            => 'admin.write',
         'admin/del'             => 'admin.write',
         'admin/status'          => 'admin.write',
+        'admin/unlock'          => 'admin.write',
         'admin/resetpassword'   => 'admin.write',
         'admin/permissions'     => 'admin.write',
 

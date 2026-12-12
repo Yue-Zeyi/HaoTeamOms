@@ -48,7 +48,7 @@ class Config extends BaseController
         if ($shopCode !== '' && preg_match('/^[a-z0-9_-]{1,16}$/', $shopCode)) {
             $owner = Db::name('admins')
                 ->where('shop_code', $shopCode)
-                ->field('id, name, shop_config, status')
+                ->field('id, name, shop_config, status, wecom_userid, wecom_status')
                 ->find();
             // 停用账号不再生效（与归因规则一致）
             if ($owner && (int) $owner['status'] !== 1) {
@@ -60,11 +60,43 @@ class Config extends BaseController
             $override = is_string($owner['shop_config'])
                 ? (json_decode($owner['shop_config'], true) ?: [])
                 : (is_array($owner['shop_config'] ?? null) ? $owner['shop_config'] : []);
+
+            // 防引流：仅对已绑定企微的员工生效；未绑定员工保持店铺自定义二维码
+            $ownerBound = trim((string) ($owner['wecom_userid'] ?? '')) !== ''
+                && (int) ($owner['wecom_status'] ?? 0) !== 2;
+            $forceWecomQr = $ownerBound && !empty(\app\service\wecom\Config::all()['force_service_qr']);
             foreach (self::OVERRIDABLE as $key) {
+                // 防引流：强制模式下同时忽略员工自定义客服二维码与客服联系方式
+                if ($forceWecomQr && in_array($key, ['site_service_qr', 'site_contact'], true)) {
+                    continue;
+                }
                 if (isset($override[$key]) && $override[$key] !== '') {
                     $config[$key] = $override[$key];
                 }
             }
+
+            $wecomQr = Db::name('wecom_contact_ways')
+                ->where('admin_id', (int) $owner['id'])
+                ->where('status', 1)
+                ->where('qr_code', '<>', '')
+                ->whereRaw("qr_code NOT LIKE ?", ['%open.work.weixin.qq.com/wwopen/sso/qrImg%'])
+                ->order('id', 'desc')
+                ->value('qr_code');
+            $wecomQr = is_string($wecomQr) ? $wecomQr : '';
+
+            if ($forceWecomQr) {
+                // 有活码用活码；没有活码保留主系统二维码，但绝不回落到员工自定义二维码
+                if ($wecomQr !== '') {
+                    $config['site_service_qr'] = $wecomQr;
+                }
+            } else {
+                // 普通模式：自定义二维码优先；未上传则自动使用员工活码
+                $hasCustomQr = isset($override['site_service_qr']) && $override['site_service_qr'] !== '';
+                if (!$hasCustomQr && $wecomQr !== '') {
+                    $config['site_service_qr'] = $wecomQr;
+                }
+            }
+
             // 店铺主人信息（前端可展示「XX 的店铺」）
             $config['shop_owner_name'] = (string) ($owner['name'] ?? '');
             $config['shop_owner_code'] = $shopCode;

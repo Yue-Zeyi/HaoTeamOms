@@ -20,7 +20,7 @@ final class TagSync
      */
     public static function pull(): array
     {
-        $res = (new Client('contacts'))->get('/cgi-bin/externalcontact/get_corp_tag_list');
+        $res = (new Client('contacts'))->post('/cgi-bin/externalcontact/get_corp_tag_list', []);
         $groups = (array) ($res['tag_group'] ?? []);
         $now = date('Y-m-d H:i:s');
         $count = 0;

@@ -22,13 +22,13 @@ final class Config
             'corp_id'               => '',
             'agent_id'              => '',
             'app_secret'            => '',
-            'contacts_secret'       => '',
             'callback_token'        => '',
             'encoding_aes_key'      => '',
             'trusted_domain'        => '',
             'oauth_enabled'         => true,
             'app_message_enabled'   => true,
             'contact_enabled'       => false,
+            'force_service_qr'      => false,
             'sidebar_enabled'       => true,
             'auto_link_enabled'     => true,
             'attribution_mode'      => 'combined',
@@ -47,7 +47,7 @@ final class Config
         // 归一化，避免前端传字符串 "0"/"false" 被当成真
         foreach ([
             'enabled', 'oauth_enabled', 'app_message_enabled',
-            'contact_enabled', 'sidebar_enabled', 'auto_link_enabled', 'tag_sync_enabled',
+            'contact_enabled', 'force_service_qr', 'sidebar_enabled', 'auto_link_enabled', 'tag_sync_enabled',
         ] as $k) {
             $cfg[$k] = filter_var($cfg[$k], FILTER_VALIDATE_BOOLEAN);
         }
@@ -73,11 +73,16 @@ final class Config
         return $c['enabled'] && self::credentialsReady();
     }
 
-    /** 客户联系能力是否可用（需要单独的 contacts_secret） */
+    /**
+     * 客户联系能力是否可用
+     *
+     * 新版企微统一使用自建应用 Secret 调客户联系接口，
+     * 只需在「客户联系 → 权限配置 → 可调用接口的应用」中选中该应用。
+     */
     public static function contactsReady(): bool
     {
         $c = self::all();
-        return self::ready() && $c['contact_enabled'] && $c['contacts_secret'] !== '';
+        return self::ready() && $c['contact_enabled'];
     }
 
     /** 回调是否具备验签条件 */

@@ -5,6 +5,7 @@ namespace app\admin\controller;
 
 use app\BaseController;
 use app\service\AuditLog;
+use app\service\LoginGuard;
 use app\service\OrderService;
 use app\service\Rbac;
 use think\facade\Db;
@@ -137,6 +138,8 @@ class Admin extends BaseController
             }
         }
 
+        $loginGuard = new LoginGuard();
+
         foreach ($rows as &$r) {
             $r['id']           = (int) $r['id'];
             $r['is_super']     = (int) $r['is_super'] === 1;
@@ -144,6 +147,11 @@ class Admin extends BaseController
             $r['shop_code']    = (string) ($r['shop_code'] ?? '');
             $r['permissions']  = $r['is_super'] ? array_keys(Rbac::PERMISSIONS) : ($permMap[$r['id']] ?? []);
             $r['perm_count']   = count($r['permissions']);
+            // 登录防护：账号可能因连续密码错误被临时锁定，后台可直接解锁
+            $lock = $loginGuard->lockStatus((string) $r['username'], (string) ($r['last_login_ip'] ?? ''));
+            $r['locked']       = $lock['locked'];
+            $r['lock_remain']  = $lock['remain'];
+            $r['lock_minutes'] = $lock['minutes'];
             // 运营数据
             $r['order_count']      = $totalMap[$r['id']]['orders'] ?? 0;
             $r['commission_total'] = $totalMap[$r['id']]['commission'] ?? 0;
@@ -547,6 +555,31 @@ class Admin extends BaseController
         ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $id]);
 
         return json_ok();
+    }
+
+    /** POST /admin/admin/unlock 解除登录失败锁定（不改密码、不改账号状态） */
+    public function unlock(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'admin.write')) {
+            return $deny;
+        }
+        $id = (int) $request->post('id', 0);
+        $row = Db::name('admins')->where('id', $id)->field('id, username, last_login_ip')->find();
+        if (!$row) {
+            return json_fail(404, '账户不存在');
+        }
+
+        $guard = new LoginGuard();
+        $before = $guard->lockStatus((string) $row['username'], (string) ($row['last_login_ip'] ?? ''));
+        $guard->unlock((string) $row['username'], (string) ($row['last_login_ip'] ?? ''));
+
+        AuditLog::write($request, 'admin.unlock', '解除账户登录锁定', [
+            'username' => (string) $row['username'],
+            'locked'   => $before['locked'],
+            'remain'   => $before['remain'],
+        ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $id]);
+
+        return json_ok(['msg' => '已解除登录锁定']);
     }
 
     /** POST /admin/admin/resetPassword 重置他人密码 */

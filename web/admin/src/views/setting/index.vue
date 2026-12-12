@@ -212,7 +212,7 @@
                 </a-col>
                 <a-col :span="12">
                   <a-form-item label="连通性测试" extra="调用余额接口，免费不扣积分">
-                    <a-button :disabled="!canEditCurrent" :loading="testing" @click="testApiZes">
+                    <a-button type="outline" :disabled="!canEditCurrent" :loading="testing" @click="testApiZes">
                       <template #icon><icon-thunderbolt /></template>
                       测试连接
                     </a-button>
@@ -290,7 +290,7 @@
                 <a-form-item label="回调地址" extra="必须是公网可访问地址；本地 127.0.0.1 无法接收回调，不会自动订阅">
                   <div class="secret-row">
                     <a-input :model-value="expressCallbackUrl" readonly />
-                    <a-button @click="copyText(expressCallbackUrl)">复制</a-button>
+                    <a-button type="outline" @click="copyText(expressCallbackUrl)">复制</a-button>
                   </div>
                 </a-form-item>
                 <div class="inline-hint">
@@ -346,7 +346,7 @@
                   </a-col>
                   <a-col :span="8">
                     <a-form-item label="连通性测试" extra="发送一句极短测试，会消耗少量 token">
-                      <a-button :disabled="!canEditCurrent" :loading="aiTesting" @click="testAi">
+                      <a-button type="outline" :disabled="!canEditCurrent" :loading="aiTesting" @click="testAi">
                         <template #icon><icon-thunderbolt /></template>
                         测试连接
                       </a-button>
@@ -415,7 +415,7 @@
                 </a-form-item>
                 <a-row :gutter="16" align="center">
                   <a-col :span="6">
-                    <a-button :disabled="!canEditCurrent" :loading="addrTesting" @click="testAddressParse">
+                    <a-button type="outline" :disabled="!canEditCurrent" :loading="addrTesting" @click="testAddressParse">
                       <template #icon><icon-thunderbolt /></template>
                       测试识别
                     </a-button>
@@ -444,21 +444,39 @@
                 <header class="section-head">
                   <h3 class="section-title">C 端支付方式</h3>
                   <p class="section-desc">
-                    下单页只展示支付宝、微信两个入口。为每个入口选择一个网关；
-                    选「官方」后再到下方通道配置里填写凭证并勾选可用能力
+                    支付宝、微信各自选择一个收款网关：关闭=下单页不显示该入口；官方=使用官方商户凭证；易支付=使用易支付聚合通道。
+                    选「官方」后需要到下方通道配置填写凭证并勾选可用能力。
                   </p>
                 </header>
 
                 <div class="gateway-list">
                   <div v-for="pm in PAY_METHODS" :key="pm.code" class="gateway-row">
-                    <div class="gateway-info">
-                      <van-icon-like class="gateway-icon" :style="{ color: pm.color }" />
-                      <span class="gateway-name">{{ pm.name }}</span>
+                    <div class="gateway-head">
+                      <div class="gateway-info">
+                        <van-icon-like class="gateway-icon" :style="{ color: pm.color }" />
+                        <span class="gateway-name">{{ pm.name }}</span>
+                      </div>
+                      <span class="gateway-label">下单页入口</span>
                     </div>
-                    <a-radio-group v-model="pay.gateways[pm.code]" type="button" class="gateway-radios">
-                      <a-radio value="">关闭</a-radio>
-                      <a-radio :value="pm.code">{{ pm.officialName }}</a-radio>
-                      <a-radio value="epay">易支付</a-radio>
+                    <a-radio-group v-model="pay.gateways[pm.code]" class="gateway-radios">
+                      <a-radio value="">
+                        <div class="gw-opt">
+                          <span class="gw-opt-title">关闭</span>
+                          <span class="gw-opt-desc">下单页不显示该入口</span>
+                        </div>
+                      </a-radio>
+                      <a-radio :value="pm.code">
+                        <div class="gw-opt">
+                          <span class="gw-opt-title">{{ pm.officialName }}</span>
+                          <span class="gw-opt-desc">使用官方商户号 / 密钥收款</span>
+                        </div>
+                      </a-radio>
+                      <a-radio value="epay">
+                        <div class="gw-opt">
+                          <span class="gw-opt-title">易支付</span>
+                          <span class="gw-opt-desc">使用易支付聚合通道收款</span>
+                        </div>
+                      </a-radio>
                     </a-radio-group>
                     <div class="gateway-hint">{{ gatewayHint(pm.code) }}</div>
                   </div>
@@ -785,7 +803,7 @@
                 <a-form-item label="回调地址">
                   <div class="wecom-copy-row">
                     <a-input :model-value="wecomCallbackUrl" readonly />
-                    <a-button type="text" @click="copyWecomCallback">复制</a-button>
+                    <a-button type="outline" @click="copyWecomCallback">复制</a-button>
                   </div>
                 </a-form-item>
                 <a-row :gutter="16">
@@ -801,17 +819,18 @@
                   </a-col>
                 </a-row>
                 <a-space>
-                  <a-button :disabled="!canEditCurrent" :loading="wecomTesting" @click="testWecom">
+                  <a-button type="outline" :disabled="!canEditCurrent" :loading="wecomTesting" @click="testWecom">
                     测试连接
                   </a-button>
                   <a-button
                     v-if="perm.has('wecom.sync')"
+                    type="outline"
                     :disabled="!canEditCurrent"
                     @click="openWecomMembers"
                   >
                     同步成员 / 绑定账户
                   </a-button>
-                  <a-button :disabled="!canEditCurrent" :loading="wecomRetrying" @click="retryWecomEvents">
+                  <a-button type="outline" :disabled="!canEditCurrent" :loading="wecomRetrying" @click="retryWecomEvents">
                     重放失败事件
                   </a-button>
                 </a-space>
@@ -825,23 +844,28 @@
                 <a-form-item label="应用消息通知">
                   <a-switch v-model="wecomCfg.app_message_enabled" />
                   <span class="wecom-hint">在「消息通知」中为事件勾选「企业微信」即可推送到员工企微</span>
-                  <a-button size="mini" class="ml12" @click="openWecomMessages">发送记录</a-button>
+                  <a-button type="outline" size="mini" class="ml12" @click="openWecomMessages">发送记录</a-button>
                 </a-form-item>
                 <a-form-item label="客户联系">
                   <a-switch v-model="wecomCfg.contact_enabled" />
-                  <span class="wecom-hint">客户档案、活码、专属链接（阶段 2），需填写客户联系 Secret</span>
+                  <span class="wecom-hint">客户档案、活码、专属链接；需在「客户联系 → 权限配置 → 可调用接口的应用」选中本应用</span>
                 </a-form-item>
-                <a-form-item v-if="wecomCfg.contact_enabled" label="客户联系 Secret" extra="保存后留空表示不修改">
-                  <a-input-password v-model="wecomCfg.contacts_secret" placeholder="保存后留空表示不修改" allow-clear />
+                <a-form-item label="C 端强制使用企微活码">
+                  <a-switch v-model="wecomCfg.force_service_qr" />
+                  <span class="wecom-hint">
+                    仅对已绑定企微的员工生效：其店铺 C 端「联系客服」只使用企微活码，并忽略自定义客服二维码/联系方式；
+                    没有活码时使用主系统二维码。未绑定企微的员工仍按原规则使用自己的店铺二维码
+                  </span>
                 </a-form-item>
                 <a-form-item label="企微标签同步">
                   <a-switch v-model="wecomCfg.tag_sync_enabled" />
                   <span class="wecom-hint">外部联系人的企微标签同步为客户标签</span>
-                  <a-button size="mini" class="ml12" :loading="wecomTagSyncing" :disabled="!canEditCurrent" @click="syncWecomTags">
+                  <a-button type="outline" size="mini" class="ml12" :loading="wecomTagSyncing" :disabled="!canEditCurrent" @click="syncWecomTags">
                     同步标签库
                   </a-button>
                   <a-button
                     v-if="perm.has('wecom.sync')"
+                    type="outline"
                     size="mini"
                     class="ml8"
                     :loading="wecomCustomerSyncing"
@@ -1066,7 +1090,7 @@
 
             <div class="rk-drawer-foot">
               <a-space>
-                <a-button @click="ruleDrawer.visible = false">取消</a-button>
+                <a-button type="outline" @click="ruleDrawer.visible = false">取消</a-button>
                 <a-button type="primary" @click="saveRule">
                   {{ ruleDrawer.isNew ? '添加' : '保存' }}
                 </a-button>
@@ -1366,7 +1390,7 @@
                   </div>
 
                   <a-space class="mt16">
-                    <a-button :disabled="!canEditCurrent" :loading="testingStorage" @click="testStorage">测试连接</a-button>
+                    <a-button type="outline" :disabled="!canEditCurrent" :loading="testingStorage" @click="testStorage">测试连接</a-button>
                     <span class="hint-line" style="margin: 0">
                       测试使用「已保存」的配置，请先保存再测试
                     </span>
@@ -1388,14 +1412,30 @@
                 <header class="section-head">
                   <h3 class="section-title">消息通知</h3>
                   <p class="section-desc">
-                    订单 / 产品 / 渠道事件发生时推送到站内信、Webhook 或邮件。
+                    订单 / 产品 / 渠道事件发生时推送到站内信、Webhook、邮件或企业微信应用消息。
                     这里配的是「全局通道」与「默认订阅」，用户可在自己的通知设置里覆盖。
                   </p>
                 </header>
-                <a-form-item label="启用消息通知">
+                <a-form-item label="通知总开关">
                   <a-switch v-model="notifyCfg.enabled" />
                   <span class="inline-hint">关闭后所有规则不生效，但仍可在通知日志里看到历史记录</span>
                 </a-form-item>
+                <div class="nt-channel-legend">
+                  <span><b>站内信</b> 后台通知铃铛</span>
+                  <span><b>邮件</b> 员工个人通知邮箱</span>
+                  <span><b>企业微信</b> 员工企微应用消息（在「企业微信」Tab 配置）</span>
+                  <span><b>Webhook</b> 群机器人（在下方「Webhook 目标」配置）</span>
+                </div>
+                <div v-if="!wecomChannelReady" class="inline-hint mt8">
+                  企业微信通道尚未就绪：请到「企业微信」Tab 启用应用、填写凭证并打开「应用消息通知」；
+                  员工还需在「同步成员 / 绑定账户」里绑定企微成员，否则勾选后也不会投递。
+                </div>
+                <div class="mt16">
+                  <a-button type="outline" :disabled="!canEditCurrent || !wecomChannelReady" @click="testNotify('wecom_app')">
+                    发送测试企微消息
+                  </a-button>
+                  <span class="inline-hint">发送给当前登录账号，需已绑定企业微信成员</span>
+                </div>
               </section>
 
               <!-- Webhook 目标 -->
@@ -1403,7 +1443,7 @@
                 <header class="section-head">
                   <h3 class="section-title">Webhook 目标</h3>
                   <p class="section-desc">
-                    企业微信 / 钉钉 / 飞书群机器人，或自建服务。勾「共享」后普通用户也能订阅这个目标。
+                    Webhook 是企业微信 / 钉钉 / 飞书「群机器人」，消息发到群里；面向员工本人的企业微信应用消息，请在下方「默认订阅 → 推送通道」勾选「企业微信」。
                   </p>
                 </header>
 
@@ -1446,7 +1486,7 @@
                   </div>
                 </div>
 
-                <a-button class="mt16" @click="addWebhook">
+                <a-button type="outline" class="mt16" @click="addWebhook">
                   <template #icon><icon-plus /></template>
                   添加 Webhook
                 </a-button>
@@ -1523,7 +1563,7 @@
                   </a-row>
 
                   <a-space>
-                    <a-button :disabled="!canEditCurrent" @click="testNotify('mail')">发送测试邮件</a-button>
+                    <a-button type="outline" :disabled="!canEditCurrent" @click="testNotify('mail')">发送测试邮件</a-button>
                     <span class="inline-hint">
                       测试会发到「你自己的通知邮箱」，使用「已保存」的配置，请先保存再测试
                     </span>
@@ -1541,6 +1581,11 @@
                   </p>
                 </header>
 
+                <div v-if="!notifyCfg.webhooks.length" class="nt-webhook-note">
+                  当前没有配置 Webhook 群机器人，所以通道列只有站内信 / 邮件 / 企业微信。
+                  在上方「Webhook 目标」添加后，这里会出现「群机器人 · 名称」复选框。
+                </div>
+
                 <div class="nt-sub">
                   <div class="nt-sub-head">
                     <span class="nt-sub-name">事件</span>
@@ -1554,6 +1599,10 @@
                       <span class="nt-sub-name">
                         <span class="nt-name">{{ e.label }}</span>
                         <span class="nt-desc">{{ e.hint }}</span>
+                        <span
+                          v-if="notifyCfg.defaults[e.value].enabled && !(notifyCfg.defaults[e.value].channels || []).length"
+                          class="nt-warn"
+                        >已开启但未选通道，不会发送</span>
                       </span>
                       <span class="nt-sub-on">
                         <a-switch v-model="notifyCfg.defaults[e.value].enabled" size="small" />
@@ -1562,8 +1611,9 @@
                         <a-checkbox-group v-model="notifyCfg.defaults[e.value].channels" :disabled="!notifyCfg.defaults[e.value].enabled">
                           <a-checkbox value="site">站内信</a-checkbox>
                           <a-checkbox value="mail">邮件</a-checkbox>
+                          <a-checkbox value="wecom_app">企业微信</a-checkbox>
                           <a-checkbox v-for="w in notifyCfg.webhooks" :key="w.id" :value="w.id">
-                            {{ w.name || 'Webhook' }}
+                            群机器人 · {{ w.name || '未命名' }}
                           </a-checkbox>
                         </a-checkbox-group>
                       </span>
@@ -1589,7 +1639,7 @@
                 <div class="cl-toolbar-left">
                   <!-- 保存统一走页面底部「保存当前页」，这里只放查询/执行类动作 -->
                   <a-space :size="12">
-                    <a-button :loading="loadingCleanup" @click="loadCleanup">
+                    <a-button type="outline" :loading="loadingCleanup" @click="loadCleanup">
                       <template #icon><icon-refresh /></template>
                       刷新统计
                     </a-button>
@@ -1597,7 +1647,7 @@
                 </div>
                 <div class="cl-toolbar-right">
                   <a-space :size="12">
-                    <a-button :disabled="!canEditCurrent" :loading="previewing" @click="doPreview">
+                    <a-button type="outline" :disabled="!canEditCurrent" :loading="previewing" @click="doPreview">
                       <template #icon><icon-search /></template>
                       预览清理量
                     </a-button>
@@ -1701,11 +1751,13 @@
                     </span>
                     <span class="cl-c5">
                       <a-button
+                        type="outline"
                         size="mini"
                         :loading="photoBusy === 'photo-preview'"
                         @click="runPhotoScope('photo', true)"
                       >预览</a-button>
                       <a-button
+                        type="outline"
                         size="mini"
                         status="danger"
                         :loading="photoBusy === 'photo-run'"
@@ -1733,11 +1785,13 @@
                     </span>
                     <span class="cl-c5">
                       <a-button
+                        type="outline"
                         size="mini"
                         :loading="photoBusy === 'orphan-preview'"
                         @click="runPhotoScope('orphan', true)"
                       >扫描</a-button>
                       <a-button
+                        type="outline"
                         size="mini"
                         status="danger"
                         :loading="photoBusy === 'orphan-run'"
@@ -1907,7 +1961,7 @@
               <a-alert v-if="sysInfo.updateLock?.active" type="warning" class="update-lock-alert">
                 <template #title>系统处于维护模式</template>
                 更新进程可能异常中断，C 端下单/支付接口当前返回维护提示。
-                <a-button size="mini" status="danger" class="ml12" :loading="unlocking" @click="unlockMaintenance">
+                <a-button type="outline" size="mini" status="danger" class="ml12" :loading="unlocking" @click="unlockMaintenance">
                   解除维护模式
                 </a-button>
               </a-alert>
@@ -1933,6 +1987,15 @@
                     -->
                     {{ SYS_PRODUCT_NAME }}
                     <span class="sys-ver">v{{ sysInfo.version.version }}</span>
+                    <span
+                      v-if="!updateChecking && !updateInfo.error && !updateInfo.latest && updateInfo.message"
+                      class="sys-version-hint"
+                    >· {{ updateInfo.message }}</span>
+                    <span v-if="updateChecking" class="sys-version-hint">· 检查更新中…</span>
+                    <span v-else-if="updateInfo.error" class="sys-version-hint">
+                      · 检查更新失败
+                      <a class="sys-error-link" @click="openUpdateError">查看错误</a>
+                    </span>
                     <span v-if="updateInfo.has_new" class="sys-update-tag">
                       发现新版本 v{{ updateInfo.latest?.version }}
                     </span>
@@ -1967,15 +2030,6 @@
                     >
                       更新日志
                     </a-button>
-                    <span v-if="updateChecking" class="sys-update-hint"> · 检查更新中…</span>
-                    <span v-else-if="updateInfo.error" class="sys-update-hint">
-                      · 检查更新失败
-                      <a class="sys-error-link" @click="openUpdateError">查看错误</a>
-                    </span>
-                    <span
-                      v-else-if="updateInfo.message && !updateInfo.latest"
-                      class="sys-update-hint"
-                    > · {{ updateInfo.message }}</span>
                   </div>
                 </div>
 
@@ -2242,7 +2296,7 @@
 
         <div class="setting-footer">
           <a-space>
-            <a-button @click="load">重置</a-button>
+            <a-button type="outline" @click="load">重置</a-button>
             <a-button v-if="canEditCurrent" type="primary" :loading="saving" @click="saveCurrent">保存当前页</a-button>
           </a-space>
         </div>
@@ -2258,7 +2312,7 @@
     >
       <pre class="update-error-text">{{ updateInfo.error }}</pre>
       <div class="update-actions">
-        <a-button @click="updateErrorVisible = false">关闭</a-button>
+        <a-button type="outline" @click="updateErrorVisible = false">关闭</a-button>
       </div>
     </a-modal>
 
@@ -2287,7 +2341,7 @@
         </a-alert>
         <div class="update-actions">
           <a-button type="primary" @click="refreshPage">刷新页面</a-button>
-          <a-button v-if="updateResult.backup" @click="confirmRollback">回滚到 v{{ updateResult.backup.version }}</a-button>
+          <a-button v-if="updateResult.backup" type="outline" @click="confirmRollback">回滚到 v{{ updateResult.backup.version }}</a-button>
         </div>
       </div>
 
@@ -2311,7 +2365,7 @@
           <ChangelogText :text="updateInfo.latest.changelog || '本次更新未提供说明'" />
         </div>
         <div class="update-actions">
-          <a-button :disabled="updating" @click="updateModalVisible = false">取消</a-button>
+          <a-button type="outline" :disabled="updating" @click="updateModalVisible = false">取消</a-button>
           <a-button type="primary" :loading="updating" @click="doUpgrade">
             {{ updating ? '正在升级，请勿关闭页面…' : '立即更新' }}
           </a-button>
@@ -2354,7 +2408,7 @@
           <a-option :value="1">成功</a-option>
           <a-option :value="2">失败</a-option>
         </a-select>
-        <a-button @click="loadWecomMessages">刷新</a-button>
+        <a-button type="outline" @click="loadWecomMessages">刷新</a-button>
       </a-space>
       <a-table
         :data="wecomMessages"
@@ -2623,13 +2677,13 @@
     corp_id: '',
     agent_id: '',
     app_secret: '',
-    contacts_secret: '',
     callback_token: '',
     encoding_aes_key: '',
     trusted_domain: '',
     oauth_enabled: true,
     app_message_enabled: true,
     contact_enabled: false,
+    force_service_qr: false,
     sidebar_enabled: true,
     auto_link_enabled: true,
     attribution_mode: 'combined',
@@ -3171,6 +3225,12 @@
   const notifyMeta = reactive<Record<string, any>>({
     events: [], channels: [], formats: [],
   });
+
+  /** 企业微信应用消息通道是否就绪（凭证完整 + 应用消息开关开启） */
+  const wecomChannelReady = computed(() =>
+    (notifyMeta.channels as Array<Record<string, any>>)
+      .some((c) => c.value === 'wecom_app' && !!c.ready)
+  );
 
   /** 全局配置 */
   const notifyCfg = reactive<Record<string, any>>({
@@ -4222,7 +4282,13 @@
   .wecom-copy-row {
     display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 8px;
+    width: 100%;
+
+    :deep(.arco-input-wrapper) {
+      flex: 1;
+      min-width: 0;
+    }
   }
   .wecom-members-tip {
     margin-bottom: 12px;
@@ -4476,31 +4542,37 @@
   }
 
   // ===== 支付方式 → 网关 =====
-
-  // ===== 支付方式 → 网关 =====
   // 区块本身已有内边距，这里不再额外加（否则底部多出一截空白）
   .gateway-list {
     padding: 0;
   }
 
   .gateway-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px 16px;
-    padding: 14px 0;
-    border-bottom: 1px solid var(--color-border-2);
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: 10px 16px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+    background: #fff;
+    border: 1px solid var(--color-border-2);
+    border-radius: 10px;
 
     &:last-child {
-      border-bottom: none;
+      margin-bottom: 0;
     }
+  }
+
+  .gateway-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 8px;
   }
 
   .gateway-info {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-width: 110px;
   }
 
   .gateway-icon {
@@ -4513,15 +4585,89 @@
     font-size: 14px;
   }
 
+  .gateway-label {
+    color: var(--color-text-3);
+    font-size: 11px;
+  }
+
   .gateway-radios {
-    flex-shrink: 0;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+
+    :deep(.arco-radio) {
+      align-items: flex-start;
+      min-height: 58px;
+      margin: 0;
+      padding: 10px 12px;
+      background: #fff;
+      border: 1px solid var(--color-border-2);
+      border-radius: 8px;
+      transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    :deep(.arco-radio:hover) {
+      border-color: rgb(var(--arcoblue-4));
+    }
+
+    :deep(.arco-radio-checked) {
+      background: rgba(var(--arcoblue-6), 0.05);
+      border-color: rgb(var(--arcoblue-6));
+      box-shadow: 0 0 0 1px rgba(var(--arcoblue-6), 0.25);
+    }
+
+    :deep(.arco-radio-icon) {
+      margin-top: 2px;
+      flex: 0 0 auto;
+    }
+
+    :deep(.arco-radio-text) {
+      padding-left: 6px;
+      line-height: 1.3;
+    }
+  }
+
+  .gw-opt {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .gw-opt-title {
+    color: var(--color-text-1);
+    font-weight: 500;
+    font-size: 13px;
+  }
+
+  .gw-opt-desc {
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 16px;
   }
 
   .gateway-hint {
-    flex: 1 1 100%;
+    grid-column: 1 / -1;
     color: var(--color-text-3);
     font-size: 12px;
     line-height: 18px;
+  }
+
+  @media (max-width: 900px) {
+    .gateway-row {
+      grid-template-columns: 1fr;
+    }
+
+    .gateway-head {
+      flex-direction: row;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 0;
+    }
+
+    .gateway-radios {
+      grid-template-columns: 1fr;
+    }
   }
 
   // 未使用的通道整块置灰
@@ -5033,6 +5179,33 @@
   }
 
   // 默认订阅表
+  .nt-channel-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    padding: 10px 12px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+
+    b {
+      color: var(--color-text-1);
+      font-weight: 500;
+    }
+  }
+
+  .nt-webhook-note {
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 18px;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+  }
+
   .nt-sub {
     overflow: hidden;
     background: var(--color-bg-2);
@@ -5041,7 +5214,7 @@
 
   .nt-sub-head {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 60px minmax(240px, 1.2fr) 100px;
+    grid-template-columns: minmax(0, 1fr) 60px minmax(320px, 1.5fr) 100px;
     align-items: center;
     gap: 10px;
     min-height: 36px;
@@ -5062,7 +5235,7 @@
 
   .nt-sub-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 60px minmax(240px, 1.2fr) 100px;
+    grid-template-columns: minmax(0, 1fr) 60px minmax(320px, 1.5fr) 100px;
     align-items: center;
     gap: 10px;
     min-height: 56px;
@@ -5090,6 +5263,12 @@
 
   .nt-desc {
     color: var(--color-text-3);
+    font-size: 11.5px;
+    line-height: 16px;
+  }
+
+  .nt-warn {
+    color: rgb(var(--orange-6));
     font-size: 11.5px;
     line-height: 16px;
   }
@@ -5326,6 +5505,12 @@
     line-height: 20px;
     background: rgba(255, 255, 255, 0.18);
     border-radius: 4px;
+  }
+
+  .sys-version-hint {
+    color: rgba(255, 255, 255, 0.75);
+    font-weight: 400;
+    font-size: 12px;
   }
 
   .sys-update-tag {

@@ -13,6 +13,15 @@ final class Template
 {
     /** 事件 → [title, content] */
     public const TEMPLATES = [
+        'order.created' => [
+            'title'   => '新订单 {order_no}',
+            'content' => "产品：{product_name}\n"
+                       . "客户：{receiver_name} {receiver_phone}\n"
+                       . "地区：{region}\n"
+                       . "金额：¥{pay_amount}\n"
+                       . "来源：{promoter}\n"
+                       . "\n请到「订单管理」查看并跟进。",
+        ],
         'order.shipped' => [
             'title'   => '订单 {order_no} 已发货',
             'content' => "产品：{product_name}\n"

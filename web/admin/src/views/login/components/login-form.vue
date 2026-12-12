@@ -76,11 +76,14 @@
       </a-button>
 
       <template v-if="wecomEnabled">
-        <a-divider class="wecom-divider">或</a-divider>
-        <a-button size="large" long class="wecom-login-btn" @click="wecomLogin">
-          企业微信登录
-        </a-button>
-        <div class="wecom-login-hint">仅限已在后台绑定企业微信的员工</div>
+        <div class="wecom-quick">
+          <a-tooltip content="企业微信登录（仅限已绑定员工）" position="top">
+            <button type="button" class="wecom-quick-btn" aria-label="企业微信登录" @click="wecomLogin">
+              <icon-wechat />
+              <span>企业微信登录</span>
+            </button>
+          </a-tooltip>
+        </div>
       </template>
     </a-form>
 
@@ -175,7 +178,12 @@
           permissions: Array.isArray(d.permissions) ? d.permissions : [],
           infoLoaded: true,
         });
-        await router.replace(d.redirect || '/manage/');
+        // 管理端 router base 已是 /manage/，后端回传的 /manage/xxx 必须去掉前缀，
+        // 否则会拼成 /manage/manage/xxx
+        let target = String(d.redirect || '/manage/');
+        if (target.startsWith('/manage/')) target = target.slice('/manage'.length) || '/';
+        else if (target === '/manage') target = '/';
+        await router.replace(target.startsWith('/') ? target : '/');
       } catch (e: any) {
         errorText.value = e?.msg || e?.message || '企业微信登录失败，请重新登录';
         await router.replace({ name: 'login' });
@@ -187,7 +195,10 @@
   const wecomLogin = () => {
     const raw = router.currentRoute.value.query.redirect;
     const redirect = typeof raw === 'string' && raw.startsWith('/') ? raw : '/manage/';
-    window.location.href = `/admin/wecom/oauth?redirect=${encodeURIComponent(redirect)}`;
+    // 企微客户端内自动 OAuth；普通浏览器展示企微官方扫码登录页
+    const inWeCom = /wxwork/i.test(navigator.userAgent);
+    const entry = inWeCom ? '/admin/wecom/oauth' : '/admin/wecom/qrLogin';
+    window.location.href = `${entry}?redirect=${encodeURIComponent(redirect)}`;
   };
 
   /** 刷新 GD 图片（点图 / 失败后调用） */
@@ -200,29 +211,73 @@
     }
   };
 
-  const onSubmit = async ({ errors }: { errors: Record<string, ValidatedError> | undefined }) => {
-    if (errors) return;
-    errorText.value = '';
-    setLoading(true);
+  /**
+   * 登录一次（含人机验证）
+   *
+   * PoW challenge / Ticket 都是一次性的：密码输错后，旧的 challenge 也被消费，
+   * 下一次点击如果继续用同一份配置，会一直「人机验证失败」直到刷新页面。
+   * 所以每次失败后都重新取题，并在 428 时自动用新题重试一次。
+   *
+   * @param retried 是否已经自动重试过，防止死循环
+   */
+  const attemptLogin = async (retried = false): Promise<boolean> => {
+    if (!captcha.value) await refreshCaptcha();
+
+    let captchaToken = '';
+    try {
+      captchaToken = await solveCaptcha(
+        captcha.value ?? { enabled: false, provider: 'none' },
+        gdCode.value,
+      );
+    } catch (e: any) {
+      // challenge 过期/已被消费：重新取题；PoW 无感，可自动再试一次
+      await refreshCaptcha();
+      if (!retried && captcha.value?.provider === 'pow') {
+        return attemptLogin(true);
+      }
+      errorText.value = e?.message || '人机验证失败，请重试';
+      return false;
+    }
 
     try {
-      // 1. 人机验证拿 token（PoW 无感，用户不会察觉）
-      let captchaToken = '';
-      try {
-        captchaToken = await solveCaptcha(captcha.value!, gdCode.value);
-      } catch (e: any) {
-        errorText.value = e?.message || '人机验证失败，请重试';
-        if (captcha.value?.provider === 'gd') await refreshCaptcha();
-        return;
-      }
-
-      // 2. 登录
       await userStore.login({
         username: form.username,
         password: form.password,
         captcha_token: captchaToken,
         remember: Boolean(policy.value?.remember_enabled && rememberLogin.value),
       });
+      return true;
+    } catch (e: any) {
+      const data = e?.data ?? {};
+      remainFail.value = Number(data.remain_fail ?? 0);
+
+      // 无论失败原因是什么，本次验证票据都已消费，必须换新题
+      if (captcha.value?.enabled) await refreshCaptcha();
+
+      // 428 = 密码正确但验证票据缺失/失效；PoW 无感，自动用新题再试一次
+      if (e?.code === 428) {
+        if (!retried && captcha.value?.provider === 'pow') {
+          return attemptLogin(true);
+        }
+        errorText.value = '安全验证已刷新，请再次点击登录';
+        return false;
+      }
+
+      errorText.value = e?.code === 429
+        ? (e?.message || '登录过于频繁，请稍后再试')
+        : (e?.message || '账号或密码错误');
+      return false;
+    }
+  };
+
+  const onSubmit = async ({ errors }: { errors: Record<string, ValidatedError> | undefined }) => {
+    if (errors) return;
+    errorText.value = '';
+    setLoading(true);
+
+    try {
+      const ok = await attemptLogin();
+      if (!ok) return;
 
       // 记住账号（只存用户名）
       if (remember.value) {
@@ -247,20 +302,6 @@
       } else {
         router.push({ name: DEFAULT_ROUTE_NAME });
       }
-    } catch (e: any) {
-      const data = e?.data ?? {};
-      remainFail.value = Number(data.remain_fail ?? 0);
-
-      if (e?.code === 428 || data.need_captcha) {
-        errorText.value = '登录失败次数过多，请先完成人机验证';
-        await refreshCaptcha();
-      } else if (e?.code === 429) {
-        errorText.value = e?.message || '登录过于频繁，请稍后再试';
-      } else {
-        errorText.value = e?.message || '账号或密码错误';
-      }
-
-      if (captcha.value?.provider === 'gd') await refreshCaptcha();
     } finally {
       setLoading(false);
     }
@@ -366,25 +407,30 @@
     border-radius: 6px;
   }
 
-  .wecom-divider {
-    margin: 18px 0 14px;
-    color: var(--color-text-3);
-    font-size: 12px;
+  .wecom-quick {
+    display: flex;
+    justify-content: center;
+    margin-top: 12px;
   }
 
-  .wecom-login-btn {
-    height: 40px;
+  .wecom-quick-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 12px;
     color: rgb(var(--green-6));
-    border-color: rgb(var(--green-3));
-    border-radius: 6px;
-    background: rgba(var(--green-6), 0.06);
-  }
-
-  .wecom-login-hint {
-    margin-top: 8px;
-    color: var(--color-text-3);
     font-size: 12px;
-    text-align: center;
+    line-height: 1;
+    cursor: pointer;
+    border: 1px solid rgb(var(--green-3));
+    border-radius: 14px;
+    background: rgba(var(--green-6), 0.06);
+    transition: background 0.2s;
+
+    &:hover {
+      background: rgba(var(--green-6), 0.12);
+    }
   }
 
   .captcha-host {

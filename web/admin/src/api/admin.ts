@@ -27,6 +27,10 @@ export interface AdminUser {
   follow_done: number;
   follow_pending: number;
   follow_overdue: number;
+  /** 登录失败锁定状态（按账号+IP，后台可手动解除） */
+  locked?: boolean;
+  lock_remain?: number;
+  lock_minutes?: number;
   last_login_at: string | null;
   last_login_ip: string | null;
   created_at: string;
@@ -182,6 +186,11 @@ export function toggleAdminStatus(id: number, status: number) {
 
 export function resetAdminPassword(id: number, password: string) {
   return axios.post('/admin/admin/resetPassword', { id, password });
+}
+
+/** 解除登录失败锁定（只清失败计数和锁定，不改账号状态/密码） */
+export function unlockAdmin(id: number) {
+  return axios.post('/admin/admin/unlock', { id });
 }
 
 export function deleteAdmin(id: number) {

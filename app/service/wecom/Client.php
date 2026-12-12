@@ -42,14 +42,40 @@ final class Client
         return $this->get('/cgi-bin/agent/get', ['agentid' => Config::all()['agent_id']]);
     }
 
-    /** 通讯录成员（含姓名/部门/状态） */
+    /**
+     * 通讯录成员（含姓名/部门/状态）
+     *
+     * user/list 不支持 fetch_child，必须先拉部门列表，再按部门逐个拉成员，
+     * 否则子部门员工会全部漏掉。
+     */
     public function listUsers(int $departmentId = 1): array
     {
-        $data = $this->get('/cgi-bin/user/list', [
-            'department_id' => $departmentId,
-            'fetch_child'   => 1,
-        ]);
-        return is_array($data['userlist'] ?? null) ? $data['userlist'] : [];
+        $ids = [$departmentId];
+        try {
+            $dept = $this->get('/cgi-bin/department/list');
+            foreach ((array) ($dept['department'] ?? []) as $row) {
+                $id = (int) ($row['id'] ?? 0);
+                if ($id > 0) {
+                    $ids[] = $id;
+                }
+            }
+        } catch (\Throwable) {
+            // 无部门列表权限时至少拉根部门，避免整体失败
+        }
+        $ids = array_values(array_unique($ids));
+
+        $users = [];
+        foreach ($ids as $id) {
+            $data = $this->get('/cgi-bin/user/list', ['department_id' => $id]);
+            foreach ((array) ($data['userlist'] ?? []) as $user) {
+                $userid = (string) ($user['userid'] ?? '');
+                if ($userid === '') {
+                    continue;
+                }
+                $users[$userid] = $user;
+            }
+        }
+        return array_values($users);
     }
 
     /** 单个成员 */
@@ -65,7 +91,9 @@ final class Client
      */
     public function getUserInfoByCode(string $code): array
     {
-        $data = $this->get('/cgi-bin/user/getuserinfo', ['code' => $code]);
+        // 新版 OAuth2 / 扫码登录统一使用 auth/getuserinfo；
+        // user/getuserinfo 为旧接口，逐步废弃。
+        $data = $this->get('/cgi-bin/auth/getuserinfo', ['code' => $code]);
         return [
             'userid'          => (string) ($data['UserId'] ?? $data['userid'] ?? ''),
             'openid'          => (string) ($data['OpenId'] ?? $data['openid'] ?? ''),
@@ -106,13 +134,13 @@ final class Client
         return $ticket;
     }
 
-    /** 创建联系我二维码（阶段 2 用） */
+    /** 创建联系我二维码 */
     public function createContactWay(array $payload): array
     {
         return $this->post('/cgi-bin/externalcontact/add_contact_way', $payload);
     }
 
-    /** 外部联系人详情（阶段 2 用） */
+    /** 外部联系人详情 */
     public function getExternalContact(string $externalUserid): array
     {
         return $this->get('/cgi-bin/externalcontact/get', ['external_userid' => $externalUserid]);
@@ -151,7 +179,12 @@ final class Client
         }
         if ($errcode !== 0) {
             $msg = (string) ($body['errmsg'] ?? '未知错误');
-            throw new RuntimeException("企业微信接口错误（{$errcode}）：{$msg}");
+            $hint = '';
+            if ($errcode === 60011) {
+                $hint = '；请检查：① 自建应用是否在「客户联系 → 权限配置 → 可调用接口的应用」中选中；'
+                    . '② 应用是否有通讯录权限及可见范围；③ AgentID 与应用 Secret 是否对应。当前接口：' . $path;
+            }
+            throw new RuntimeException("企业微信接口错误（{$errcode}）：{$msg}{$hint}");
         }
 
         return $body;

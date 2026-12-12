@@ -72,7 +72,6 @@ class Setting extends BaseController
         ],
         'wecom_config' => [
             ['app_secret'],
-            ['contacts_secret'],
         ],
         'login_protect' => [
             ['providers', 'geetest', 'captcha_key'],
@@ -333,13 +332,13 @@ class Setting extends BaseController
                     'corp_id'                => trim((string) ($value['corp_id'] ?? '')),
                     'agent_id'               => trim((string) ($value['agent_id'] ?? '')),
                     'app_secret'             => trim((string) ($value['app_secret'] ?? '')),
-                    'contacts_secret'        => trim((string) ($value['contacts_secret'] ?? '')),
                     'callback_token'         => trim((string) ($value['callback_token'] ?? '')),
                     'encoding_aes_key'       => trim((string) ($value['encoding_aes_key'] ?? '')),
                     'trusted_domain'         => trim((string) ($value['trusted_domain'] ?? '')),
                     'oauth_enabled'          => !empty($value['oauth_enabled']),
                     'app_message_enabled'    => !empty($value['app_message_enabled']),
                     'contact_enabled'        => !empty($value['contact_enabled']),
+                    'force_service_qr'       => !empty($value['force_service_qr']),
                     'sidebar_enabled'        => !empty($value['sidebar_enabled']),
                     'auto_link_enabled'      => !empty($value['auto_link_enabled']),
                     'attribution_mode'       => in_array(($value['attribution_mode'] ?? ''), ['combined', 'split'], true)
@@ -365,9 +364,6 @@ class Setting extends BaseController
                     if (strlen($value['encoding_aes_key']) !== 43) {
                         return json_fail(422, 'EncodingAESKey 必须是 43 位字符串');
                     }
-                }
-                if ($value['contact_enabled'] && $value['contacts_secret'] === '') {
-                    return json_fail(422, '启用客户联系时必须填写客户联系 Secret');
                 }
                 if ($value['trusted_domain'] !== '') {
                     $host = preg_replace('#^https?://#i', '', $value['trusted_domain']);
