@@ -32,6 +32,7 @@ Thumbs.db
 # 由构建命令生成，不提交以免仓库堆积大量 hash chunk。
 # 若部署方式是「拉代码即用」，把下面三行注释掉。
 /public/manage
+/public/wecom
 /public/site
 /public/index.html
 

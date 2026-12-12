@@ -85,6 +85,17 @@ class AdminRbac
         'follow/nodesave'       => 'follow.node',
         'follow/nodedelete'     => 'follow.node',
 
+        // 客户管理
+        'customer/save'         => 'customer.edit',
+        'customer/status'       => 'customer.edit',
+        'customer/note'         => 'customer.edit',
+        'customer/tags'         => 'customer.tags',
+        'customer/transfer'     => 'customer.transfer',
+        'customer/merge'        => 'customer.merge',
+        'customer/bindorders'   => 'customer.bind',
+        'customer/unbindorders' => 'customer.bind',
+        'customer/link'         => 'customer.link',
+
         // 销售渠道
         'sales/save'            => 'sales.write',
         'sales/status'          => 'sales.write',
@@ -120,6 +131,22 @@ class AdminRbac
         'notify/test'           => 'notify.admin',
         'notify/saveuser'       => 'notify.admin',
         'notify/retry'          => 'notify.admin',
+
+        // 企业微信
+        'wecom/test'            => 'setting.wecom',
+        'wecom/retryevents'     => 'setting.wecom',
+        'wecom/synctags'        => 'setting.wecom',
+        'wecom/synccustomers'   => 'wecom.sync',
+        'wecom/bindticket'      => 'admin.write',
+        'wecomsidebar/tags'     => 'customer.tags',
+        'wecomsidebar/note'     => 'customer.edit',
+        'wecomsidebar/transfer' => 'customer.transfer',
+        'wecomsidebar/complete' => 'follow.handle',
+        'wecomsidebar/defer'    => 'follow.handle',
+        'wecomsidebar/link'     => 'customer.link',
+        'wecomsidebar/productcard' => 'customer.link',
+        'wecom/bind'            => 'admin.write',
+        'wecom/unbind'          => 'admin.write',
     ];
 
     /**
@@ -141,6 +168,10 @@ class AdminRbac
         'share/saveposterconfig',
         'follow/flowvalidate',
         'cleanup/preview',
+        // 企微 OAuth 一次性凭证换 JWT（公开接口，本身靠一次性 token 鉴权）
+        'wecom/exchange',
+        // 只能为自己的账户生成活码
+        'wecom/contactway',
     ];
 
     public function handle(Request $request, \Closure $next): Response

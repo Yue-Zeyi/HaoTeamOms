@@ -33,7 +33,7 @@ class Admin extends BaseController
 
         $keyword = trim((string) $request->get('keyword', ''));
         $query = Db::name('admins')->field(
-            'id, username, name, is_super, status, shop_code, last_login_at, last_login_ip, created_at'
+            'id, username, name, is_super, status, shop_code, wecom_userid, wecom_name, wecom_status, last_login_at, last_login_ip, created_at'
         );
         if ($keyword !== '') {
             $query->where('username|name', 'like', "%{$keyword}%");
@@ -190,7 +190,7 @@ class Admin extends BaseController
         }
         $id = (int) $request->get('id', 0);
         $row = Db::name('admins')
-            ->field('id, username, name, is_super, status, shop_code, shop_config, last_login_at, last_login_ip, created_at')
+            ->field('id, username, name, is_super, status, shop_code, shop_config, wecom_userid, wecom_name, wecom_status, wecom_bound_at, last_login_at, last_login_ip, created_at')
             ->where('id', $id)->find();
         if (!$row) {
             return json_fail(404, '账户不存在');

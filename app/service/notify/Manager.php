@@ -5,6 +5,7 @@ namespace app\service\notify;
 
 use app\service\notify\channels\Mail;
 use app\service\notify\channels\Site;
+use app\service\notify\channels\WecomApp;
 use app\service\notify\channels\Webhook;
 use app\service\SettingService;
 
@@ -21,16 +22,18 @@ final class Manager
 
     /** 通道清单（顺序即前端展示顺序） */
     public const CHANNELS = [
-        'site'    => Site::class,
-        'webhook' => Webhook::class,
-        'mail'    => Mail::class,
+        'site'      => Site::class,
+        'webhook'   => Webhook::class,
+        'mail'      => Mail::class,
+        'wecom_app' => WecomApp::class,
     ];
 
     /** 通道 → 展示名 */
     public const LABELS = [
-        'site'    => '站内信',
-        'webhook' => 'Webhook',
-        'mail'    => '邮件',
+        'site'      => '站内信',
+        'webhook'   => 'Webhook',
+        'mail'      => '邮件',
+        'wecom_app' => '企业微信',
     ];
 
     /** 取通道实例 */

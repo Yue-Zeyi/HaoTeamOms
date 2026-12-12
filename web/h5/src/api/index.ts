@@ -86,11 +86,14 @@ declare global {
 }
 
 
-/** 店铺入口验证：成功后后端设置 HttpOnly 店铺会话 Cookie */
-export function verifyEntry(shop: string, channel = '') {
-  return http.get<never, HttpResponse<{ shop: string; channel: string; owner_name: string; owner_code: string; expires_at: string }>>(
+/** 店铺入口验证：成功后后端设置 HttpOnly 店铺会话 Cookie；wct 为客户专属链接 token */
+export function verifyEntry(shop: string, channel = '', wct = '') {
+  return http.get<never, HttpResponse<{
+    shop: string; channel: string; owner_name: string; owner_code: string; expires_at: string;
+    customer?: { id: number; name: string } | null;
+  }>>(
     '/h5/entry/verify',
-    { params: { shop, channel: channel || undefined } },
+    { params: { shop, channel: channel || undefined, wct: wct || undefined } },
   );
 }
 

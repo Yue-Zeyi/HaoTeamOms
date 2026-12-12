@@ -50,7 +50,7 @@
         :pagination="{ total, current: page, pageSize, showTotal: true }"
         :bordered="false"
         row-key="id"
-        :scroll="{ x: 1110 }"
+        :scroll="{ x: 1220 }"
         @page-change="onPageChange"
       >
         <template #columns>
@@ -70,6 +70,19 @@
             <template #cell="{ record }">
               <a-tag v-if="record.is_super" color="orange" size="small">超级管理员</a-tag>
               <a-tag v-else color="gray" size="small">普通账户</a-tag>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="企业微信" :width="110">
+            <template #cell="{ record }">
+              <div v-if="record.wecom_userid" class="wecom-cell">
+                <div class="cell-title">{{ record.wecom_name || record.wecom_userid }}</div>
+                <div class="cell-sub">
+                  <a-tag v-if="record.wecom_status === 2" color="red" size="small">已失效</a-tag>
+                  <a-tag v-else color="green" size="small">已绑定</a-tag>
+                </div>
+              </div>
+              <span v-else class="cell-sub">未绑定</span>
             </template>
           </a-table-column>
 
@@ -224,6 +237,20 @@
                 </a-form-item>
               </a-col>
             </a-row>
+            <a-form-item label="企业微信绑定">
+              <div v-if="form.wecom_userid" class="wecom-bound">
+                <span>{{ form.wecom_name || form.wecom_userid }}</span>
+                <span class="cell-sub">{{ form.wecom_userid }}</span>
+                <a-tag v-if="form.wecom_status === 2" color="red" size="small">已失效</a-tag>
+                <a-tag v-else color="green" size="small">已绑定</a-tag>
+                <a-button v-if="form.id" size="mini" @click="openWecomBind">重新扫码绑定</a-button>
+              </div>
+              <template v-else>
+                <span class="cell-sub">未绑定。</span>
+                <a-button v-if="form.id" size="mini" class="ml8" @click="openWecomBind">扫码绑定</a-button>
+                <span class="cell-sub ml8">或到「系统设置 → 企业微信 → 同步成员」绑定</span>
+              </template>
+            </a-form-item>
           </section>
 
           <!-- 店铺装修：C 端展示信息，按 /site/s/{店铺标识码} 生效 -->
@@ -410,6 +437,21 @@
       :account-name="performanceName"
     />
 
+    <!-- ============ 企微扫码绑定 ============ -->
+    <a-modal v-model:visible="wecomBindVisible" title="企业微信扫码绑定" :footer="false" :width="400">
+      <div class="wecom-bind-box">
+        <a-spin :loading="wecomBindLoading" style="width: 100%">
+          <template v-if="wecomBindQr">
+            <img :src="wecomBindQr" class="wecom-bind-qr" alt="企微绑定二维码" />
+            <div class="cell-sub">请使用该员工的企业微信扫码确认绑定</div>
+            <div class="wecom-bind-link">{{ wecomBindUrl }}</div>
+            <a-button size="small" @click="copyWecomBindUrl">复制链接</a-button>
+          </template>
+          <a-empty v-else description="二维码生成失败" />
+        </a-spin>
+      </div>
+    </a-modal>
+
     <!-- ============ 重置密码弹窗 ============ -->
     <a-modal v-model:visible="resetVisible" title="重置密码" :on-before-ok="doReset" :ok-loading="resetting">
       <a-form :model="resetFormModel" layout="vertical">
@@ -424,6 +466,8 @@
 <script lang="ts" setup>
   import { computed, onMounted, reactive, ref } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
+  import axios from 'axios';
+  import QRCode from 'qrcode';
   import usePermission from '@/hooks/permission';
   import {
     IconPlus, IconRefresh, IconCopy,
@@ -574,6 +618,9 @@
     shop_code: string;
     shop_config: Record<string, string>;
     permissions: string[];
+    wecom_userid: string;
+    wecom_name: string;
+    wecom_status: number;
   }
 
   const form = reactive<AdminForm>({
@@ -586,7 +633,15 @@
     shop_code: '',
     shop_config: {},
     permissions: [],
+    wecom_userid: '',
+    wecom_name: '',
+    wecom_status: 0,
   });
+
+  const wecomBindVisible = ref(false);
+  const wecomBindLoading = ref(false);
+  const wecomBindUrl = ref('');
+  const wecomBindQr = ref('');
 
   const isEditingSelf = computed(() => form.id > 0 && form.id === myId.value);
 
@@ -600,6 +655,9 @@
     form.shop_code = '';
     form.shop_config = {};
     form.permissions = [];
+    form.wecom_userid = '';
+    form.wecom_name = '';
+    form.wecom_status = 0;
   };
 
   const openCreate = () => {
@@ -621,6 +679,9 @@
     form.shop_code = row.shop_code ?? '';
     form.shop_config = {};
     form.permissions = [...row.permissions];
+    form.wecom_userid = row.wecom_userid ?? '';
+    form.wecom_name = row.wecom_name ?? '';
+    form.wecom_status = row.wecom_status ?? 0;
     detailLoading.value = false;
     // 拉取详情拿 shop_config 与主系统基线
     loadShopConfig(row.id);
@@ -793,6 +854,33 @@
       document.execCommand('copy');
       document.body.removeChild(ta);
       Message.success('已复制店铺链接');
+    }
+  };
+
+  const openWecomBind = async () => {
+    if (!form.id) return;
+    wecomBindVisible.value = true;
+    wecomBindLoading.value = true;
+    wecomBindQr.value = '';
+    wecomBindUrl.value = '';
+    try {
+      const res: any = await axios.post('/admin/wecom/bindTicket', { admin_id: form.id });
+      wecomBindUrl.value = res?.data?.url || '';
+      wecomBindQr.value = await QRCode.toDataURL(wecomBindUrl.value, { width: 320, margin: 1 });
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '生成绑定二维码失败');
+    } finally {
+      wecomBindLoading.value = false;
+    }
+  };
+
+  const copyWecomBindUrl = async () => {
+    if (!wecomBindUrl.value) return;
+    try {
+      await navigator.clipboard.writeText(wecomBindUrl.value);
+      Message.success('已复制绑定链接');
+    } catch {
+      Message.warning('复制失败，请手动选择链接');
     }
   };
 
@@ -1311,5 +1399,35 @@
     color: var(--color-text-2);
     font-weight: 500;
     font-size: 13px;
+  }
+
+  .wecom-bound {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    line-height: 22px;
+  }
+
+  .ml8 { margin-left: 8px; }
+
+  .wecom-bind-box {
+    text-align: center;
+  }
+
+  .wecom-bind-qr {
+    width: 240px;
+    height: 240px;
+    margin: 4px auto 10px;
+    display: block;
+  }
+
+  .wecom-bind-link {
+    margin: 10px 0;
+    padding: 8px;
+    background: var(--color-fill-2);
+    border-radius: 4px;
+    word-break: break-all;
+    font-size: 12px;
+    color: var(--color-text-2);
   }
 </style>

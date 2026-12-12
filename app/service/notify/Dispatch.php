@@ -242,6 +242,39 @@ final class Dispatch
             return ['to' => [$mail]];
         }
 
+        if ($channel === 'wecom_app') {
+            if (empty($delivery['admin_id'])) {
+                return null;
+            }
+            $admin = Db::name('admins')->where('id', (int) $delivery['admin_id'])->find();
+            if (!$admin) {
+                return null;
+            }
+            $userid = trim((string) ($admin['wecom_userid'] ?? ''));
+            if ($userid === '' || (int) ($admin['wecom_status'] ?? 0) === 2) {
+                return null;
+            }
+            $notification = Db::name('notifications')->where('id', (int) $delivery['notification_id'])->find();
+            if (!$notification) {
+                return null;
+            }
+            $base = \app\service\wecom\Config::siteBase();
+            if ($base === '') {
+                return null;
+            }
+            $path = NotificationLink::for(
+                (string) $notification['event'],
+                $notification['ref_type'] ?? null,
+                isset($notification['ref_id']) ? (int) $notification['ref_id'] : null,
+                (string) ($notification['order_no'] ?? ''),
+            );
+            return [
+                'admin_id'     => (int) $admin['id'],
+                'wecom_userid' => $userid,
+                'link'         => $base . $path,
+            ];
+        }
+
         if ($channel === 'site') {
             return ['admin_id' => (int) ($delivery['admin_id'] ?? 0)];
         }

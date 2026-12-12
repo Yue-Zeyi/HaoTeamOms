@@ -95,6 +95,9 @@ class ScheduleRun extends Command
         if ($hm === '03:00') {
             $tasks['data:clean'] = [];
         }
+        if ($hm === '02:30') {
+            $tasks['wecom:sync-contacts'] = [];
+        }
         if ($hm === '04:00') {
             $tasks['product:sync'] = [];
         }

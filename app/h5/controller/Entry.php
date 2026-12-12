@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace app\h5\controller;
 
 use app\BaseController;
+use app\service\customer\CustomerService;
+use app\service\customer\CustomerSession;
 use app\service\h5\ShopSession;
 use app\service\ShopCode;
 use think\facade\Db;
@@ -45,6 +47,23 @@ class Entry extends BaseController
             }
         }
 
+        // 客户专属链接：wct 只在入口校验一次，之后靠 HttpOnly Cookie 识别客户
+        $wct = trim((string) $request->param('wct', ''));
+        $customer = $wct !== '' ? CustomerService::resolveLinkToken($wct) : null;
+        // token 绑定生成时的店铺；被改到别的店铺路径时不建立客户会话，避免跨店归属
+        if ($customer && (string) $customer['shop'] !== $shop) {
+            $customer = null;
+        }
+        $customerToken = null;
+        $customerExp = 0;
+        if ($customer) {
+            [$customerToken, $customerExp] = CustomerSession::issue(
+                (int) $customer['customer_id'],
+                (int) $customer['admin_id'],
+                (string) $customer['shop']
+            );
+        }
+
         [$token, $exp] = ShopSession::issue($shop, $channelCode);
         $response = json_ok([
             'shop' => $shop,
@@ -52,10 +71,17 @@ class Entry extends BaseController
             'owner_name' => $owner['name'],
             'owner_code' => $owner['code'],
             'expires_at' => date('Y-m-d H:i:s', $exp),
+            'customer' => $customer ? [
+                'id'   => (int) $customer['customer_id'],
+                'name' => (string) $customer['name'],
+            ] : null,
         ], '入口验证成功');
         // 带 Set-Cookie 的入口响应不可缓存，否则浏览器/代理可能复用旧响应而不建立会话
         $response->header(['Cache-Control' => 'no-store, private']);
         ShopSession::attachCookie($response, $request, $token, $exp);
+        if ($customerToken !== null) {
+            CustomerSession::attachCookie($response, $request, $customerToken, $customerExp);
+        }
         return $response;
     }
 }

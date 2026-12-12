@@ -21,6 +21,11 @@ CREATE TABLE `admins` (
   `shop_config`   JSON             NULL                    COMMENT 'C 端展示覆盖（site_name/shop_logo/contact/service_qr/notice/slogan），空则回落主系统',
   `notify_config` JSON             NULL                    COMMENT '个人通知订阅覆盖 {use_default, personal_webhooks, subscriptions}，空则继承全局默认',
   `notify_email`  VARCHAR(100)     NULL                    COMMENT '接收通知的邮箱（邮件通道的收件人，每人自己的）',
+  `wecom_userid`  VARCHAR(64)      NULL                    COMMENT '企业微信成员 UserID（绑定后可收应用消息/扫码登录）',
+  `wecom_name`    VARCHAR(50)      NULL                    COMMENT '企业微信成员姓名（同步时写入）',
+  `wecom_status`  TINYINT          NOT NULL DEFAULT 0      COMMENT '0未绑定 1已绑定 2已失效',
+  `wecom_bound_at` DATETIME        NULL,
+  `wecom_synced_at` DATETIME       NULL,
   `token_version` INT UNSIGNED     NOT NULL DEFAULT 0      COMMENT '改密/禁用/改权限时+1，旧 Token 立即失效',
   `last_login_at` DATETIME         NULL,
   `last_login_ip` VARCHAR(45)      NULL,
@@ -29,6 +34,7 @@ CREATE TABLE `admins` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_username` (`username`),
   UNIQUE KEY `uk_shop_code` (`shop_code`),
+  UNIQUE KEY `uk_wecom_userid` (`wecom_userid`),
   KEY `idx_status` (`status`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '管理员';
 
@@ -208,6 +214,14 @@ CREATE TABLE `orders` (
   `promo_user_id`          INT UNSIGNED    NULL                   COMMENT '推广用户ID（?u= 店铺标识码解析）',
   `promo_user_name`        VARCHAR(50)     NULL                   COMMENT '推广用户名快照',
   `promo_user_code`        VARCHAR(16)     NULL                   COMMENT '推广用户店铺标识码快照',
+  `customer_id`            BIGINT UNSIGNED NULL                   COMMENT '关联客户档案 ID（企微客户/手机号匹配）',
+  `service_admin_id`       INT UNSIGNED    NULL                   COMMENT '服务人 admin_id（客户归属员工）',
+  `service_admin_name`     VARCHAR(50)     NULL                   COMMENT '服务人姓名快照',
+  `customer_match_status`  VARCHAR(20)     NULL                   COMMENT 'unmatched/pending/auto/manual/link',
+  `customer_link_source`   VARCHAR(20)     NULL                   COMMENT 'link/phone/manual',
+  `customer_phone_mismatch` TINYINT        NOT NULL DEFAULT 0     COMMENT '1=专属链接客户与下单手机号不一致',
+  `attribution_conflict`   TINYINT         NOT NULL DEFAULT 0     COMMENT '1=推广人与服务人不一致',
+  `customer_linked_at`     DATETIME        NULL                   COMMENT '客户关联时间',
   `admin_note`             TEXT            NULL                   COMMENT '内部备注',
   `create_ip`              VARCHAR(45)     NULL                   COMMENT '下单IP',
   `create_ua`              VARCHAR(255)    NULL                   COMMENT '下单UA',
@@ -243,6 +257,9 @@ CREATE TABLE `orders` (
   KEY `idx_receiver_name` (`receiver_name`),
   KEY `idx_region` (`receiver_province`, `receiver_city`, `receiver_district`),
   KEY `idx_region_code` (`receiver_province_code`, `receiver_city_code`),
+  KEY `idx_customer` (`customer_id`, `created_at`),
+  KEY `idx_service` (`service_admin_id`, `created_at`),
+  KEY `idx_customer_match` (`customer_match_status`, `created_at`),
   UNIQUE KEY `uk_orders_device_no` (`device_no`)
 ) ENGINE = InnoDB AUTO_INCREMENT = 10000 DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '订单';
 
@@ -673,7 +690,206 @@ CREATE TABLE `notification_deliveries` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '通知投递明细';
 
 -- ------------------------------------------------------------------
--- 8.11 logistics_subscriptions 物流轨迹订阅（聚美智数）
+-- 8.11 wecom_events 企业微信回调事件（幂等落库）
+-- ------------------------------------------------------------------
+CREATE TABLE `wecom_events` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `event_key`       VARCHAR(64)     NOT NULL                COMMENT '幂等键（MsgId/事件唯一标识）',
+  `event_type`      VARCHAR(50)     NOT NULL                COMMENT 'change_external_contact 等',
+  `change_type`     VARCHAR(50)     NULL                    COMMENT 'add_external_contact/del_external_contact 等',
+  `external_userid` VARCHAR(64)     NULL,
+  `userid`          VARCHAR(64)     NULL,
+  `state`           VARCHAR(64)     NULL,
+  `raw`             JSON            NULL                    COMMENT '解密后的明文事件',
+  `processed`       TINYINT         NOT NULL DEFAULT 0      COMMENT '0待处理 1成功 2失败',
+  `error`           VARCHAR(500)    NULL,
+  `created_at`      DATETIME        NOT NULL,
+  `processed_at`    DATETIME        NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_event_key` (`event_key`),
+  KEY `idx_external` (`external_userid`),
+  KEY `idx_processed` (`processed`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '企业微信回调事件';
+
+-- ------------------------------------------------------------------
+-- 8.12 wecom_messages 企业微信应用消息发送记录
+-- ------------------------------------------------------------------
+CREATE TABLE `wecom_messages` (
+  `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `msgid`      VARCHAR(100)    NULL,
+  `admin_id`   INT UNSIGNED    NOT NULL,
+  `event`      VARCHAR(50)     NOT NULL,
+  `title`      VARCHAR(200)    NOT NULL,
+  `content`    TEXT            NULL,
+  `link`       VARCHAR(500)    NULL,
+  `status`     TINYINT         NOT NULL DEFAULT 0      COMMENT '0待发 1成功 2失败',
+  `attempts`   TINYINT         NOT NULL DEFAULT 0,
+  `error`      VARCHAR(500)    NULL,
+  `created_at` DATETIME        NOT NULL,
+  `sent_at`    DATETIME        NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_admin` (`admin_id`, `created_at`),
+  KEY `idx_status` (`status`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '企业微信应用消息记录';
+
+-- ------------------------------------------------------------------
+-- 8.13 customers 客户档案（企业微信外部联系人）
+-- ------------------------------------------------------------------
+CREATE TABLE `customers` (
+  `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `corp_id`          VARCHAR(64)     NOT NULL DEFAULT '',
+  `external_userid`  VARCHAR(64)     NULL,
+  `unionid`          VARCHAR(64)     NULL,
+  `name`             VARCHAR(100)    NOT NULL DEFAULT '',
+  `avatar`           VARCHAR(500)    NULL,
+  `gender`           TINYINT         NOT NULL DEFAULT 0      COMMENT '0未知 1男 2女',
+  `staff_remark`     VARCHAR(100)    NULL                    COMMENT '员工在企微的备注名',
+  `primary_phone`    VARCHAR(20)     NULL,
+  `age`              TINYINT         NULL,
+  `service_admin_id` INT UNSIGNED    NULL                    COMMENT '服务人 admin_id',
+  `promo_admin_id`   INT UNSIGNED    NULL                    COMMENT '推广人 admin_id',
+  `source_channel_id` INT UNSIGNED   NULL,
+  `source_state`     VARCHAR(64)     NULL,
+  `source_type`      VARCHAR(20)     NULL                    COMMENT 'contact_way/manual/import/order',
+  `status`           TINYINT         NOT NULL DEFAULT 1      COMMENT '1正常 2已删除 3停用/已合并',
+  `remark`           VARCHAR(500)    NULL,
+  `wecom_added_at`   DATETIME        NULL,
+  `last_active_at`   DATETIME        NULL,
+  `order_count`      INT UNSIGNED    NOT NULL DEFAULT 0,
+  `order_amount`     DECIMAL(12,2)   NOT NULL DEFAULT 0,
+  `order_commission` DECIMAL(12,2)   NOT NULL DEFAULT 0,
+  `last_order_at`    DATETIME        NULL,
+  `created_at`       DATETIME        NOT NULL,
+  `updated_at`       DATETIME        NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_corp_external` (`corp_id`, `external_userid`),
+  KEY `idx_phone` (`primary_phone`),
+  KEY `idx_service` (`service_admin_id`, `last_order_at`),
+  KEY `idx_promo` (`promo_admin_id`, `last_order_at`),
+  KEY `idx_channel` (`source_channel_id`),
+  KEY `idx_status_added` (`status`, `wecom_added_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '客户档案（企业微信外部联系人）';
+
+-- ------------------------------------------------------------------
+-- 8.14 customer_staff 客户-员工关系
+-- ------------------------------------------------------------------
+CREATE TABLE `customer_staff` (
+  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `customer_id`   BIGINT UNSIGNED NOT NULL,
+  `admin_id`      INT UNSIGNED    NOT NULL,
+  `relation_type` VARCHAR(20)     NOT NULL                COMMENT 'adder/service/collaborator',
+  `is_primary`    TINYINT         NOT NULL DEFAULT 0,
+  `added_at`      DATETIME        NOT NULL,
+  `deleted_at`    DATETIME        NULL,
+  `status`        TINYINT         NOT NULL DEFAULT 1      COMMENT '1正常 0已删除',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_customer_admin` (`customer_id`, `admin_id`),
+  KEY `idx_admin_status` (`admin_id`, `status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '客户-员工关系';
+
+-- ------------------------------------------------------------------
+-- 8.15 customer_phones 客户手机号
+-- ------------------------------------------------------------------
+CREATE TABLE `customer_phones` (
+  `id`               BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `customer_id`      BIGINT UNSIGNED NOT NULL,
+  `phone`            VARCHAR(20)     NOT NULL,
+  `phone_normalized` VARCHAR(20)     NOT NULL,
+  `source`           VARCHAR(20)     NOT NULL                COMMENT 'manual/order/remark/link',
+  `is_primary`       TINYINT         NOT NULL DEFAULT 0,
+  `verified_at`      DATETIME        NULL,
+  `created_at`       DATETIME        NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_customer_phone` (`customer_id`, `phone_normalized`),
+  KEY `idx_phone_norm` (`phone_normalized`),
+  KEY `idx_customer` (`customer_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '客户手机号';
+
+-- ------------------------------------------------------------------
+-- 8.16 customer_notes 客户跟进备注
+-- ------------------------------------------------------------------
+CREATE TABLE `customer_notes` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `customer_id` BIGINT UNSIGNED NOT NULL,
+  `admin_id`    INT UNSIGNED    NULL,
+  `content`     TEXT            NOT NULL,
+  `source`      VARCHAR(20)     NOT NULL DEFAULT 'admin'  COMMENT 'admin/sidebar',
+  `created_at`  DATETIME        NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_customer` (`customer_id`, `id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '客户备注';
+
+-- ------------------------------------------------------------------
+-- 8.17 customer_tags 客户标签（本地标签）
+-- ------------------------------------------------------------------
+CREATE TABLE `customer_tags` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `customer_id` BIGINT UNSIGNED NOT NULL,
+  `tag`         VARCHAR(50)     NOT NULL,
+  `tag_type`    VARCHAR(20)     NOT NULL DEFAULT 'manual'  COMMENT 'manual/auto/wecom',
+  `color`       VARCHAR(20)     NULL,
+  `created_by`  INT UNSIGNED    NULL,
+  `created_at`  DATETIME        NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_customer_tag` (`customer_id`, `tag`),
+  KEY `idx_tag` (`tag`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '客户标签';
+
+-- ------------------------------------------------------------------
+-- 8.18 wecom_tag_map 企微标签映射（P1，暂未启用双向同步）
+-- ------------------------------------------------------------------
+CREATE TABLE `wecom_tag_map` (
+  `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `wecom_tag_id` VARCHAR(64)    NOT NULL,
+  `local_tag`    VARCHAR(50)    NOT NULL,
+  `status`       TINYINT        NOT NULL DEFAULT 1,
+  `synced_at`    DATETIME       NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_wecom_tag` (`wecom_tag_id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '企业微信标签映射';
+
+-- ------------------------------------------------------------------
+-- 8.19 wecom_contact_ways 客户联系活码
+-- ------------------------------------------------------------------
+CREATE TABLE `wecom_contact_ways` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`    INT UNSIGNED    NOT NULL,
+  `shop_code`   VARCHAR(16)     NOT NULL,
+  `channel_id`  INT UNSIGNED    NULL,
+  `state_short` VARCHAR(32)     NOT NULL,
+  `config_id`   VARCHAR(100)    NULL,
+  `qr_code`     VARCHAR(500)    NULL,
+  `name`        VARCHAR(100)    NULL,
+  `type`        TINYINT         NOT NULL DEFAULT 1,
+  `status`      TINYINT         NOT NULL DEFAULT 1,
+  `add_count`   INT UNSIGNED    NOT NULL DEFAULT 0,
+  `created_at`  DATETIME        NOT NULL,
+  `updated_at`  DATETIME        NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_state` (`state_short`),
+  KEY `idx_admin` (`admin_id`, `status`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '企业微信联系我活码';
+
+-- ------------------------------------------------------------------
+-- 8.19 wecom_link_tokens 客户专属下单链接
+-- ------------------------------------------------------------------
+CREATE TABLE `wecom_link_tokens` (
+  `id`          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `token_hash`  CHAR(64)        NOT NULL,
+  `customer_id` BIGINT UNSIGNED NOT NULL,
+  `admin_id`    INT UNSIGNED    NOT NULL,
+  `shop_code`   VARCHAR(16)     NOT NULL,
+  `product_id`  INT UNSIGNED    NULL,
+  `expires_at`  DATETIME        NOT NULL,
+  `used_count`  INT UNSIGNED    NOT NULL DEFAULT 0,
+  `created_at`  DATETIME        NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_token_hash` (`token_hash`),
+  KEY `idx_customer` (`customer_id`, `expires_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '客户专属下单链接 token';
+
+-- ------------------------------------------------------------------
+-- 8.20 logistics_subscriptions 物流轨迹订阅（聚美智数）
 -- ------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `logistics_subscriptions` (
   `id`                    BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,

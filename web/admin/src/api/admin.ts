@@ -9,6 +9,10 @@ export interface AdminUser {
   status: number;
   /** 店铺标识码（C 端路径 /site/s/{shop_code}） */
   shop_code: string;
+  /** 企业微信绑定 */
+  wecom_userid?: string | null;
+  wecom_name?: string | null;
+  wecom_status?: number;
   permissions: string[];
   perm_count: number;
   /** 运营数据：累计订单 / 累计佣金 / 客户数 / 本月订单 / 本月佣金 / 渠道数 */

@@ -44,6 +44,53 @@ class DataScope
             || Rbac::can((int) $request->adminId, 'sales.view.all');
     }
 
+    /** 客户是否可看全部 */
+    public static function customerAll(Request $request): bool
+    {
+        return !empty($request->isSuper)
+            || Rbac::can((int) $request->adminId, 'customer.view.all');
+    }
+
+    /**
+     * 客户列表数据范围：服务人 / 推广人 / 在职关系，三者任一命中即可见
+     *
+     * @param mixed $query
+     * @param string $alias customers 表别名
+     */
+    public static function applyCustomer($query, Request $request, string $alias = 'c'): void
+    {
+        if (self::customerAll($request)) {
+            return;
+        }
+        $adminId = (int) $request->adminId;
+        $query->whereRaw(
+            "({$alias}.service_admin_id = ? OR {$alias}.promo_admin_id = ? OR EXISTS ("
+            . "SELECT 1 FROM customer_staff cs WHERE cs.customer_id = {$alias}.id AND cs.admin_id = ? AND cs.status = 1))",
+            [$adminId, $adminId, $adminId]
+        );
+    }
+
+    /** 当前用户能否操作某客户 */
+    public static function canAccessCustomer(int $customerId, Request $request): bool
+    {
+        if (self::customerAll($request)) {
+            return true;
+        }
+        $adminId = (int) $request->adminId;
+        $row = Db::name('customers')->where('id', $customerId)->field('service_admin_id,promo_admin_id')->find();
+        if (!$row) {
+            return false;
+        }
+        if ((int) $row['service_admin_id'] === $adminId || (int) $row['promo_admin_id'] === $adminId) {
+            return true;
+        }
+        return (bool) Db::name('customer_staff')
+            ->where('customer_id', $customerId)
+            ->where('admin_id', $adminId)
+            ->where('status', 1)
+            ->find();
+    }
+
     /**
      * 给订单查询加数据范围条件
      * @param mixed $query ThinkORM 查询对象

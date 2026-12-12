@@ -100,6 +100,12 @@ class Order extends BaseController
             $data['promo_user'] = (string) ($request->shopSession['shop'] ?? '');
             $data['source'] = (string) ($request->shopSession['channel'] ?? '');
         }
+        // 客户身份只信签名 Cookie，不接受 body 传 customer_id
+        $customerSession = \app\service\customer\CustomerSession::read($request);
+        if ($customerSession) {
+            $data['wecom_customer_id'] = (int) $customerSession['customer_id'];
+            $data['wecom_customer_admin_id'] = (int) $customerSession['admin_id'];
+        }
 
         try {
             // 风控 captcha 动作需要人机验证票据，交给 OrderService 内部按需校验

@@ -98,6 +98,35 @@
                   </div>
                 </div>
 
+                <template v-if="detail.customer">
+                  <div class="od-section-title">客户档案</div>
+                  <div class="od-grid">
+                    <div class="od-cell">
+                      <span class="od-label">客户</span>
+                      <span class="od-value">
+                        <a-link v-if="perm.has('customer.view')" class="od-link" @click="openCustomer">
+                          {{ detail.customer.name || ('#' + detail.customer.id) }}
+                        </a-link>
+                        <template v-else>{{ detail.customer.name || ('#' + detail.customer.id) }}</template>
+                      </span>
+                    </div>
+                    <div class="od-cell">
+                      <span class="od-label">匹配方式</span>
+                      <span class="od-value">
+                        <a-tag v-if="detail.customer_match_status === 'link'" size="small" color="arcoblue">专属链接</a-tag>
+                        <a-tag v-else-if="detail.customer_match_status === 'auto'" size="small" color="green">手机匹配</a-tag>
+                        <a-tag v-else-if="detail.customer_match_status === 'manual'" size="small">手工绑定</a-tag>
+                        <a-tag v-else size="small" color="gray">{{ detail.customer_match_status || '未匹配' }}</a-tag>
+                        <a-tag v-if="detail.customer_phone_mismatch" size="small" color="orange">手机号不一致</a-tag>
+                      </span>
+                    </div>
+                    <div class="od-cell">
+                      <span class="od-label">服务人</span>
+                      <span class="od-value">{{ detail.service_admin_name || '—' }}</span>
+                    </div>
+                  </div>
+                </template>
+
                 <div class="od-section-title">收货地址</div>
                 <div class="od-grid">
                   <div class="od-cell is-span2">
@@ -1162,6 +1191,11 @@
       try { obj = JSON.parse(v); } catch { return v; }
     }
     try { return JSON.stringify(obj, null, 2); } catch { return String(v); }
+  };
+
+  const openCustomer = () => {
+    if (!detail.value?.customer?.id) return;
+    window.open(`/manage/customers/list?customer_id=${detail.value.customer.id}`, '_blank');
   };
 
   const copyText = async (text: any, label = '内容') => {

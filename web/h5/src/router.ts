@@ -38,12 +38,13 @@ export function installShopGuard(router: any): void {
     if (!to.meta?.requiresShop) return true;
     const promo = promoOf(to.params);
     if (!promo.user) return { name: 'gate' };
-    const key = `${promo.user}|${promo.channel}`;
+    const wct = typeof to.query?.wct === 'string' ? to.query.wct : '';
+    const key = `${promo.user}|${promo.channel}|${wct}`;
     if (verifiedKey === key) return true;
     try {
-      const res = await verifyEntry(promo.user, promo.channel);
+      const res = await verifyEntry(promo.user, promo.channel, wct);
       const confirmed = promoOf({ shop: res.data?.shop, channel: res.data?.channel });
-      verifiedKey = `${confirmed.user}|${confirmed.channel}`;
+      verifiedKey = `${confirmed.user}|${confirmed.channel}|${wct}`;
       saveShopNav(confirmed);
       // 渠道无效/已停用：后端会忽略它，前端同步回到无渠道路径，避免假渠道继续被转发
       if (promo.channel !== confirmed.channel) {
@@ -52,6 +53,12 @@ export function installShopGuard(router: any): void {
           const { channel: _ignored, ...params } = to.params;
           return { name: plainName, params, replace: true };
         }
+      }
+      // 专属链接 token 只用于建立客户 Cookie，验完立即从地址栏去掉，避免被转发/截图泄露
+      if (wct) {
+        const query = { ...(to.query || {}) };
+        delete query.wct;
+        return { name: to.name, params: to.params, query, replace: true };
       }
       return true;
     } catch {

@@ -43,6 +43,18 @@ class AdminSpa
             return $this->serveHtml('manage/index.html');
         }
 
+        // 企业微信聊天侧边栏（独立 Vant 应用，挂在 /wecom/）
+        if ($path === 'wecom' || str_starts_with($path, 'wecom/')) {
+            $file = public_path() . '/' . $path;
+            if ($path !== 'wecom' && is_file($file)) {
+                return $next($request);
+            }
+            if ((bool) pathinfo($path, PATHINFO_EXTENSION)) {
+                return json_fail(404, '资源不存在');
+            }
+            return $this->serveHtml('wecom/index.html');
+        }
+
         // C 端：/site/* 是 H5 的 history 路由前缀（/site/photo/{token}、/site/result/...）
         // 真实静态文件放行；带扩展名的缺失资源 404；其余回落到 site/index.html。
         if ($path === 'site') {
@@ -68,8 +80,13 @@ class AdminSpa
             return $next($request);
         }
 
+        // 根目录真实文件直接放行（企微可信域名验证文件 WW_verify_*.txt、其它站点校验文件）
+        if ($path !== '' && is_file(public_path() . '/' . $path)) {
+            return $next($request);
+        }
+
         // 根路径与 C 端前端路由（排除 API/存储前缀）
-        $reserved = ['admin', 'h5', 'callback', 'storage', 'site', 'manage', 'install', 'favicon.ico', 'robots.txt', 'index.php'];
+        $reserved = ['admin', 'h5', 'callback', 'storage', 'site', 'manage', 'wecom', 'install', 'favicon.ico', 'robots.txt', 'index.php'];
         if ($path === '' || !in_array(explode('/', $path)[0], $reserved, true)) {
             return $this->serveHtml('site/index.html');
         }
@@ -87,6 +104,7 @@ class AdminSpa
             'User-agent: *',
             'Allow: /site/',
             'Disallow: /manage/',
+            'Disallow: /wecom/',
             'Disallow: /admin/',
             'Disallow: /h5/',
             'Disallow: /callback/',

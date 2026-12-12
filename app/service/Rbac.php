@@ -61,6 +61,18 @@ class Rbac
         'order.archive'         => ['group' => '订单管理', 'label' => '归档/恢复订单', 'high' => false],
         'order.purge'           => ['group' => '订单管理', 'label' => '彻底删除订单（不可恢复）', 'high' => true],
 
+        // 客户管理
+        'customer.view'         => ['group' => '客户管理', 'label' => '查看客户（仅自己服务/推广的）', 'high' => false],
+        'customer.view.all'     => ['group' => '客户管理', 'label' => '查看全部客户', 'high' => true],
+        'customer.edit'         => ['group' => '客户管理', 'label' => '编辑客户资料/备注', 'high' => false],
+        'customer.tags'         => ['group' => '客户管理', 'label' => '管理客户标签', 'high' => false],
+        'customer.bind'         => ['group' => '客户管理', 'label' => '绑定/解绑历史订单', 'high' => false],
+        'customer.transfer'     => ['group' => '客户管理', 'label' => '转交客户', 'high' => true],
+        'customer.merge'        => ['group' => '客户管理', 'label' => '合并重复客户', 'high' => true],
+        'customer.link'         => ['group' => '客户管理', 'label' => '生成客户专属下单链接', 'high' => false],
+        'wecom.sidebar'         => ['group' => '客户管理', 'label' => '使用企业微信聊天侧边栏', 'high' => false],
+        'product.commission_view' => ['group' => '产品管理', 'label' => '在侧边栏查看产品佣金', 'high' => true],
+
         // 客服跟进
         'follow.view'           => ['group' => '客服跟进', 'label' => '查看客服工作台', 'high' => false],
         'follow.handle'         => ['group' => '客服跟进', 'label' => '处理跟进任务、认领/完成/延后', 'high' => false],
@@ -103,6 +115,8 @@ class Rbac
         'setting.api'           => ['group' => '系统设置', 'label' => '修改接口服务（ApiZes/AI/物流订阅）', 'high' => false],
         'setting.pay'           => ['group' => '系统设置', 'label' => '修改支付配置与支付密钥', 'high' => true],
         'setting.wechat'        => ['group' => '系统设置', 'label' => '修改微信配置（公众号/分享）', 'high' => true],
+        'setting.wecom'         => ['group' => '系统设置', 'label' => '修改企业微信配置（应用/回调/客户联系）', 'high' => true],
+        'wecom.sync'            => ['group' => '系统设置', 'label' => '同步企业微信成员与客户', 'high' => true],
         'setting.risk'          => ['group' => '系统设置', 'label' => '修改风控规则', 'high' => false],
         'setting.security'      => ['group' => '系统设置', 'label' => '修改安全防护/短信/查单策略', 'high' => true],
         'setting.storage'       => ['group' => '系统设置', 'label' => '修改存储配置与存储凭证', 'high' => true],

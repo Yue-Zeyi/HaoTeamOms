@@ -222,6 +222,16 @@ class PayService
             return ['ok' => true, 'msg' => '已处理', 'pushed' => false];
         }
 
+        // 支付后重算客户消费统计（下单时未支付只计了订单数，金额为 0）
+        if (!empty($order['customer_id'])) {
+            try {
+                \app\service\customer\CustomerService::refreshStats((int) $order['customer_id']);
+                \app\service\customer\CustomerService::syncAutoTags((int) $order['customer_id']);
+            } catch (\Throwable) {
+                // 客户统计失败不影响支付主流程
+            }
+        }
+
         \app\service\OrderService::addEvent((int) $order['id'], 'pay_success', '支付成功', [
             'method'         => self::METHOD_LABELS[$payMethod] ?? $payMethod,
             'provider'       => self::PROVIDER_LABELS[$provider] ?? $provider,

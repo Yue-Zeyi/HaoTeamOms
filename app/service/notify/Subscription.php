@@ -72,6 +72,15 @@ final class Subscription
                 }
                 continue;
             }
+            if ($ch === 'wecom_app') {
+                // 只有已绑定且状态正常的企微成员才保留该通道
+                if (Manager::channel('wecom_app')?->ready()
+                    && trim((string) ($admin['wecom_userid'] ?? '')) !== ''
+                    && (int) ($admin['wecom_status'] ?? 0) !== 2) {
+                    $allowed[] = 'wecom_app';
+                }
+                continue;
+            }
             // webhook：可能是全局共享目标 id，也可能是个人目标 id
             $shared = Manager::webhookById($ch);
             if ($shared !== null) {

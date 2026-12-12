@@ -17,5 +17,7 @@ return [
         'follow:backfill' => \app\command\FollowBackfill::class,
         'license:activate' => \app\command\LicenseActivate::class,
         'license:heartbeat' => \app\command\LicenseHeartbeat::class,
+        'wecom:sync-contacts' => \app\command\WecomSyncContacts::class,
+        'wecom:retry-events' => \app\command\WecomRetryEvents::class,
     ],
 ];

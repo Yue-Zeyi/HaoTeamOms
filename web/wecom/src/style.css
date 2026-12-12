@@ -1,0 +1,29 @@
+:root {
+  --wecom-blue: #165dff;
+  --wecom-bg: #f5f7fb;
+  --wecom-text: #1d2129;
+  --wecom-text-3: #86909c;
+  --wecom-border: #e5e6eb;
+  --van-primary-color: #165dff;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--wecom-bg);
+  color: var(--wecom-text);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+}
+
+button {
+  font-family: inherit;
+}

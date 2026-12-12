@@ -111,6 +111,24 @@ final class RecipientResolver
                 continue;
             }
 
+            if ($ch === 'wecom_app') {
+                $userid = trim((string) ($admin['wecom_userid'] ?? ''));
+                if ($userid === '' || (int) ($admin['wecom_status'] ?? 0) === 2) {
+                    continue;   // 未绑定/已失效
+                }
+                if (!Manager::channel('wecom_app')?->ready()) {
+                    continue;
+                }
+                $out[] = [
+                    'channel'      => 'wecom_app',
+                    'target_id'    => 'wecom_' . (int) $admin['id'],
+                    'target'       => '企微:' . self::maskSecret($userid),
+                    'admin_id'     => (int) $admin['id'],
+                    'wecom_userid' => $userid,
+                ];
+                continue;
+            }
+
             // 全局共享 webhook
             $shared = Manager::webhookById($ch);
             if ($shared !== null) {

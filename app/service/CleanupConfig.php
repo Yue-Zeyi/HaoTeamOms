@@ -65,12 +65,24 @@ class CleanupConfig
             'desc'  => '各通道的发送结果与重试记录。建议比通知记录短，避免占用过多空间',
             'table' => 'notification_deliveries',
         ],
+        'wecom_events' => [
+            'label' => '企业微信回调事件',
+            'desc'  => '外部联系人添加/删除等回调原文，用于排查与重放',
+            'table' => 'wecom_events',
+        ],
+        'wecom_messages' => [
+            'label' => '企业微信应用消息',
+            'desc'  => '订单/跟进通知的企微应用消息发送记录',
+            'table' => 'wecom_messages',
+        ],
     ];
 
     /** 全部时间/数量项都是可配置的 */
     public static function defaults(): array
     {
         $policies = [];
+        // 企微配置里的保留天数作为默认值；后台「数据清理」仍可单独覆盖
+        $wecomDays = max(7, min(730, (int) (\app\service\wecom\Config::all()['message_retention_days'] ?? 180)));
         $days = [
             'channel_logs' => 30,
             'audit_logs' => 180,
@@ -82,6 +94,8 @@ class CleanupConfig
             'risk_hits' => 180,
             'notifications' => 90,
             'notification_deliveries' => 30,
+            'wecom_events' => $wecomDays,
+            'wecom_messages' => $wecomDays,
         ];
         foreach ($days as $k => $d) {
             $policies[$k] = ['days' => $d, 'enabled' => true];

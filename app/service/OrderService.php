@@ -228,6 +228,31 @@ class OrderService
             throw new RuntimeException('区县选择不正确，请重新选择');
         }
 
+        // 5.2 客户关联：专属链接（Cookie）优先；否则按手机号唯一匹配
+        $customerMatch = \app\service\customer\CustomerService::matchForOrder(
+            (string) $in['receiver_phone'],
+            (int) ($promo['user']['id'] ?? 0),
+            (int) ($in['wecom_customer_id'] ?? 0),
+            (int) ($in['wecom_customer_admin_id'] ?? 0)
+        );
+
+        // 合并归属：订单推广人也跟随客户归属；分开归属：保留当前店铺推广人
+        if (!empty($customerMatch['customer_id'])
+            && \app\service\wecom\Config::all()['attribution_mode'] === 'combined') {
+            $ownerId = (int) Db::name('customers')->where('id', (int) $customerMatch['customer_id'])->value('promo_admin_id');
+            if ($ownerId > 0 && $ownerId !== (int) ($promo['user']['id'] ?? 0)) {
+                $owner = Db::name('admins')->where('id', $ownerId)->where('status', 1)->field('id,name,username,shop_code')->find();
+                if ($owner) {
+                    $promo['user'] = [
+                        'id' => (int) $owner['id'],
+                        'name' => (string) ($owner['name'] ?: $owner['username']),
+                        'code' => (string) ($owner['shop_code'] ?? ''),
+                    ];
+                    $customerMatch['attribution_conflict'] = 0;
+                }
+            }
+        }
+
         $order = [
             'order_no'              => self::genOrderNo(),
             'product_id'            => (int) $product['id'],
@@ -256,6 +281,13 @@ class OrderService
             'promo_user_id'         => $promo['user']['id'],
             'promo_user_name'       => $promo['user']['name'],
             'promo_user_code'       => $promo['user']['code'],
+            'customer_id'           => $customerMatch['customer_id'],
+            'service_admin_id'      => $customerMatch['service_admin_id'],
+            'service_admin_name'    => $customerMatch['service_admin_name'],
+            'customer_match_status' => $customerMatch['customer_match_status'],
+            'customer_link_source'  => $customerMatch['customer_link_source'],
+            'customer_phone_mismatch' => (int) $customerMatch['customer_phone_mismatch'],
+            'attribution_conflict'  => (int) $customerMatch['attribution_conflict'],
             'create_ip'             => (string) ($in['ip'] ?? ''),
             'create_ua'             => mb_substr($ua, 0, 255) ?: null,
             'status'                => 1,
@@ -309,6 +341,16 @@ class OrderService
         } catch (\Throwable $e) {
             Db::rollback();
             throw $e;
+        }
+
+        // 客户关联后置：补手机号/统计/年龄；失败不能影响下单
+        try {
+            \app\service\customer\CustomerService::afterOrderCreated($orderId, $order, $customerMatch);
+            if (!empty($customerMatch['customer_id']) && !$isDevice && $idcard !== '') {
+                \app\service\customer\CustomerService::maybeSetAge((int) $customerMatch['customer_id'], $idcard);
+            }
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[customer] after order#' . $orderId . ': ' . $e->getMessage());
         }
 
         // 订单落库后启动跟进流程；失败不能影响下单

@@ -238,6 +238,20 @@
                     @click.stop="openRelated(record, 'phone')"
                   >{{ record.phoneOrderCount }} 单</span>
                 </div>
+                <div v-if="record.customer_id && perm.has('customer.view')" class="cell-row">
+                  <span class="cell-label">客户档案</span>
+                  <a-link class="customer-link" @click.stop="openCustomer(record)">
+                    {{ record.customerName || ('#' + record.customer_id) }}
+                  </a-link>
+                  <a-tag v-if="record.customer_match_status === 'link'" size="small" color="arcoblue">专属链接</a-tag>
+                  <a-tag v-else-if="record.customer_match_status === 'auto'" size="small" color="green">手机匹配</a-tag>
+                  <a-tag v-else-if="record.customer_match_status === 'manual'" size="small">手工</a-tag>
+                  <a-tag v-if="record.customer_phone_mismatch" size="small" color="orange">手机号不一致</a-tag>
+                </div>
+                <div v-else-if="record.customer_match_status === 'pending' && perm.has('customer.view')" class="cell-row">
+                  <span class="cell-label">客户档案</span>
+                  <span class="cell-sub">待匹配（多个客户共用该手机号）</span>
+                </div>
                 <div class="cell-row">
                   <span class="cell-label">证件号码</span>
                   <!-- 默认打码；点「查看」调 detail?reveal=1 拿明文，会写审计日志 -->
@@ -1478,6 +1492,7 @@
     promoChannelId: undefined as number | undefined,
     promoUserId: undefined as number | undefined,
     hasReject: undefined,
+    customerMatchStatus: undefined,
     dateRange: [],
   });
   const productOptions = ref<Array<{ label: string; value: number }>>([]);
@@ -1842,6 +1857,17 @@
       {
         field: 'hasReject', label: '异常原因', type: 'select' as const,
         options: [{ label: '有异常', value: '1' }, { label: '无异常', value: '0' }],
+      },
+      {
+        field: 'customerMatchStatus', label: '客户关联', type: 'select' as const,
+        options: [
+          { label: '已关联客户', value: 'linked' },
+          { label: '专属链接', value: 'link' },
+          { label: '手机号匹配', value: 'auto' },
+          { label: '手工绑定', value: 'manual' },
+          { label: '待确认（多客户）', value: 'pending' },
+          { label: '未关联', value: 'unmatched' },
+        ],
       },
 
       // ===== 支付 =====
@@ -2222,6 +2248,7 @@
       if (queryForm.promoChannelId !== undefined) params.append('promoChannelId', queryForm.promoChannelId);
       if (queryForm.promoUserId !== undefined) params.append('promoUserId', queryForm.promoUserId);
       if (queryForm.hasReject !== undefined) params.append('hasReject', queryForm.hasReject);
+      if (queryForm.customerMatchStatus) params.append('customerMatchStatus', queryForm.customerMatchStatus);
       if (queryForm.productId) params.append('productId', String(queryForm.productId));
       if (queryForm.dateRange?.[0]) params.append('createdAtStart', queryForm.dateRange[0]);
       if (queryForm.dateRange?.[1]) params.append('createdAtEnd', queryForm.dateRange[1]);
@@ -2654,6 +2681,7 @@
         promoChannelId: queryForm.promoChannelId || undefined,
         promoUserId: queryForm.promoUserId || undefined,
         hasReject: queryForm.hasReject,
+        customerMatchStatus: queryForm.customerMatchStatus || undefined,
         createdAtStart: queryForm.dateRange?.[0],
         createdAtEnd: queryForm.dateRange?.[1],
       });
@@ -2695,7 +2723,7 @@
       activeStatus: undefined, chargeStatus: undefined, numberStatus: undefined,
       financialStatus: undefined, payKind: undefined, payMethod: undefined, productId: undefined, operator: undefined,
       channelId: undefined, channelProductCode: '', channelNote: '', payTxnId: '', noteKeyword: '',
-      source: '', productType: undefined, promoChannelId: undefined, promoUserId: undefined, hasReject: undefined, dateRange: [],
+      source: '', productType: undefined, promoChannelId: undefined, promoUserId: undefined, hasReject: undefined, customerMatchStatus: undefined, dateRange: [],
     });
     reload();
   };
@@ -2724,6 +2752,12 @@
     [1, 2, 3, 5].includes(record.status) || true; // 拉黑始终可用
 
   // 通用复制（clipboard API + execCommand 兜底）
+  /** 打开客户管理页并自动展开该客户详情 */
+  const openCustomer = (record: OrderRow) => {
+    if (!record.customer_id) return;
+    window.open(`/manage/customers/list?customer_id=${record.customer_id}`, '_blank');
+  };
+
   const copyText = async (text: any, label: string) => {
     const v = text === null || text === undefined || text === '' ? '' : String(text);
     if (!v) {

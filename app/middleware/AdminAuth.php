@@ -36,6 +36,23 @@ class AdminAuth
         'captcha/image',
         'admin/captcha/verify',
         'captcha/verify',
+        // 企业微信登录（状态/授权跳转/回调/一次性 exchange）
+        'admin/wecom/status',
+        'wecom/status',
+        'admin/wecom/oauth',
+        'wecom/oauth',
+        'admin/wecom/oauthcallback',
+        'wecom/oauthcallback',
+        'admin/wecom/sidebaroauth',
+        'wecom/sidebaroauth',
+        'admin/wecom/sidebaroauthcallback',
+        'wecom/sidebaroauthcallback',
+        'admin/wecom/bindoauth',
+        'wecom/bindoauth',
+        'admin/wecom/bindoauthcallback',
+        'wecom/bindoauthcallback',
+        'admin/wecom/exchange',
+        'wecom/exchange',
     ];
 
     public function handle(Request $request, \Closure $next)

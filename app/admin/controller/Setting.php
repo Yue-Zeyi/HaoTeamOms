@@ -22,6 +22,7 @@ class Setting extends BaseController
         'address_parse_config',
         'pay_config',
         'wechat_config',
+        'wecom_config',
         'site_url',
         'site_name',
         'site_logo',
@@ -69,6 +70,10 @@ class Setting extends BaseController
         'wechat_config' => [
             ['app_secret'],
         ],
+        'wecom_config' => [
+            ['app_secret'],
+            ['contacts_secret'],
+        ],
         'login_protect' => [
             ['providers', 'geetest', 'captcha_key'],
             ['providers', 'aliyun', 'access_key_secret'],
@@ -90,6 +95,7 @@ class Setting extends BaseController
     {
         if ($key === 'pay_config') return ['setting.pay'];
         if ($key === 'wechat_config') return ['setting.wechat'];
+        if ($key === 'wecom_config') return ['setting.wecom'];
         if ($key === 'storage_config') return ['setting.storage'];
         if ($key === 'login_protect') return ['setting.security'];
         if ($key === 'auth_config') return ['setting.security'];
@@ -251,7 +257,7 @@ class Setting extends BaseController
             if (!Rbac::canAny((int) $request->adminId, self::permissionsForKey($key))) {
                 return json_fail(403, '没有权限修改该设置项');
             }
-            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'address_parse_config', 'pay_config', 'sms_config', 'login_protect', 'auth_config', 'storage_config'], true) && !is_array($value)) {
+            if (in_array($key, ['order_limit_rules', 'order_query_config', 'apizes_config', 'express_subscribe_config', 'ai_config', 'address_parse_config', 'pay_config', 'wechat_config', 'wecom_config', 'sms_config', 'login_protect', 'auth_config', 'storage_config'], true) && !is_array($value)) {
                 return json_fail(422, "{$key} 必须为对象");
             }
             // 敏感字段：空值或固定掩码「********」一律视为不修改
@@ -321,6 +327,57 @@ class Setting extends BaseController
                 $value['format'] = ($value['format'] ?? 'chat') === 'responses' ? 'responses' : 'chat';
                 $value['timeout'] = min(120, max(5, (int) ($value['timeout'] ?? 30)));
             }
+            if ($key === 'wecom_config') {
+                $value = [
+                    'enabled'                => !empty($value['enabled']),
+                    'corp_id'                => trim((string) ($value['corp_id'] ?? '')),
+                    'agent_id'               => trim((string) ($value['agent_id'] ?? '')),
+                    'app_secret'             => trim((string) ($value['app_secret'] ?? '')),
+                    'contacts_secret'        => trim((string) ($value['contacts_secret'] ?? '')),
+                    'callback_token'         => trim((string) ($value['callback_token'] ?? '')),
+                    'encoding_aes_key'       => trim((string) ($value['encoding_aes_key'] ?? '')),
+                    'trusted_domain'         => trim((string) ($value['trusted_domain'] ?? '')),
+                    'oauth_enabled'          => !empty($value['oauth_enabled']),
+                    'app_message_enabled'    => !empty($value['app_message_enabled']),
+                    'contact_enabled'        => !empty($value['contact_enabled']),
+                    'sidebar_enabled'        => !empty($value['sidebar_enabled']),
+                    'auto_link_enabled'      => !empty($value['auto_link_enabled']),
+                    'attribution_mode'       => in_array(($value['attribution_mode'] ?? ''), ['combined', 'split'], true)
+                        ? (string) $value['attribution_mode'] : 'combined',
+                    'tag_sync_enabled'       => !empty($value['tag_sync_enabled']),
+                    'message_retention_days' => max(7, min(730, (int) ($value['message_retention_days'] ?? 180))),
+                ];
+                if ($value['enabled']) {
+                    foreach ([
+                        'corp_id'     => '企业 ID（CorpID）',
+                        'agent_id'    => '应用 AgentID',
+                        'app_secret'  => '应用 Secret',
+                    ] as $f => $label) {
+                        if ($value[$f] === '') {
+                            return json_fail(422, "启用企业微信时必须填写{$label}");
+                        }
+                    }
+                }
+                if ($value['callback_token'] !== '' || $value['encoding_aes_key'] !== '') {
+                    if ($value['callback_token'] === '' || $value['encoding_aes_key'] === '') {
+                        return json_fail(422, '回调 Token 与 EncodingAESKey 必须同时填写');
+                    }
+                    if (strlen($value['encoding_aes_key']) !== 43) {
+                        return json_fail(422, 'EncodingAESKey 必须是 43 位字符串');
+                    }
+                }
+                if ($value['contact_enabled'] && $value['contacts_secret'] === '') {
+                    return json_fail(422, '启用客户联系时必须填写客户联系 Secret');
+                }
+                if ($value['trusted_domain'] !== '') {
+                    $host = preg_replace('#^https?://#i', '', $value['trusted_domain']);
+                    $host = rtrim((string) $host, '/');
+                    if ($host === '' || !preg_match('/^[a-z0-9.-]+(:\d+)?$/i', $host)) {
+                        return json_fail(422, '可信域名格式不正确（例如 oms.example.com）');
+                    }
+                    $value['trusted_domain'] = $host;
+                }
+            }
             if ($key === 'pay_config') {
                 try {
                     $value = $this->normalizePayConfig($value);
@@ -373,6 +430,10 @@ class Setting extends BaseController
             }
         }
         \app\service\SettingService::flush();
+        if (isset($normalized['wecom_config'])) {
+            // 换了应用/密钥后旧 token 立即失效
+            \app\service\wecom\Token::flush();
+        }
 
         // 审计：记录改了哪些配置键（值已在中间件层脱敏，这里只记键名）
         \app\service\AuditLog::write($request, 'setting.save', '修改系统配置', [
@@ -850,6 +911,7 @@ class Setting extends BaseController
             ],
             'address_parse_config' => \app\service\address\Config::defaults(),
             'wechat_config' => \app\service\wechat\Config::defaults(),
+            'wecom_config' => \app\service\wecom\Config::defaults(),
             'pay_config' => [
                 // 未支付订单的支付窗口（分钟）                'order_timeout_minutes' => 15,
                 // 支付方式 → 网关（'' 关闭 / 官方通道 / epay）

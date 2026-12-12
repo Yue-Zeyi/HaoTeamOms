@@ -74,6 +74,14 @@
       >
         登 录
       </a-button>
+
+      <template v-if="wecomEnabled">
+        <a-divider class="wecom-divider">或</a-divider>
+        <a-button size="large" long class="wecom-login-btn" @click="wecomLogin">
+          企业微信登录
+        </a-button>
+        <div class="wecom-login-hint">仅限已在后台绑定企业微信的员工</div>
+      </template>
     </a-form>
 
     <!-- 阿里云验证码需要挂载点；其它厂商用弹窗，不依赖此节点 -->
@@ -84,12 +92,14 @@
 <script lang="ts" setup>
   import { onMounted, reactive, ref } from 'vue';
   import { useRouter } from 'vue-router';
+  import axios from 'axios';
   import type { ValidatedError } from '@arco-design/web-vue/es/form/interface';
   import { useBrandStore } from '@/store/modules/brand';
   import { useUserStore } from '@/store';
   import useLoading from '@/hooks/loading';
   import { getCaptchaConfig, solveCaptcha, CaptchaConfig } from '@/utils/captcha';
   import { getLoginPolicy, LoginPolicy } from '@/api/user';
+  import { setToken } from '@/utils/auth';
   import { DEFAULT_ROUTE_NAME } from '@/router/constants';
 
   const router = useRouter();
@@ -112,6 +122,8 @@
   /** 后端返回的剩余可尝试次数 */
   const remainFail = ref(0);
   const errorText = ref('');
+  /** 企业微信登录可用性（后台启用且凭证完整） */
+  const wecomEnabled = ref(false);
 
   onMounted(async () => {
     brandStore.load();
@@ -136,7 +148,47 @@
       // 取不到配置就按「无需验证」处理（后端仍会兜底校验）
       captcha.value = { enabled: false, provider: 'none' };
     }
+
+    // 企业微信登录入口
+    try {
+      const r: any = await axios.get('/admin/wecom/status');
+      const st = r?.data ?? {};
+      wecomEnabled.value = !!(st.enabled && st.oauth_enabled && st.ready);
+    } catch {
+      wecomEnabled.value = false;
+    }
+
+    const query = router.currentRoute.value.query;
+    if (typeof query.wecom_error === 'string' && query.wecom_error) {
+      errorText.value = query.wecom_error;
+    }
+
+    // 企微 OAuth 回跳：用一次性凭证换 JWT（exchange 只能用一次）
+    if (typeof query.wecom_token === 'string' && query.wecom_token) {
+      try {
+        const r: any = await axios.post('/admin/wecom/exchange', { token: query.wecom_token });
+        const d = r?.data ?? {};
+        setToken(d.token, false);
+        userStore.setInfo({
+          name: d.name,
+          isSuper: Boolean(d.is_super),
+          permissions: Array.isArray(d.permissions) ? d.permissions : [],
+          infoLoaded: true,
+        });
+        await router.replace(d.redirect || '/manage/');
+      } catch (e: any) {
+        errorText.value = e?.msg || e?.message || '企业微信登录失败，请重新登录';
+        await router.replace({ name: 'login' });
+      }
+    }
   });
+
+  /** 跳转企业微信授权（整页跳转，不在 SPA 内路由） */
+  const wecomLogin = () => {
+    const raw = router.currentRoute.value.query.redirect;
+    const redirect = typeof raw === 'string' && raw.startsWith('/') ? raw : '/manage/';
+    window.location.href = `/admin/wecom/oauth?redirect=${encodeURIComponent(redirect)}`;
+  };
 
   /** 刷新 GD 图片（点图 / 失败后调用） */
   const refreshCaptcha = async () => {
@@ -312,6 +364,27 @@
     margin-top: 4px;
     font-size: 15px;
     border-radius: 6px;
+  }
+
+  .wecom-divider {
+    margin: 18px 0 14px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .wecom-login-btn {
+    height: 40px;
+    color: rgb(var(--green-6));
+    border-color: rgb(var(--green-3));
+    border-radius: 6px;
+    background: rgba(var(--green-6), 0.06);
+  }
+
+  .wecom-login-hint {
+    margin-top: 8px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    text-align: center;
   }
 
   .captcha-host {

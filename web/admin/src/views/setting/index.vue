@@ -727,6 +727,146 @@
             </div>
           </a-tab-pane>
 
+          <!-- ================= 企业微信 ================= -->
+          <a-tab-pane v-if="canViewTab('wecom')" key="wecom" title="企业微信">
+            <div class="pane-wrap">
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">自建应用</h3>
+                  <p class="section-desc">
+                    用于员工企微登录、订单/跟进/退款通知实时到人、客户档案、聊天侧边栏。
+                  </p>
+                </header>
+                <a-alert type="info" class="mb16">
+                  企业微信后台创建「自建应用」后获取 CorpID、AgentID、Secret。可信域名与回调地址必须使用 HTTPS。
+                </a-alert>
+
+                <a-form-item label="启用企业微信">
+                  <a-switch v-model="wecomCfg.enabled" />
+                  <span class="wecom-hint">关闭后不发送企微消息，登录按钮也会隐藏</span>
+                </a-form-item>
+
+                <a-row :gutter="16">
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="企业 ID（CorpID）">
+                      <a-input v-model="wecomCfg.corp_id" placeholder="ww..." allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="应用 AgentID">
+                      <a-input v-model="wecomCfg.agent_id" placeholder="1000002" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="应用 Secret" extra="保存后留空表示不修改">
+                      <a-input-password v-model="wecomCfg.app_secret" placeholder="保存后留空表示不修改" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="可信域名" extra="企微后台「网页授权及JS-SDK」配置的域名，可带端口">
+                      <a-input v-model="wecomCfg.trusted_domain" placeholder="oms.example.com" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+
+                <a-form-item label="启用企业微信扫码登录">
+                  <a-switch v-model="wecomCfg.oauth_enabled" />
+                  <span class="wecom-hint">员工需先在「账户管理」绑定企微成员</span>
+                </a-form-item>
+              </section>
+
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">回调配置</h3>
+                  <p class="section-desc">
+                    企微后台「接收消息服务器配置」填写下面的地址、Token 和 EncodingAESKey。
+                  </p>
+                </header>
+                <a-form-item label="回调地址">
+                  <div class="wecom-copy-row">
+                    <a-input :model-value="wecomCallbackUrl" readonly />
+                    <a-button type="text" @click="copyWecomCallback">复制</a-button>
+                  </div>
+                </a-form-item>
+                <a-row :gutter="16">
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="Token">
+                      <a-input v-model="wecomCfg.callback_token" placeholder="企微后台随机生成" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                  <a-col :xs="24" :md="12">
+                    <a-form-item label="EncodingAESKey" extra="43 位，企微后台随机生成">
+                      <a-input v-model="wecomCfg.encoding_aes_key" :max-length="43" allow-clear />
+                    </a-form-item>
+                  </a-col>
+                </a-row>
+                <a-space>
+                  <a-button :disabled="!canEditCurrent" :loading="wecomTesting" @click="testWecom">
+                    测试连接
+                  </a-button>
+                  <a-button
+                    v-if="perm.has('wecom.sync')"
+                    :disabled="!canEditCurrent"
+                    @click="openWecomMembers"
+                  >
+                    同步成员 / 绑定账户
+                  </a-button>
+                  <a-button :disabled="!canEditCurrent" :loading="wecomRetrying" @click="retryWecomEvents">
+                    重放失败事件
+                  </a-button>
+                </a-space>
+              </section>
+
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">能力开关</h3>
+                  <p class="section-desc">未配置或关闭的能力不会出现在界面与通知通道中。</p>
+                </header>
+                <a-form-item label="应用消息通知">
+                  <a-switch v-model="wecomCfg.app_message_enabled" />
+                  <span class="wecom-hint">在「消息通知」中为事件勾选「企业微信」即可推送到员工企微</span>
+                  <a-button size="mini" class="ml12" @click="openWecomMessages">发送记录</a-button>
+                </a-form-item>
+                <a-form-item label="客户联系">
+                  <a-switch v-model="wecomCfg.contact_enabled" />
+                  <span class="wecom-hint">客户档案、活码、专属链接（阶段 2），需填写客户联系 Secret</span>
+                </a-form-item>
+                <a-form-item v-if="wecomCfg.contact_enabled" label="客户联系 Secret" extra="保存后留空表示不修改">
+                  <a-input-password v-model="wecomCfg.contacts_secret" placeholder="保存后留空表示不修改" allow-clear />
+                </a-form-item>
+                <a-form-item label="企微标签同步">
+                  <a-switch v-model="wecomCfg.tag_sync_enabled" />
+                  <span class="wecom-hint">外部联系人的企微标签同步为客户标签</span>
+                  <a-button size="mini" class="ml12" :loading="wecomTagSyncing" :disabled="!canEditCurrent" @click="syncWecomTags">
+                    同步标签库
+                  </a-button>
+                  <a-button
+                    v-if="perm.has('wecom.sync')"
+                    size="mini"
+                    class="ml8"
+                    :loading="wecomCustomerSyncing"
+                    :disabled="!canEditCurrent"
+                    @click="syncWecomCustomers"
+                  >同步客户</a-button>
+                </a-form-item>
+                <a-form-item label="手机号自动关联">
+                  <a-switch v-model="wecomCfg.auto_link_enabled" />
+                  <span class="wecom-hint">下单手机号唯一匹配已有客户时自动关联；关闭后只认专属链接/手工绑定</span>
+                </a-form-item>
+                <a-form-item label="客户转交归属" extra="合并：转交后推广归属也跟新服务人；分开：保留原推广人">
+                  <a-select v-model="wecomCfg.attribution_mode" style="width: 160px">
+                    <a-option value="combined">合并归属</a-option>
+                    <a-option value="split">分开归属</a-option>
+                  </a-select>
+                </a-form-item>
+                <a-form-item label="聊天侧边栏">
+                  <a-switch v-model="wecomCfg.sidebar_enabled" />
+                  <span class="wecom-hint">开启后员工可从企微聊天工具栏打开客户助手；页面地址 <code>/wecom/</code></span>
+                </a-form-item>
+              </section>
+            </div>
+          </a-tab-pane>
+
           <!-- ================= Tab 4 风控规则 ================= -->
           <a-tab-pane v-if="canViewTab('risk')" key="risk" title="风控规则">
             <div class="pane-wrap">
@@ -2205,6 +2345,142 @@
       </div>
       <a-empty v-else description="暂无更新日志" />
     </a-drawer>
+
+    <!-- 企业微信应用消息记录 -->
+    <a-modal v-model:visible="wecomMessagesVisible" title="企业微信应用消息" :footer="false" :width="760" unmount-on-close>
+      <a-space class="mb12">
+        <a-select v-model="wecomMsgStatus" style="width: 120px" placeholder="发送状态" allow-clear @change="loadWecomMessages">
+          <a-option :value="0">待发送</a-option>
+          <a-option :value="1">成功</a-option>
+          <a-option :value="2">失败</a-option>
+        </a-select>
+        <a-button @click="loadWecomMessages">刷新</a-button>
+      </a-space>
+      <a-table
+        :data="wecomMessages"
+        :loading="wecomMessagesLoading"
+        :pagination="{ total: wecomMsgTotal, current: wecomMsgPage, pageSize: 20, showTotal: true }"
+        row-key="id"
+        size="small"
+        :bordered="false"
+        @page-change="onWecomMsgPage"
+      >
+        <template #columns>
+          <a-table-column title="时间" data-index="created_at" :width="145" />
+          <a-table-column title="员工" :width="100">
+            <template #cell="{ record }">{{ record.admin_name || '—' }}</template>
+          </a-table-column>
+          <a-table-column title="事件/标题" :width="260">
+            <template #cell="{ record }">
+              <div class="cell-title">{{ record.title }}</div>
+              <div class="cell-sub">{{ record.event }}</div>
+            </template>
+          </a-table-column>
+          <a-table-column title="状态" :width="80">
+            <template #cell="{ record }">
+              <a-tag :color="record.status === 1 ? 'green' : record.status === 2 ? 'red' : 'gray'" size="small">
+                {{ record.status === 1 ? '成功' : record.status === 2 ? '失败' : '待发' }}
+              </a-tag>
+            </template>
+          </a-table-column>
+          <a-table-column title="错误" :width="160">
+            <template #cell="{ record }">
+              <a-tooltip v-if="record.error" :content="record.error">
+                <span class="cell-sub">{{ record.error.slice(0, 24) }}</span>
+              </a-tooltip>
+              <span v-else>—</span>
+            </template>
+          </a-table-column>
+        </template>
+      </a-table>
+    </a-modal>
+
+    <!-- 企业微信成员同步 / 绑定 -->
+    <a-modal
+      v-model:visible="wecomMembersVisible"
+      title="企业微信成员"
+      :width="780"
+      :footer="false"
+      unmount-on-close
+    >
+      <a-spin :loading="wecomMembersLoading" style="width: 100%">
+        <div class="wecom-members-tip">
+          成员来自企业微信通讯录（需在自建应用「可见范围」内）。绑定后该员工可扫码登录、接收企微通知。
+        </div>
+        <a-table
+          :data="wecomMembers"
+          :pagination="{ pageSize: 10 }"
+          row-key="userid"
+          :bordered="false"
+          size="small"
+        >
+          <template #columns>
+            <a-table-column title="成员" :width="220">
+              <template #cell="{ record }">
+                <div class="cell-title">{{ record.name || record.userid }}</div>
+                <div class="cell-sub">{{ record.userid }}</div>
+              </template>
+            </a-table-column>
+            <a-table-column title="状态" :width="90">
+              <template #cell="{ record }">
+                <a-tag :color="record.status === 1 ? 'green' : 'gray'" size="small">
+                  {{ record.status === 1 ? '已激活' : '未激活' }}
+                </a-tag>
+              </template>
+            </a-table-column>
+            <a-table-column title="已绑定账户" :width="200">
+              <template #cell="{ record }">
+                <template v-if="record.bound_admin">
+                  <div class="cell-title">{{ record.bound_admin.name || record.bound_admin.username }}</div>
+                  <div class="cell-sub">{{ record.bound_admin.username }}</div>
+                </template>
+                <span v-else class="cell-sub">未绑定</span>
+              </template>
+            </a-table-column>
+            <a-table-column title="操作" :width="240">
+              <template #cell="{ record }">
+                <template v-if="record.bound_admin">
+                  <a-button
+                    v-if="perm.has('admin.write')"
+                    type="text"
+                    size="mini"
+                    status="danger"
+                    @click="unbindWecomMember(record)"
+                  >
+                    解绑
+                  </a-button>
+                </template>
+                <template v-else-if="perm.has('admin.write')">
+                  <a-select
+                    v-model="wecomBindChoice[record.userid]"
+                    size="small"
+                    placeholder="选择后台账户"
+                    :style="{ width: '130px', marginRight: '6px' }"
+                    allow-search
+                  >
+                    <a-option
+                      v-for="a in wecomAdminOptions"
+                      :key="a.id"
+                      :value="a.id"
+                      :label="a.name || a.username"
+                    />
+                  </a-select>
+                  <a-button
+                    type="text"
+                    size="mini"
+                    :disabled="!wecomBindChoice[record.userid]"
+                    @click="bindWecomMember(record)"
+                  >
+                    绑定
+                  </a-button>
+                </template>
+                <span v-else class="cell-sub">无绑定权限</span>
+              </template>
+            </a-table-column>
+          </template>
+        </a-table>
+      </a-spin>
+    </a-modal>
   </div>
 </template>
 
@@ -2226,6 +2502,7 @@
     api: 'setting.api',
     pay: 'setting.pay',
     wechat: 'setting.wechat',
+    wecom: 'setting.wecom',
     risk: 'setting.risk',
     security: 'setting.security',
     storage: 'setting.storage',
@@ -2241,7 +2518,7 @@
     return !!need && perm.has(need);
   };
   const tab = ref(
-    ['site', 'api', 'pay', 'wechat', 'risk', 'security', 'storage', 'cleanup', 'notify', 'about'].find(canViewTab) || 'about'
+    ['site', 'api', 'pay', 'wechat', 'wecom', 'risk', 'security', 'storage', 'cleanup', 'notify', 'about'].find(canViewTab) || 'about'
   );
   const canEditCurrent = computed(() => {
     if (tab.value === 'about') return false;
@@ -2339,6 +2616,46 @@
     share_title: '',
     share_desc: '',
     share_image: '',
+  });
+
+  const wecomCfg = reactive({
+    enabled: false,
+    corp_id: '',
+    agent_id: '',
+    app_secret: '',
+    contacts_secret: '',
+    callback_token: '',
+    encoding_aes_key: '',
+    trusted_domain: '',
+    oauth_enabled: true,
+    app_message_enabled: true,
+    contact_enabled: false,
+    sidebar_enabled: true,
+    auto_link_enabled: true,
+    attribution_mode: 'combined',
+    tag_sync_enabled: false,
+    message_retention_days: 180,
+  });
+  const wecomTesting = ref(false);
+  const wecomRetrying = ref(false);
+  const wecomTagSyncing = ref(false);
+  const wecomCustomerSyncing = ref(false);
+  const wecomMembersVisible = ref(false);
+  const wecomMembersLoading = ref(false);
+  const wecomMembers = ref<any[]>([]);
+  const wecomBindChoice = reactive<Record<string, number | undefined>>({});
+  const wecomAdminOptions = ref<Array<{ id: number; username: string; name: string }>>([]);
+  const wecomMessagesVisible = ref(false);
+  const wecomMessagesLoading = ref(false);
+  const wecomMessages = ref<any[]>([]);
+  const wecomMsgTotal = ref(0);
+  const wecomMsgPage = ref(1);
+  const wecomMsgStatus = ref<number | undefined>();
+
+  const wecomCallbackUrl = computed(() => {
+    const domain = String(wecomCfg.trusted_domain || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    const base = domain ? `https://${domain}` : String(form.site_url || '').replace(/\/+$/, '');
+    return `${base}/callback/wecom`;
   });
 
   const pay = reactive<Record<string, any>>({
@@ -3416,6 +3733,13 @@
             }
           });
       }
+      if (d.wecom_config) {
+        Object.keys(wecomCfg).forEach((k) => {
+          if (d.wecom_config[k] !== undefined) {
+            (wecomCfg as Record<string, any>)[k] = d.wecom_config[k];
+          }
+        });
+      }
     } finally {
       loading.value = false;
     }
@@ -3543,6 +3867,165 @@
     }
   };
 
+  /** 复制企业微信回调地址 */
+  const copyWecomCallback = async () => {
+    if (await writeClipboard(wecomCallbackUrl.value)) Message.success('已复制回调地址');
+  };
+
+  /** 测试企业微信连接：先保存配置，避免测的是旧凭证 */
+  const testWecom = async () => {
+    wecomTesting.value = true;
+    try {
+      await saveSettings({ wecom_config: { ...wecomCfg } });
+      const res: any = await axios.post('/admin/wecom/test');
+      const d = res?.data ?? {};
+      const parts = [
+        d.app ? '应用 token 正常' : '',
+        d.agent ? `应用连接正常${d.agent_name ? `（${d.agent_name}）` : ''}` : '',
+        d.contacts ? '客户联系接口正常' : '',
+      ].filter(Boolean);
+      Message.success(parts.join('，') || d.message || '连接成功');
+      if (d.message && String(d.message).includes('异常')) Message.warning(d.message);
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '连接失败');
+    } finally {
+      wecomTesting.value = false;
+    }
+  };
+
+  /** 重放处理失败的回调事件 */
+  const retryWecomEvents = async () => {
+    wecomRetrying.value = true;
+    try {
+      const res: any = await axios.post('/admin/wecom/retryEvents', { limit: 50 });
+      const d = res?.data ?? {};
+      if (Number(d.total ?? 0) === 0) {
+        Message.info('没有待重放的失败事件');
+      } else {
+        Message.success(`重放完成：成功 ${d.ok ?? 0}，失败 ${d.failed ?? 0}`);
+      }
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '重放失败');
+    } finally {
+      wecomRetrying.value = false;
+    }
+  };
+
+  const syncWecomTags = async () => {
+    wecomTagSyncing.value = true;
+    try {
+      await saveSettings({ wecom_config: { ...wecomCfg } });
+      const res: any = await axios.post('/admin/wecom/syncTags');
+      const d = res?.data ?? {};
+      Message.success(`标签库同步完成：${d.groups ?? 0} 组 / ${d.tags ?? 0} 个标签`);
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '标签同步失败');
+    } finally {
+      wecomTagSyncing.value = false;
+    }
+  };
+
+  const syncWecomCustomers = async () => {
+    wecomCustomerSyncing.value = true;
+    try {
+      await saveSettings({ wecom_config: { ...wecomCfg } });
+      const res: any = await axios.post('/admin/wecom/syncCustomers', { limit: 30 });
+      const d = res?.data ?? {};
+      Message.success(`客户同步：新增 ${d.created ?? 0} / 更新 ${d.updated ?? 0} / 失败 ${d.failed ?? 0}`);
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '客户同步失败');
+    } finally {
+      wecomCustomerSyncing.value = false;
+    }
+  };
+
+  /** 打开成员同步弹窗 */
+  const openWecomMessages = () => {
+    wecomMessagesVisible.value = true;
+    wecomMsgPage.value = 1;
+    loadWecomMessages();
+  };
+
+  const loadWecomMessages = async () => {
+    wecomMessagesLoading.value = true;
+    try {
+      const res: any = await axios.get('/admin/wecom/messages', {
+        params: {
+          page: wecomMsgPage.value,
+          pageSize: 20,
+          status: wecomMsgStatus.value ?? undefined,
+        },
+      });
+      wecomMessages.value = res?.data?.list ?? [];
+      wecomMsgTotal.value = Number(res?.data?.total ?? 0);
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '消息记录加载失败');
+      wecomMessages.value = [];
+    } finally {
+      wecomMessagesLoading.value = false;
+    }
+  };
+
+  const onWecomMsgPage = (p: number) => {
+    wecomMsgPage.value = p;
+    loadWecomMessages();
+  };
+
+  const openWecomMembers = async () => {
+    wecomMembersVisible.value = true;
+    await loadWecomMembers();
+    if (perm.has('admin.view') && wecomAdminOptions.value.length === 0) {
+      try {
+        const res: any = await axios.get('/admin/admin/list', { params: { page: 1, pageSize: 200 } });
+        wecomAdminOptions.value = (res?.data?.list ?? []).map((a: any) => ({
+          id: a.id,
+          username: a.username,
+          name: a.name,
+        }));
+      } catch {
+        // 无账户查看权限时只展示成员，不提供绑定下拉
+      }
+    }
+  };
+
+  const loadWecomMembers = async () => {
+    wecomMembersLoading.value = true;
+    try {
+      const res: any = await axios.get('/admin/wecom/members');
+      wecomMembers.value = res?.data?.list ?? [];
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '成员同步失败');
+    } finally {
+      wecomMembersLoading.value = false;
+    }
+  };
+
+  const bindWecomMember = async (row: any) => {
+    const adminId = wecomBindChoice[row.userid];
+    if (!adminId) {
+      Message.warning('请选择后台账户');
+      return;
+    }
+    try {
+      await axios.post('/admin/wecom/bind', { admin_id: adminId, wecom_userid: row.userid });
+      Message.success('绑定成功');
+      delete wecomBindChoice[row.userid];
+      await loadWecomMembers();
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '绑定失败');
+    }
+  };
+
+  const unbindWecomMember = async (row: any) => {
+    try {
+      await axios.post('/admin/wecom/unbind', { admin_id: row.bound_admin.id });
+      Message.success('已解绑');
+      await loadWecomMembers();
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '解绑失败');
+    }
+  };
+
   /** 测试 AI 接口：先保存当前表单，再发一条极短消息 */
   const testAi = async () => {
     aiTesting.value = true;
@@ -3622,6 +4105,8 @@
         };
       } else if (tab.value === 'wechat') {
         payload.wechat_config = { ...wechatCfg };
+      } else if (tab.value === 'wecom') {
+        payload.wecom_config = { ...wecomCfg };
       } else if (tab.value === 'security') {
         // 各厂商配置按 code 归组回 providers
         const providers: Record<string, Record<string, any>> = {};
@@ -3727,6 +4212,27 @@
 
 <style scoped lang="less">
   .readonly-alert { margin: 0 0 12px; }
+  .ml8 { margin-left: 8px; }
+  .ml12 { margin-left: 12px; }
+  .wecom-hint {
+    margin-left: 10px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+  .wecom-copy-row {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .wecom-members-tip {
+    margin-bottom: 12px;
+    padding: 8px 12px;
+    border-radius: 6px;
+    background: var(--color-fill-1);
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 1.6;
+  }
 .update-lock-alert { margin-bottom: 12px; }
 .setting-tabs {
     /**

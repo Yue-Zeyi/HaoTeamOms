@@ -48,6 +48,13 @@ export interface OrderRow {
   express_company: string | null;
   express_no: string | null;
   source: string | null;
+  customer_id?: number | null;
+  customerName?: string;
+  customer_match_status?: string | null;
+  customer_link_source?: string | null;
+  customer_phone_mismatch?: number;
+  service_admin_id?: number | null;
+  service_admin_name?: string | null;
   admin_note: string | null;
   created_at: string;
   // ---- 归档 ----

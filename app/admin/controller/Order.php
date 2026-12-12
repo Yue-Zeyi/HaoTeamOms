@@ -219,6 +219,17 @@ class Order extends BaseController
                 $q->whereNull('reject_reason')->whereOr('reject_reason', '');
             });
         }
+        // 客户关联状态
+        $customerMatch = (string) $request->get('customerMatchStatus', '');
+        if ($customerMatch === 'linked') {
+            $query->where('customer_id', '>', 0);
+        } elseif ($customerMatch === 'unmatched') {
+            $query->where(function ($q) {
+                $q->whereNull('customer_id')->whereOr('customer_id', 0);
+            });
+        } elseif (in_array($customerMatch, ['auto', 'link', 'manual', 'pending'], true)) {
+            $query->where('customer_match_status', $customerMatch);
+        }
         // 时间区间（下单时间 / 激活时间）
         foreach ([
             'createdAtStart' => ['created_at', '>=', ' 00:00:00'],
@@ -255,6 +266,9 @@ class Order extends BaseController
                 express_company, express_no, iccid, device_no, activation_time, recharge_amount,
                 commission, rebate_type, source, promo_channel_id, promo_channel_name,
                 promo_user_id, promo_user_name, promo_user_code,
+                customer_id, service_admin_id, service_admin_name,
+                customer_match_status, customer_link_source, customer_phone_mismatch,
+                attribution_conflict, customer_linked_at,
                 admin_note, create_ip, create_ua,
                 pay_status, pay_amount, pay_method, pay_transaction_id, pay_time,
                 submitted_at, completed_at, archived_at, archived_by, archive_reason, created_at')
@@ -334,7 +348,19 @@ class Order extends BaseController
         ))));
         $promoUserMap = $promoUserIds === [] ? [] : Db::name('admins')->whereIn('id', $promoUserIds)->column('name', 'id');
 
-        $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts, $logisticsMap, $productMap, $channelMap, $promoChannelMap, $promoUserMap) {
+        $customerIds = array_values(array_unique(array_filter(array_map(
+            static fn ($r) => (int) ($r['customer_id'] ?? 0),
+            $rowArray
+        ))));
+        $customerMap = [];
+        if ($customerIds !== []) {
+            foreach (Db::name('customers')->whereIn('id', $customerIds)
+                ->field('id,name,primary_phone,external_userid')->select()->toArray() as $custRow) {
+                $customerMap[(int) $custRow['id']] = $custRow;
+            }
+        }
+
+        $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts, $logisticsMap, $productMap, $channelMap, $promoChannelMap, $promoUserMap, $customerMap) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title']   = (string) ($snapshot['title'] ?? '');
                 // 产品类型：快照优先（历史订单可能没有，回查产品表）
@@ -384,6 +410,10 @@ class Order extends BaseController
                     $row['promoUserName'] = (string) ($promoUserMap[$row['promoUserId']] ?? '');
                 }
                 $row['promoUserCode'] = (string) ($row['promo_user_code'] ?? '');
+                // 客户档案（企微客户 / 手机号匹配）
+                $cust = $customerMap[(int) ($row['customer_id'] ?? 0)] ?? null;
+                $row['customerName'] = $cust ? (string) ($cust['name'] ?? '') : '';
+                $row['customerPrimaryPhone'] = $cust ? (string) ($cust['primary_phone'] ?? '') : '';
                 // 渠道维度（/c/{channel}）另行展示，前端分别着色
                 $row['receiverIdcard']  = $this->maskIdcard($row);
                 // 同手机号 / 同身份证的下单数（点击可查看关联订单）
@@ -514,6 +544,17 @@ class Order extends BaseController
         // 销售渠道名称（快照优先，缺省取当前渠道名）
         if (empty($row['promo_channel_name']) && !empty($row['promo_channel_id'])) {
             $row['promo_channel_name'] = (string) (Db::name('sales_channels')->where('id', (int) $row['promo_channel_id'])->value('name') ?? '');
+        }
+
+        // 关联客户档案（详情页客户卡片）
+        $row['customer'] = null;
+        if (!empty($row['customer_id'])) {
+            $cust = Db::name('customers')->where('id', (int) $row['customer_id'])
+                ->field('id,name,avatar,gender,primary_phone,age,service_admin_id,source_type,status,last_order_at')
+                ->find();
+            if ($cust) {
+                $row['customer'] = $cust;
+            }
         }
 
         // 身份证：默认脱敏；显式 reveal=1 时解密明文并记录审计事件

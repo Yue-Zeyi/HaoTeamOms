@@ -155,7 +155,7 @@ class Notify extends BaseController
             $row = is_array($in['defaults'][$code] ?? null) ? $in['defaults'][$code] : [];
             $channels = array_values(array_unique(array_filter(
                 array_map('strval', (array) ($row['channels'] ?? [])),
-                fn($c) => in_array($c, ['site', 'mail', 'webhook'], true)
+                fn($c) => isset(Manager::LABELS[$c])
             )));
             $defaults[$code] = [
                 'enabled'  => (bool) ($row['enabled'] ?? $meta['defaultOn']),
