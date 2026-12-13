@@ -23,6 +23,11 @@ final class Subscription
      */
     public static function forUser(array $admin, string $event): array
     {
+        // 系统级事件可用性优先：管理员关闭后，员工无论怎么配都不生效
+        if (!Manager::eventAvailable($event)) {
+            return ['enabled' => false, 'channels' => [], 'level' => Event::levelOf($event)];
+        }
+
         $global = (array) (Manager::config()['defaults'][$event] ?? []);
         $fallback = [
             'enabled'  => (bool) ($global['enabled'] ?? false),
@@ -63,22 +68,28 @@ final class Subscription
 
         foreach ($sub['channels'] as $ch) {
             if ($ch === 'site') {
-                $allowed[] = 'site';
+                if (Manager::channelAvailable('site')) {
+                    $allowed[] = 'site';
+                }
                 continue;
             }
             if ($ch === 'mail') {
-                if (Manager::channel('mail')?->ready()) {
+                if (Manager::channelAvailable('mail') && Manager::channel('mail')?->ready()) {
                     $allowed[] = 'mail';
                 }
                 continue;
             }
             if ($ch === 'wecom_app') {
                 // 只有已绑定且状态正常的企微成员才保留该通道
-                if (Manager::channel('wecom_app')?->ready()
+                if (Manager::channelAvailable('wecom_app')
+                    && Manager::channel('wecom_app')?->ready()
                     && trim((string) ($admin['wecom_userid'] ?? '')) !== ''
                     && (int) ($admin['wecom_status'] ?? 0) !== 2) {
                     $allowed[] = 'wecom_app';
                 }
+                continue;
+            }
+            if (!Manager::channelAvailable('webhook')) {
                 continue;
             }
             // webhook：可能是全局共享目标 id，也可能是个人目标 id
@@ -166,6 +177,8 @@ final class Subscription
         $seen = [];
         $oldAdmin = Db::name('admins')->where('id', $adminId)->find();
         $oldSecrets = $oldAdmin ? array_column(self::personalWebhooks($oldAdmin), 'secret', 'id') : [];
+        $oldPersonal = $oldAdmin ? self::personalConfig($oldAdmin) : [];
+        $oldSubs = is_array($oldPersonal['subscriptions'] ?? null) ? $oldPersonal['subscriptions'] : [];
         foreach ((array) ($incoming['personal_webhooks'] ?? []) as $w) {
             if (!is_array($w)) {
                 continue;
@@ -196,17 +209,60 @@ final class Subscription
 
         $subs = [];
         foreach ((array) ($incoming['subscriptions'] ?? []) as $event => $row) {
-            if (!Event::exists((string) $event) || !is_array($row)) {
+            $event = (string) $event;
+            if (!Event::exists($event) || !is_array($row)) {
                 continue;
             }
-            $subs[(string) $event] = [
+            // 管理员关闭的事件：保留员工原配置，重新开启后自动恢复
+            if (!Manager::eventAvailable($event)) {
+                if (isset($oldSubs[$event]) && is_array($oldSubs[$event])) {
+                    $subs[$event] = $oldSubs[$event];
+                }
+                continue;
+            }
+            $channels = array_values(array_unique(array_filter(
+                array_map('strval', (array) ($row['channels'] ?? [])),
+                static function ($c): bool {
+                    if ($c === '') {
+                        return false;
+                    }
+                    if (isset(Manager::LABELS[$c])) {
+                        return Manager::channelAvailable($c);
+                    }
+                    // webhook 目标 id：整个 webhook 通道关闭时一并丢弃
+                    return Manager::channelAvailable('webhook');
+                }
+            )));
+            // 管理员关闭的通道：保留员工原来的选择，重新开启后恢复
+            $oldRow = isset($oldSubs[$event]) && is_array($oldSubs[$event]) ? $oldSubs[$event] : [];
+            foreach ((array) ($oldRow['channels'] ?? []) as $oldCh) {
+                $oldCh = trim((string) $oldCh);
+                if ($oldCh === '' || in_array($oldCh, $channels, true)) {
+                    continue;
+                }
+                $available = isset(Manager::LABELS[$oldCh])
+                    ? Manager::channelAvailable($oldCh)
+                    : Manager::channelAvailable('webhook');
+                if (!$available) {
+                    $channels[] = $oldCh;
+                }
+            }
+            $subs[$event] = [
                 'enabled'  => (bool) ($row['enabled'] ?? false),
-                'channels' => array_values(array_unique(array_filter(
-                    array_map('strval', (array) ($row['channels'] ?? [])),
-                    fn($c) => $c !== ''
-                ))),
-                'level'    => max(1, min(3, (int) ($row['level'] ?? Event::levelOf((string) $event)))),
+                'channels' => array_values(array_unique($channels)),
+                'level'    => max(1, min(3, (int) ($row['level'] ?? Event::levelOf($event)))),
             ];
+        }
+
+        // 前端不会提交被管理员隐藏的事件；把旧配置原样保留，重新开启后恢复
+        foreach ($oldSubs as $event => $oldRow) {
+            $event = (string) $event;
+            if (isset($subs[$event]) || !is_array($oldRow) || !Event::exists($event)) {
+                continue;
+            }
+            if (!Manager::eventAvailable($event)) {
+                $subs[$event] = $oldRow;
+            }
         }
 
         $cfg = [

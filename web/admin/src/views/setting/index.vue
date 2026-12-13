@@ -1481,7 +1481,7 @@
                   <h3 class="section-title">消息通知</h3>
                   <p class="section-desc">
                     订单 / 产品 / 渠道事件发生时推送到站内信、Webhook、邮件或企业微信应用消息。
-                    这里配的是「全局通道」与「默认订阅」，用户可在自己的通知设置里覆盖。
+                    这里控制全局通道和员工可用范围；员工在自己的通知设置里选择订阅。
                   </p>
                 </header>
                 <a-form-item label="通知总开关">
@@ -1503,6 +1503,29 @@
                     发送测试企微消息
                   </a-button>
                   <span class="inline-hint">发送给当前登录账号，需已绑定企业微信成员</span>
+                </div>
+              </section>
+
+              <!-- 通道可用性 -->
+              <section class="setting-section">
+                <header class="section-head">
+                  <h3 class="section-title">通道可用性</h3>
+                  <p class="section-desc">
+                    这里控制员工能否使用某个通道，不控制员工默认订不订阅。
+                    关闭后员工通知设置里不再显示该通道，也不会投递；底层配置保留，重新开启即可恢复。
+                  </p>
+                </header>
+                <div class="nt-avail">
+                  <div v-for="ch in notifyMeta.channels" :key="ch.value" class="nt-avail-row">
+                    <div class="nt-avail-name">
+                      <b>{{ ch.label }}</b>
+                      <span class="cell-sub">{{ ch.ready ? '已配置 / 已就绪' : '未配置 / 未就绪' }}</span>
+                    </div>
+                    <a-switch v-model="notifyCfg.availability.channels[ch.value]" />
+                  </div>
+                </div>
+                <div class="inline-hint mt8">
+                  邮件需要先配置 SMTP；企业微信需要先启用应用消息；Webhook 需要至少一个启用目标。
                 </div>
               </section>
 
@@ -1639,59 +1662,27 @@
                 </a-form>
               </section>
 
-              <!-- 默认订阅 -->
+              <!-- 事件可用性 -->
               <section class="setting-section">
                 <header class="section-head">
-                  <h3 class="section-title">默认订阅</h3>
+                  <h3 class="section-title">事件可用性</h3>
                   <p class="section-desc">
-                    新用户默认继承这套设置。用户在「通知设置」里可单独覆盖自己的。
-                    级别决定消息标记：1普通 2重要 3紧急。
+                    这里控制员工能否使用某个事件，不控制员工默认订不订阅。
+                    关闭后员工通知设置里不再显示该事件，也不会投递；员工历史配置保留，重新开启后恢复。
                   </p>
                 </header>
-
-                <div v-if="!notifyCfg.webhooks.length" class="nt-webhook-note">
-                  当前没有配置 Webhook 群机器人，所以通道列只有站内信 / 邮件 / 企业微信。
-                  在上方「Webhook 目标」添加后，这里会出现「群机器人 · 名称」复选框。
+                <div class="mb12">
+                  <a-button type="outline" size="mini" @click="enableAllNotifyEvents">全部开启</a-button>
                 </div>
-
-                <div class="nt-sub">
-                  <div class="nt-sub-head">
-                    <span class="nt-sub-name">事件</span>
-                    <span class="nt-sub-on">启用</span>
-                    <span class="nt-sub-ch">推送通道</span>
-                    <span class="nt-sub-lv">级别</span>
-                  </div>
+                <div class="nt-avail">
                   <template v-for="g in notifyMeta.events" :key="g.group">
-                    <div class="nt-sub-group">{{ g.group }}</div>
-                    <div v-for="e in g.items" :key="e.value" class="nt-sub-row">
-                      <span class="nt-sub-name">
-                        <span class="nt-name">{{ e.label }}</span>
-                        <span class="nt-desc">{{ e.hint }}</span>
-                        <span
-                          v-if="notifyCfg.defaults[e.value].enabled && !(notifyCfg.defaults[e.value].channels || []).length"
-                          class="nt-warn"
-                        >已开启但未选通道，不会发送</span>
-                      </span>
-                      <span class="nt-sub-on">
-                        <a-switch v-model="notifyCfg.defaults[e.value].enabled" size="small" />
-                      </span>
-                      <span class="nt-sub-ch">
-                        <a-checkbox-group v-model="notifyCfg.defaults[e.value].channels" :disabled="!notifyCfg.defaults[e.value].enabled">
-                          <a-checkbox value="site">站内信</a-checkbox>
-                          <a-checkbox value="mail">邮件</a-checkbox>
-                          <a-checkbox value="wecom_app">企业微信</a-checkbox>
-                          <a-checkbox v-for="w in notifyCfg.webhooks" :key="w.id" :value="w.id">
-                            群机器人 · {{ w.name || '未命名' }}
-                          </a-checkbox>
-                        </a-checkbox-group>
-                      </span>
-                      <span class="nt-sub-lv">
-                        <a-select v-model="notifyCfg.defaults[e.value].level" size="small" style="width: 90px" :disabled="!notifyCfg.defaults[e.value].enabled">
-                          <a-option :value="1">普通</a-option>
-                          <a-option :value="2">重要</a-option>
-                          <a-option :value="3">紧急</a-option>
-                        </a-select>
-                      </span>
+                    <div class="nt-avail-group">{{ g.group }}</div>
+                    <div v-for="e in g.items" :key="e.value" class="nt-avail-row">
+                      <div class="nt-avail-name">
+                        <b>{{ e.label }}</b>
+                        <span class="cell-sub">{{ e.hint }}</span>
+                      </div>
+                      <a-switch v-model="notifyCfg.availability.events[e.value]" />
                     </div>
                   </template>
                 </div>
@@ -3382,6 +3373,10 @@
       username: '', password: '', from_name: '', timeout: 15,
     },
     defaults: {} as Record<string, any>,
+    availability: {
+      events: {} as Record<string, boolean>,
+      channels: {} as Record<string, boolean>,
+    },
   });
 
   const notifySaving = reactive({ saving: false, loading: false });
@@ -3419,6 +3414,19 @@
         });
       });
       notifyCfg.defaults = defs;
+
+      const savedAvail = d.availability ?? {};
+      const eventAvail: Record<string, boolean> = {};
+      notifyMeta.events.forEach((g: any) => {
+        g.items.forEach((e: any) => {
+          eventAvail[e.value] = savedAvail.events?.[e.value] !== false;
+        });
+      });
+      const channelAvail: Record<string, boolean> = {};
+      (notifyMeta.channels as Array<Record<string, any>>).forEach((ch) => {
+        channelAvail[ch.value] = savedAvail.channels?.[ch.value] !== false;
+      });
+      notifyCfg.availability = { events: eventAvail, channels: channelAvail };
     } finally {
       notifySaving.loading = false;
     }
@@ -3465,6 +3473,14 @@
     }
   };
 
+  const enableAllNotifyEvents = () => {
+    notifyMeta.events.forEach((g: any) => {
+      g.items.forEach((e: any) => {
+        notifyCfg.availability.events[e.value] = true;
+      });
+    });
+  };
+
   const saveNotify = async () => {
     notifySaving.saving = true;
     try {
@@ -3475,7 +3491,10 @@
           shared: !!w.shared, enabled: !!w.enabled,
         })),
         mail: { ...notifyCfg.mail },
-        defaults: notifyCfg.defaults,
+        availability: {
+          events: { ...notifyCfg.availability.events },
+          channels: { ...notifyCfg.availability.channels },
+        },
       });
       Message.success('已保存');
       await loadNotify();
@@ -4428,7 +4447,7 @@
 
   onMounted(async () => {
     hardenAutofill();
-    const root = document.querySelector('.setting-section')?.parentElement;
+    const root = document.querySelector('.general-card');
     if (root) {
       autofillObserver = new MutationObserver(() => hardenAutofill());
       autofillObserver.observe(root, { childList: true, subtree: true });
@@ -5468,6 +5487,44 @@
     line-height: 18px;
     background: var(--color-fill-1);
     border-radius: 6px;
+  }
+
+  .nt-avail {
+    overflow: hidden;
+    background: var(--color-bg-2);
+    border-radius: 6px;
+  }
+
+  .nt-avail-group {
+    padding: 7px 14px;
+    color: var(--color-text-2);
+    font-weight: 600;
+    font-size: 12px;
+    background: var(--color-fill-1);
+    border-top: 1px solid var(--color-border-2);
+  }
+
+  .nt-avail-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 50px;
+    padding: 8px 14px;
+    border-top: 1px solid var(--color-border-2);
+  }
+
+  .nt-avail-name {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+
+    b {
+      color: var(--color-text-1);
+      font-size: 12.5px;
+      font-weight: 500;
+    }
   }
 
   .nt-sub {

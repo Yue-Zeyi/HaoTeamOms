@@ -50,18 +50,37 @@ final class Manager
     }
 
     /** 通道下拉（前端用） */
-    public static function options(): array
+    public static function options(bool $onlyAvailable = false): array
     {
         $out = [];
         foreach (self::LABELS as $code => $label) {
+            $available = self::channelAvailable($code);
+            if ($onlyAvailable && !$available) {
+                continue;
+            }
             $ch = self::channel($code);
             $out[] = [
-                'value' => $code,
-                'label' => $label,
-                'ready' => $ch ? $ch->ready() : false,
+                'value'     => $code,
+                'label'     => $label,
+                'ready'     => $ch ? $ch->ready() : false,
+                'available' => $available,
             ];
         }
         return $out;
+    }
+
+    /** 系统是否允许员工使用某事件 */
+    public static function eventAvailable(string $event): bool
+    {
+        $avail = self::config()['availability']['events'] ?? [];
+        return (bool) ($avail[$event] ?? true);
+    }
+
+    /** 系统是否允许员工使用某通道 */
+    public static function channelAvailable(string $channel): bool
+    {
+        $avail = self::config()['availability']['channels'] ?? [];
+        return (bool) ($avail[$channel] ?? true);
     }
 
     /** 全局通知配置 */
@@ -142,6 +161,18 @@ final class Manager
         $merged['defaults'] = $outDefaults;
         $merged['enabled'] = (bool) ($merged['enabled'] ?? true);
 
+        // 系统可用性：默认全部开启；关闭后员工端不显示，也不会投递
+        $availability = is_array($merged['availability'] ?? null) ? $merged['availability'] : [];
+        $eventAvail = [];
+        foreach (array_keys(Event::CATALOG) as $code) {
+            $eventAvail[$code] = (bool) ($availability['events'][$code] ?? true);
+        }
+        $channelAvail = [];
+        foreach (array_keys(self::LABELS) as $code) {
+            $channelAvail[$code] = (bool) ($availability['channels'][$code] ?? true);
+        }
+        $merged['availability'] = ['events' => $eventAvail, 'channels' => $channelAvail];
+
         return $merged;
     }
 
@@ -165,6 +196,10 @@ final class Manager
                 ],
             ],
             'defaults' => Event::defaults(),
+            'availability' => [
+                'events'   => array_fill_keys(array_keys(Event::CATALOG), true),
+                'channels' => array_fill_keys(array_keys(self::LABELS), true),
+            ],
             'reports'  => [],
         ];
     }
@@ -194,6 +229,9 @@ final class Manager
      */
     public static function webhookTargets(bool $sharedOnly = false): array
     {
+        if (!self::channelAvailable('webhook')) {
+            return [];
+        }
         $out = [];
         foreach (self::config()['channels']['webhook'] as $w) {
             if (!$w['enabled']) {

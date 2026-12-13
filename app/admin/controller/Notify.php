@@ -25,6 +25,20 @@ use think\Request;
  */
 class Notify extends BaseController
 {
+    /** 员工端只返回系统允许使用的事件 */
+    private static function availableEvents(): array
+    {
+        $groups = Event::groups();
+        foreach ($groups as &$group) {
+            $group['items'] = array_values(array_filter(
+                $group['items'],
+                static fn($item) => Manager::eventAvailable((string) $item['value'])
+            ));
+        }
+        unset($group);
+        return array_values(array_filter($groups, static fn($group) => $group['items'] !== []));
+    }
+
     // ------------------------------------------------------------------
     // 元数据
     // ------------------------------------------------------------------
@@ -77,6 +91,7 @@ class Notify extends BaseController
             'webhooks' => $cfg['channels']['webhook'],
             'mail'     => $mail,
             'defaults' => $cfg['defaults'],
+            'availability' => $cfg['availability'],
         ]);
     }
 
@@ -163,27 +178,47 @@ class Notify extends BaseController
         ];
 
         // ---- 默认订阅 ----
+        // 新版系统设置不再编辑默认订阅；前端不传 defaults 时保留旧值。
         // 通道可能是固定通道（site/mail/wecom_app），也可能是具体 webhook 目标 id。
-        // 只按 Manager::LABELS 校验会把「群机器人 · 名称」的勾选全部过滤掉。
-        $webhookIds = array_column($webhooks, 'id');
-        $defaults = [];
-        foreach (Event::CATALOG as $code => $meta) {
-            $row = is_array($in['defaults'][$code] ?? null) ? $in['defaults'][$code] : [];
-            $channels = array_values(array_unique(array_filter(
-                array_map('strval', (array) ($row['channels'] ?? [])),
-                fn($c) => isset(Manager::LABELS[$c]) || in_array($c, $webhookIds, true)
-            )));
-            $defaults[$code] = [
-                'enabled'  => (bool) ($row['enabled'] ?? $meta['defaultOn']),
-                'channels' => $channels,
-                'level'    => max(1, min(3, (int) ($row['level'] ?? $meta['level']))),
-            ];
+        if (is_array($in['defaults'] ?? null)) {
+            $webhookIds = array_column($webhooks, 'id');
+            $defaults = [];
+            foreach (Event::CATALOG as $code => $meta) {
+                $row = is_array($in['defaults'][$code] ?? null) ? $in['defaults'][$code] : [];
+                $channels = array_values(array_unique(array_filter(
+                    array_map('strval', (array) ($row['channels'] ?? [])),
+                    fn($c) => isset(Manager::LABELS[$c]) || in_array($c, $webhookIds, true)
+                )));
+                $defaults[$code] = [
+                    'enabled'  => (bool) ($row['enabled'] ?? $meta['defaultOn']),
+                    'channels' => $channels,
+                    'level'    => max(1, min(3, (int) ($row['level'] ?? $meta['level']))),
+                ];
+            }
+        } else {
+            $defaults = (array) ($old['defaults'] ?? Event::defaults());
+        }
+
+        // ---- 系统可用性 ----
+        if (is_array($in['availability'] ?? null)) {
+            $inAvail = $in['availability'];
+            $availability = ['events' => [], 'channels' => []];
+            foreach (Event::CATALOG as $code => $meta) {
+                $availability['events'][$code] = (bool) ($inAvail['events'][$code] ?? true);
+            }
+            foreach (array_keys(Manager::LABELS) as $code) {
+                $availability['channels'][$code] = (bool) ($inAvail['channels'][$code] ?? true);
+            }
+        } else {
+            // 旧版前端不传 availability：保留现有可用性，不能重置为全开
+            $availability = (array) ($old['availability'] ?? Manager::defaults()['availability']);
         }
 
         $cfg = [
             'enabled'  => (bool) ($in['enabled'] ?? true),
             'channels' => ['webhook' => $webhooks, 'mail' => $mail],
             'defaults' => $defaults,
+            'availability' => $availability,
             'reports'  => (array) ($old['reports'] ?? []),
         ];
 
@@ -200,6 +235,9 @@ class Notify extends BaseController
 
         $channel = (string) $request->post('channel', 'webhook');
         $targetId = (string) $request->post('target_id', '');
+        if (!Manager::channelAvailable($channel)) {
+            return json_fail(422, '该通道已被管理员关闭');
+        }
 
         $push = new \app\service\notify\Push(
             'test',
@@ -274,6 +312,8 @@ class Notify extends BaseController
 
         $personal = Subscription::personalConfig($admin);
         $global = Manager::config();
+        $events = self::availableEvents();
+        $webhookAvailable = Manager::channelAvailable('webhook');
 
         // 每个事件的有效订阅（用于前端展示「默认值是什么」）
         $effective = [];
@@ -287,7 +327,9 @@ class Notify extends BaseController
             // 企微通道可用性：未绑定成员或应用消息未启用时，勾选也不会投递
             'wecom_bound'       => trim((string) ($admin['wecom_userid'] ?? '')) !== ''
                 && (int) ($admin['wecom_status'] ?? 0) !== 2,
-            'wecom_ready'       => (bool) (Manager::channel('wecom_app')?->ready()),
+            'wecom_ready'       => Manager::channelAvailable('wecom_app')
+                && (bool) (Manager::channel('wecom_app')?->ready()),
+            'webhook_available' => $webhookAvailable,
             'personal_webhooks' => array_map(
                 static function (array $w): array {
                     $w['secret_set'] = (string) ($w['secret'] ?? '') !== '';
@@ -296,7 +338,7 @@ class Notify extends BaseController
                 },
                 Subscription::personalWebhooks($admin)
             ),
-            'shared_webhooks'   => array_values(array_map(
+            'shared_webhooks'   => $webhookAvailable ? array_values(array_map(
                 static fn($w) => [
                     'id'      => (string) $w['id'],
                     'name'    => (string) $w['name'],
@@ -306,11 +348,12 @@ class Notify extends BaseController
                     (array) ($global['channels']['webhook'] ?? []),
                     static fn($w) => !empty($w['shared'])
                 )
-            )),
+            )) : [],
             'subscriptions'     => (object) ($personal['subscriptions'] ?? []),
             'effective'         => $effective,
             'global_defaults'   => $global['defaults'],
-            'events'            => Event::groups(),
+            'events'            => $events,
+            'channels'          => Manager::options(true),
             'formats'           => array_map(
                 fn($k, $v) => ['value' => $k, 'label' => $v],
                 array_keys(\app\service\notify\channels\Webhook::FORMATS),
@@ -364,7 +407,8 @@ class Notify extends BaseController
             'personal_webhooks' => $webhooks,
             'subscriptions'     => (object) ($personal['subscriptions'] ?? []),
             'effective'         => $effective,
-            'events'            => Event::groups(),
+            'events'            => self::availableEvents(),
+            'channels'          => Manager::options(true),
             'formats'           => array_map(
                 fn($k, $v) => ['value' => $k, 'label' => $v],
                 array_keys(\app\service\notify\channels\Webhook::FORMATS),

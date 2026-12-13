@@ -224,9 +224,6 @@ class WecomSidebar extends BaseController
         $cache->set($customerKey, $customerCount + 1, 3600);
 
         $base = Config::siteBase();
-        if ($base === '') {
-            return json_fail(422, '站点域名未配置');
-        }
         $logo = ImageStore::url((string) SettingService::get('site_logo', '/storage/brand/logo.png'));
         $payload = null;
         $targetId = 0;
@@ -235,6 +232,9 @@ class WecomSidebar extends BaseController
         try {
             switch ($type) {
                 case 'product':
+                    if ($base === '') {
+                        return json_fail(422, '站点域名未配置');
+                    }
                     $productId = (int) $request->post('product_id', 0);
                     $product = Db::name('products')->where('id', $productId)->where('status', 1)->find();
                     if (!$product) {

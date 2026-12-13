@@ -699,7 +699,7 @@
       jsError = e?.message || 'JS-SDK 调用失败';
     }
     if (fromQuery) {
-      externalFromChat.value = true;
+      // URL 参数只用于查看兜底；无法确认它一定对应当前聊天，禁止直接发送
       return fromQuery;
     }
     if (jsError) {
@@ -818,10 +818,19 @@
       if (!payload) throw new Error('发送内容生成失败');
       const wx = await ensureWx();
       await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const finish = (error?: Error) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          if (error) reject(error);
+          else resolve();
+        };
+        const timer = window.setTimeout(() => finish(new Error('发送超时，请重试')), 5000);
         wx.invoke('sendChatMessage', payload, (result: any) => {
           const msg = String(result?.err_msg || '');
-          if (msg === 'sendChatMessage:ok') resolve();
-          else reject(new Error(msg || '发送失败'));
+          if (msg === 'sendChatMessage:ok') finish();
+          else finish(new Error(msg || '发送失败'));
         });
       });
       showToast('已发送到当前聊天');

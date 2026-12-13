@@ -8,13 +8,13 @@
     @cancel="emit('update:visible', false)"
   >
     <a-spin :loading="loading" style="width: 100%">
-      <a-form-item label="完全使用系统默认订阅">
+      <a-form-item label="使用推荐默认订阅">
         <a-switch v-model="form.use_default" />
-        <span class="hint">开启后忽略下面所有个人事件配置，完全继承管理后台默认值</span>
+        <span class="hint">开启后忽略个人事件配置，使用系统推荐默认值</span>
       </a-form-item>
 
       <a-alert v-if="form.use_default" type="warning" class="nt-alert">
-        当前完全使用系统默认订阅，下面的事件开关不会生效。
+        当前使用推荐默认订阅，下面的事件开关不会生效。
         <template #action>
           <a-button size="mini" type="outline" @click="form.use_default = false">改为个人配置</a-button>
         </template>
@@ -36,7 +36,7 @@
       </section>
 
       <!-- 个人 Webhook -->
-      <section class="nt-section">
+      <section v-if="webhookAvailable" class="nt-section">
         <header class="nt-head">
           <h4>我的 Webhook</h4>
           <p>只属于自己的机器人地址（如自己的企业微信群）。可在这里接收自己的订单通知。</p>
@@ -73,11 +73,11 @@
         <header class="nt-head">
           <h4>事件订阅</h4>
           <p v-if="form.use_default" class="is-muted">当前完全使用系统默认，关闭上面的开关可单独配置</p>
-          <p v-else>只覆盖你改过的事件；没有改过的事件仍继承系统默认，且不影响其他人</p>
-          <p v-if="!allWebhooks.length" class="is-muted">
+          <p v-else>只覆盖你改过的事件；没有改过的事件仍继承推荐默认，且不影响其他人</p>
+          <p v-if="webhookAvailable && !allWebhooks.length" class="is-muted">
             还没有可用的 Webhook 群机器人；超管在「系统设置 → 消息通知 → Webhook 目标」添加共享群机器人后会出现在这里。
           </p>
-          <p v-if="!wecomAvailable" class="is-muted">
+          <p v-if="fixedChannels.some((c: any) => c.value === 'wecom_app') && !wecomAvailable" class="is-muted">
             当前账号未绑定企业微信，或「企业微信 → 应用消息通知」未开启；此时勾选「企业微信」不会投递。
           </p>
         </header>
@@ -108,9 +108,12 @@
                   :disabled="form.use_default || !subOf(e.value).enabled"
                   @change="(v: any) => setChannels(e.value, v)"
                 >
-                  <a-checkbox value="site">站内信</a-checkbox>
-                  <a-checkbox value="mail">邮件</a-checkbox>
-                  <a-checkbox value="wecom_app" :disabled="!wecomAvailable">企业微信</a-checkbox>
+                  <a-checkbox
+                    v-for="ch in fixedChannels"
+                    :key="ch.value"
+                    :value="ch.value"
+                    :disabled="!ch.ready || (ch.value === 'wecom_app' && !wecomAvailable)"
+                  >{{ ch.label }}</a-checkbox>
                   <a-checkbox v-for="w in allWebhooks" :key="w.id" :value="w.id">
                     群机器人 · {{ w.name || '未命名' }}{{ w._shared ? '（共享）' : '' }}
                   </a-checkbox>
@@ -142,7 +145,7 @@
   const loading = ref(false);
   const saving = ref(false);
 
-  const meta = reactive<Record<string, any>>({ events: [], formats: [] });
+  const meta = reactive<Record<string, any>>({ events: [], channels: [], formats: [] });
 
   const form = reactive<Record<string, any>>({
     use_default: false,
@@ -167,20 +170,40 @@
     return { ...v };
   };
 
-  /** 企业微信通道是否真的可用（已绑定成员 + 应用消息已启用） */
-  const wecomAvailable = computed(() => !!form.wecom_bound && !!form.wecom_ready);
+  /** 企业微信通道是否真的可用（已绑定成员 + 应用消息已启用 + 管理员允许） */
+  const wecomAvailable = computed(() => {
+    const ch = (meta.channels as Array<Record<string, any>>).find((c) => c.value === 'wecom_app');
+    return !!form.wecom_bound && !!ch?.ready;
+  });
+
+  /** 管理员允许使用的固定通道（Webhook 单独按目标渲染） */
+  const fixedChannels = computed(() =>
+    (meta.channels as Array<Record<string, any>>).filter(
+      (ch) => ch.value !== 'webhook' && ch.available !== false
+    )
+  );
+
+  /** Webhook 通道是否被管理员允许 */
+  const webhookAvailable = computed(() =>
+    (meta.channels as Array<Record<string, any>>).some(
+      (ch) => ch.value === 'webhook' && ch.available !== false
+    )
+  );
 
   const enabledWebhooks = computed(() =>
     (form.personal_webhooks as Array<Record<string, any>>).filter((w) => w.enabled)
   );
 
   /** 个人 Webhook + 全局共享 Webhook；共享目标由超管统一维护 */
-  const allWebhooks = computed<Array<Record<string, any>>>(() => [
-    ...(form.shared_webhooks as Array<Record<string, any>>)
-      .filter((w) => w.enabled !== false)
-      .map((w) => ({ ...w, _shared: true })),
-    ...enabledWebhooks.value.map((w) => ({ ...w, _shared: false })),
-  ]);
+  const allWebhooks = computed<Array<Record<string, any>>>(() => {
+    if (!webhookAvailable.value) return [];
+    return [
+      ...(form.shared_webhooks as Array<Record<string, any>>)
+        .filter((w) => w.enabled !== false)
+        .map((w) => ({ ...w, _shared: true })),
+      ...enabledWebhooks.value.map((w) => ({ ...w, _shared: false })),
+    ];
+  });
 
   /** 取某事件当前展示的订阅（未单独配置时展示有效值 = 继承来的） */
   const subOf = (event: string) => {
@@ -227,7 +250,11 @@
     try {
       const r = await axios.get<never, { code: number; data: any }>('/admin/notify/my');
       const d = r.data ?? {};
-      Object.assign(meta, { events: d.events ?? [], formats: d.formats ?? [] });
+      Object.assign(meta, {
+        events: d.events ?? [],
+        channels: d.channels ?? [],
+        formats: d.formats ?? [],
+      });
       form.use_default = !!d.use_default;
       form.notify_email = d.notify_email ?? '';
       form.wecom_bound = !!d.wecom_bound;

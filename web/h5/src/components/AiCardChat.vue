@@ -48,6 +48,7 @@
             <div class="ai-welcome-avatar"><AiAvatar :size="54" /></div>
             <h3>你好，我是 AI 选卡助手</h3>
             <p class="ai-welcome-text">{{ welcomeText }}</p>
+            <p class="ai-welcome-note">对话记录保存在本浏览器，7 天内再次打开可继续</p>
             <div class="ai-suggest">
               <button
                 v-for="chip in welcomeChips"
@@ -198,7 +199,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showImagePreview, showToast } from 'vant';
   import {
@@ -230,6 +231,9 @@
     max_turns: 10,
     max_products: 3,
   });
+  // 模型上下文按“最大轮数 × 2”保留，默认 10 轮 = 20 条消息；
+  // 可视对话记录本身不受这个限制，会完整保存在本地。
+  const historyLimit = computed(() => Math.max(12, Math.min(40, status.max_turns * 2)));
   const visible = ref(false);
   const sending = ref(false);
   const input = ref('');
@@ -259,6 +263,101 @@
 
   const items = ref<ChatItem[]>([]);
   const messages = ref<AiChatMessage[]>([]);
+
+  /** 对话记录只存在当前浏览器，按店铺隔离，最多保留 7 天 */
+  const STORAGE_TTL = 7 * 24 * 60 * 60 * 1000;
+  const storageKey = computed(() => `hz_ai_chat_v1:${promo.value.user || 'default'}`);
+  let saveTimer: number | undefined;
+
+  interface StoredChat {
+    items: ChatItem[];
+    messages: AiChatMessage[];
+    focusProductId: number | null;
+    focusTitle: string;
+    lastRecommendedIds: number[];
+    needHuman: boolean;
+    savedAt: number;
+  }
+
+  const isValidItem = (value: any): value is ChatItem => {
+    if (!value || (value.role !== 'user' && value.role !== 'assistant') || typeof value.content !== 'string') {
+      return false;
+    }
+    return true;
+  };
+
+  const restoreChat = (): boolean => {
+    try {
+      const raw = localStorage.getItem(storageKey.value);
+      if (!raw) return false;
+      const data = JSON.parse(raw) as StoredChat;
+      if (!data || typeof data !== 'object') return false;
+      if (!data.savedAt || Date.now() - Number(data.savedAt) > STORAGE_TTL) {
+        localStorage.removeItem(storageKey.value);
+        return false;
+      }
+      const restoredItems = Array.isArray(data.items) ? data.items.filter(isValidItem) : [];
+      const restoredMessages = Array.isArray(data.messages)
+        ? data.messages.filter((m) => isValidItem(m)).slice(-historyLimit.value)
+        : [];
+      if (restoredItems.length === 0 || restoredMessages.length === 0) {
+        return false;
+      }
+      items.value = restoredItems.map((item) => ({
+        role: item.role,
+        content: item.content,
+        products: Array.isArray(item.products)
+          ? item.products.filter((p) => p && typeof p.id === 'number' && typeof p.title === 'string')
+          : undefined,
+      }));
+      messages.value = restoredMessages;
+      focusProductId.value = Number.isFinite(Number(data.focusProductId)) && Number(data.focusProductId) > 0
+        ? Number(data.focusProductId) : null;
+      focusTitle.value = typeof data.focusTitle === 'string' ? data.focusTitle : '';
+      lastRecommendedIds.value = Array.isArray(data.lastRecommendedIds)
+        ? data.lastRecommendedIds.map(Number).filter((n) => Number.isFinite(n) && n > 0)
+        : [];
+      needHuman.value = !!data.needHuman;
+      initialized.value = true;
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const persistChat = () => {
+    try {
+      if (!initialized.value || (items.value.length === 0 && messages.value.length === 0)) {
+        localStorage.removeItem(storageKey.value);
+        return;
+      }
+      const data: StoredChat = {
+        items: items.value,
+        messages: messages.value.slice(-historyLimit.value),
+        focusProductId: focusProductId.value,
+        focusTitle: focusTitle.value,
+        lastRecommendedIds: lastRecommendedIds.value,
+        needHuman: needHuman.value,
+        savedAt: Date.now(),
+      };
+      localStorage.setItem(storageKey.value, JSON.stringify(data));
+    } catch {
+      /* 隐私模式 / 空间不足时忽略 */
+    }
+  };
+
+  const schedulePersist = () => {
+    if (saveTimer) window.clearTimeout(saveTimer);
+    saveTimer = window.setTimeout(persistChat, 300);
+  };
+
+  const clearStoredChat = () => {
+    try {
+      localStorage.removeItem(storageKey.value);
+    } catch {
+      /* 忽略 */
+    }
+  };
 
   const welcomeChips: QuickChip[] = [
     { label: '月租低', desc: '30元以内', text: '我想要月租低一点的卡，预算 30 元以内', icon: 'gold-coin-o' },
@@ -298,13 +397,20 @@
   };
 
   const openChat = () => {
-    initChat();
+    if (!initialized.value) {
+      if (!restoreChat()) initChat();
+    }
+    if (currentTitle.value && !focusTitle.value) {
+      focusProductId.value = props.currentProductId ?? null;
+      focusTitle.value = currentTitle.value;
+    }
     visible.value = true;
     scrollToBottom();
   };
 
   const resetChat = () => {
     if (sending.value) return;
+    clearStoredChat();
     initialized.value = false;
     items.value = [];
     messages.value = [];
@@ -340,7 +446,7 @@
     scrollToBottom();
     try {
       const res = await aiCardChat({
-        messages: messages.value.slice(-12),
+        messages: messages.value.slice(-historyLimit.value),
         context: {
           current_product_id: props.currentProductId,
           focus_product_id: focusProductId.value ?? undefined,
@@ -466,6 +572,36 @@
       }
     },
   );
+
+  watch(
+    [items, messages, focusProductId, focusTitle, lastRecommendedIds, needHuman],
+    schedulePersist,
+    { deep: true },
+  );
+
+  watch(storageKey, () => {
+    // 切换店铺时清空内存态，但不要删另一个店铺的历史
+    initialized.value = false;
+    items.value = [];
+    messages.value = [];
+    lastRecommendedIds.value = [];
+    needHuman.value = false;
+    focusProductId.value = props.currentProductId ?? null;
+    focusTitle.value = '';
+    if (visible.value) {
+      if (!restoreChat()) initChat();
+      if (currentTitle.value && !focusTitle.value) {
+        focusProductId.value = props.currentProductId ?? null;
+        focusTitle.value = currentTitle.value;
+      }
+      scrollToBottom();
+    }
+  });
+
+  onBeforeUnmount(() => {
+    if (saveTimer) window.clearTimeout(saveTimer);
+    persistChat();
+  });
 </script>
 
 <style scoped>
@@ -672,6 +808,14 @@
     font-size: 13px;
     line-height: 21px;
     white-space: pre-wrap;
+  }
+
+  .ai-welcome-note {
+    margin: 8px 0 0;
+    color: #a9aeb8;
+    font-size: 10px;
+    line-height: 14px;
+    text-align: center;
   }
 
   .ai-suggest {

@@ -210,7 +210,7 @@ final class CardAdvisor
         if ($userTurns > $maxTurns) {
             throw new \RuntimeException('对话轮数过多，请重新开始或转人工客服');
         }
-        return array_slice($out, -12);
+        return array_slice($out, -max(12, $maxTurns * 2));
     }
 
     /** 候选商品：上架、精简字段，当前/正在咨询的商品优先保留 */

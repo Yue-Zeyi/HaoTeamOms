@@ -27,7 +27,7 @@ final class NotifyService
      */
     public static function orderEvent(array $order, string $event, array $extra = []): void
     {
-        if (!Event::exists($event) || !Manager::enabled()) {
+        if (!Event::exists($event) || !Manager::enabled() || !Manager::eventAvailable($event)) {
             return;
         }
 
@@ -50,7 +50,7 @@ final class NotifyService
     /** 渠道故障事件 */
     public static function channelDown(int $channelId, array $health): void
     {
-        if (!Event::exists('system.channel_down') || !Manager::enabled()) {
+        if (!Event::exists('system.channel_down') || !Manager::enabled() || !Manager::eventAvailable('system.channel_down')) {
             return;
         }
         $channel = Db::name('channels')->where('id', $channelId)->find();
@@ -70,7 +70,7 @@ final class NotifyService
     /** 日报（由 notify:report 命令调用） */
     public static function dailyReport(array $stats, string $date): void
     {
-        if (!Event::exists('report.daily') || !Manager::enabled()) {
+        if (!Event::exists('report.daily') || !Manager::enabled() || !Manager::eventAvailable('report.daily')) {
             return;
         }
         $vars = array_merge($stats, ['date' => $date]);
@@ -83,7 +83,7 @@ final class NotifyService
      */
     public static function followEvent(array $order, string $event, array $extra, int $assigneeId, array $managerIds = []): void
     {
-        if (!Event::exists($event) || !Manager::enabled()) {
+        if (!Event::exists($event) || !Manager::enabled() || !Manager::eventAvailable($event)) {
             return;
         }
         $orderId = (int) ($order['id'] ?? 0);
