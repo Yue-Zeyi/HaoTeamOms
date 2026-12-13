@@ -16,7 +16,7 @@ const SETTING: AppRouteRecordRaw = {
     permissionAny: [
       'setting.view', 'setting.write', 'setting.site', 'setting.api', 'setting.pay',
       'setting.risk', 'setting.security', 'setting.storage', 'setting.cleanup',
-      'setting.wechat', 'setting.wecom', 'wecom.sync',
+      'setting.wechat', 'setting.wecom',
       'notify.admin', 'system.info', 'system.update',
     ],
   },
@@ -31,12 +31,12 @@ const SETTING: AppRouteRecordRaw = {
         locale: 'menu.settings',
         requiresAuth: true,
         permission: 'setting.view',
-    permissionAny: [
-      'setting.view', 'setting.write', 'setting.site', 'setting.api', 'setting.pay',
-      'setting.risk', 'setting.security', 'setting.storage', 'setting.cleanup',
-      'setting.wechat', 'setting.wecom', 'wecom.sync',
-      'notify.admin', 'system.info', 'system.update',
-    ],
+        permissionAny: [
+          'setting.view', 'setting.write', 'setting.site', 'setting.api', 'setting.pay',
+          'setting.risk', 'setting.security', 'setting.storage', 'setting.cleanup',
+          'setting.wechat', 'setting.wecom',
+          'notify.admin', 'system.info', 'system.update',
+        ],
         hideInMenu: true,
       },
     },

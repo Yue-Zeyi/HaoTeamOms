@@ -183,6 +183,8 @@ class Login extends BaseController
         }
         $admin['is_super']    = (int) $admin['is_super'] === 1;
         $admin['permissions'] = \app\service\Rbac::of((int) $admin['id']);
+        // 客户管理依赖企微「客户联系」能力（启用 + 凭证 + 客户联系开关）
+        $admin['wecom_customer_enabled'] = \app\service\wecom\Config::contactsReady();
         return json_ok($admin);
     }
 

@@ -175,7 +175,7 @@
             </div>
             <a-space>
               <a-button v-if="perm.has('customer.edit')" size="small" @click="openEdit">编辑</a-button>
-              <a-button v-if="perm.has('customer.transfer')" size="small" @click="openTransfer">转交</a-button>
+              <a-button v-if="perm.has('customer.transfer') && perm.has('admin.view')" size="small" @click="openTransfer">转交</a-button>
               <a-button v-if="perm.has('customer.link')" size="small" @click="makeLink(detail.customer)">专属链接</a-button>
               <a-button v-if="perm.has('customer.bind')" size="small" @click="openBind(detail.customer)">绑定历史订单</a-button>
               <a-dropdown v-if="perm.has('customer.merge') || perm.has('customer.edit')">
@@ -221,13 +221,14 @@
             <div class="tag-edit">
               <a-tag
                 v-for="tag in manualTags"
-                :key="tag"
+                :key="'manual-' + tag"
                 :closable="perm.has('customer.tags')"
                 @close="removeTag(tag)"
               >
                 {{ tag }}
               </a-tag>
-              <a-tag v-for="tag in wecomTags" :key="tag" color="arcoblue">{{ tag }}</a-tag>
+              <a-tag v-for="tag in autoTags" :key="'auto-' + tag" color="gray">{{ tag }}</a-tag>
+              <a-tag v-for="tag in wecomTags" :key="'wecom-' + tag" color="arcoblue">{{ tag }}</a-tag>
               <template v-if="perm.has('customer.tags')">
                 <a-input
                   v-model="newTag"
@@ -466,7 +467,7 @@
     <!-- 服务人业绩 -->
     <a-modal v-model:visible="perfVisible" title="服务人业绩" :footer="false" :width="760">
       <p class="perf-hint">
-        按客户归属的服务人统计已关联订单；订单需先关联到客户才会计入。仅具备「查看全部客户」权限的账号可查看团队数据。
+        按客户归属的服务人统计已关联订单；订单需先关联到客户才会计入。仅具备「查看全部客户」权限的账号可查看团队数据，按订单数排序展示前 10 名。
       </p>
       <a-table
         v-if="stats.service_perf.length"
@@ -692,8 +693,11 @@
   const manualTags = computed(() =>
     (detail.value?.tags ?? []).filter((t: any) => t.tag_type === 'manual').map((t: any) => t.tag),
   );
+  const autoTags = computed(() =>
+    (detail.value?.tags ?? []).filter((t: any) => t.tag_type === 'auto').map((t: any) => t.tag),
+  );
   const wecomTags = computed(() =>
-    (detail.value?.tags ?? []).filter((t: any) => t.tag_type !== 'manual').map((t: any) => t.tag),
+    (detail.value?.tags ?? []).filter((t: any) => t.tag_type === 'wecom').map((t: any) => t.tag),
   );
 
   const openDetail = async (row: any) => {
@@ -839,6 +843,10 @@
   const transferSaving = ref(false);
   const transferTarget = ref<number | undefined>();
   const openTransfer = () => {
+    if (!perm.has('admin.view')) {
+      Message.warning('没有查看账户列表的权限，无法选择新服务人');
+      return;
+    }
     transferTarget.value = detail.value?.customer?.service_admin_id ?? undefined;
     transferVisible.value = true;
   };

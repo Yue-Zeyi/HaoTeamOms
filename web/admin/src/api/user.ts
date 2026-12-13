@@ -43,6 +43,7 @@ export function getUserInfo() {
     name: string;
     is_super: boolean;
     permissions: string[];
+    wecom_customer_enabled: boolean;
     last_login_at: string;
   }>('/admin/login/me');
 }

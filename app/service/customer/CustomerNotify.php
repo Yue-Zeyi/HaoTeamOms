@@ -19,7 +19,9 @@ final class CustomerNotify
 {
     public static function transfer(int $customerId, int $oldAdminId, int $newAdminId): void
     {
-        if (!Config::ready()) {
+        if (!Config::ready()
+            || !\app\service\notify\Manager::enabled()
+            || !\app\service\notify\Manager::channelAvailable('wecom_app')) {
             return;
         }
         $customer = Db::name('customers')->where('id', $customerId)->find();
@@ -37,7 +39,7 @@ final class CustomerNotify
             '客户转交：' . ($customer['name'] ?: '未命名客户'),
             '客户：' . ($customer['name'] ?: '未命名客户') . "\n"
             . '新服务人：' . $newName . "\n"
-            . '请到客户管理查看客户资料与订单。',
+            . '请到「企微客户」查看客户资料与订单。',
             1,
             null,
             []

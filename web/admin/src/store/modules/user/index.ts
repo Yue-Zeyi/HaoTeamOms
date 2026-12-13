@@ -26,6 +26,7 @@ const useUserStore = defineStore('user', {
     // RBAC：权限点必须在 state 里声明，否则 $patch 写入后不响应
     isSuper: false,
     permissions: [],
+    wecomCustomerEnabled: false,
   }),
 
   getters: {
@@ -54,6 +55,7 @@ const useUserStore = defineStore('user', {
         accountId: d.id ? String(d.id) : undefined,
         isSuper: Boolean(d.is_super),
         permissions: Array.isArray(d.permissions) ? d.permissions : [],
+        wecomCustomerEnabled: Boolean(d.wecom_customer_enabled),
         infoLoaded: true,
       });
     },

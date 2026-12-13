@@ -156,21 +156,18 @@ class Customer extends BaseController
         $linked = (clone $base)->where('c.status', 1)->where('c.order_count', '>', 0)->count();
         $linkRate = $total > 0 ? round($linked / $total * 100, 1) : 0;
 
-        // 可访问客户 ID，用于跟进逾期统计
-        $ids = (clone $base)->where('c.status', 1)->column('c.id');
-        $overdue = 0;
-        $activeRuns = 0;
-        if ($ids !== []) {
-            $runBase = Db::name('order_follow_runs')->alias('r')
-                ->join('orders o', 'o.id = r.order_id')
-                ->whereIn('o.customer_id', $ids)
-                ->whereIn('r.status', [0, 1, 2]);
-            $activeRuns = (int) (clone $runBase)->count();
-            $overdue = (int) $runBase
-                ->whereNotNull('r.due_at')
-                ->where('r.due_at', '<', date('Y-m-d H:i:s'))
-                ->count();
-        }
+        // 跟进逾期统计：直接用 JOIN + 数据范围，避免先取出全部客户 ID 再 whereIn
+        $runBase = Db::name('order_follow_runs')->alias('r')
+            ->join('orders o', 'o.id = r.order_id')
+            ->join('customers c', 'c.id = o.customer_id')
+            ->where('c.status', 1)
+            ->whereIn('r.status', [0, 1, 2]);
+        DataScope::applyCustomer($runBase, $request, 'c');
+        $activeRuns = (int) (clone $runBase)->count();
+        $overdue = (int) $runBase
+            ->whereNotNull('r.due_at')
+            ->where('r.due_at', '<', date('Y-m-d H:i:s'))
+            ->count();
         $overdueRate = $activeRuns > 0 ? round($overdue / $activeRuns * 100, 1) : 0;
 
         // 服务人业绩：客户数 / 订单数 / 收款 / 佣金
@@ -457,21 +454,39 @@ class Customer extends BaseController
             (array) $request->post('tags', [])
         ))));
 
+        // customer_tags 的唯一键是 (customer_id, tag)，不区分 tag_type；
+        // 手工标签与自动/企微标签同名时先给出明确提示，避免插入时 500 并丢掉原手工标签
+        $conflicts = $tags === [] ? [] : Db::name('customer_tags')
+            ->where('customer_id', $id)
+            ->where('tag_type', '<>', 'manual')
+            ->whereIn('tag', $tags)
+            ->column('tag');
+        if ($conflicts !== []) {
+            return json_fail(422, '标签已存在（自动/企微标签）：' . implode('、', array_unique($conflicts)));
+        }
+
         $oldTags = Db::name('customer_tags')->where('customer_id', $id)->where('tag_type', 'manual')->column('tag');
-        Db::name('customer_tags')->where('customer_id', $id)->where('tag_type', 'manual')->delete();
         $now = date('Y-m-d H:i:s');
-        if ($tags !== []) {
-            $rows = [];
-            foreach ($tags as $tag) {
-                $rows[] = [
-                    'customer_id' => $id,
-                    'tag' => $tag,
-                    'tag_type' => 'manual',
-                    'created_by' => (int) $request->adminId,
-                    'created_at' => $now,
-                ];
+        Db::startTrans();
+        try {
+            Db::name('customer_tags')->where('customer_id', $id)->where('tag_type', 'manual')->delete();
+            if ($tags !== []) {
+                $rows = [];
+                foreach ($tags as $tag) {
+                    $rows[] = [
+                        'customer_id' => $id,
+                        'tag' => $tag,
+                        'tag_type' => 'manual',
+                        'created_by' => (int) $request->adminId,
+                        'created_at' => $now,
+                    ];
+                }
+                Db::name('customer_tags')->insertAll($rows);
             }
-            Db::name('customer_tags')->insertAll($rows);
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            return json_fail(422, '标签保存失败，请稍后重试');
         }
         try {
             $sync = \app\service\wecom\TagSync::pushCustomerTags($id, $oldTags, $tags, (int) $request->adminId);
@@ -566,6 +581,20 @@ class Customer extends BaseController
         if (!$s || !$t) {
             return json_fail(404, '客户不存在');
         }
+        if ((int) $s['status'] !== 1 || (int) $t['status'] !== 1) {
+            return json_fail(422, '只能合并状态正常的客户');
+        }
+        // 合并会迁移订单，必须确保调用者对这些订单有数据范围权限，
+        // 不能只校验客户可访问就绕过订单的 DataScope。
+        if (!DataScope::orderAll($request)) {
+            $totalOrders = (int) Db::name('orders')->where('customer_id', $source)->count();
+            $orderQuery = Db::name('orders')->where('customer_id', $source);
+            DataScope::applyOrder($orderQuery, $request);
+            $accessibleOrders = (int) $orderQuery->count();
+            if ($accessibleOrders < $totalOrders) {
+                return json_fail(403, '存在无权操作的订单，无法合并');
+            }
+        }
 
         Db::startTrans();
         try {
@@ -587,6 +616,19 @@ class Customer extends BaseController
                 $exists = Db::name('customer_tags')->where('customer_id', $target)->where('tag', $tagRow['tag'])->find();
                 if (!$exists) {
                     Db::name('customer_tags')->where('id', (int) $tagRow['id'])->update(['customer_id' => $target]);
+                }
+            }
+            // 目标客户没有主手机号时，用迁移过来的号码补上，避免列表显示空手机号
+            if (empty($t['primary_phone'])) {
+                $primaryPhone = Db::name('customer_phones')
+                    ->where('customer_id', $target)
+                    ->order('is_primary', 'desc')
+                    ->order('id', 'asc')
+                    ->value('phone_normalized');
+                if ($primaryPhone) {
+                    Db::name('customers')->where('id', $target)->update([
+                        'primary_phone' => (string) $primaryPhone,
+                    ]);
                 }
             }
             // 目标客户已有同号/同标签时，源记录已在上面保留，这里清掉残留

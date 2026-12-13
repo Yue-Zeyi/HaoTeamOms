@@ -3,6 +3,8 @@ export interface UserState {
   isSuper?: boolean;
   /** 权限点列表，如 ['order.view', 'order.refund'] */
   permissions?: string[];
+  /** 企微客户联系能力是否可用（客户管理菜单的开关） */
+  wecomCustomerEnabled?: boolean;
   name?: string;
   avatar?: string;
   job?: string;

@@ -490,6 +490,7 @@
     return Array.isArray(actions) ? actions.filter((a: any) => a && typeof a === 'object') : [];
   });
   const canClaim = computed(() => {
+    if (!perm.has('follow.handle')) return false;
     const run = activeFlow.value?.current_run;
     if (!run || Number(run.node_type) === 0) return false;
     if (String(run.node_type) !== 'manual') return false;
@@ -498,6 +499,7 @@
     return perm.has('follow.handle');
   });
   const canComplete = computed(() => {
+    if (!perm.has('follow.handle')) return false;
     const run = activeFlow.value?.current_run;
     return !!run
       && String(run.node_type) === 'manual'

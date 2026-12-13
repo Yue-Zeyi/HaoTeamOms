@@ -62,15 +62,15 @@ class Rbac
         'order.purge'           => ['group' => '订单管理', 'label' => '彻底删除订单（不可恢复）', 'high' => true],
 
         // 客户管理
-        'customer.view'         => ['group' => '客户管理', 'label' => '查看客户（仅自己服务/推广的）', 'high' => false],
-        'customer.view.all'     => ['group' => '客户管理', 'label' => '查看全部客户', 'high' => true],
-        'customer.edit'         => ['group' => '客户管理', 'label' => '编辑客户资料/备注', 'high' => false],
-        'customer.tags'         => ['group' => '客户管理', 'label' => '管理客户标签', 'high' => false],
-        'customer.bind'         => ['group' => '客户管理', 'label' => '绑定/解绑历史订单', 'high' => false],
-        'customer.transfer'     => ['group' => '客户管理', 'label' => '转交客户', 'high' => true],
-        'customer.merge'        => ['group' => '客户管理', 'label' => '合并重复客户', 'high' => true],
-        'customer.link'         => ['group' => '客户管理', 'label' => '生成客户专属下单链接', 'high' => false],
-        'wecom.sidebar'         => ['group' => '客户管理', 'label' => '使用企业微信聊天侧边栏', 'high' => false],
+        'customer.view'         => ['group' => '企微客户', 'label' => '查看客户（仅自己服务/推广的）', 'high' => false],
+        'customer.view.all'     => ['group' => '企微客户', 'label' => '查看全部客户', 'high' => true],
+        'customer.edit'         => ['group' => '企微客户', 'label' => '编辑客户资料/备注', 'high' => false],
+        'customer.tags'         => ['group' => '企微客户', 'label' => '管理客户标签', 'high' => false],
+        'customer.bind'         => ['group' => '企微客户', 'label' => '绑定/解绑历史订单', 'high' => false],
+        'customer.transfer'     => ['group' => '企微客户', 'label' => '转交客户', 'high' => true],
+        'customer.merge'        => ['group' => '企微客户', 'label' => '合并重复客户', 'high' => true],
+        'customer.link'         => ['group' => '企微客户', 'label' => '生成客户专属下单链接', 'high' => false],
+        'wecom.sidebar'         => ['group' => '企微客户', 'label' => '使用企业微信聊天侧边栏', 'high' => false],
         'product.commission_view' => ['group' => '产品管理', 'label' => '在侧边栏查看产品佣金', 'high' => true],
 
         // 客服跟进
@@ -180,6 +180,12 @@ class Rbac
         // 有更新权限必然需要查看当前版本/环境；不能只给升级按钮不给系统信息
         if (in_array('system.update', $list, true)) {
             $list[] = 'system.info';
+        }
+        // 「查看全部」必须隐含「查看」：否则只分配 xxx.view.all 时连页面入口都进不去
+        foreach (['dashboard', 'visit', 'order', 'customer', 'follow', 'sales'] as $prefix) {
+            if (in_array($prefix . '.view.all', $list, true)) {
+                $list[] = $prefix . '.view';
+            }
         }
         return self::$cache[$adminId] = array_values(array_unique($list));
     }

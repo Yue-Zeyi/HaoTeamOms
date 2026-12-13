@@ -912,7 +912,7 @@
                 </a-form-item>
                 <a-form-item label="客户联系">
                   <a-switch v-model="wecomCfg.contact_enabled" />
-                  <span class="wecom-hint">客户档案、活码、专属链接；需在「客户联系 → 权限配置 → 可调用接口的应用」选中本应用</span>
+                  <span class="wecom-hint">客户档案、活码、专属链接；需在「客户联系 → 权限配置 → 可调用接口的应用」选中本应用；关闭后「企微客户」菜单隐藏</span>
                 </a-form-item>
                 <a-form-item label="C 端强制使用企微活码">
                   <a-switch v-model="wecomCfg.force_service_qr" />
@@ -2356,7 +2356,13 @@
         <div class="setting-footer">
           <a-space>
             <a-button type="outline" @click="load">重置</a-button>
-            <a-button v-if="canEditCurrent" type="primary" :loading="saving" @click="saveCurrent">保存当前页</a-button>
+            <a-button
+              v-if="canEditCurrent"
+              type="primary"
+              :loading="saving"
+              :disabled="tab === 'notify' && !notifyLoaded"
+              @click="saveCurrent"
+            >保存当前页</a-button>
           </a-space>
         </div>
       </a-spin>
@@ -2658,10 +2664,12 @@
   import { getSettings, saveSettings } from '@/api/channel';
   import usePermission from '@/hooks/permission';
   import { useBrandStore } from '@/store/modules/brand';
+  import { useUserStore } from '@/store';
   import { getToken } from '@/utils/auth';
 
   const perm = usePermission();
   const brandStore = useBrandStore();
+  const userStore = useUserStore();
   /** 设置页每个 Tab 对应的细分权限；setting.write 为旧版权限，仍然代表全部 */
   const tabPermission: Record<string, string> = {
     site: 'setting.site',
@@ -3380,6 +3388,8 @@
   });
 
   const notifySaving = reactive({ saving: false, loading: false });
+  /** 只有成功拉到全局通知配置后才允许保存，避免加载失败时用空表单覆盖 */
+  const notifyLoaded = ref(false);
 
   const loadNotifyMeta = async () => {
     try {
@@ -3393,9 +3403,13 @@
   /** 读取全局配置；defaults 缺失的事件用元数据里的默认值补齐 */
   const loadNotify = async () => {
     notifySaving.loading = true;
+    notifyLoaded.value = false;
     try {
       const r = await axios.get<never, { code: number; data: any }>('/admin/notify/config');
       const d = r.data ?? {};
+      if (!notifyMeta.events.length) {
+        throw new Error('通知事件目录未加载');
+      }
       notifyCfg.enabled = !!d.enabled;
       notifyCfg.webhooks = Array.isArray(d.webhooks) ? d.webhooks : [];
       Object.assign(notifyCfg.mail, d.mail ?? {});
@@ -3427,6 +3441,10 @@
         channelAvail[ch.value] = savedAvail.channels?.[ch.value] !== false;
       });
       notifyCfg.availability = { events: eventAvail, channels: channelAvail };
+      notifyLoaded.value = true;
+    } catch (e: any) {
+      notifyLoaded.value = false;
+      Message.error(e?.msg || e?.message || '通知配置加载失败，请刷新页面后重试');
     } finally {
       notifySaving.loading = false;
     }
@@ -3482,6 +3500,10 @@
   };
 
   const saveNotify = async () => {
+    if (!notifyLoaded.value) {
+      Message.warning('通知配置尚未加载成功，请刷新页面后重试');
+      return;
+    }
     notifySaving.saving = true;
     try {
       await axios.post('/admin/notify/saveConfig', {
@@ -4092,11 +4114,21 @@
     if (await writeClipboard(wecomCallbackUrl.value)) Message.success('已复制回调地址');
   };
 
+  /** 企微客户联系开关变更后刷新「企微客户」菜单状态 */
+  const refreshWecomCustomerState = async () => {
+    try {
+      await userStore.info();
+    } catch {
+      // 忽略：下次刷新页面会重新拉取
+    }
+  };
+
   /** 测试企业微信连接：先保存配置，避免测的是旧凭证 */
   const testWecom = async () => {
     wecomTesting.value = true;
     try {
       await saveSettings({ wecom_config: { ...wecomCfg } });
+      await refreshWecomCustomerState();
       const res: any = await axios.post('/admin/wecom/test');
       const d = res?.data ?? {};
       const parts = [
@@ -4142,6 +4174,7 @@
     try {
       // 先保存当前表单，避免刚打开「客户联系」但还没保存就去拉标签库
       await saveSettings({ wecom_config: { ...wecomCfg } });
+      await refreshWecomCustomerState();
       const res: any = await axios.post('/admin/wecom/syncTags');
       const d = res?.data ?? {};
       wecomTagLibrary.value = Array.isArray(d.list) ? d.list : [];
@@ -4162,6 +4195,7 @@
     wecomCustomerSyncing.value = true;
     try {
       await saveSettings({ wecom_config: { ...wecomCfg } });
+      await refreshWecomCustomerState();
       const res: any = await axios.post('/admin/wecom/syncCustomers', { limit: 30 });
       const d = res?.data ?? {};
       const tagFailed = Number(d.tag_failed ?? 0);
@@ -4410,6 +4444,10 @@
         };
       }
       await saveSettings(payload);
+      // 企微客户联系开关变更后立即刷新菜单入口
+      if (tab.value === 'wecom') {
+        await refreshWecomCustomerState();
+      }
       // 基础信息变更后同步 navbar / footer 的品牌展示
       if (tab.value === 'site') {
         brandStore.setBrand(

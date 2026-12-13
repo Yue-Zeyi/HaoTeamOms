@@ -389,6 +389,7 @@ class Order extends BaseController
         $order['numberText']    = $order['number_status'] !== null
             ? (OrderService::NUMBER_STATUS_LABELS[(int) $order['number_status']] ?? '') : '';
         $order['receiver_phone_masked'] = mask_phone((string) ($order['receiver_phone'] ?? ''));
+        unset($order['receiver_phone']);
         $order['refund'] = \app\service\refund\RefundRequestService::viewForOrder(
             $order,
             \app\service\refund\RefundRequestService::latestByOrder((int) $order['id']),

@@ -849,8 +849,9 @@ class OrderService
             $update['select_number'] = $normalized['select_number'];
         }
         // 发货时间：只在首次变为已发货时写入（不覆盖）
+        // 失败/异常/取消（status 4/5/6）不是发货，不能写 completed_at
         $willShip = (isset($update['ship_status']) && (int) $update['ship_status'] >= 2)
-            || (isset($update['status']) && (int) $update['status'] >= 3);
+            || (isset($update['status']) && (int) $update['status'] === 3);
         if ($willShip && empty($order['completed_at'])) {
             $update['completed_at'] = date('Y-m-d H:i:s');
         }
@@ -934,9 +935,9 @@ class OrderService
     private static function notifyShipAndActive(array $order, array $update): void
     {
         try {
-            // 首次发货
+            // 首次发货：失败/异常/取消（status 4/5/6）不触发发货通知
             $willShip = (isset($update['ship_status']) && (int) $update['ship_status'] >= 2)
-                || (isset($update['status']) && (int) $update['status'] >= 3);
+                || (isset($update['status']) && (int) $update['status'] === 3);
             if ($willShip && empty($order['completed_at'])) {
                 $fresh = Db::name('orders')->where('id', (int) $order['id'])->find();
                 if ($fresh) {

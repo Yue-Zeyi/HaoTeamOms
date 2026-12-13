@@ -68,7 +68,6 @@ class AdminRbac
         'order/batchpurge'      => 'order.purge',
         'order/refund'          => 'order.refund',
         'order/export'          => 'order.export',
-        'order/blacklist'       => 'order.blacklist',
         'refund/approve'        => 'order.refund',
         'refund/reject'         => 'order.refund',
 
@@ -113,7 +112,6 @@ class AdminRbac
         // 风控
         'blacklist/add'         => 'risk.write',
         'blacklist/edit'        => 'risk.write',
-        'blacklist/fromorder'   => 'risk.write',
         'blacklist/toggle'      => 'risk.write',
         'blacklist/del'         => 'risk.write',
 
@@ -174,6 +172,8 @@ class AdminRbac
         'share/saveposterconfig',
         'follow/flowvalidate',
         'cleanup/preview',
+        // 订单拉黑：允许 order.blacklist 或 risk.write，控制器内做 guardAny
+        'blacklist/fromorder',
         // 企微 OAuth 一次性凭证换 JWT（公开接口，本身靠一次性 token 鉴权）
         'wecom/exchange',
         // 只能为自己的账户生成活码

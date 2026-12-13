@@ -55,14 +55,24 @@ class Blacklist extends BaseController
         });
 
         // 统计（不受筛选影响，用于顶部卡片与角标）
-        $all = Db::name('blacklists')->field('type, status')->select()->toArray();
-        $stats = ['total' => count($all), 'active' => 0, 'released' => 0, 'phone' => 0, 'idcard' => 0, 'ip' => 0];
-        foreach ($all as $b) {
-            if ((int) $b['status'] === 1) { $stats['active']++; } else { $stats['released']++; }
-            match ((int) $b['type']) {
-                1 => $stats['phone']++,
-                2 => $stats['idcard']++,
-                3 => $stats['ip']++,
+        // 按 type+status 聚合，避免把整张黑名单表读进 PHP 内存
+        $stats = ['total' => 0, 'active' => 0, 'released' => 0, 'phone' => 0, 'idcard' => 0, 'ip' => 0];
+        $groups = Db::name('blacklists')
+            ->field('type, status, COUNT(*) AS n')
+            ->group('type, status')
+            ->select()->toArray();
+        foreach ($groups as $g) {
+            $n = (int) $g['n'];
+            $stats['total'] += $n;
+            if ((int) $g['status'] === 1) {
+                $stats['active'] += $n;
+            } else {
+                $stats['released'] += $n;
+            }
+            match ((int) $g['type']) {
+                1 => $stats['phone'] += $n,
+                2 => $stats['idcard'] += $n,
+                3 => $stats['ip'] += $n,
                 default => null,
             };
         }
@@ -274,6 +284,9 @@ class Blacklist extends BaseController
      */
     public function fromOrder(Request $request)
     {
+        if (!Rbac::canAny((int) $request->adminId, ['order.blacklist', 'risk.write'])) {
+            return json_fail(403, '没有该操作权限，请联系管理员开通');
+        }
         $orderId = (int) $request->post('orderId', 0);
         $target  = (string) $request->post('target', 'phone');
         $reason  = mb_substr(trim((string) $request->post('reason', '订单风控拉黑')), 0, 255);

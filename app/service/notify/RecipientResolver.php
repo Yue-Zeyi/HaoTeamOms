@@ -48,12 +48,13 @@ final class RecipientResolver
 
             // ---- 数据隔离（最关键的一段）----
             if ($isOrderEvent && !$isSuper) {
-                if ($isRefundRequest && !Rbac::can($adminId, 'order.refund')) {
-                    // 退款申请只通知有审核权限的人
-                    continue;
-                }
-                // 没有全量权限，且这单不是他推广的 → 跳过
-                if (!Rbac::can($adminId, 'order.view.all') && (int) $ownerId !== $adminId) {
+                if ($isRefundRequest) {
+                    // 退款申请只通知有审核权限的人；审核人不需要是推广人/拥有全量订单权限
+                    if (!Rbac::can($adminId, 'order.refund')) {
+                        continue;
+                    }
+                } elseif (!Rbac::can($adminId, 'order.view.all') && (int) $ownerId !== $adminId) {
+                    // 普通订单事件：没有全量权限，且这单不是他推广的 → 跳过
                     continue;
                 }
             }

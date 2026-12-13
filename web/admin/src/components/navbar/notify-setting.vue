@@ -127,7 +127,7 @@
       <div class="nt-foot">
         <a-space>
           <a-button @click="emit('update:visible', false)">取消</a-button>
-          <a-button type="primary" :loading="saving" @click="save">保存</a-button>
+          <a-button type="primary" :loading="saving" :disabled="!loaded" @click="save">保存</a-button>
         </a-space>
       </div>
     </a-spin>
@@ -144,6 +144,8 @@
 
   const loading = ref(false);
   const saving = ref(false);
+  /** 只有成功加载个人配置后才允许保存，避免用空表单覆盖 */
+  const loaded = ref(false);
 
   const meta = reactive<Record<string, any>>({ events: [], channels: [], formats: [] });
 
@@ -247,6 +249,7 @@
 
   const load = async () => {
     loading.value = true;
+    loaded.value = false;
     try {
       const r = await axios.get<never, { code: number; data: any }>('/admin/notify/my');
       const d = r.data ?? {};
@@ -263,12 +266,19 @@
       form.shared_webhooks = d.shared_webhooks ?? [];
       form.subscriptions = normalizeMap(d.subscriptions);
       form.effective = normalizeMap(d.effective);
+      loaded.value = true;
+    } catch (e: any) {
+      Message.error(e?.msg || e?.message || '通知设置加载失败，请稍后重试');
     } finally {
       loading.value = false;
     }
   };
 
   const save = async () => {
+    if (!loaded.value) {
+      Message.warning('通知设置尚未加载成功，请稍后重试');
+      return;
+    }
     // 前端先校验邮箱格式，避免提交后才报错
     mailError.value = '';
     const mail = String(form.notify_email || '').trim();

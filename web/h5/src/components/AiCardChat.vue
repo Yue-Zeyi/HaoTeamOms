@@ -437,7 +437,7 @@
   const request = async () => {
     if (sending.value) return;
     const userTurns = messages.value.filter((m) => m.role === 'user').length;
-    if (userTurns >= status.max_turns) {
+    if (userTurns > status.max_turns) {
       append({ role: 'assistant', content: '这次对话已经比较长了，建议直接转人工客服继续沟通。' }, false);
       needHuman.value = true;
       return;

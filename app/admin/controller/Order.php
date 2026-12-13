@@ -1286,6 +1286,14 @@ class Order extends BaseController
                 }
             }
             if ((string) $order[$field] !== (string) $val) {
+                // 通用编辑不能绕过内部备注/物流的独立权限
+                if ($field === 'admin_note' && !Rbac::can((int) $request->adminId, 'order.note')) {
+                    return json_fail(403, '没有修改内部备注权限');
+                }
+                if (in_array($field, ['express_company', 'express_no'], true)
+                    && !Rbac::can((int) $request->adminId, 'order.express')) {
+                    return json_fail(403, '没有修改物流信息权限');
+                }
                 $update[$field] = $val;
                 $changed[] = $label;
             }
@@ -1372,6 +1380,10 @@ class Order extends BaseController
                 if ($f === 'active_status' && $v === 2
                     && !Rbac::can((int) $request->adminId, 'order.activate')) {
                     return json_fail(403, '没有标记已激活权限');
+                }
+                if ($f === 'ship_status' && $v !== (int) ($order[$f] ?? 0)
+                    && !Rbac::can((int) $request->adminId, 'order.express')) {
+                    return json_fail(403, '没有修改发货状态权限');
                 }
                 if ($order[$f] !== $v) {
                     $update[$f] = $v;

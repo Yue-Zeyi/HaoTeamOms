@@ -106,76 +106,87 @@ class Notify extends BaseController
         $old = Manager::config();
 
         // ---- webhook 目标 ----
-        $webhooks = [];
+        // 未提交 webhooks 视为「不修改」，不能用空数组把已有目标全删掉
+        $webhooks = (array) ($old['channels']['webhook'] ?? []);
         $seen = [];
-        foreach ((array) ($in['webhooks'] ?? []) as $w) {
-            if (!is_array($w)) {
-                continue;
-            }
-            $id = trim((string) ($w['id'] ?? ''));
-            if ($id === '' || isset($seen[$id])) {
-                $id = 'w_' . bin2hex(random_bytes(4));
-            }
-            $seen[$id] = true;
+        if (array_key_exists('webhooks', $in)) {
+            $webhooks = [];
+            foreach ((array) ($in['webhooks'] ?? []) as $w) {
+                if (!is_array($w)) {
+                    continue;
+                }
+                $id = trim((string) ($w['id'] ?? ''));
+                if ($id === '' || isset($seen[$id])) {
+                    $id = 'w_' . bin2hex(random_bytes(4));
+                }
+                $seen[$id] = true;
 
-            $url = trim((string) ($w['url'] ?? ''));
-            // 传掩码或空 → 保留旧值
-            if ($url === '' || str_contains($url, '***')) {
-                $oldUrl = '';
-                foreach ($old['channels']['webhook'] as $ow) {
-                    if ($ow['id'] === $id) {
-                        $oldUrl = (string) $ow['url'];
-                        break;
+                $url = trim((string) ($w['url'] ?? ''));
+                // 传掩码或空 → 保留旧值
+                if ($url === '' || str_contains($url, '***')) {
+                    $oldUrl = '';
+                    foreach ($old['channels']['webhook'] as $ow) {
+                        if ($ow['id'] === $id) {
+                            $oldUrl = (string) $ow['url'];
+                            break;
+                        }
+                    }
+                    $url = $oldUrl;
+                }
+                if ($url !== '' && !preg_match('#^https?://#i', $url)) {
+                    return json_fail(422, 'Webhook 地址需以 http:// 或 https:// 开头');
+                }
+
+                // 签名密钥：前端不展示该字段，传空/掩码表示沿用旧值
+                $secret = trim((string) ($w['secret'] ?? ''));
+                if ($secret === '' || str_contains($secret, '***')) {
+                    foreach ($old['channels']['webhook'] as $ow) {
+                        if ($ow['id'] === $id) {
+                            $secret = (string) ($ow['secret'] ?? '');
+                            break;
+                        }
                     }
                 }
-                $url = $oldUrl;
-            }
-            if ($url !== '' && !preg_match('#^https?://#i', $url)) {
-                return json_fail(422, 'Webhook 地址需以 http:// 或 https:// 开头');
-            }
 
-            // 签名密钥：前端不展示该字段，传空/掩码表示沿用旧值
-            $secret = trim((string) ($w['secret'] ?? ''));
-            if ($secret === '' || str_contains($secret, '***')) {
-                foreach ($old['channels']['webhook'] as $ow) {
-                    if ($ow['id'] === $id) {
-                        $secret = (string) ($ow['secret'] ?? '');
-                        break;
-                    }
-                }
+                $webhooks[] = [
+                    'id'      => $id,
+                    'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '未命名',
+                    'url'     => $url,
+                    'format'  => isset(\app\service\notify\channels\Webhook::FORMATS[(string) ($w['format'] ?? '')])
+                        ? (string) $w['format'] : 'wecom',
+                    'secret'  => $secret,
+                    'shared'  => (bool) ($w['shared'] ?? true),
+                    'enabled' => (bool) ($w['enabled'] ?? true),
+                ];
             }
-
-            $webhooks[] = [
-                'id'      => $id,
-                'name'    => mb_substr(trim((string) ($w['name'] ?? '')), 0, 40) ?: '未命名',
-                'url'     => $url,
-                'format'  => isset(\app\service\notify\channels\Webhook::FORMATS[(string) ($w['format'] ?? '')])
-                    ? (string) $w['format'] : 'wecom',
-                'secret'  => $secret,
-                'shared'  => (bool) ($w['shared'] ?? true),
-                'enabled' => (bool) ($w['enabled'] ?? true),
-            ];
         }
 
         // ---- 邮件 ----
         // 只存「怎么发」（SMTP 凭证），不存「发给谁」——收件人是每个用户自己的 notify_email
-        $mailIn = is_array($in['mail'] ?? null) ? $in['mail'] : [];
         $oldMail = $old['channels']['mail'] ?? [];
-        $password = trim((string) ($mailIn['password'] ?? ''));
-        if ($password === '' || str_contains($password, '***')) {
-            $password = (string) ($oldMail['password'] ?? '');
+        $mailIn = is_array($in['mail'] ?? null) ? $in['mail'] : null;
+        if ($mailIn === null) {
+            // 未提交 mail 视为「不修改」，避免加载失败/旧前端把 SMTP 配置清空
+            $mail = $oldMail;
+        } else {
+            $pick = static fn(string $key, mixed $default = null) => array_key_exists($key, $mailIn)
+                ? $mailIn[$key] : ($oldMail[$key] ?? $default);
+            $password = trim((string) ($mailIn['password'] ?? ''));
+            if ($password === '' || str_contains($password, '***')) {
+                $password = (string) ($oldMail['password'] ?? '');
+            }
+            $mail = [
+                'enabled'   => (bool) $pick('enabled', false),
+                'host'      => trim((string) $pick('host', '')),
+                'port'      => max(1, min(65535, (int) $pick('port', 465))),
+                'secure'    => in_array((string) $pick('secure', 'ssl'), ['ssl', 'tls', 'none'], true)
+                    ? (string) $pick('secure', 'ssl') : 'ssl',
+                'username'  => trim((string) $pick('username', '')),
+                'password'  => $password,
+                'from_name' => mb_substr(trim((string) $pick('from_name', '')), 0, 50),
+                'timeout'   => max(5, min(60, (int) $pick('timeout', 15))),
+            ];
         }
-        $mail = [
-            'enabled'   => (bool) ($mailIn['enabled'] ?? false),
-            'host'      => trim((string) ($mailIn['host'] ?? '')),
-            'port'      => max(1, min(65535, (int) ($mailIn['port'] ?? 465))),
-            'secure'    => in_array(($mailIn['secure'] ?? 'ssl'), ['ssl', 'tls', 'none'], true)
-                ? (string) $mailIn['secure'] : 'ssl',
-            'username'  => trim((string) ($mailIn['username'] ?? '')),
-            'password'  => $password,
-            'from_name' => mb_substr(trim((string) ($mailIn['from_name'] ?? '')), 0, 50),
-            'timeout'   => max(5, min(60, (int) ($mailIn['timeout'] ?? 15))),
-        ];
 
         // ---- 默认订阅 ----
         // 新版系统设置不再编辑默认订阅；前端不传 defaults 时保留旧值。
@@ -202,12 +213,20 @@ class Notify extends BaseController
         // ---- 系统可用性 ----
         if (is_array($in['availability'] ?? null)) {
             $inAvail = $in['availability'];
+            $oldAvail = (array) ($old['availability'] ?? []);
+            $inEvents = is_array($inAvail['events'] ?? null) ? $inAvail['events'] : null;
+            $inChannels = is_array($inAvail['channels'] ?? null) ? $inAvail['channels'] : null;
             $availability = ['events' => [], 'channels' => []];
             foreach (Event::CATALOG as $code => $meta) {
-                $availability['events'][$code] = (bool) ($inAvail['events'][$code] ?? true);
+                // 未提交的键保留旧值；不能因为前端漏传就把已关闭的事件重新打开
+                $availability['events'][$code] = $inEvents !== null && array_key_exists($code, $inEvents)
+                    ? (bool) $inEvents[$code]
+                    : (bool) ($oldAvail['events'][$code] ?? true);
             }
             foreach (array_keys(Manager::LABELS) as $code) {
-                $availability['channels'][$code] = (bool) ($inAvail['channels'][$code] ?? true);
+                $availability['channels'][$code] = $inChannels !== null && array_key_exists($code, $inChannels)
+                    ? (bool) $inChannels[$code]
+                    : (bool) ($oldAvail['channels'][$code] ?? true);
             }
         } else {
             // 旧版前端不传 availability：保留现有可用性，不能重置为全开
@@ -215,7 +234,9 @@ class Notify extends BaseController
         }
 
         $cfg = [
-            'enabled'  => (bool) ($in['enabled'] ?? true),
+            'enabled'  => array_key_exists('enabled', $in)
+                ? (bool) $in['enabled']
+                : (bool) ($old['enabled'] ?? true),
             'channels' => ['webhook' => $webhooks, 'mail' => $mail],
             'defaults' => $defaults,
             'availability' => $availability,
@@ -509,6 +530,33 @@ class Notify extends BaseController
             $eventLabels[$code] = $meta['label'];
         }
 
+        // 批量取投递记录与收件人姓名，避免每条通知各查一次（N+1）
+        $notificationIds = array_values(array_filter(array_map(
+            static fn ($r) => (int) ($r['id'] ?? 0),
+            $rows
+        )));
+        $deliveryMap = [];
+        if ($notificationIds !== []) {
+            foreach (Db::name('notification_deliveries')
+                ->whereIn('notification_id', $notificationIds)
+                ->field('id,notification_id,channel,target,status,attempts,http_code,error_msg,is_read,admin_id')
+                ->select()->toArray() as $d) {
+                $deliveryMap[(int) $d['notification_id']][] = $d;
+            }
+        }
+        $adminIds = [];
+        foreach ($deliveryMap as $deliveries) {
+            foreach ($deliveries as $d) {
+                $aid = (int) ($d['admin_id'] ?? 0);
+                if ($aid > 0) {
+                    $adminIds[$aid] = true;
+                }
+            }
+        }
+        $names = $adminIds !== []
+            ? Db::name('admins')->whereIn('id', array_keys($adminIds))->column('name', 'id')
+            : [];
+
         foreach ($rows as &$r) {
             $r['eventText'] = $eventLabels[$r['event']] ?? $r['event'];
             $r['link'] = NotificationLink::for(
@@ -519,19 +567,9 @@ class Notify extends BaseController
             );
             $r['dispatchText'] = $dispatchTexts[(int) $r['dispatch']] ?? '-';
             $r['payload'] = is_string($r['payload'] ?? null) ? (json_decode($r['payload'], true) ?: []) : ($r['payload'] ?? []);
-            $r['deliveries'] = Db::name('notification_deliveries')
-                ->where('notification_id', (int) $r['id'])
-                ->field('id,channel,target,status,attempts,http_code,error_msg,is_read,admin_id')
-                ->select()->toArray();
-
-            // 站内信补收件人姓名，前端直接展示（否则只能看到 admin id）
-            $adminIds = array_values(array_filter(array_unique(
-                array_map(fn($d) => (int) ($d['admin_id'] ?? 0), $r['deliveries'])
-            )));
-            $names = $adminIds !== []
-                ? Db::name('admins')->whereIn('id', $adminIds)->column('name', 'id')
-                : [];
+            $r['deliveries'] = $deliveryMap[(int) $r['id']] ?? [];
             foreach ($r['deliveries'] as &$d) {
+                unset($d['notification_id']);
                 $aid = (int) ($d['admin_id'] ?? 0);
                 $d['admin_name'] = $aid > 0 ? (string) ($names[$aid] ?? ('#' . $aid)) : '';
             }

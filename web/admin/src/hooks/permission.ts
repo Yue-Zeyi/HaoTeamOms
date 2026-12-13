@@ -31,14 +31,25 @@ export default function usePermission() {
     return permissions.some((p) => own.includes(p));
   };
 
+  /** 企微「客户联系」能力是否可用（客户管理菜单/入口的总开关） */
+  const hasWecomCustomer = (): boolean => !!userStore.wecomCustomerEnabled;
+
+  /** 路由是否满足企微客户管理前置条件 */
+  const wecomCustomerAllowed = (route: RouteLocationNormalized | RouteRecordRaw) => {
+    return !(route.meta as any)?.requiresWecomCustomer || hasWecomCustomer();
+  };
+
   return {
     has,
     hasAny,
+    hasWecomCustomer,
     /**
      * 路由可访问判定：优先 meta.permissionAny（任一满足），否则看 meta.permission
+     * 企微客户管理还要求客户联系能力可用
      */
     accessRouter(route: RouteLocationNormalized | RouteRecordRaw) {
       if (!route.meta?.requiresAuth) return true;
+      if (!wecomCustomerAllowed(route)) return false;
 
       const anyPerms = (route.meta as any)?.permissionAny as string[] | undefined;
       if (anyPerms?.length) return hasAny(anyPerms);
@@ -54,9 +65,14 @@ export default function usePermission() {
         const firstElement = cloneRouters.shift();
         const anyPerms = firstElement?.meta?.permissionAny as string[] | undefined;
         const needPerm = firstElement?.meta?.permission as string | undefined;
-        const allowed = anyPerms?.length ? hasAny(anyPerms) : !!needPerm && has(needPerm);
-        if (allowed) return { name: firstElement.name };
-        if (firstElement?.children) cloneRouters.push(...firstElement.children);
+        const allowed =
+          !!firstElement &&
+          wecomCustomerAllowed(firstElement) &&
+          (anyPerms?.length ? hasAny(anyPerms) : !!needPerm && has(needPerm));
+        const children = firstElement?.children ?? [];
+        // 父级只是 layout + redirect：必须落到真正有权限的子页，否则会反复跳到无权限子页
+        if (allowed && children.length === 0) return { name: firstElement.name };
+        if (children.length) cloneRouters.push(...children);
       }
       return null;
     },

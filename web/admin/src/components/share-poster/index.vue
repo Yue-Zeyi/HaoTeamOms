@@ -71,7 +71,7 @@
         </section>
 
         <!-- 推广文案：产品/店铺推广时用 AI 生成；C 端海报仍显示使用建议 -->
-        <section v-if="aiProduct || aiShopName" class="op-section ai-section">
+        <section v-if="(aiProduct || aiShopName) && canAi" class="op-section ai-section">
           <div class="ai-head">
             <h4 class="op-title">AI 推广文案</h4>
             <a-button type="primary" size="small" :loading="aiLoading" @click="generateAi">
@@ -119,8 +119,12 @@
   import QRCode from 'qrcode';
   import type { PosterTemplate } from '@/api/share';
   import { generateAiCopy, AiPlatform } from '@/api/ai';
+  import usePermission from '@/hooks/permission';
 
   type Box = { x: number; y: number; w: number; h: number };
+  const perm = usePermission();
+  /** 后端 AI 文案要求 product.view 或 sales.view，前端同步门控避免点开即 403 */
+  const canAi = computed(() => perm.has('product.view') || perm.has('sales.view'));
 
   const props = defineProps<{
     /** 模板（优先）；为空时回落旧的 bgUrl/qrBox 参数 */
@@ -206,7 +210,7 @@
   const aiText = ref('');
 
   const generateAi = async () => {
-    if (!props.aiProduct && !props.aiShopName) return;
+    if (!canAi.value || (!props.aiProduct && !props.aiShopName)) return;
     aiLoading.value = true;
     try {
       const res = await generateAiCopy({

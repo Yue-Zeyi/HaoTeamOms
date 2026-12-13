@@ -165,20 +165,25 @@ final class Subscription
     /** 保存个人配置（入库前做基本清洗） */
     public static function savePersonal(int $adminId, array $incoming): array
     {
-        $useDefault = (bool) ($incoming['use_default'] ?? false);
+        $oldAdmin = Db::name('admins')->where('id', $adminId)->find();
+        $oldPersonal = $oldAdmin ? self::personalConfig($oldAdmin) : [];
+        $oldSubs = is_array($oldPersonal['subscriptions'] ?? null) ? $oldPersonal['subscriptions'] : [];
+        $useDefault = array_key_exists('use_default', $incoming)
+            ? (bool) $incoming['use_default']
+            : (bool) ($oldPersonal['use_default'] ?? false);
 
         // 通知邮箱存在 admins.notify_email（单独列，不进 JSON）
-        $mail = trim((string) ($incoming['notify_email'] ?? ''));
+        // 未提交该字段时保留旧邮箱，避免代配接口/旧前端把邮箱清空
+        $mail = array_key_exists('notify_email', $incoming)
+            ? trim((string) $incoming['notify_email'])
+            : trim((string) ($oldAdmin['notify_email'] ?? ''));
         if ($mail !== '' && !filter_var($mail, FILTER_VALIDATE_EMAIL)) {
             throw new \InvalidArgumentException('通知邮箱格式不正确');
         }
 
         $webhooks = [];
         $seen = [];
-        $oldAdmin = Db::name('admins')->where('id', $adminId)->find();
         $oldSecrets = $oldAdmin ? array_column(self::personalWebhooks($oldAdmin), 'secret', 'id') : [];
-        $oldPersonal = $oldAdmin ? self::personalConfig($oldAdmin) : [];
-        $oldSubs = is_array($oldPersonal['subscriptions'] ?? null) ? $oldPersonal['subscriptions'] : [];
         foreach ((array) ($incoming['personal_webhooks'] ?? []) as $w) {
             if (!is_array($w)) {
                 continue;
@@ -205,6 +210,9 @@ final class Subscription
                 'secret'  => $secret,
                 'enabled' => (bool) ($w['enabled'] ?? true),
             ];
+        }
+        if (!array_key_exists('personal_webhooks', $incoming)) {
+            $webhooks = (array) ($oldPersonal['personal_webhooks'] ?? []);
         }
 
         $subs = [];
@@ -263,6 +271,9 @@ final class Subscription
             if (!Manager::eventAvailable($event)) {
                 $subs[$event] = $oldRow;
             }
+        }
+        if (!array_key_exists('subscriptions', $incoming)) {
+            $subs = $oldSubs;
         }
 
         $cfg = [

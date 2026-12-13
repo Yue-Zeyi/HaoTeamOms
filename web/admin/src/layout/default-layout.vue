@@ -98,9 +98,9 @@
     appStore.updateSettings({ menuCollapse: val });
   };
   watch(
-    () => userStore.infoLoaded,
-    (loaded) => {
-      if (loaded && !permission.accessRouter(route))
+    () => [userStore.infoLoaded, userStore.wecomCustomerEnabled],
+    () => {
+      if (userStore.infoLoaded && !permission.accessRouter(route))
         router.push({ name: 'notFound' });
     }
   );

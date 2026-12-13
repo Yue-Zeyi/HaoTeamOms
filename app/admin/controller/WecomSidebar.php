@@ -42,7 +42,7 @@ class WecomSidebar extends BaseController
         if ($customer === null) {
             return json_ok([
                 'found'   => false,
-                'message' => '该客户尚未进入本系统客户档案，请先在客户管理同步或让客户重新扫码添加',
+                'message' => '该客户尚未进入本系统客户档案，请先在「企微客户」同步或让客户重新扫码添加',
             ]);
         }
         if ($deny = $this->accessGuard($customer, $request)) {
@@ -499,24 +499,41 @@ class WecomSidebar extends BaseController
             fn($v) => mb_substr(trim((string) $v), 0, 50),
             (array) $request->post('tags', [])
         ))));
+        $customerId = (int) $customer['id'];
+        // 与后台客户标签保存保持一致：同名自动/企微标签先提示，删除+插入放事务
+        $conflicts = $tags === [] ? [] : Db::name('customer_tags')
+            ->where('customer_id', $customerId)
+            ->where('tag_type', '<>', 'manual')
+            ->whereIn('tag', $tags)
+            ->column('tag');
+        if ($conflicts !== []) {
+            return json_fail(422, '标签已存在（自动/企微标签）：' . implode('、', array_unique($conflicts)));
+        }
         $oldTags = Db::name('customer_tags')
-            ->where('customer_id', (int) $customer['id'])
+            ->where('customer_id', $customerId)
             ->where('tag_type', 'manual')
             ->column('tag');
-        Db::name('customer_tags')->where('customer_id', (int) $customer['id'])->where('tag_type', 'manual')->delete();
-        if ($tags !== []) {
-            $rows = [];
-            $now = date('Y-m-d H:i:s');
-            foreach ($tags as $tag) {
-                $rows[] = [
-                    'customer_id' => (int) $customer['id'],
-                    'tag' => $tag,
-                    'tag_type' => 'manual',
-                    'created_by' => (int) $request->adminId,
-                    'created_at' => $now,
-                ];
+        $now = date('Y-m-d H:i:s');
+        Db::startTrans();
+        try {
+            Db::name('customer_tags')->where('customer_id', $customerId)->where('tag_type', 'manual')->delete();
+            if ($tags !== []) {
+                $rows = [];
+                foreach ($tags as $tag) {
+                    $rows[] = [
+                        'customer_id' => $customerId,
+                        'tag' => $tag,
+                        'tag_type' => 'manual',
+                        'created_by' => (int) $request->adminId,
+                        'created_at' => $now,
+                    ];
+                }
+                Db::name('customer_tags')->insertAll($rows);
             }
-            Db::name('customer_tags')->insertAll($rows);
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            return json_fail(422, '标签保存失败，请稍后重试');
         }
         try {
             $sync = \app\service\wecom\TagSync::pushCustomerTags(
@@ -567,7 +584,9 @@ class WecomSidebar extends BaseController
             }
         }
         if ($first === []) {
-            $first = (array) $follows[0];
+            // 侧边栏只能同步当前员工自己的企微好友，不能拿任意 external_userid
+            // 把客户档案创建/改派给其他员工
+            return json_fail(403, '该客户不是你的企微好友，无法同步');
         }
         $followUserid = (string) ($first['userid'] ?? '');
         $serviceAdminId = $followUserid !== ''
@@ -811,7 +830,11 @@ class WecomSidebar extends BaseController
         if (!$product) {
             return json_fail(422, '产品不存在或已下架');
         }
-        $link = CustomerService::createLink((int) $customer['id'], (int) $request->adminId, $productId, 7);
+        try {
+            $link = CustomerService::createLink((int) $customer['id'], (int) $request->adminId, $productId, 7);
+        } catch (\Throwable $e) {
+            return json_fail(422, $e->getMessage());
+        }
         $commissionView = Rbac::can((int) $request->adminId, 'product.commission_view');
         return json_ok([
             'product' => [

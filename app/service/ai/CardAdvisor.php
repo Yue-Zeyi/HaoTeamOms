@@ -141,10 +141,13 @@ final class CardAdvisor
         }
         $parsed = self::parseJson($text);
 
-        $replyRaw = $parsed['reply'] ?? $text;
-        $reply = trim(strip_tags(is_scalar($replyRaw) ? (string) $replyRaw : $text));
-        // AI 不得引导客户离开当前店铺；提示词注入也可能让模型输出外链，统一去掉
+        // 合法 JSON 但缺 reply 时不能用原始 JSON 兜底，否则会把 recommend_ids 等内部字段展示给客户
+        $replyRaw = $parsed['reply'] ?? ($parsed === [] ? $text : '');
+        $reply = trim(strip_tags(is_scalar($replyRaw) ? (string) $replyRaw : ''));
+        // AI 不得引导客户离开当前店铺；提示词注入也可能让模型输出外链/联系方式，统一去掉
         $reply = preg_replace('#(?:https?://|www\.)\S+#iu', '', $reply) ?? $reply;
+        $reply = preg_replace('/(?:微信|weixin|wechat|vx|v信|QQ)\s*[:：]?\s*[A-Za-z0-9_-]{5,20}/iu', '', $reply) ?? $reply;
+        $reply = preg_replace('/(?<!\d)1[3-9]\d{9}(?!\d)/u', '', $reply) ?? $reply;
         $reply = trim(preg_replace('/[ \t]{2,}/u', ' ', $reply) ?? $reply);
         $reply = mb_substr($reply, 0, 1200);
         if ($reply === '') {

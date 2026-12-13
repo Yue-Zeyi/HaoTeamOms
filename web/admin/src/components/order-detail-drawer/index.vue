@@ -104,7 +104,7 @@
                     <div class="od-cell">
                       <span class="od-label">客户</span>
                       <span class="od-value">
-                        <a-link v-if="perm.has('customer.view')" class="od-link" @click="openCustomer">
+                        <a-link v-if="perm.has('customer.view') && perm.hasWecomCustomer()" class="od-link" @click="openCustomer">
                           {{ detail.customer.name || ('#' + detail.customer.id) }}
                         </a-link>
                         <template v-else>{{ detail.customer.name || ('#' + detail.customer.id) }}</template>
@@ -666,7 +666,7 @@
             <a-popconfirm v-if="[1, 2, 5].includes(detail.status) && perm.has('order.cancel')" content="确认将该订单置为失败？置为失败后不可恢复。" @ok="cancelCurrent">
               <a-button status="danger">置为订单失败</a-button>
             </a-popconfirm>
-            <a-dropdown v-if="perm.has('order.blacklist')" trigger="click">
+            <a-dropdown v-if="perm.has('order.blacklist') || perm.has('risk.write')" trigger="click">
               <a-button status="warning">拉黑客户</a-button>
               <template #content>
                 <a-doption @click="blacklistCurrent('phone')">拉黑手机号</a-doption>

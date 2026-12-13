@@ -238,7 +238,7 @@
                     @click.stop="openRelated(record, 'phone')"
                   >{{ record.phoneOrderCount }} 单</span>
                 </div>
-                <div v-if="record.customer_id && perm.has('customer.view')" class="cell-row">
+                <div v-if="record.customer_id && perm.has('customer.view') && perm.hasWecomCustomer()" class="cell-row">
                   <span class="cell-label">客户档案</span>
                   <a-link class="customer-link" @click.stop="openCustomer(record)">
                     {{ record.customerName || ('#' + record.customer_id) }}
@@ -248,7 +248,7 @@
                   <a-tag v-else-if="record.customer_match_status === 'manual'" size="small">手工</a-tag>
                   <a-tag v-if="record.customer_phone_mismatch" size="small" color="orange">手机号不一致</a-tag>
                 </div>
-                <div v-else-if="record.customer_match_status === 'pending' && perm.has('customer.view')" class="cell-row">
+                <div v-else-if="record.customer_match_status === 'pending' && perm.has('customer.view') && perm.hasWecomCustomer()" class="cell-row">
                   <span class="cell-label">客户档案</span>
                   <span class="cell-sub">待匹配（多个客户共用该手机号）</span>
                 </div>
@@ -738,7 +738,12 @@
                 <a-input v-model="editForm.reject_reason" :max-length="255" placeholder="上游驳回/失败/异常原因" />
               </a-form-item>
               <a-form-item label="内部备注">
-                <a-textarea v-model="editForm.admin_note" :auto-size="{ minRows: 3, maxRows: 5 }" placeholder="仅后台可见" />
+                <a-textarea
+                  v-model="editForm.admin_note"
+                  :auto-size="{ minRows: 3, maxRows: 5 }"
+                  :disabled="!perm.has('order.note')"
+                  placeholder="仅后台可见"
+                />
               </a-form-item>
             </a-form>
             <a-divider orientation="left">发货信息</a-divider>
@@ -758,7 +763,7 @@
               <a-row :gutter="16">
                 <a-col :span="8">
                   <a-form-item label="发货状态">
-                    <a-select v-model="editForm.ship_status" allow-clear>
+                    <a-select v-model="editForm.ship_status" :disabled="!perm.has('order.express')" allow-clear>
                       <a-option :value="1">未发货</a-option>
                       <a-option :value="2">已发货</a-option>
                       <a-option :value="3">已签收</a-option>
@@ -767,12 +772,12 @@
                 </a-col>
                 <a-col :span="8">
                   <a-form-item label="物流公司">
-                    <a-input v-model="editForm.express_company" />
+                    <a-input v-model="editForm.express_company" :disabled="!perm.has('order.express')" />
                   </a-form-item>
                 </a-col>
                 <a-col :span="8">
                   <a-form-item label="物流单号">
-                    <a-input v-model="editForm.express_no" />
+                    <a-input v-model="editForm.express_no" :disabled="!perm.has('order.express')" />
                   </a-form-item>
                 </a-col>
               </a-row>

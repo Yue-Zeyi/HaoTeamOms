@@ -12,7 +12,7 @@ export default {
   'menu.sales.list': '渠道列表',
   'menu.orders': '订单管理',
   'menu.orders.list': '订单列表',
-  'menu.customers': '客户管理',
+  'menu.customers': '企微客户',
   'menu.customers.list': '客户列表',
   'menu.products': '产品管理',
   'menu.products.list': '产品列表',
