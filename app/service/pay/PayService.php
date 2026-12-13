@@ -440,11 +440,31 @@ class PayService
             return ['ok' => false, 'msg' => '该订单已有退款记录，不能重复退款'];
         }
 
+        // 僵尸锁自愈：若上次退款途中进程中断，锁会停在「退款处理中」。
+        // 超过 10 分钟视为失效并释放，避免订单永久无法重试（退款单号固定，上游侧天然幂等）。
+        Db::name('orders')
+            ->where('id', $orderId)
+            ->where('refund_state', 1)
+            ->where('updated_at', '<', date('Y-m-d H:i:s', time() - 600))
+            ->update(['refund_state' => 0]);
+
+        // 并发退款抢占：用条件更新把订单从「未退」原子切到「退款处理中」，
+        // 并发请求只有第一个能成功（affected=1），后续请求直接拒绝，避免同一单被退两次。
+        $claimed = Db::name('orders')
+            ->where('id', $orderId)
+            ->where('pay_status', 1)
+            ->where('refund_state', 0)
+            ->update(['refund_state' => 1, 'updated_at' => date('Y-m-d H:i:s')]);
+        if ($claimed !== 1) {
+            return ['ok' => false, 'retryable' => true, 'msg' => '该订单正在退款处理中或已退款，请刷新后查看'];
+        }
+
         $payMethod = (string) $order['pay_method'];
         $cfg = SettingService::payConfig();
         try {
             $route = PayCapabilities::resolve($cfg, $payMethod, 'pc');
         } catch (RuntimeException $e) {
+            self::releaseRefundClaim($orderId);
             return ['ok' => false, 'msg' => '找不到可用的退款通道：' . $e->getMessage()];
         }
 
@@ -458,6 +478,7 @@ class PayService
                 $client = self::make($route['provider']);
             }
         } catch (RuntimeException $e) {
+            self::releaseRefundClaim($orderId);
             return ['ok' => false, 'msg' => $e->getMessage()];
         }
 
@@ -472,10 +493,12 @@ class PayService
                 'refund_no'      => $refundNo,
             ]);
         } catch (\Throwable $e) {
+            self::releaseRefundClaim($orderId);
             return ['ok' => false, 'msg' => '退款失败：' . $e->getMessage(), 'refund_no' => $refundNo, 'provider' => $route['provider']];
         }
 
         if (!$res['ok']) {
+            self::releaseRefundClaim($orderId);
             \app\service\OrderService::addEvent($orderId, 'refund_fail', '退款失败', [
                 'amount' => $amount, 'reason' => $reason, 'msg' => $res['msg'] ?? '', 'raw' => $res['raw'] ?? [],
             ], $operator);
@@ -489,7 +512,7 @@ class PayService
 
         // 全额退款 → 标记已退款；部分退款保持已支付
         $isFull = abs($amount - $paid) < 0.01;
-        $update = ['updated_at' => date('Y-m-d H:i:s')];
+        $update = ['updated_at' => date('Y-m-d H:i:s'), 'refund_state' => 2];
         if ($isFull) {
             $update['pay_status'] = 2;
         }
@@ -510,6 +533,23 @@ class PayService
             'refund_id' => (string) ($res['refund_id'] ?? ''),
             'provider' => $route['provider'],
         ];
+    }
+
+    /**
+     * 释放退款抢占（退款失败时把 refund_state 从 1 退回 0，允许人工或通道恢复后重试）
+     *
+     * 只释放仍是「退款处理中」的订单，避免把并发期间已被其它流程改成终态的记录覆盖掉。
+     */
+    private static function releaseRefundClaim(int $orderId): void
+    {
+        try {
+            Db::name('orders')
+                ->where('id', $orderId)
+                ->where('refund_state', 1)
+                ->update(['refund_state' => 0, 'updated_at' => date('Y-m-d H:i:s')]);
+        } catch (\Throwable) {
+            // 释放失败不阻断主流程：退款本身已失败，记录保留为「退款中」便于排查
+        }
     }
 
     /** 支付方式展示名 */

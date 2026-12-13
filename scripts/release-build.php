@@ -120,7 +120,7 @@ try {
     ];
     run($packageArgs, $root, '更新包生成');
 
-    $zipPath = $root . '/version/HaoTeamOMS_update_v' . $version . '_' . $build . '.zip';
+    $zipPath = $root . '/version/update/HaoTeamOMS_update_v' . $version . '_' . $build . '.zip';
     if (!is_file($zipPath)) {
         throw new RuntimeException('更新包未生成: ' . $zipPath);
     }

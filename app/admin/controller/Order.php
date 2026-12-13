@@ -41,12 +41,10 @@ class Order extends BaseController
 
         // 独立字段精确/模糊筛选（支持多条件 AND 组合，互不干扰）
         $textFilters = [
-            'orderNo'         => ['order_no', 'like'],
             'channelOrderNo'  => ['channel_order_no', 'like'],
             'receiverPhone'   => ['receiver_phone', '='],
             'selectNumber'    => ['select_number', '='],
             'receiverName'    => ['receiver_name', 'like'],
-            'iccid'           => ['iccid', 'like'],
             'expressNo'       => ['express_no', 'like'],
             // 支付/备注类
             'noteKeyword'     => ['admin_note', 'like'],
@@ -62,6 +60,25 @@ class Order extends BaseController
                 $query->where($field, $val);
             } else {
                 $query->whereLike($field, "%{$val}%");
+            }
+        }
+
+        // 订单号 / ICCID：完整单号走等值匹配（命中唯一/普通索引），片段才用前缀通配。
+        // 用户查单最常粘贴完整单号，等值查询在几十万单量下仍是毫秒级；模糊查询无法走索引。
+        $fullOrderNo = trim((string) $request->get('orderNo', ''));
+        if ($fullOrderNo !== '') {
+            if (preg_match('/^\d{9,10}$/', $fullOrderNo)) {
+                $query->where('order_no', $fullOrderNo);
+            } else {
+                $query->whereLike('order_no', "%{$fullOrderNo}%");
+            }
+        }
+        $fullIccid = trim((string) $request->get('iccid', ''));
+        if ($fullIccid !== '') {
+            if (preg_match('/^\d{18,22}$/', $fullIccid)) {
+                $query->where('iccid', $fullIccid);
+            } else {
+                $query->whereLike('iccid', "%{$fullIccid}%");
             }
         }
 
@@ -585,6 +602,10 @@ class Order extends BaseController
         unset($row['receiver_idcard_cipher'], $row['receiver_idcard_hash']);
 
         $row['photos']        = is_string($row['photos']) ? (json_decode($row['photos'], true) ?: (object) []) : (object) [];
+        // 材料照片走签名 URL（敏感影像不暴露直读地址）
+        if (is_array($row['photos']) && $row['photos'] !== []) {
+            $row['photos'] = \app\service\MediaGate::mapPhotos($row['photos']);
+        }
         $row['product_snapshot'] = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: (object) []) : (object) [];
         $row['statusText']    = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
         $row['numberText']    = $row['number_status'] !== null ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';

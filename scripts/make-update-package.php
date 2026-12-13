@@ -8,7 +8,7 @@ declare(strict_types=1);
  *   php scripts/make-update-package.php 1.1.0 --build=20261201 --changelog="本次更新内容"
  *
  * 产物：
- *   version/HaoTeamOMS_update_v1.1.0_20261201.zip
+ *   version/update/HaoTeamOMS_update_v1.1.0_20261201.zip
  *   version/manifest.json
  *
  * 规则与 jtiot 一致：全量运行时包，不含 .env / runtime / 用户上传图片 / web 源码。
@@ -46,6 +46,9 @@ $changelog = $changelog !== '' ? $changelog : "版本 {$version} 更新";
 
 $versionDir = $root . '/version';
 @mkdir($versionDir, 0755, true);
+// 更新包统一放子目录，manifest 仍在 version/ 根（按类型分类后保持整洁）
+$zipDir = $versionDir . '/update';
+@mkdir($zipDir, 0755, true);
 // 防止自检/调试临时脚本被打进公开更新包
 $tempScripts = glob($root . '/public/_*') ?: [];
 if ($tempScripts !== []) {
@@ -53,7 +56,7 @@ if ($tempScripts !== []) {
     exit(1);
 }
 $zipName = "HaoTeamOMS_update_v{$version}_{$build}.zip";
-$zipPath = $versionDir . '/' . $zipName;
+$zipPath = $zipDir . '/' . $zipName;
 $stage = rtrim(sys_get_temp_dir(), '/\\') . '/haoteam_update_' . $version . '_' . getmypid();
 rrmdir($stage);
 @mkdir($stage, 0755, true);
@@ -217,6 +220,21 @@ try {
     file_put_contents(
         $manifestFile,
         json_encode($newManifest, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) . PHP_EOL
+    );
+
+    // 同步仓库根的 version.json：打包即代表本机已是该版本，
+    // 否则站点「关于系统」与后台显示的版本会一直停在上一版。
+    $rootMeta = [
+        'version'        => $version,
+        'build'          => $build,
+        'channel'        => (string) ($release['channel'] ?? 'stable'),
+        'product'        => 'HaoTeamOMS',
+        'applied_at'     => '',
+        'applied_method' => 'package',
+    ];
+    file_put_contents(
+        $root . '/version.json',
+        json_encode($rootMeta, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT) . PHP_EOL
     );
 
     fwrite(STDOUT, "已生成:\n  {$zipPath}\n  {$manifestFile}\n");

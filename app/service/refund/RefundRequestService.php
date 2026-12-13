@@ -324,6 +324,12 @@ class RefundRequestService
             return ['ok' => true, 'msg' => (string) ($res['msg'] ?? '退款成功')];
         }
 
+        // 并发抢占失败（另一处正在退款）：不改申请状态，保留「待审核」让管理员刷新后重试，
+        // 否则会把实际正在退的申请误标成失败
+        if (!empty($res['retryable'])) {
+            return ['ok' => false, 'msg' => (string) ($res['msg'] ?? '该订单正在退款处理中，请刷新后核对')];
+        }
+
         try {
             Db::name('refund_requests')->where('id', $requestId)->update([
                 'status'      => self::STATUS_FAILED,

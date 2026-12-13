@@ -36,7 +36,7 @@
           </div>
         </a-col>
         <a-col flex="none" class="toolbar-right">
-          <a-button v-if="perm.has('order.refund')" style="margin-right: 8px" @click="$router.push('/orders/refunds')">
+          <a-button v-if="perm.has('order.refund')" @click="$router.push('/orders/refunds')">
             <template #icon><icon-file /></template>
             退款申请
           </a-button>
@@ -44,6 +44,20 @@
             <template #icon><icon-download /></template>
             导出 CSV
           </a-button>
+          <div class="view-switch" role="group" aria-label="列表视图模式">
+            <button
+              type="button"
+              class="vs-btn"
+              :class="{ 'is-active': viewMode === 'compact' }"
+              @click="onViewModeChange('compact')"
+            >常规</button>
+            <button
+              type="button"
+              class="vs-btn"
+              :class="{ 'is-active': viewMode === 'detail' }"
+              @click="onViewModeChange('detail')"
+            >详细</button>
+          </div>
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -106,6 +120,7 @@
       </div>
 
       <a-table
+        v-if="viewMode === 'detail'"
         v-model:selected-keys="selectedKeys"
         :data="list"
         :loading="loading"
@@ -116,7 +131,6 @@
         :size="tableSize"
         :stripe="false"
         :scroll="{ x: scrollWidth }"
-        
         @page-change="onPage"
         @page-size-change="onPageSizeChange"
       >
@@ -458,6 +472,237 @@
                 <a-button v-else-if="perm.has('order.push') && !isDeviceRecord(record)" size="mini" class="op-btn op-orange" @click="openRepush(record)">重提</a-button>
                 <a-button v-if="perm.has('order.note')" size="mini" class="op-btn op-gray" @click="openNote(record)">备注</a-button>
               </div>
+            </template>
+          </a-table-column>
+        </template>
+      </a-table>
+      <!-- 常规模式：一行一个字段（与上方详细模式二选一，v-else 必须紧邻） -->
+      <a-table
+        v-else
+        class="compact-table"
+        v-model:selected-keys="selectedKeys"
+        :data="list"
+        :loading="loading"
+        row-key="id"
+        :row-selection="{ type: 'checkbox', showCheckedAll: true, onlyCurrent: true, fixed: true, width: 56 }"
+        :pagination="pagination"
+        :bordered="false"
+        size="small"
+        :stripe="false"
+        :scroll="{ x: compactScrollWidth }"
+        @page-change="onPage"
+        @page-size-change="onPageSizeChange"
+      >
+        <template #columns>
+          <a-table-column title="订单号" :width="122" fixed="left">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="cell-mono copyable nowrap" @click="copyText(record.order_no, '订单号')">{{ record.order_no }}</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="主状态" :width="88">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-tooltip v-if="record.reject_reason" :content="record.reject_reason">
+                <a-tag :color="statusColor(record.status)" size="small">{{ record.statusText }}</a-tag>
+                </a-tooltip>
+                <a-tag v-else :color="statusColor(record.status)" size="small">{{ record.statusText }}</a-tag>
+                <a-tooltip v-if="record.archived_at" :content="'归档时间：' + record.archived_at + (record.archive_reason ? '；原因：' + record.archive_reason : '')">
+                <a-tag color="gray" size="small">已归档</a-tag>
+                </a-tooltip>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="下单时间" :width="170">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="nowrap">{{ record.created_at }}</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="客户姓名" :width="104">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="copyable nowrap" @click="copyText(record.receiver_name, '姓名')">{{ record.receiver_name }}</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="手机号" :width="130">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="cell-mono copyable nowrap" @click="copyText(record.receiver_phone, '手机号')">{{ record.receiver_phone }}</span>
+                <span v-if="record.phoneOrderCount > 1" class="rel-badge" :title="`查看该手机号的全部关联订单（共 ${record.phoneOrderCount} 单）`" @click.stop="openRelated(record, 'phone')">{{ record.phoneOrderCount }} 单</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="证件号" :width="232">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="cell-mono" :class="{ copyable: record.idcardRevealed }" @click="record.idcardRevealed && copyText(record.receiverIdcard, '身份证')">
+                {{ record.receiverIdcard && record.receiverIdcard !== '-' ? record.receiverIdcard : '—' }}
+                <a-link v-if="!isDeviceRecord(record) && record.receiverIdcard && record.receiverIdcard !== '-' && !record.idcardRevealed && perm.has('order.idcard.reveal')" class="idcard-reveal" :loading="revealingId === record.id" @click.stop="revealRowIdcard(record)">查看</a-link>
+                <span v-if="record.idcardAge" class="cell-sub">({{ record.idcardAge }}岁)</span>
+                </span>
+                <span v-if="record.idcardOrderCount > 1" class="rel-badge" :title="`查看该身份证的全部关联订单（共 ${record.idcardOrderCount} 单）`" @click.stop="openRelated(record, 'idcard')">{{ record.idcardOrderCount }} 单</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="收货地址" :width="252">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-tooltip :content="record.receiver_province + record.receiver_city + record.receiver_district + record.receiver_address">
+                <span class="copyable addr-ellipsis" @click="copyText(record.receiver_province + record.receiver_city + record.receiver_district + record.receiver_address, '收货地址')">{{ record.receiver_province }}{{ record.receiver_city }}{{ record.receiver_district }} {{ record.receiver_address }}</span>
+                </a-tooltip>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="产品" :width="200">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-link @click="openProduct(record)">{{ record.product_title }}</a-link>
+                <span class="cell-mono cell-dim">＃{{ record.product_id }}</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="佣金" :width="96">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span v-if="record.commission" class="price nowrap">{{ record.rebateText || '' }}¥{{ moneyText(record.commission) }}</span>
+                <span v-else class="cell-dim">--</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="上游渠道" :width="212">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span v-if="record.channelName">{{ record.channelName }}</span>
+                <span v-else class="cell-dim">本地</span>
+                <span v-if="record.channelProductCode" class="cell-mono cell-dim">（{{ record.channelProductCode }}）</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="订单来源" :width="162">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <template v-if="record.promoUserName || record.promoChannelName">
+                <span v-if="record.promoUserName" class="src-user">{{ record.promoUserName }}</span>
+                <span v-if="record.promoUserName && record.promoChannelName" class="src-sep">·</span>
+                <span v-if="record.promoChannelName" class="src-channel">{{ record.promoChannelName }}</span>
+                </template>
+                <span v-else-if="record.source" class="src-unmatched" :title="'标识未匹配到渠道：' + record.source">未匹配</span>
+                <span v-else class="cell-dim">--</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="推送状态" :width="92">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-tag v-if="!isDeviceRecord(record)" :color="record.push_status === 1 ? 'arcoblue' : record.push_status === 2 ? 'red' : 'gray'">
+                {{ record.pushText }}<span v-if="record.push_count > 1">×{{ record.push_count }}</span>
+                </a-tag>
+                <span v-else class="cell-dim">--</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="生产号码" :width="124">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <template v-if="!isDeviceRecord(record)">
+                <span class="cell-mono copyable nowrap" @click="copyText(record.select_number, '生产号码')">{{ record.select_number || '--' }}</span>
+                <a-button v-if="record.select_number" size="mini" class="op-btn op-query" @click="checkOnline(record)">查询</a-button>
+                </template>
+                <span v-else class="cell-dim">--</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="ICCID" :width="178">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="cell-mono copyable nowrap" @click="copyText(record.iccid, 'ICCID')">{{ record.iccid || '--' }}</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="物流单号" :width="152">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="cell-mono copyable nowrap" @click="copyText(record.express_no, '物流单号')">{{ record.express_no || '--' }}</span>
+                <a-tooltip v-if="record.logisticsStatus || record.logisticsSubStatus || record.logisticsStatusText === '订阅失败'" content="点击查看完整物流轨迹">
+                <a-tag size="small" :color="record.logisticsStatusColor || 'arcoblue'" class="logistics-tag" @click="checkExpress(record)">{{ record.logisticsStatusText }}</a-tag>
+                </a-tooltip>
+                <a-button v-else-if="record.express_no" size="mini" class="op-btn op-query" @click="checkExpress(record)">查询</a-button>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="发货状态" :width="92">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-tag :color="record.ship_status === 3 ? 'green' : record.ship_status === 2 ? 'arcoblue' : 'gray'">{{ record.shipText || '--' }}</a-tag>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="激活状态" :width="92">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-tag v-if="!isDeviceRecord(record)" :color="record.active_status === 2 ? 'green' : 'gray'">{{ record.activeText || '--' }}</a-tag>
+                <span v-else class="cell-dim">--</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="支付状态" :width="92">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-tag :color="record.pay_status === 1 ? 'green' : record.pay_status === 2 ? 'orange' : record.pay_status === 3 ? 'red' : 'gray'">{{ record.payText || '待支付' }}</a-tag>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="支付金额" :width="102">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <span class="nowrap price">¥{{ moneyText(record.pay_amount) }}</span>
+                <a-button v-if="record.pay_status === 1 && Number(record.pay_amount) > 0 && perm.has('order.refund')" size="mini" class="op-btn op-danger-btn refund-btn" @click="openRefund(record)">退款</a-button>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="异常原因" :width="262">
+            <template #cell="{ record }">
+              <div class="c-cell">
+                <a-tooltip v-if="record.reject_reason" :content="record.reject_reason">
+                <span class="cell-reject note-ellipsis">{{ record.reject_reason }}</span>
+                </a-tooltip>
+                <span v-else class="cell-dim">--</span>
+              </div>
+            </template>
+          </a-table-column>
+
+          <a-table-column title="操作" :width="200" fixed="right" align="center">
+            <template #cell="{ record }">
+              <div class="op-actions c-actions c-actions-tight">
+                              <a-button size="mini" class="op-btn op-green" @click="openDetail(record)">详情</a-button>
+                              <a-button v-if="perm.has('order.edit')" size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
+                              <a-button v-if="isDeviceRecord(record) && perm.has('order.express')" size="mini" class="op-btn op-orange" @click="openExpress(record)">发货</a-button>
+                              <a-button v-else-if="perm.has('order.push') && !isDeviceRecord(record)" size="mini" class="op-btn op-orange" @click="openRepush(record)">重提</a-button>
+                              <a-button v-if="perm.has('order.note')" size="mini" class="op-btn op-gray" @click="openNote(record)">备注</a-button>
+                            </div>
             </template>
           </a-table-column>
         </template>
@@ -1942,6 +2187,26 @@
   const loading = ref(true);
   const loadError = ref('');
   const tableSize = ref<'mini' | 'small' | 'medium' | 'large'>('medium');
+
+  /**
+   * 列表视图模式
+   *   compact：一行一个字段（默认，扫视效率高）
+   *   detail ：复合单元格（一个单元格多行，信息密度高，排查时用）
+   * 选择记在 localStorage，切换不重新请求接口。
+   */
+  const VIEW_MODE_KEY = 'order_list_view_mode';
+  const viewMode = ref<'compact' | 'detail'>('compact');
+  try {
+    const saved = localStorage.getItem(VIEW_MODE_KEY);
+    if (saved === 'detail' || saved === 'compact') viewMode.value = saved;
+  } catch { /* 隐私模式忽略 */ }
+  const onViewModeChange = (v: any) => {
+    viewMode.value = v === 'detail' ? 'detail' : 'compact';
+    try { localStorage.setItem(VIEW_MODE_KEY, viewMode.value); } catch { /* ignore */ }
+  };
+  // 常规模式列宽合计（32 列），窄屏整体横向滚动，不压缩列
+  // 常规模式最小宽度：列不设固定宽，由内容撑开；容器更宽时铺满
+  const compactScrollWidth = 3204;
   // 响应式表格最小宽度：窄屏减小，避免列被压得太窄
   // 列宽合计：290+330+330+300+290+240+240+130 = 2150
   const scrollWidth = computed(() => {
@@ -5163,6 +5428,7 @@
     display: flex;
     align-items: center;
     justify-content: flex-end;
+    gap: 8px;
     padding-left: 12px;
   }
 
@@ -5177,6 +5443,117 @@
     }
   }
 
+  /* 常规 / 详细 视图切换：分段控件，与工具栏按钮同高 */
+  .view-switch {
+    display: inline-flex;
+    align-items: center;
+    box-sizing: border-box;
+    height: 32px;
+    padding: 2px;
+    background: var(--color-fill-2);
+    border-radius: 4px;
+
+    .vs-btn {
+      height: 28px;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--color-text-2);
+      font-size: 13px;
+      line-height: 28px;
+      cursor: pointer;
+      transition: background-color 0.15s, color 0.15s, box-shadow 0.15s;
+
+      &:hover { color: rgb(var(--arcoblue-6)); }
+
+      &.is-active {
+        background: var(--color-bg-2);
+        color: rgb(var(--arcoblue-6));
+        font-weight: 500;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+      }
+    }
+  }
+
+  /* 常规模式：一行一个字段，内容完整显示（换行不截断） */
+  .compact-table {
+    /* 常规模式：任何情况都不换行，列宽按内容给足 */
+    :deep(.arco-table-td),
+    :deep(.arco-table-th) {
+      padding: 8px 12px;
+      white-space: nowrap;
+    }
+
+    :deep(.arco-table-cell) {
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    /*
+      勾选列对齐：项目全局有「表头对齐」规则会给 th 的 cell 加
+      padding:12px 16px + display:block + text-align:left（均带 !important），
+      这里必须用同级 !important 覆盖，否则表头勾选框和行内差 5px。
+    */
+    :deep(.arco-table-th:first-child) {
+      padding: 0 !important;
+    }
+
+    :deep(.arco-table-th:first-child .arco-table-cell),
+    :deep(.arco-table-td:first-child .arco-table-cell) {
+      display: flex !important;
+      align-items: center;
+      justify-content: center;
+      width: 100% !important;
+      padding: 0 !important;
+      text-align: center !important;
+    }
+
+    .c-cell {
+      display: block;
+      min-width: 0;
+      min-height: 22px;
+      line-height: 22px;
+      white-space: nowrap;
+    }
+
+    .c-cell > * {
+      margin-right: 6px;
+      vertical-align: middle;
+    }
+
+    .c-cell > *:last-child {
+      margin-right: 0;
+    }
+
+    /* 文本列不截断：宽度已按内容给足，单行完整显示 */
+    .c-cell .note-ellipsis,
+    .c-cell .addr-ellipsis {
+      display: inline;
+      max-width: none;
+      white-space: nowrap;
+      overflow: visible;
+      text-overflow: clip;
+    }
+
+    /* 操作列一行显示（详细模式仍保持纵向，遵循项目规范） */
+    .c-actions {
+      flex-direction: row;
+      flex-wrap: nowrap;
+      gap: 4px;
+      justify-content: center;
+
+      .op-btn {
+        width: auto;
+        padding: 0 7px;
+      }
+    }
+
+    /* 常规模式操作列：4 个按钮一行，单元格内边距略收，避免被裁 */
+    .c-actions-tight {
+      gap: 3px;
+    }
+  }
   .action-icon {
     display: flex;
     align-items: center;

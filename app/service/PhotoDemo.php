@@ -50,11 +50,23 @@ class PhotoDemo
      * 读取配置（与默认值合并，保证新增键有值）
      * @return array{front:string,back:string,hand:string,custom:string}
      */
+    /** 进程内缓存：同一请求里多个控制器都会读，避免重复查库 */
+    private static ?array $cached = null;
+
     public static function config(): array
     {
+        if (self::$cached !== null) {
+            return self::$cached;
+        }
         $raw = Db::name('settings')->where('s_key', self::KEY)->value('s_value');
         $stored = is_string($raw) ? (json_decode($raw, true) ?: []) : (is_array($raw) ? $raw : []);
-        return self::normalize($stored);
+        return self::$cached = self::normalize($stored);
+    }
+
+    /** 保存设置后调用，清掉进程内缓存 */
+    public static function flush(): void
+    {
+        self::$cached = null;
     }
 
     /**

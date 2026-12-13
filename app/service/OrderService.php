@@ -650,7 +650,12 @@ class OrderService
             $out[$key] = match ($mode) {
                 'base64'    => $asset->base64(),
                 'multipart' => $asset,
-                default     => self::toAbsoluteUrl($asset->url(), $photoBaseUrl),
+                // 本地照片用签名URL（30天），避免 /storage/photos 被直读；云端URL原样
+                // 签名结果是相对路径，必须补成完整 URL 上游才能拉取
+                default     => self::toAbsoluteUrl(
+                    \app\service\MediaGate::url((string) ($p['file'] ?? ''), \app\service\MediaGate::TTL_UPSTREAM),
+                    $photoBaseUrl
+                ) ?: self::toAbsoluteUrl($asset->url(), $photoBaseUrl),
             };
         }
         return $out;

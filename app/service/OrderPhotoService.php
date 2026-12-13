@@ -593,7 +593,7 @@ final class OrderPhotoService
 
         return [
             'token'   => pathinfo(basename($saved['path']), PATHINFO_FILENAME),
-            'preview' => StorageManager::resolveUrl($saved['path']),
+            'preview' => \app\service\MediaGate::url($saved['path']),
             'path'    => $saved['path'],
             'size'    => $saved['size'],
         ];

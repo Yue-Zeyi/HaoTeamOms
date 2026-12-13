@@ -42,6 +42,35 @@ final class HtmlSanitizer
         'target', 'rel', 'colspan', 'rowspan', 'align',
     ];
 
+    /**
+     * 带缓存的清洗（C 端商品详情等高频繁场景）
+     *
+     * 用内容 md5 做缓存键：产品详情一改，键自然变化，旧缓存自动失效，
+     * 不需要在任何保存入口登记失效逻辑。TTL 只是清理兜底。
+     */
+    public static function cleanCached(?string $html): string
+    {
+        $html = (string) $html;
+        if ($html === '') {
+            return '';
+        }
+        $key = 'htmlclean:' . md5($html);
+        try {
+            $hit = \think\facade\Cache::get($key);
+            if (is_string($hit)) {
+                return $hit;
+            }
+        } catch (\Throwable) {
+            // 缓存不可用不影响主流程
+        }
+        $out = self::clean($html);
+        try {
+            \think\facade\Cache::set($key, $out, 604800); // 7 天
+        } catch (\Throwable) {
+        }
+        return $out;
+    }
+
     public static function clean(?string $html): string
     {
         $html = (string) $html;

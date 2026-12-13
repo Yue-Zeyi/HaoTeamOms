@@ -238,7 +238,7 @@ class Product extends BaseController
         // 三照示例图是系统级统一配置（后台「系统设置 → 基础信息 → 材料示例图」）
         $photoDemo = \app\service\PhotoDemo::config();
 
-        $detailHtml = \app\service\HtmlSanitizer::clean((string) ($row['detail_content'] ?? ''));
+        $detailHtml = \app\service\HtmlSanitizer::cleanCached((string) ($row['detail_content'] ?? ''));
         $detailPlain = html_entity_decode(strip_tags($detailHtml), ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $detailPlain = trim(str_replace("\xC2\xA0", ' ', $detailPlain));
         $hasDetailContent = $detailPlain !== ''
@@ -268,9 +268,9 @@ class Product extends BaseController
             'location_desc'    => $row['location_desc'],
             'sold_count'       => (int) $row['sold_count'],
             'delivery_method'  => $row['delivery_method'],
-            'delivery_desc'    => \app\service\HtmlSanitizer::clean((string) ($row['delivery_desc'] ?? '')),
-            'activation_desc'  => \app\service\HtmlSanitizer::clean((string) ($row['activation_desc'] ?? '')),
-            'first_charge_desc' => \app\service\HtmlSanitizer::clean((string) ($row['first_charge_desc'] ?? '')),
+            'delivery_desc'    => \app\service\HtmlSanitizer::cleanCached((string) ($row['delivery_desc'] ?? '')),
+            'activation_desc'  => \app\service\HtmlSanitizer::cleanCached((string) ($row['activation_desc'] ?? '')),
+            'first_charge_desc' => \app\service\HtmlSanitizer::cleanCached((string) ($row['first_charge_desc'] ?? '')),
             // settlement_note 是内部结算/佣金说明，不能透给 C 端；保留空字段兼容旧前端
             'forbidden_text'   => '',
             // 办理材料开关（C 端表单动态渲染）
@@ -299,7 +299,7 @@ class Product extends BaseController
             // 资费说明（详情模板专用纯文本）
             'tariff_desc'          => $tariffDesc,
             // 进入详情页弹窗提示（富文本，留空不展示）
-            'popup_content'        => \app\service\HtmlSanitizer::clean((string) ($row['popup_content'] ?? '')),
+            'popup_content'        => \app\service\HtmlSanitizer::cleanCached((string) ($row['popup_content'] ?? '')),
             // 可发地区（C 端地址选择联动）
             'service_regions'      => is_string($row['service_regions']) ? (json_decode($row['service_regions'], true) ?: []) : [],
         ];
