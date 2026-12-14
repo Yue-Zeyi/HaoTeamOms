@@ -35,6 +35,8 @@ Thumbs.db
 /public/wecom
 /public/site
 /public/index.html
+# 移动端构建产物（源码在 /web/mobile/）
+/public/m
 
 # ===== 本地临时/调试产物 =====
 /_tmp_*

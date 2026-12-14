@@ -1,0 +1,130 @@
+/* ============================================================
+   移动端设计规范（全站唯一来源）
+   间距：页面边距 / 卡片间距统一 12px；卡片内边距 16px
+   字号：标题 15、正文 14、辅助 12
+   ============================================================ */
+:root {
+  --brand: #165dff;
+  --brand-soft: rgba(22, 93, 255, 0.08);
+  /* 对齐 Vant 主色，避免按钮/勾选/开关出现第二套蓝 */
+  --van-primary-color: #165dff;
+  --van-blue: #165dff;
+  --ink-1: #1d2129;
+  --ink-2: #4e5969;
+  --ink-3: #86909c;
+  --line: #e5e6eb;
+  --line-light: #f2f3f5;
+  --bg: #f5f6f8;
+  --danger: #f53f3f;
+  --success: #00b42a;
+  --warning: #ff7d00;
+
+  --gap: 12px;
+  --card-pad: 16px;
+  --radius: 12px;
+  --mono: "SF Mono", Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body, #app { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink-1);
+  font-size: 14px;
+  line-height: 1.6;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- 页面容器 ---------- */
+.page { min-height: 100%; padding: var(--gap); }
+/* 带吸顶搜索/标签的页面：容器不 padding，由子块自己控制 */
+.page-flush { min-height: 100%; padding-bottom: var(--gap); }
+
+/* ---------- 卡片 ---------- */
+.card {
+  padding: var(--card-pad);
+  margin-bottom: var(--gap);
+  background: #fff;
+  border-radius: var(--radius);
+}
+.card:last-child { margin-bottom: 0; }
+
+.card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -2px 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.card-title .extra { font-size: 12px; font-weight: 400; color: var(--ink-3); }
+
+/* ---------- 键值行 ---------- */
+.kv { display: flex; align-items: flex-start; gap: 12px; padding: 6px 0; font-size: 14px; line-height: 22px; }
+.kv:first-child { padding-top: 0; }
+.kv:last-child { padding-bottom: 0; }
+.kv .k { flex: none; width: 72px; color: var(--ink-3); }
+.kv .v { flex: 1; min-width: 0; word-break: break-all; }
+
+/* ---------- 标签 ---------- */
+.tag {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.tag-blue { color: #165dff; background: rgba(22, 93, 255, 0.1); }
+.tag-green { color: #00b42a; background: rgba(0, 180, 42, 0.1); }
+.tag-orange { color: #ff7d00; background: rgba(255, 125, 0, 0.1); }
+.tag-red { color: #f53f3f; background: rgba(245, 63, 63, 0.1); }
+.tag-gray { color: #86909c; background: var(--line-light); }
+
+/* ---------- 通用文本 ---------- */
+.muted { color: var(--ink-3); }
+.small { font-size: 12px; }
+.mono { font-family: var(--mono); }
+.price { color: var(--danger); font-weight: 600; white-space: nowrap; }
+.nowrap { white-space: nowrap; }
+.copyable { cursor: pointer; }
+
+/* ---------- 可点击 / 复制 ---------- */
+.tap { cursor: pointer; transition: opacity 0.12s; }
+.tap:active { opacity: 0.45; }
+/* 复制图标（订单号 / 手机号 / 单号后的小提示） */
+.ci { margin-left: 4px; font-size: 12px; color: var(--ink-3); vertical-align: -1px; }
+/* 卡片标题右侧的文字操作（复制 / 产品详情） */
+.card-title .extra.link { color: var(--brand); }
+.card-title .extra.link:active { opacity: 0.5; }
+
+/* ---------- 空态 ---------- */
+.empty-tip { padding: 48px 0; color: var(--ink-3); font-size: 13px; text-align: center; }
+
+/* ---------- 列表卡片（订单/任务/产品共用骨架） ---------- */
+.li-card {
+  padding: 14px var(--card-pad);
+  margin: 0 var(--gap) var(--gap);
+  background: #fff;
+  border-radius: var(--radius);
+}
+.li-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.li-title { font-size: 15px; font-weight: 600; line-height: 22px; }
+.li-sub { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--ink-2); }
+.li-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--ink-3);
+}
+.li-divider { height: 1px; margin: 10px 0; background: var(--line-light); }

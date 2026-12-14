@@ -14,6 +14,7 @@ use think\Response;
  * - /site/*          C 端静态资源（真实文件放行）
  * - / 与 C 端路由    C 端（→ public/site/index.html；public/index.html 为其拷贝）
  * - /media/*         材料照片签名输出（免登录，校验签名后读本地文件）
+ * - /m/*            移动端管理端（Vite SPA，history fallback → public/m/index.html）
  * - /admin /h5 /callback /storage 为后端 API 与存储，不在此处理
  * - /robots.txt /sitemap.xml 动态生成（不落静态文件，避免店铺/商品信息过期）
  */
@@ -32,6 +33,17 @@ class AdminSpa
         }
 
         // 管理端
+        if ($path === 'm' || str_starts_with($path, 'm/')) {
+            $file = public_path() . '/' . $path;
+            if ($path !== 'm' && is_file($file)) {
+                return $next($request); // 静态资源
+            }
+            if ((bool) pathinfo($path, PATHINFO_EXTENSION)) {
+                return json_fail(404, '资源不存在');
+            }
+            return $this->serveHtml('m/index.html');
+        }
+
         if ($path === 'manage' || str_starts_with($path, 'manage/')) {
             $file = public_path() . '/' . $path;
             if ($path !== 'manage' && is_file($file)) {
@@ -87,7 +99,7 @@ class AdminSpa
         }
 
         // 根路径与 C 端前端路由（排除 API/存储前缀）
-        $reserved = ['admin', 'h5', 'callback', 'storage', 'site', 'manage', 'wecom', 'install', 'media', 'favicon.ico', 'robots.txt', 'index.php'];
+        $reserved = ['admin', 'h5', 'callback', 'storage', 'site', 'manage', 'wecom', 'install', 'media', 'm', 'favicon.ico', 'robots.txt', 'index.php'];
         if ($path === '' || !in_array(explode('/', $path)[0], $reserved, true)) {
             return $this->serveHtml('site/index.html');
         }

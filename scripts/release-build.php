@@ -93,16 +93,22 @@ try {
     out("== 构建企微侧边栏 ==");
     run(['pnpm', 'run', 'build'], $root . '/web/wecom', '企微侧边栏构建');
 
+    out("== 构建移动端 ==");
+    // 移动端依赖走 npm（web/mobile/node_modules）；缺依赖时构建会直接报错
+    run(['npm', 'run', 'build'], $root . '/web/mobile', '移动端构建');
+
     out("== 校验构建产物 ==");
     $siteAssets = validateIndex($root . '/public/site/index.html', $root . '/public/site', '/site/assets/');
     $manageAssets = validateIndex($root . '/public/manage/index.html', $root . '/public/manage', '/manage/assets/');
     $wecomAssets = validateIndex($root . '/public/wecom/index.html', $root . '/public/wecom', '/wecom/assets/');
+    $mAssets = validateIndex($root . '/public/m/index.html', $root . '/public/m', '/m/assets/');
     if (!is_file($root . '/public/index.html')) {
         throw new RuntimeException('public/index.html 未生成（H5 postbuild 未执行？）');
     }
     out("  H5 入口引用 {$siteAssets} 个资源");
     out("  管理端入口引用 {$manageAssets} 个资源");
     out("  企微侧边栏入口引用 {$wecomAssets} 个资源");
+    out("  移动端入口引用 {$mAssets} 个资源");
 
     if ($skipPackage) {
         out("== 已跳过更新包生成（--skip-package） ==");
@@ -178,6 +184,8 @@ function cleanupGenerated(string $root): void
         $root . '/public/site/index.html',
         $root . '/public/wecom/assets',
         $root . '/public/wecom/index.html',
+        $root . '/public/m/assets',
+        $root . '/public/m/index.html',
         $root . '/public/index.html',
     ];
     foreach ($paths as $path) {
