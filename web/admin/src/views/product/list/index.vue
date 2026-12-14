@@ -7,7 +7,16 @@
         :items="queryItems"
         @search="onSearch"
         @reset="resetQuery"
-      />
+      >
+        <template #actions>
+          <SavedViews
+            module="product"
+            :model="queryForm"
+            :auto-apply-default="!route.query.keyword"
+            @apply="applySavedView"
+          />
+        </template>
+      </QueryFilter>
       <a-divider style="margin: 4px 0 12px 0" />
       <div class="product-toolbar">
         <div class="type-tabs" role="tablist" aria-label="产品类型">
@@ -26,14 +35,6 @@
         </div>
 
         <a-space :size="12" class="toolbar-actions">
-          <a-button v-if="perm.has('product.write')" type="primary" @click="openEdit()">
-            <template #icon><icon-plus /></template>
-            新建产品
-          </a-button>
-          <a-button v-if="perm.has('product.import')" @click="openImport">
-            <template #icon><icon-cloud-download /></template>
-            从上游导入
-          </a-button>
           <template v-if="canBatch">
             <span v-if="selectedIds.length" class="sel-count">已选 {{ selectedIds.length }}</span>
             <a-checkbox
@@ -50,11 +51,27 @@
               <icon-down style="margin-left: 4px" />
             </a-button>
             <template #content>
-              <a-doption v-if="perm.has('product.write')" value="online">批量上架</a-doption>
-              <a-doption v-if="perm.has('product.write')" value="offline">批量下架</a-doption>
-              <a-doption v-if="perm.has('product.del')" value="delete" class="batch-danger">批量删除</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="online">批量上架</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="offline">批量下架</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="sort_top" divided>批量置顶</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="sort_untop">取消置顶</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="sort_first">移到最前</a-doption>
+                <a-doption v-if="perm.has('product.write')" value="sort_last">移到最后</a-doption>
+                <a-doption v-if="perm.has('product.del')" value="delete" class="batch-danger" divided>批量删除</a-doption>
             </template>
           </a-dropdown>
+          <a-button v-if="perm.has('product.write')" type="primary" @click="openEdit()">
+            <template #icon><icon-plus /></template>
+            新建产品
+          </a-button>
+          <a-button v-if="perm.has('product.import')" @click="openImport">
+            <template #icon><icon-cloud-download /></template>
+            从上游导入
+          </a-button>
+          <a-button v-if="perm.has('product.write')" @click="sortVisible = true">
+            <template #icon><icon-swap /></template>
+            排序管理
+          </a-button>
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -121,6 +138,7 @@
                 <img v-if="p.cover_img" :src="p.cover_img" alt="" />
                 <div v-else class="cover-empty"><icon-image /></div>
                 <span class="card-id">#{{ p.id }}</span>
+                <span class="card-sort">排序 {{ p.sort }}</span>
               </div>
 
               <div class="card-head-main">
@@ -358,7 +376,11 @@
             </a-form-item>
             <a-row :gutter="16">
               <a-col :span="12">
-                <a-form-item label="排序权重（大在前）" field="sort">
+                <a-form-item
+                  label="综合排序值（越大越靠前）"
+                  field="sort"
+                  extra="置顶优先；同值按新品优先；只影响 C 端「综合」排序"
+                >
                   <a-input-number v-model="form.sort" :min="0" style="width: 100%" />
                 </a-form-item>
               </a-col>
@@ -1219,12 +1241,16 @@
         @cancel="tplEditorVisible = false"
       />
     </a-modal>
+
+    <ProductSortDrawer v-model:visible="sortVisible" @updated="load" />
   </div>
 </template>
 
 <script lang="ts" setup>
   import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+  import { useRoute } from 'vue-router';
   import SharePoster from '@/components/share-poster/index.vue';
+  import SavedViews from '@/components/saved-views/index.vue';
   import TemplateEditor from '@/components/share-poster/template-editor.vue';
   import { getShareConfig, getShareProduct, getPosterTemplates, deletePosterTemplate, ShareConfig, PosterTemplate } from '@/api/share';
   import { moneyShort } from '@/utils';
@@ -1234,10 +1260,11 @@
   import usePermission from '@/hooks/permission';
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus, cloneProduct, setProductTop,
-    batchProductStatus, batchDeleteProducts,
+    moveProductSort, batchProductStatus, batchProductSort, batchDeleteProducts,
     getImportList, importProducts, getChannels, ChannelRow, ProductRow, ImportDraft,
   } from '@/api/channel';
   import RegionTreeSelect from './RegionTreeSelect.vue';
+  import ProductSortDrawer from './ProductSortDrawer.vue';
   import ProductDetail from '@/components/product-detail/index.vue';
   import ProductCoverPoster from '@/components/product-display/ProductCoverPoster.vue';
   import ProductDetailTemplate from '@/components/product-display/ProductDetailTemplate.vue';
@@ -1245,11 +1272,13 @@
   import { getFollowFlowOptions, FollowFlowOption } from '@/api/follow';
 
   const perm = usePermission();
+  const route = useRoute();
   const canBatch = computed(() => perm.hasAny(['product.write', 'product.del']));
 
   const list = ref<ProductRow[]>([]);
   const cloningId = ref(0);
   const togglingTopId = ref(0);
+  const sortVisible = ref(false);
   const channels = ref<ChannelRow[]>([]);
   const followFlows = ref<FollowFlowOption[]>([]);
   const followFlowOptions = computed(() =>
@@ -1639,7 +1668,7 @@
     pagination.current = 1;
     load();
   };
-  const resetQuery = () => {
+  const resetQueryForm = () => {
     Object.assign(queryForm, {
       keyword: '', productCode: '', status: 1, channelId: undefined,
       productType: undefined, operator: undefined, rebateType: undefined,
@@ -1650,6 +1679,15 @@
       sourceType: undefined, createdRange: [],
       hasTakeDown: undefined,
     });
+  };
+  const resetQuery = () => {
+    resetQueryForm();
+    pagination.current = 1;
+    load();
+  };
+  const applySavedView = (query: Record<string, any>) => {
+    resetQueryForm();
+    Object.assign(queryForm, query || {});
     pagination.current = 1;
     load();
   };
@@ -1896,7 +1934,11 @@
     const next = Number(row.is_top) === 1 ? 0 : 1;
     togglingTopId.value = row.id;
     try {
-      await setProductTop(row.id, next);
+      if (next === 1) {
+        await moveProductSort(row.id, 'top');
+      } else {
+        await setProductTop(row.id, 0);
+      }
       Message.success(next === 1 ? '已置顶，C端将优先展示' : '已取消置顶');
       await load();
     } catch (e: any) {
@@ -1975,10 +2017,35 @@
     });
   };
 
+  const batchSetSort = (
+    action: 'top' | 'untop' | 'first' | 'last',
+    label: string
+  ) => {
+    const ids = [...selectedIds.value];
+    if (!ids.length) return;
+    Modal.confirm({
+      title: `批量${label}`,
+      content: `确认对选中的 ${ids.length} 个产品执行「${label}」？`,
+      onOk: async () => {
+        try {
+          await batchProductSort(ids, action);
+          Message.success(`已${label}`);
+          await load();
+        } catch {
+          /* 拦截器已提示 */
+        }
+      },
+    });
+  };
+
   const onBatchAction = (value: string | number | Record<string, any> | undefined) => {
     const action = String(value ?? '');
     if (action === 'online') batchSetStatus(1, '上架');
     if (action === 'offline') batchSetStatus(2, '下架');
+    if (action === 'sort_top') batchSetSort('top', '置顶');
+    if (action === 'sort_untop') batchSetSort('untop', '取消置顶');
+    if (action === 'sort_first') batchSetSort('first', '移到最前');
+    if (action === 'sort_last') batchSetSort('last', '移到最后');
     if (action === 'delete') batchDelete();
   };
 
@@ -2355,6 +2422,8 @@
     calcEditorHeight();
     window.addEventListener('resize', calcEditorHeight);
 
+    // 全局搜索深链：/products/list?keyword=...
+    if (route.query.keyword) queryForm.keyword = String(route.query.keyword);
     // 区划数据先加载：列表的地区文本、编辑抽屉的树都依赖它
     await loadRegions();
     await load();
@@ -2366,6 +2435,16 @@
       /* 没有流程配置权限时静默 */
     }
   });
+
+  watch(
+    () => route.query.keyword,
+    (v) => {
+      if (!v) return;
+      queryForm.keyword = String(v);
+      pagination.current = 1;
+      load();
+    }
+  );
 
   onBeforeUnmount(() => {
     window.removeEventListener('resize', calcEditorHeight);
@@ -2968,6 +3047,18 @@
     line-height: 16px;
     background: rgba(0, 0, 0, 0.55);
     border-radius: 3px;
+  }
+  .card-sort {
+    position: absolute;
+    left: 4px;
+    bottom: 4px;
+    padding: 0 5px;
+    color: #fff;
+    font-size: 11px;
+    line-height: 16px;
+    background: rgba(0, 0, 0, 0.45);
+    border-radius: 3px;
+    white-space: nowrap;
   }
 
   .card-head-main {

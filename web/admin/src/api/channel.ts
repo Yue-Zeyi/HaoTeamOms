@@ -172,6 +172,44 @@ export function setProductTop(id: number, isTop: number) {
   return axios.post<{ is_top: number }>('/admin/product/top', { id, is_top: isTop });
 }
 
+/** 单产品排序：上移/下移/置顶/移到底部 */
+export function moveProductSort(id: number, action: 'up' | 'down' | 'top' | 'bottom') {
+  return axios.post<{ id: number; sort: number; is_top: number }>('/admin/product/sortMove', { id, action });
+}
+
+/** 批量排序：置顶/取消置顶/移到最前/最后/统一排序值 */
+export function batchProductSort(
+  ids: number[],
+  action: 'top' | 'untop' | 'first' | 'last' | 'set_sort',
+  sort?: number
+) {
+  return axios.post<{ count: number }>('/admin/product/sortBatch', { ids, action, sort });
+}
+
+/** 一次性保存排序管理（置顶组 + 普通组） */
+export function saveProductSort(groups: { top: number[]; normal: number[] }) {
+  return axios.post<{ top: number; normal: number }>('/admin/product/sortSave', { groups });
+}
+
+/** 拖拽排序后按顺序保存 */
+export function reorderProductSort(ids: number[]) {
+  return axios.post<{ count: number }>('/admin/product/sortReorder', { ids });
+}
+
+/** 按规则重排全部产品 */
+export function applyProductSortRule(rule: 'sales' | 'commission' | 'monthly_fee' | 'newest') {
+  return axios.post<{ count: number }>('/admin/product/sortRule', { rule });
+}
+
+/** 排序管理列表（最多 500 个） */
+export function getProductSortList(params: Record<string, any>) {
+  return axios.get<{
+    list: Array<Record<string, any>>;
+    total: number;
+    limit: number;
+  }>('/admin/product/sortList', { params });
+}
+
 export function setProductStatus(id: number, status: number) {
   return axios.post('/admin/product/status', { id, status });
 }

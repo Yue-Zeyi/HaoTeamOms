@@ -324,6 +324,382 @@ class Product extends BaseController
         return json_ok(['is_top' => $isTop], $isTop ? '已置顶，C端将优先展示' : '已取消置顶');
     }
 
+    /**
+     * POST /admin/product/sortMove {id, action: up|down|top|bottom}
+     * 单产品排序：上移/下移在当前分组内重排；置顶/移到底部跨分组。
+     */
+    public function sortMove(Request $request)
+    {
+        $id = (int) $request->post('id', 0);
+        $action = trim((string) $request->post('action', ''));
+        if (!in_array($action, ['up', 'down', 'top', 'bottom'], true)) {
+            return json_fail(422, '不支持的排序操作');
+        }
+        $row = Db::name('products')->where('id', $id)->field('id,title,is_top,sort')->find();
+        if (!$row) {
+            return json_fail(404, '产品不存在');
+        }
+        $now = date('Y-m-d H:i:s');
+        $isTop = (int) $row['is_top'];
+
+        if ($action === 'top' || $action === 'bottom') {
+            $targetTop = $action === 'top' ? 1 : 0;
+            $max = (int) Db::name('products')->where('is_top', $targetTop)->max('sort');
+            $min = (int) Db::name('products')->where('is_top', $targetTop)->min('sort');
+            $newSort = $action === 'top' ? $max + 10 : $min - 10;
+            Db::name('products')->where('id', $id)->update([
+                'is_top' => $targetTop,
+                'sort' => $newSort,
+                'updated_at' => $now,
+            ]);
+            $isTop = $targetTop;
+        } else {
+            // 只在同一分组内移动：置顶组 / 普通组，避免上移直接穿过置顶区
+            $ids = Db::name('products')
+                ->where('is_top', $isTop)
+                ->order('sort', 'desc')->order('id', 'desc')
+                ->column('id');
+            $ids = array_values(array_map('intval', $ids));
+            $index = array_search($id, $ids, true);
+            if ($index === false) {
+                return json_fail(404, '产品不存在');
+            }
+            $target = $action === 'up' ? $index - 1 : $index + 1;
+            if ($target < 0 || $target >= count($ids)) {
+                return json_ok([
+                    'id' => $id,
+                    'sort' => (int) $row['sort'],
+                    'is_top' => $isTop,
+                ], '已经到分组边界');
+            }
+            [$ids[$index], $ids[$target]] = [$ids[$target], $ids[$index]];
+            $this->reassignSortGroup($ids);
+        }
+
+        $fresh = Db::name('products')->where('id', $id)->field('id,is_top,sort')->find();
+        \app\service\AuditLog::write($request, 'product.sort', '调整产品排序', [
+            'title' => (string) $row['title'],
+            'action' => $action,
+            'is_top' => (int) ($fresh['is_top'] ?? 0),
+            'sort' => (int) ($fresh['sort'] ?? 0),
+        ], ['category' => 'product', 'target_type' => 'product', 'target_id' => $id]);
+
+        return json_ok([
+            'id' => $id,
+            'sort' => (int) ($fresh['sort'] ?? 0),
+            'is_top' => (int) ($fresh['is_top'] ?? 0),
+        ], '排序已更新');
+    }
+
+    /**
+     * POST /admin/product/sortBatch {ids, action: top|untop|first|last|set_sort, sort?}
+     * 批量排序：置顶/取消置顶/移到最前/最后/统一排序值。
+     */
+    public function sortBatch(Request $request)
+    {
+        $ids = $this->batchIds($request);
+        $action = trim((string) $request->post('action', ''));
+        if ($ids === []) {
+            return json_fail(422, '请先选择产品');
+        }
+        if (!in_array($action, ['top', 'untop', 'first', 'last', 'set_sort'], true)) {
+            return json_fail(422, '不支持的排序操作');
+        }
+        $rows = Db::name('products')->whereIn('id', $ids)
+            ->field('id,title,is_top,sort')->select()->toArray();
+        if ($rows === []) {
+            return json_fail(404, '产品不存在');
+        }
+        $now = date('Y-m-d H:i:s');
+        // 按当前排序值排，保证批量操作后相对顺序不丢
+        usort($rows, static function ($a, $b) {
+            $cmp = (int) $b['sort'] <=> (int) $a['sort'];
+            return $cmp !== 0 ? $cmp : (int) $b['id'] <=> (int) $a['id'];
+        });
+        $order = array_map(static fn ($r) => (int) $r['id'], $rows);
+
+        if ($action === 'set_sort') {
+            $sort = (int) $request->post('sort', 0);
+            Db::name('products')->whereIn('id', $ids)->update([
+                'sort' => $sort,
+                'updated_at' => $now,
+            ]);
+        } elseif ($action === 'top' || $action === 'untop') {
+            $targetTop = $action === 'top' ? 1 : 0;
+            $max = (int) Db::name('products')->where('is_top', $targetTop)->max('sort');
+            Db::name('products')->whereIn('id', $ids)->update([
+                'is_top' => $targetTop,
+                'updated_at' => $now,
+            ]);
+            foreach ($order as $i => $pid) {
+                Db::name('products')->where('id', $pid)->update([
+                    'sort' => $max + (count($order) - $i) * 10,
+                    'updated_at' => $now,
+                ]);
+            }
+        } else {
+            // first / last：按每个产品当前所在分组分别排到组首/组尾
+            $groups = [];
+            foreach ($rows as $r) {
+                $groups[(int) $r['is_top']][] = (int) $r['id'];
+            }
+            foreach ($groups as $groupTop => $groupIds) {
+                $max = (int) Db::name('products')->where('is_top', $groupTop)->max('sort');
+                $min = (int) Db::name('products')->where('is_top', $groupTop)->min('sort');
+                foreach ($groupIds as $i => $pid) {
+                    $sort = $action === 'first'
+                        ? $max + (count($groupIds) - $i) * 10
+                        : $min - (count($groupIds) - $i) * 10;
+                    Db::name('products')->where('id', $pid)->update([
+                        'sort' => $sort,
+                        'updated_at' => $now,
+                    ]);
+                }
+            }
+        }
+
+        \app\service\AuditLog::write($request, 'product.sort_batch', '批量调整产品排序', [
+            'ids' => $ids,
+            'action' => $action,
+            'sort' => $action === 'set_sort' ? (int) $request->post('sort', 0) : null,
+            'count' => count($ids),
+        ], ['category' => 'product', 'target_type' => 'product']);
+
+        return json_ok(['count' => count($ids)], '排序已更新');
+    }
+
+    /**
+     * POST /admin/product/sortSave {groups:{top:[],normal:[]}}
+     * 排序管理一次性保存：同时写入置顶状态与两组顺序。
+     */
+    public function sortSave(Request $request)
+    {
+        $groups = $request->post('groups', []);
+        if (!is_array($groups)) {
+            return json_fail(422, '排序数据格式不正确');
+        }
+        $normalize = static function ($raw): array {
+            return array_values(array_unique(array_filter(
+                array_map('intval', is_array($raw) ? $raw : []),
+                static fn ($v) => $v > 0
+            )));
+        };
+        $topIds = $normalize($groups['top'] ?? []);
+        $normalIds = $normalize($groups['normal'] ?? []);
+        if (count($topIds) > 500 || count($normalIds) > 500) {
+            return json_fail(422, '单次最多排序 500 个产品');
+        }
+        if (array_intersect($topIds, $normalIds) !== []) {
+            return json_fail(422, '置顶产品与普通产品不能重复');
+        }
+        $allIds = array_merge($topIds, $normalIds);
+        if ($allIds === []) {
+            return json_fail(422, '排序列表不能为空');
+        }
+        $exists = array_map('intval', Db::name('products')->whereIn('id', $allIds)->column('id'));
+        if (count($exists) !== count($allIds)) {
+            return json_fail(404, '部分产品不存在，请刷新后重试');
+        }
+        $now = date('Y-m-d H:i:s');
+        Db::startTrans();
+        try {
+            foreach ($topIds as $i => $pid) {
+                Db::name('products')->where('id', $pid)->update([
+                    'is_top' => 1,
+                    'sort' => (count($topIds) - $i) * 10,
+                    'updated_at' => $now,
+                ]);
+            }
+            foreach ($normalIds as $i => $pid) {
+                Db::name('products')->where('id', $pid)->update([
+                    'is_top' => 0,
+                    'sort' => (count($normalIds) - $i) * 10,
+                    'updated_at' => $now,
+                ]);
+            }
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            return json_fail(500, '排序保存失败，请稍后重试');
+        }
+        \app\service\AuditLog::write($request, 'product.sort_save', '保存产品排序', [
+            'top' => count($topIds),
+            'normal' => count($normalIds),
+        ], ['category' => 'product', 'target_type' => 'product']);
+
+        return json_ok(['top' => count($topIds), 'normal' => count($normalIds)], '排序已保存');
+    }
+
+    /**
+     * POST /admin/product/sortReorder {ids: number[]}
+     * 拖拽排序后按传入顺序重排；ids 必须来自同一分组（置顶/普通）。
+     */
+    public function sortReorder(Request $request)
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', (array) $request->post('ids', [])),
+            static fn ($v) => $v > 0
+        )));
+        if ($ids === []) {
+            return json_fail(422, '排序列表不能为空');
+        }
+        if (count($ids) > 500) {
+            return json_fail(422, '单次最多排序 500 个产品');
+        }
+        $rows = Db::name('products')->whereIn('id', $ids)->field('id,is_top')->select()->toArray();
+        if ($rows === []) {
+            return json_fail(404, '产品不存在');
+        }
+        $tops = array_values(array_unique(array_map(static fn ($r) => (int) $r['is_top'], $rows)));
+        if (count($tops) > 1) {
+            return json_fail(422, '置顶产品与普通产品请分开排序');
+        }
+        $now = date('Y-m-d H:i:s');
+        $total = count($ids);
+        Db::startTrans();
+        try {
+            foreach ($ids as $i => $pid) {
+                Db::name('products')->where('id', $pid)->update([
+                    'sort' => ($total - $i) * 10,
+                    'updated_at' => $now,
+                ]);
+            }
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            return json_fail(500, '排序保存失败，请稍后重试');
+        }
+        \app\service\AuditLog::write($request, 'product.sort_reorder', '拖拽调整产品排序', [
+            'ids' => $ids,
+            'count' => $total,
+            'is_top' => $tops[0] ?? 0,
+        ], ['category' => 'product', 'target_type' => 'product']);
+
+        return json_ok(['count' => $total], '排序已保存');
+    }
+
+    /** POST /admin/product/sortRule {rule: sales|commission|monthly_fee|newest} */
+    public function sortRule(Request $request)
+    {
+        $rule = trim((string) $request->post('rule', ''));
+        $query = Db::name('products')->field('id');
+        switch ($rule) {
+            case 'sales':
+                $query->order('sold_count', 'desc')->order('id', 'desc');
+                break;
+            case 'commission':
+                $query->order('upstream_commission', 'desc')->order('id', 'desc');
+                break;
+            case 'monthly_fee':
+                $query->orderRaw('monthly_fee IS NULL ASC')->order('monthly_fee', 'asc')->order('id', 'desc');
+                break;
+            case 'newest':
+                $query->order('id', 'desc');
+                break;
+            default:
+                return json_fail(422, '不支持的排序规则');
+        }
+        $ids = array_values(array_map('intval', $query->column('id')));
+        if ($ids === []) {
+            return json_ok(['count' => 0], '没有可排序的产品');
+        }
+        $now = date('Y-m-d H:i:s');
+        $total = count($ids);
+        Db::startTrans();
+        try {
+            foreach ($ids as $i => $pid) {
+                Db::name('products')->where('id', $pid)->update([
+                    'sort' => ($total - $i) * 10,
+                    'updated_at' => $now,
+                ]);
+            }
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            return json_fail(500, '重排失败，请稍后重试');
+        }
+        \app\service\AuditLog::write($request, 'product.sort_rule', '按规则重排产品', [
+            'rule' => $rule,
+            'count' => $total,
+        ], ['category' => 'product', 'target_type' => 'product']);
+
+        return json_ok(['count' => $total], '已按规则重排');
+    }
+
+    /** GET /admin/product/sortList 排序管理列表（最多 500 个） */
+    public function sortList(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'product.view')) {
+            return $deny;
+        }
+        $query = Db::name('products');
+        $keyword = trim((string) $request->get('keyword', ''));
+        if ($keyword !== '') {
+            $query->where(function ($q) use ($keyword) {
+                $q->whereLike('title', '%' . $keyword . '%')
+                    ->whereOr('channel_product_code', 'like', '%' . $keyword . '%');
+            });
+        }
+        $status = $request->get('status', '');
+        if ($status !== '' && $status !== null) {
+            $query->where('status', (int) $status);
+        }
+        $operator = trim((string) $request->get('operator', ''));
+        if ($operator !== '') {
+            $query->where('operator', $operator);
+        }
+        $isTop = $request->get('isTop', '');
+        if ($isTop !== '' && $isTop !== null) {
+            $query->where('is_top', (int) $isTop);
+        }
+        $limit = min(500, max(1, (int) $request->get('limit', 300)));
+        $total = (clone $query)->count();
+        $rows = $query->order('is_top', 'desc')->order('sort', 'desc')->order('id', 'desc')
+            ->limit($limit)
+            ->field('id,title,cover_img,status,is_top,sort,operator,product_type,channel_id,sold_count,upstream_commission')
+            ->select()->toArray();
+        $channelIds = array_values(array_unique(array_filter(array_map(
+            static fn ($r) => (int) ($r['channel_id'] ?? 0), $rows
+        ))));
+        $channelMap = $channelIds
+            ? Db::name('channels')->whereIn('id', $channelIds)->column('name', 'id')
+            : [];
+        foreach ($rows as &$r) {
+            $r['id'] = (int) $r['id'];
+            $r['status'] = (int) $r['status'];
+            $r['is_top'] = (int) $r['is_top'];
+            $r['sort'] = (int) $r['sort'];
+            $r['channelName'] = (int) ($r['channel_id'] ?? 0) > 0
+                ? (string) ($channelMap[(int) $r['channel_id']] ?? '') : '';
+        }
+        unset($r);
+        return json_ok(['list' => $rows, 'total' => $total, 'limit' => $limit]);
+    }
+
+    /** 重排一个分组内的 sort 值（10 的步长，保证顺序稳定） */
+    private function reassignSortGroup(array $ids): void
+    {
+        $ids = array_values(array_map('intval', $ids));
+        $total = count($ids);
+        if ($total === 0) {
+            return;
+        }
+        $now = date('Y-m-d H:i:s');
+        Db::startTrans();
+        try {
+            foreach ($ids as $i => $pid) {
+                Db::name('products')->where('id', $pid)->update([
+                    'sort' => ($total - $i) * 10,
+                    'updated_at' => $now,
+                ]);
+            }
+            Db::commit();
+        } catch (\Throwable $e) {
+            Db::rollback();
+            throw $e;
+        }
+    }
+
     /** POST /admin/product/save 新增或编辑（编辑为部分更新：只改请求中携带的字段） */
     public function save(Request $request)
     {

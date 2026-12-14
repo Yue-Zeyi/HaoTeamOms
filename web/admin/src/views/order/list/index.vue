@@ -7,7 +7,16 @@
         :items="queryItems"
         @search="reload"
         @reset="resetQuery"
-      />
+      >
+        <template #actions>
+          <SavedViews
+            module="order"
+            :model="queryForm"
+            :auto-apply-default="!route.query.orderNo"
+            @apply="applySavedView"
+          />
+        </template>
+      </QueryFilter>
       <a-divider style="margin: 4px 0 12px 0" />
       <a-row class="order-toolbar" align="center">
         <a-col flex="auto" class="status-chips-col">
@@ -44,20 +53,6 @@
             <template #icon><icon-download /></template>
             导出 CSV
           </a-button>
-          <div class="view-switch" role="group" aria-label="列表视图模式">
-            <button
-              type="button"
-              class="vs-btn"
-              :class="{ 'is-active': viewMode === 'compact' }"
-              @click="onViewModeChange('compact')"
-            >常规</button>
-            <button
-              type="button"
-              class="vs-btn"
-              :class="{ 'is-active': viewMode === 'detail' }"
-              @click="onViewModeChange('detail')"
-            >详细</button>
-          </div>
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -127,6 +122,7 @@
         row-key="id"
         :row-selection="{ type: 'checkbox', showCheckedAll: true, onlyCurrent: true }"
         :pagination="pagination"
+        page-position="bl"
         :bordered="false"
         :size="tableSize"
         :stripe="false"
@@ -475,6 +471,22 @@
             </template>
           </a-table-column>
         </template>
+        <template #pagination-left>
+          <div class="view-switch pager-view-switch" role="group" aria-label="列表视图模式">
+            <button
+              type="button"
+              class="vs-btn"
+              :class="{ 'is-active': isCompactView }"
+              @click="onViewModeChange('compact')"
+            >常规</button>
+            <button
+              type="button"
+              class="vs-btn"
+              :class="{ 'is-active': isDetailView }"
+              @click="onViewModeChange('detail')"
+            >详细</button>
+          </div>
+        </template>
       </a-table>
       <!-- 常规模式：一行一个字段（与上方详细模式二选一，v-else 必须紧邻） -->
       <a-table
@@ -484,17 +496,17 @@
         :data="list"
         :loading="loading"
         row-key="id"
-        :row-selection="{ type: 'checkbox', showCheckedAll: true, onlyCurrent: true, fixed: true, width: 56 }"
+        :row-selection="{ type: 'checkbox', showCheckedAll: true, onlyCurrent: true, width: 56 }"
         :pagination="pagination"
+        page-position="bl"
         :bordered="false"
         size="small"
         :stripe="false"
-        :scroll="{ x: compactScrollWidth }"
         @page-change="onPage"
         @page-size-change="onPageSizeChange"
       >
         <template #columns>
-          <a-table-column title="订单号" :width="122" fixed="left">
+          <a-table-column title="订单号" :width="122">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="cell-mono copyable nowrap" @click="copyText(record.order_no, '订单号')">{{ record.order_no }}</span>
@@ -502,7 +514,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="主状态" :width="88">
+          <a-table-column title="主状态" :width="110">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-tooltip v-if="record.reject_reason" :content="record.reject_reason">
@@ -516,7 +528,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="下单时间" :width="170">
+          <a-table-column title="下单时间" :width="180">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="nowrap">{{ record.created_at }}</span>
@@ -524,7 +536,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="客户姓名" :width="104">
+          <a-table-column title="客户姓名" :width="120">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="copyable nowrap" @click="copyText(record.receiver_name, '姓名')">{{ record.receiver_name }}</span>
@@ -532,7 +544,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="手机号" :width="130">
+          <a-table-column title="手机号" :width="160">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="cell-mono copyable nowrap" @click="copyText(record.receiver_phone, '手机号')">{{ record.receiver_phone }}</span>
@@ -541,7 +553,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="证件号" :width="232">
+          <a-table-column title="证件号" :width="290">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="cell-mono" :class="{ copyable: record.idcardRevealed }" @click="record.idcardRevealed && copyText(record.receiverIdcard, '身份证')">
@@ -554,7 +566,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="收货地址" :width="252">
+          <a-table-column title="收货地址" :width="300">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-tooltip :content="record.receiver_province + record.receiver_city + record.receiver_district + record.receiver_address">
@@ -564,7 +576,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="产品" :width="200">
+          <a-table-column title="产品" :width="260">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-link @click="openProduct(record)">{{ record.product_title }}</a-link>
@@ -573,7 +585,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="佣金" :width="96">
+          <a-table-column title="佣金" :width="110">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span v-if="record.commission" class="price nowrap">{{ record.rebateText || '' }}¥{{ moneyText(record.commission) }}</span>
@@ -582,7 +594,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="上游渠道" :width="212">
+          <a-table-column title="上游渠道" :width="240">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span v-if="record.channelName">{{ record.channelName }}</span>
@@ -592,7 +604,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="订单来源" :width="162">
+          <a-table-column title="订单来源" :width="180">
             <template #cell="{ record }">
               <div class="c-cell">
                 <template v-if="record.promoUserName || record.promoChannelName">
@@ -606,7 +618,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="推送状态" :width="92">
+          <a-table-column title="推送状态" :width="110">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-tag v-if="!isDeviceRecord(record)" :color="record.push_status === 1 ? 'arcoblue' : record.push_status === 2 ? 'red' : 'gray'">
@@ -617,7 +629,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="生产号码" :width="124">
+          <a-table-column title="生产号码" :width="160">
             <template #cell="{ record }">
               <div class="c-cell">
                 <template v-if="!isDeviceRecord(record)">
@@ -629,7 +641,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="ICCID" :width="178">
+          <a-table-column title="ICCID" :width="210">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="cell-mono copyable nowrap" @click="copyText(record.iccid, 'ICCID')">{{ record.iccid || '--' }}</span>
@@ -637,7 +649,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="物流单号" :width="152">
+          <a-table-column title="物流单号" :width="190">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="cell-mono copyable nowrap" @click="copyText(record.express_no, '物流单号')">{{ record.express_no || '--' }}</span>
@@ -649,7 +661,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="发货状态" :width="92">
+          <a-table-column title="发货状态" :width="100">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-tag :color="record.ship_status === 3 ? 'green' : record.ship_status === 2 ? 'arcoblue' : 'gray'">{{ record.shipText || '--' }}</a-tag>
@@ -657,7 +669,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="激活状态" :width="92">
+          <a-table-column title="激活状态" :width="100">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-tag v-if="!isDeviceRecord(record)" :color="record.active_status === 2 ? 'green' : 'gray'">{{ record.activeText || '--' }}</a-tag>
@@ -666,7 +678,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="支付状态" :width="92">
+          <a-table-column title="支付状态" :width="100">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-tag :color="record.pay_status === 1 ? 'green' : record.pay_status === 2 ? 'orange' : record.pay_status === 3 ? 'red' : 'gray'">{{ record.payText || '待支付' }}</a-tag>
@@ -674,7 +686,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="支付金额" :width="102">
+          <a-table-column title="支付金额" :width="120">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="nowrap price">¥{{ moneyText(record.pay_amount) }}</span>
@@ -683,18 +695,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="异常原因" :width="262">
-            <template #cell="{ record }">
-              <div class="c-cell">
-                <a-tooltip v-if="record.reject_reason" :content="record.reject_reason">
-                <span class="cell-reject note-ellipsis">{{ record.reject_reason }}</span>
-                </a-tooltip>
-                <span v-else class="cell-dim">--</span>
-              </div>
-            </template>
-          </a-table-column>
-
-          <a-table-column title="操作" :width="200" fixed="right" align="center">
+          <a-table-column title="操作" :width="230" align="center">
             <template #cell="{ record }">
               <div class="op-actions c-actions c-actions-tight">
                               <a-button size="mini" class="op-btn op-green" @click="openDetail(record)">详情</a-button>
@@ -705,6 +706,22 @@
                             </div>
             </template>
           </a-table-column>
+        </template>
+        <template #pagination-left>
+          <div class="view-switch pager-view-switch" role="group" aria-label="列表视图模式">
+            <button
+              type="button"
+              class="vs-btn"
+              :class="{ 'is-active': isCompactView }"
+              @click="onViewModeChange('compact')"
+            >常规</button>
+            <button
+              type="button"
+              class="vs-btn"
+              :class="{ 'is-active': isDetailView }"
+              @click="onViewModeChange('detail')"
+            >详细</button>
+          </div>
         </template>
       </a-table>
     </a-card>
@@ -1690,6 +1707,7 @@
   import { getToken } from '@/utils/auth';
   import ProductDetail from '@/components/product-detail/index.vue';
   import OrderDetailDrawer from '@/components/order-detail-drawer/index.vue';
+  import SavedViews from '@/components/saved-views/index.vue';
   import { serviceRegionsText, loadRegions, type RegionNode } from '@/utils/region';
   import {
     getOrderList, getOrderDetail, getRelatedOrders, pushOrder, noteOrder, cancelOrder, setOrderExpress,
@@ -2196,6 +2214,9 @@
    */
   const VIEW_MODE_KEY = 'order_list_view_mode';
   const viewMode = ref<'compact' | 'detail'>('compact');
+  // 用 computed 包一层：模板在 v-if/v-else 分支内直接比较 viewMode 会被 TS 判定为不可能分支
+  const isCompactView = computed(() => viewMode.value === 'compact');
+  const isDetailView = computed(() => viewMode.value === 'detail');
   try {
     const saved = localStorage.getItem(VIEW_MODE_KEY);
     if (saved === 'detail' || saved === 'compact') viewMode.value = saved;
@@ -2204,9 +2225,7 @@
     viewMode.value = v === 'detail' ? 'detail' : 'compact';
     try { localStorage.setItem(VIEW_MODE_KEY, viewMode.value); } catch { /* ignore */ }
   };
-  // 常规模式列宽合计（32 列），窄屏整体横向滚动，不压缩列
-  // 常规模式最小宽度：列不设固定宽，由内容撑开；容器更宽时铺满
-  const compactScrollWidth = 3204;
+  // 常规模式使用自动表格布局：列宽是“最小宽度”，内容更长时自动撑开，整体横向滚动
   // 响应式表格最小宽度：窄屏减小，避免列被压得太窄
   // 列宽合计：290+330+330+300+290+240+240+130 = 2150
   const scrollWidth = computed(() => {
@@ -2985,7 +3004,7 @@
     pagination.current = 1;
     load();
   };
-  const resetQuery = () => {
+  const resetQueryForm = () => {
     Object.assign(queryForm, {
       orderNo: '', channelOrderNo: '', receiverPhone: '', receiverName: '', receiverIdcard: '', addressKeyword: '',
       selectNumber: '', iccid: '', expressNo: '', createIp: '',
@@ -2996,6 +3015,14 @@
       channelId: undefined, channelProductCode: '', channelNote: '', payTxnId: '', noteKeyword: '',
       source: '', productType: undefined, promoChannelId: undefined, promoUserId: undefined, hasReject: undefined, customerMatchStatus: undefined, dateRange: [],
     });
+  };
+  const resetQuery = () => {
+    resetQueryForm();
+    reload();
+  };
+  const applySavedView = (query: Record<string, any>) => {
+    resetQueryForm();
+    Object.assign(queryForm, query || {});
     reload();
   };
   const loadProductOptions = async () => {
@@ -5476,9 +5503,44 @@
     }
   }
 
+  /* 视图切换放到分页行最左侧，页码仍靠右 */
+  .pager-view-switch {
+    flex-shrink: 0;
+    margin-right: 12px;
+  }
+  .general-card :deep(.arco-table-pagination) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    .arco-pagination { margin-left: auto; }
+  }
+
   /* 常规模式：一行一个字段，内容完整显示（换行不截断） */
   .compact-table {
-    /* 常规模式：任何情况都不换行，列宽按内容给足 */
+    /* 自适应列宽：忽略列上的固定 width，按内容自动撑开；整体横向滚动 */
+    :deep(.arco-table-element) {
+      width: max-content !important;
+      min-width: 100% !important;
+      table-layout: auto !important;
+    }
+
+    :deep(col) {
+      width: auto !important;
+      min-width: 0 !important;
+      max-width: none !important;
+    }
+
+    /* 勾选列保持固定窄列，其余列全部按内容自适应 */
+    :deep(col:first-child) {
+      width: 56px !important;
+      min-width: 56px !important;
+      max-width: 56px !important;
+    }
+
+    :deep(.arco-table-content) {
+      overflow-x: auto;
+      overflow-y: hidden;
+    }
+
     :deep(.arco-table-td),
     :deep(.arco-table-th) {
       padding: 8px 12px;
@@ -5526,7 +5588,7 @@
       margin-right: 0;
     }
 
-    /* 文本列不截断：宽度已按内容给足，单行完整显示 */
+    /* 常规模式全部单行显示：列宽由内容自动撑开，不换行 */
     .c-cell .note-ellipsis,
     .c-cell .addr-ellipsis {
       display: inline;
@@ -5534,6 +5596,7 @@
       white-space: nowrap;
       overflow: visible;
       text-overflow: clip;
+      line-height: 22px;
     }
 
     /* 操作列一行显示（详细模式仍保持纵向，遵循项目规范） */

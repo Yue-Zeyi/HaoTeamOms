@@ -46,6 +46,7 @@
       </div>
 
       <div class="action-btns">
+        <slot name="actions" />
         <a-button type="primary" @click="emit('search')">
           <template #icon><icon-search /></template>
           查询

@@ -30,7 +30,16 @@
     </a-row>
 
     <a-card class="general-card" :bordered="false">
-      <QueryFilter :model="queryForm" :items="queryItems" @search="onSearch" @reset="resetQuery" />
+      <QueryFilter :model="queryForm" :items="queryItems" @search="onSearch" @reset="resetQuery">
+        <template #actions>
+          <SavedViews
+            module="customer"
+            :model="queryForm"
+            :auto-apply-default="!route.query.customer_id"
+            @apply="applySavedView"
+          />
+        </template>
+      </QueryFilter>
       <a-divider style="margin: 4px 0 12px 0" />
 
       <a-row class="toolbar" align="center">
@@ -497,11 +506,12 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref } from 'vue';
+  import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { Message } from '@arco-design/web-vue';
   import axios from 'axios';
   import { useRoute } from 'vue-router';
   import usePermission from '@/hooks/permission';
+  import SavedViews from '@/components/saved-views/index.vue';
   import { writeClipboard } from '@/utils/clipboard';
 
   const perm = usePermission();
@@ -627,7 +637,7 @@
     load();
   };
 
-  const resetQuery = () => {
+  const resetQueryForm = () => {
     Object.assign(queryForm, {
       name: '',
       phone: '',
@@ -642,6 +652,15 @@
       hasOrder: undefined,
       dateRange: [],
     });
+  };
+  const resetQuery = () => {
+    resetQueryForm();
+    page.value = 1;
+    load();
+  };
+  const applySavedView = (query: Record<string, any>) => {
+    resetQueryForm();
+    Object.assign(queryForm, query || {});
     page.value = 1;
     load();
   };
@@ -1036,6 +1055,14 @@
     const cid = Number(route.query.customer_id || 0);
     if (cid > 0) openDetail({ id: cid });
   });
+
+  watch(
+    () => route.query.customer_id,
+    (v) => {
+      const cid = Number(v || 0);
+      if (cid > 0) openDetail({ id: cid });
+    }
+  );
 </script>
 
 <style scoped lang="less">

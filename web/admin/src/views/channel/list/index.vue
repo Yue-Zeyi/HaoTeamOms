@@ -370,7 +370,8 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, ref } from 'vue';
+  import { computed, onMounted, ref, watch } from 'vue';
+  import { useRoute } from 'vue-router';
   import { Message, Modal } from '@arco-design/web-vue';
   import usePermission from '@/hooks/permission';
   import {
@@ -384,6 +385,7 @@
   } from '@/api/channel';
 
   const perm = usePermission();
+  const route = useRoute();
 
   const list = ref<ChannelRow[]>([]);
   const stats = ref<Record<string, number>>({});
@@ -667,7 +669,18 @@
     }
   };
 
-  onMounted(load);
+  onMounted(async () => {
+    // 全局搜索深链：/channels/list?keyword=...
+    if (route.query.keyword) keyword.value = String(route.query.keyword);
+    await load();
+  });
+
+  watch(
+    () => route.query.keyword,
+    (v) => {
+      if (v) keyword.value = String(v);
+    }
+  );
 </script>
 
 <script lang="ts">

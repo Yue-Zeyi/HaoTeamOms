@@ -19,6 +19,13 @@
     </div>
     <ul class="right-side">
       <li>
+        <a-tooltip content="全局搜索（Ctrl/⌘ K）">
+          <a-button class="nav-btn" type="outline" shape="circle" @click="searchVisible = true">
+            <template #icon><icon-search /></template>
+          </a-button>
+        </a-tooltip>
+      </li>
+      <li>
         <a-tooltip
           :content="
             theme === 'light' ? '切换深色模式' : '切换浅色模式'
@@ -124,6 +131,8 @@
       </li>
     </ul>
 
+    <GlobalSearch v-model:visible="searchVisible" />
+
     <!-- 个人通知设置 -->
     <NotifySettingDrawer v-model:visible="notifySettingVisible" />
     <!-- 我的店铺设置 -->
@@ -161,6 +170,7 @@
   import { useBrandStore } from '@/store/modules/brand';
   import useUser from '@/hooks/user';
   import Menu from '@/components/menu/index.vue';
+  import GlobalSearch from '@/components/global-search/index.vue';
   import NotifySettingDrawer from './notify-setting.vue';
   import ShopSettingDrawer from './shop-setting.vue';
 
@@ -181,6 +191,7 @@
   const notifyList = ref<Array<Record<string, any>>>([]);
   const notifySettingVisible = ref(false);
   const shopSettingVisible = ref(false);
+  const searchVisible = ref(false);
   let notifyTimer: ReturnType<typeof setInterval> | null = null;
 
   const ntLevelColor = (lv: number) => (lv === 3 ? 'red' : lv === 2 ? 'orange' : 'gray');

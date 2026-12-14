@@ -25,7 +25,11 @@
         :items="queryItems"
         @search="reload"
         @reset="resetQuery"
-      />
+      >
+        <template #actions>
+          <SavedViews module="risk" :model="query" @apply="applySavedView" />
+        </template>
+      </QueryFilter>
       <a-divider style="margin: 4px 0 12px 0" />
 
       <a-row class="toolbar" align="center">
@@ -161,6 +165,7 @@
   import { useRouter } from 'vue-router';
   import { Message, Modal } from '@arco-design/web-vue';
   import usePermission from '@/hooks/permission';
+  import SavedViews from '@/components/saved-views/index.vue';
   import {
     IconCheckCircle, IconCloseCircle, IconLock, IconIdcard, IconDesktop,
   } from '@arco-design/web-vue/es/icon';
@@ -249,8 +254,16 @@
   const reload = () => { pagination.current = 1; load(); };
   const onPage = (p: number) => { pagination.current = p; load(); };
   const onPageSize = (s: number) => { pagination.pageSize = s; pagination.current = 1; load(); };
-  const resetQuery = () => {
+  const resetQueryForm = () => {
     query.type = undefined; query.keyword = ''; query.status = undefined;
+  };
+  const resetQuery = () => {
+    resetQueryForm();
+    reload();
+  };
+  const applySavedView = (q: Record<string, any>) => {
+    resetQueryForm();
+    Object.assign(query, q || {});
     reload();
   };
 
