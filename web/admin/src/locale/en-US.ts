@@ -6,6 +6,8 @@ export default {
   'menu.dashboard': 'Overview',
   'menu.orders': 'Orders',
   'menu.orders.list': 'Order List',
+  'menu.export': 'Data Export',
+  'menu.export.index': 'Data Export',
   'menu.products': 'Products',
   'menu.products.list': 'Product List',
   'menu.channels': 'Channels',

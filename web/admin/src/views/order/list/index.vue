@@ -49,10 +49,6 @@
             <template #icon><icon-file /></template>
             退款申请
           </a-button>
-          <a-button v-if="perm.has('order.export')" :loading="exporting" @click="exportCsv">
-            <template #icon><icon-download /></template>
-            导出 CSV
-          </a-button>
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
@@ -1704,7 +1700,6 @@
   import { blacklistFromOrder } from '@/api/risk';
   import { getSalesAll, getAdminList } from '@/api/admin';
   import { moneyShort } from '@/utils';
-  import { getToken } from '@/utils/auth';
   import ProductDetail from '@/components/product-detail/index.vue';
   import OrderDetailDrawer from '@/components/order-detail-drawer/index.vue';
   import SavedViews from '@/components/saved-views/index.vue';
@@ -2512,59 +2507,6 @@
 
   const checkExpressFromDetail = () => {
     if (currentId.value) checkExpress({ id: currentId.value } as OrderRow);
-  };
-
-  // ---- 导出 CSV ----
-  const exporting = ref(false);
-  const exportCsv = async () => {
-    if (!normalizeIdcardQuery()) return;
-    exporting.value = true;
-    try {
-      const params = new URLSearchParams();
-      ['orderNo','channelOrderNo','receiverPhone','receiverName','receiverIdcard','selectNumber','iccid','expressNo','source','channelProductCode','channelNote','payTxnId','noteKeyword','addressKeyword','operator','productType','createIp'].forEach((k) => {
-        if (queryForm[k]) params.append(k, queryForm[k]);
-      });
-      if (queryForm.status !== undefined) params.append('status', queryForm.status);
-      if (queryForm.archived !== undefined) params.append('archived', String(queryForm.archived));
-      if (queryForm.payMethod !== undefined) params.append('payMethod', queryForm.payMethod);
-      if (queryForm.pushStatus !== undefined) params.append('pushStatus', queryForm.pushStatus);
-      if (queryForm.payKind !== undefined) params.append('payKind', queryForm.payKind);
-      if (queryForm.shipStatus !== undefined) params.append('shipStatus', queryForm.shipStatus);
-      if (queryForm.activeStatus !== undefined) params.append('activeStatus', queryForm.activeStatus);
-      if (queryForm.chargeStatus !== undefined) params.append('chargeStatus', queryForm.chargeStatus);
-      if (queryForm.numberStatus !== undefined) params.append('numberStatus', queryForm.numberStatus);
-      if (queryForm.financialStatus !== undefined) params.append('financialStatus', queryForm.financialStatus);
-      if (queryForm.channelId !== undefined) params.append('channelId', queryForm.channelId);
-      if (queryForm.promoChannelId !== undefined) params.append('promoChannelId', queryForm.promoChannelId);
-      if (queryForm.promoUserId !== undefined) params.append('promoUserId', queryForm.promoUserId);
-      if (queryForm.hasReject !== undefined) params.append('hasReject', queryForm.hasReject);
-      if (queryForm.customerMatchStatus) params.append('customerMatchStatus', queryForm.customerMatchStatus);
-      if (queryForm.productId) params.append('productId', String(queryForm.productId));
-      if (queryForm.dateRange?.[0]) params.append('createdAtStart', queryForm.dateRange[0]);
-      if (queryForm.dateRange?.[1]) params.append('createdAtEnd', queryForm.dateRange[1]);
-      const token = getToken();
-      const resp = await fetch(`/admin/order/export?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const contentType = resp.headers.get('content-type') || '';
-      if (contentType.includes('application/json')) {
-        const json = await resp.json().catch(() => null);
-        throw new Error(json?.msg || '导出失败');
-      }
-      if (!resp.ok) throw new Error('导出失败');
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `orders_${new Date().toISOString().slice(0, 10)}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-      Message.success('导出成功');
-    } catch (e: any) {
-      Message.error(e.message || '导出失败');
-    } finally {
-      exporting.value = false;
-    }
   };
 
   // ---- 一键拉黑 ----

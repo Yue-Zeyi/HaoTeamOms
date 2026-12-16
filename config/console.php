@@ -6,6 +6,7 @@ return [
     // 指令定义
     'commands' => [
         'data:clean' => \app\command\DataClean::class,
+        'export:run' => \app\command\ExportRun::class,
         'notify:dispatch' => \app\command\NotifyDispatch::class,
         'order:close' => \app\command\OrderClose::class,
         'schedule:run' => \app\command\ScheduleRun::class,

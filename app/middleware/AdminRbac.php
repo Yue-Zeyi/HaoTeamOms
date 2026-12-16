@@ -73,6 +73,9 @@ class AdminRbac
         'order/batchpurge'      => 'order.purge',
         'order/refund'          => 'order.refund',
         'order/export'          => 'order.export',
+        'export/create'         => 'export.create',
+        'export/delete'         => 'export.create',
+        'export/retry'          => 'export.create',
         'refund/approve'        => 'order.refund',
         'refund/reject'         => 'order.refund',
 

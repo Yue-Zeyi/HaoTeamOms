@@ -70,6 +70,41 @@ CREATE TABLE `admin_saved_views` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '管理员保存的列表筛选视图';
 
 -- ------------------------------------------------------------------
+-- 1.56 export_tasks 数据导出任务（历史永久保留）
+-- ------------------------------------------------------------------
+CREATE TABLE `export_tasks` (
+  `id`                      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_id`                INT UNSIGNED    NOT NULL                COMMENT '创建人',
+  `object`                  VARCHAR(20)     NOT NULL DEFAULT 'order' COMMENT '导出对象（当前仅 order）',
+  `format`                  VARCHAR(10)     NOT NULL DEFAULT 'csv' COMMENT '导出格式 csv/xlsx',
+  `time_field`              VARCHAR(20)     NOT NULL DEFAULT 'created_at' COMMENT 'created_at/pay_time/completed_at/updated_at',
+  `preset`                  VARCHAR(20)     NOT NULL DEFAULT 'custom' COMMENT 'week/month/last_month/prev_last_month/last30/custom',
+  `range_start`             DATETIME        NULL,
+  `range_end`               DATETIME        NULL,
+  `filters_json`            TEXT            NULL                    COMMENT '筛选条件 JSON',
+  `columns_json`            TEXT            NULL                    COMMENT '导出列 key 数组 JSON',
+  `summary_dim`             VARCHAR(20)     NOT NULL DEFAULT 'none' COMMENT '汇总维度',
+  `masked`                  TINYINT         NOT NULL DEFAULT 1      COMMENT '1脱敏 0明文（需 export.pii_full）',
+  `scope_all`               TINYINT         NOT NULL DEFAULT 0      COMMENT '创建时是否可看全部订单',
+  `status`                  TINYINT         NOT NULL DEFAULT 0      COMMENT '0排队 1处理中 2已完成 3失败',
+  `total_rows`              INT UNSIGNED    NOT NULL DEFAULT 0,
+  `file_name`               VARCHAR(255)    NULL,
+  `file_path`               VARCHAR(255)    NULL,
+  `file_size`               BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `summary_file_name`       VARCHAR(255)    NULL,
+  `summary_file_path`       VARCHAR(255)    NULL,
+  `summary_file_size`       BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  `error_msg`               VARCHAR(500)    NULL,
+  `started_at`              DATETIME        NULL,
+  `finished_at`             DATETIME        NULL,
+  `created_at`              DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`              DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_admin_id` (`admin_id`, `id`),
+  KEY `idx_status_id` (`status`, `id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '数据导出任务与历史';
+
+-- ------------------------------------------------------------------
 -- 1.6 sales_channels 销售渠道（推广来源）
 -- ------------------------------------------------------------------
 CREATE TABLE `sales_channels` (

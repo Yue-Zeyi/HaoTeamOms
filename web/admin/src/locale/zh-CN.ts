@@ -12,6 +12,8 @@ export default {
   'menu.sales.list': '渠道列表',
   'menu.orders': '订单管理',
   'menu.orders.list': '订单列表',
+  'menu.export': '数据导出',
+  'menu.export.index': '数据导出',
   'menu.customers': '企微客户',
   'menu.customers.list': '客户列表',
   'menu.products': '产品管理',

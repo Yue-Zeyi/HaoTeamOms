@@ -42,6 +42,11 @@ class Rbac
         'product.del'           => ['group' => '产品管理', 'label' => '删除产品', 'high' => true],
         'product.import'        => ['group' => '产品管理', 'label' => '从上游导入产品', 'high' => false],
 
+        // 数据导出
+        'export.view'           => ['group' => '数据导出', 'label' => '查看数据导出中心与导出记录', 'high' => false],
+        'export.create'         => ['group' => '数据导出', 'label' => '创建/下载/删除自己的导出任务', 'high' => false],
+        'export.pii_full'       => ['group' => '数据导出', 'label' => '导出明文客户信息（姓名/手机号/详细地址）', 'high' => true],
+
         // 订单管理
         'order.view'            => ['group' => '订单管理', 'label' => '查看订单（仅自己推广的）', 'high' => false],
         'order.view.all'        => ['group' => '订单管理', 'label' => '查看全系统订单（不限归属）', 'high' => true],
@@ -56,7 +61,7 @@ class Rbac
         'order.resend_photo'    => ['group' => '订单管理', 'label' => '修改/补传照片', 'high' => false],
         'order.idcard.reveal'   => ['group' => '订单管理', 'label' => '查看身份证明文', 'high' => true],
         'order.refund'          => ['group' => '订单管理', 'label' => '发起退款', 'high' => true],
-        'order.export'          => ['group' => '订单管理', 'label' => '导出订单', 'high' => false],
+        'order.export'          => ['group' => '数据导出', 'label' => '导出订单（旧版兼容，等同数据导出查看+创建）', 'high' => false],
         'order.blacklist'       => ['group' => '订单管理', 'label' => '从订单拉黑客户', 'high' => false],
         'order.archive'         => ['group' => '订单管理', 'label' => '归档/恢复订单', 'high' => false],
         'order.purge'           => ['group' => '订单管理', 'label' => '彻底删除订单（不可恢复）', 'high' => true],
@@ -176,6 +181,18 @@ class Rbac
         }
         if (in_array('notify.admin', $list, true)) {
             $list[] = 'notify.view';
+        }
+        // 旧版 order.export 兼容为数据导出查看 + 创建；创建权限隐含查看
+        if (in_array('order.export', $list, true)) {
+            $list[] = 'export.view';
+            $list[] = 'export.create';
+        }
+        if (in_array('export.create', $list, true)) {
+            $list[] = 'export.view';
+        }
+        if (in_array('export.pii_full', $list, true)) {
+            $list[] = 'export.view';
+            $list[] = 'export.create';
         }
         // 有更新权限必然需要查看当前版本/环境；不能只给升级按钮不给系统信息
         if (in_array('system.update', $list, true)) {
