@@ -11,7 +11,7 @@
     <img src="https://img.shields.io/badge/Vant-4.x-1989FA" alt="Vant 4" />
     <img src="https://img.shields.io/badge/Vite-5%20%2F%206-646CFF?logo=vite&logoColor=white" alt="Vite" />
     <img src="https://img.shields.io/badge/Version-v1.3.24-blue" alt="Version" />
-    <img src="https://img.shields.io/badge/License-MIT-green" alt="MIT License" />
+    <img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="Apache-2.0 License" />
   </p>
 </div>
 
@@ -595,4 +595,4 @@ npm run dev
 
 ## License
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [Apache License 2.0](LICENSE) 开源，版权与第三方声明见 [NOTICE](NOTICE)。
