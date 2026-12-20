@@ -149,6 +149,7 @@
                     {{ p.operatorText }}
                   </a-tag>
                   <span class="card-title" :title="p.title">{{ p.title }}</span>
+                  <a-tag v-if="Number(p.openapi_enabled) === 1" color="purple" size="small" class="head-tag">API</a-tag>
                   <a-tag v-if="p.status !== 1" color="gray" size="small" class="head-tag">{{ p.statusText }}</a-tag>
                 </div>
 
@@ -735,6 +736,35 @@
             <a-form-item label="结算规则说明" field="settlement_note">
               <a-input v-model="form.settlement_note" :max-length="255" show-word-limit />
             </a-form-item>
+
+          </a-form>
+        </a-tab-pane>
+
+        <!-- ========== 开放 API（所有产品类型均可配置） ========== -->
+        <a-tab-pane key="openapi" title="开放 API">
+          <a-form :model="form" layout="vertical" class="form-block">
+            <a-alert class="mb12" type="info">
+              开启后下游同行可通过开放 API 拉取该产品并下单；仅对勾选的产品开放，未开启的产品不会暴露。
+            </a-alert>
+            <a-divider orientation="left">开放设置</a-divider>
+            <a-row :gutter="16">
+              <a-col :span="8">
+                <a-form-item label="开放给同行 API" field="openapi_enabled" extra="开启后下游可通过 Open API 拉取并下单">
+                  <a-switch v-model="form.openapi_enabled" :checked-value="1" :unchecked-value="0" />
+                  <span class="switch-hint">{{ form.openapi_enabled === 1 ? '已开放' : '未开放' }}</span>
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="API 价格（元）" field="openapi_price" extra="平台向同行渠道扣款的结算价；留空回退商品价格">
+                  <a-input-number v-model="form.openapi_price" :min="0" :precision="2" style="width: 100%" placeholder="留空回退商品价格" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="API 佣金（元）" field="openapi_commission" extra="同行渠道佣金的默认值；可按开放 API 应用单独覆盖">
+                  <a-input-number v-model="form.openapi_commission" :min="0" :precision="2" style="width: 100%" placeholder="留空回退佣金" />
+                </a-form-item>
+              </a-col>
+            </a-row>
           </a-form>
         </a-tab-pane>
 
@@ -1365,6 +1395,7 @@
     priceMax: undefined,
     // 来源与时间
     sourceType: undefined,
+    openapiEnabled: undefined,
     createdRange: [],
     // 状态组合
     hasTakeDown: undefined,
@@ -1464,6 +1495,10 @@
     {
       field: 'sourceType', label: '来源', type: 'select' as const,
       options: [{ label: '本地创建', value: 1 }, { label: '上游导入', value: 2 }],
+    },
+    {
+      field: 'openapiEnabled', label: '开放 API', type: 'select' as const,
+      options: [{ label: '已开放', value: 1 }, { label: '未开放', value: 0 }],
     },
     { field: 'createdRange', label: '创建时间', type: 'range' as const },
 
@@ -1643,6 +1678,7 @@
         createdStart: created[0] || undefined,
         createdEnd: created[1] || undefined,
         hasTakeDown: queryForm.hasTakeDown ?? undefined,
+        openapiEnabled: queryForm.openapiEnabled ?? undefined,
       });
       list.value = res.data.list ?? [];
       pagination.total = res.data.total ?? 0;
@@ -1677,6 +1713,7 @@
       feeMin: undefined, feeMax: undefined, commissionMin: undefined, commissionMax: undefined,
       priceMin: undefined, priceMax: undefined,
       sourceType: undefined, createdRange: [],
+      openapiEnabled: undefined,
       hasTakeDown: undefined,
     });
   };
@@ -1708,6 +1745,9 @@
     activation_desc: '', first_charge_desc: '', delivery_desc: '', delivery_method: '', detail_content: '', tariff_desc: '', popup_content: '',
     tariff_original: '', tariff_text: '', tariff_summary: '', tariff_extra_tips: '',
     status: 0,
+    openapi_enabled: 0,
+    openapi_price: null as number | null,
+    openapi_commission: null as number | null,
     take_down_time: '',
   });
 
@@ -1817,6 +1857,9 @@
         broadband_rate: String(d.broadband_rate ?? ''),
         broadband_extra: String(d.broadband_extra ?? ''),
         status: formNum(d.status) ?? 0,
+        openapi_enabled: formNum(d.openapi_enabled) === 1 ? 1 : 0,
+        openapi_price: formNum(d.openapi_price),
+        openapi_commission: formNum(d.openapi_commission),
         channel_id: channelId && channelId > 0 ? channelId : null,
         follow_flow_id: formNum(d.follow_flow_id),
         need_select_number: formNum(d.need_select_number) === 1 ? 1 : 0,
@@ -3482,4 +3525,6 @@
   .preview-form {
     margin-top: 16px;
   }
+
+  .switch-hint { margin-left: 8px; font-size: 12px; color: var(--color-text-3); }
 </style>

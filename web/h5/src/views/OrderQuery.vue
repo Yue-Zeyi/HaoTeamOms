@@ -109,9 +109,10 @@
           </div>
           <div class="o-main">
             <div class="o-title-row">
-              <h3 class="o-title">{{ o.product_title || (o.product_type === 'device' ? '设备订单' : '号卡办理') }}</h3>
+              <h3 class="o-title">{{ o.product_title || (o.product_type === 'device' ? '设备订单' : o.product_type === 'broadband' ? '宽带办理' : '号卡办理') }}</h3>
               <span class="o-tag" :class="tagClass(o)">{{ payTag(o) }}</span>
             </div>
+            <div v-if="productSummary(o)" class="o-spec">{{ productSummary(o) }}</div>
             <div v-if="o.receiver_name || o.receiver_phone_masked" class="o-person">
               办理人：{{ o.receiver_name || '—' }} · {{ o.receiver_phone_masked || '—' }}
             </div>
@@ -154,6 +155,8 @@
           </div>
           <p v-if="o.refund.rejectReason" class="o-refund-reason">拒绝原因：{{ o.refund.rejectReason }}</p>
           <p v-else-if="o.refund.reasonText" class="o-refund-reason">{{ o.refund.reasonText }}</p>
+          <p v-if="o.refund.reviewedAt" class="o-refund-reason">审核时间：{{ o.refund.reviewedAt }}</p>
+          <p v-if="o.refund.refundedAt" class="o-refund-reason">退款时间：{{ o.refund.refundedAt }}</p>
         </div>
 
         <div class="o-foot">
@@ -211,6 +214,7 @@
           <div v-if="progress.order.receiver_name || progress.order.receiver_phone_masked" class="p-person">
             办理人：{{ progress.order.receiver_name || '—' }} · {{ progress.order.receiver_phone_masked || '—' }}
           </div>
+          <div v-if="productSummary(progress.order)" class="p-spec">{{ productSummary(progress.order) }}</div>
           <span class="p-status" :class="statusClass(progress.order.status)">
             {{ progress.order.statusText }}
           </span>
@@ -251,6 +255,21 @@
           <p v-if="progress.order.refund.appliedAt" class="o-refund-reason">
             申请时间：{{ progress.order.refund.appliedAt }}
           </p>
+          <p v-if="progress.order.refund.reviewedAt" class="o-refund-reason">
+            审核时间：{{ progress.order.refund.reviewedAt }}
+          </p>
+          <p v-if="progress.order.refund.refundedAt" class="o-refund-reason">
+            退款时间：{{ progress.order.refund.refundedAt }}
+          </p>
+          <p v-if="progress.order.refund.applyHint && !progress.order.refund.canApply" class="o-refund-reason">
+            {{ progress.order.refund.applyHint }}
+          </p>
+        </div>
+        <div
+          v-else-if="progress.order.refund && progress.order.refund.applyHint && !progress.order.refund.canApply"
+          class="p-refund-hint"
+        >
+          {{ progress.order.refund.applyHint }}
         </div>
 
         <div class="p-actions">
@@ -437,6 +456,7 @@
   import { copyServiceContact } from '../utils/service';
   import { setPageSeo } from '../utils/seo';
   import { writeClipboard } from '../utils/clipboard';
+  import { productBandwidthText, productDirectionalText, productFlowText, productMonthlyText, productVoiceText } from '../utils/productView';
   import {
     getQueryToken, saveQueryAuth, readQueryAuth, getOrderToken, saveOrderToken,
   } from '../utils/orderAuth';
@@ -503,13 +523,54 @@
 
   const statusHint = (o: any) => {
     const device = o.product_type === 'device';
+    const broadband = o.product_type === 'broadband';
     if (Number(o.pay_status) === 3) return '支付失败，请重新下单或联系客服';
     if (o.status === 1) return '订单已提交，等待处理';
-    if (o.status === 2) return device ? '订单已确认，正在备货' : '运营商审核中，请保持电话畅通';
-    if (o.status === 3) return device ? '订单已完成，可查看物流信息' : '订单已完成，可查看物流与激活状态';
+    if (o.status === 2) {
+      if (device) return '订单已确认，正在备货';
+      return broadband ? '运营商正审核派单，请保持电话畅通' : '运营商审核中，请保持电话畅通';
+    }
+    if (o.status === 3) {
+      if (device) return '订单已完成，可查看物流信息';
+      return broadband ? '宽带已开通，感谢您的信任' : '订单已完成，可查看物流与激活状态';
+    }
     if (o.status === 4) return '订单未通过，请联系客服';
     if (o.status === 5) return '订单异常，请联系客服处理';
     return '';
+  };
+
+  /** 订单卡片/进度里的产品快照摘要（与下单时一致，不随后续改价变化） */
+  const productSummary = (o: any): string => {
+    if (!o) return '';
+    const parts: string[] = [];
+    const price = Number(o.sale_price ?? 0);
+    if (o.product_type === 'device') {
+      if (price > 0) parts.push(`¥${price.toFixed(2).replace(/\.?0+$/, '')}`);
+      return parts.join(' · ');
+    }
+    const monthly = productMonthlyText(o);
+    if (monthly !== '—') parts.push(`${monthly}/月`);
+    if (o.product_type === 'broadband') {
+      const bw = productBandwidthText(o);
+      if (bw !== '—') parts.push(bw);
+      if (Number(o.is_converged ?? 0) === 1) {
+        const flow = productFlowText(o);
+        const dir = productDirectionalText(o);
+        const voice = productVoiceText(o);
+        if (flow !== '—') parts.push(`${flow}通用`);
+        if (dir !== '—') parts.push(`${dir}定向`);
+        if (voice !== '—') parts.push(`${voice}通话`);
+      }
+    } else {
+      const flow = productFlowText(o);
+      const dir = productDirectionalText(o);
+      const voice = productVoiceText(o);
+      if (flow !== '—') parts.push(`${flow}通用`);
+      if (dir !== '—') parts.push(`${dir}定向`);
+      if (voice !== '—') parts.push(`${voice}通话`);
+    }
+    if (price > 0) parts.push(`需付¥${price.toFixed(2).replace(/\.?0+$/, '')}`);
+    return parts.join(' · ');
   };
 
   /* -------- 待支付：以后端下发的支付截止时间为准 -------- */
@@ -780,6 +841,31 @@
     if (!o) return [];
     const failed = o.status === 4 || o.status === 5;
     const device = o.product_type === 'device';
+    const broadband = o.product_type === 'broadband';
+
+    if (broadband) {
+      const audit = failed
+        ? { state: 'bad', desc: '审核未通过，请联系客服' }
+        : o.status >= 2
+          ? { state: 'done', desc: '运营商已受理，正在审核派单' }
+          : { state: 'wait', desc: '等待运营商审核' };
+      const install = o.status >= 3
+        ? { state: 'done', desc: '运营商已安排安装或已开通' }
+        : o.status >= 2
+          ? { state: 'wait', desc: '审核通过后安排装维人员联系上门' }
+          : { state: 'wait', desc: '审核通过后预约上门安装' };
+      const active = Number(o.active_status) === 2
+        ? { state: 'done', desc: o.activeText || '已开通' }
+        : o.status >= 3
+          ? { state: 'done', desc: '宽带已开通' }
+          : { state: 'wait', desc: '安装完成后即可开通使用' };
+      return [
+        { title: '提交申请', state: 'done', desc: o.created_at },
+        { title: '审核派单', ...audit },
+        { title: '上门安装', ...install },
+        { title: '开通使用', ...active },
+      ];
+    }
 
     if (device) {
       const confirm = failed
@@ -817,8 +903,8 @@
         ? { state: 'done', desc: '已发货，等待签收' }
         : { state: 'wait', desc: '审核通过后安排发货' };
 
-    const active = o.activation_time || Number(o.number_status) >= 2
-      ? { state: 'done', desc: o.activation_time || o.numberText || '已激活' }
+    const active = o.activation_time || Number(o.active_status) === 2
+      ? { state: 'done', desc: o.activation_time || o.activeText || '已激活' }
       : { state: 'wait', desc: '签收后激活使用，如有问题请及时点击下方联系客服咨询' };
 
     return [
@@ -843,7 +929,7 @@
       const cfg = await fetchSiteConfig(savedShopNav().user || undefined);
       if (cfg) {
         siteCfg.value = cfg;
-        smsEnabled.value = !!cfg.order_query?.enabled;
+        smsEnabled.value = !!cfg.order_query?.enabled && cfg.order_query?.sms_available !== false;
         tokenDays.value = Number(cfg.order_query?.token_days ?? 30);
       }
     } catch {
@@ -1240,6 +1326,14 @@
 .o-tag.bad { color: #d33; background: rgba(221, 51, 51, 0.09); }
 .o-tag.pay { color: #c0392b; background: #fff1eb; }
 
+.o-spec {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 10.5px;
+  line-height: 16px;
+  word-break: break-word;
+}
+
 .o-person {
   margin-top: 4px;
   color: var(--muted);
@@ -1599,6 +1693,24 @@
   margin-top: 3px;
   color: var(--muted);
   font-size: 10.5px;
+}
+
+.p-spec {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 17px;
+  word-break: break-word;
+}
+
+.p-refund-hint {
+  margin-top: 10px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #fff7e8;
+  color: #b25e09;
+  font-size: 11px;
+  line-height: 17px;
 }
 
 .p-person {

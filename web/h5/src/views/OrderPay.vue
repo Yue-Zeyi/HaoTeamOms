@@ -58,7 +58,7 @@
       <div v-else-if="paid" class="paid-box">
         <van-icon name="checked" color="#07c160" size="64" />
         <div class="paid-title">支付成功</div>
-        <div class="paid-sub">{{ isDevice ? '支付成功，等待商家发货' : '订单已提交运营商审核' }}</div>
+        <div class="paid-sub">{{ isDevice ? '支付成功，等待商家发货' : isBroadband ? '支付成功，等待运营商受理安装' : '订单已提交运营商审核' }}</div>
         <div class="pay-actions">
           <van-button type="danger" round block @click="$router.replace({ name: 'result', params: { orderNo } })">
             查看订单
@@ -113,7 +113,7 @@
 
         <div class="pay-note">
           <van-icon name="shield-o" size="13" />
-          支付完成后{{ isDevice ? '订单将进入发货流程' : '订单将自动提交运营商审核' }}
+          支付完成后{{ isDevice ? '订单将进入发货流程' : isBroadband ? '订单将进入安装流程' : '订单将自动提交运营商审核' }}
         </div>
 
         <div v-if="methods.length" class="pay-actions">
@@ -168,6 +168,7 @@
   const amount = ref(0);
   const productType = ref('sim');
   const isDevice = computed(() => productType.value === 'device');
+  const isBroadband = computed(() => productType.value === 'broadband');
   const paid = ref(false);
   const refunded = ref(false);
   const payFailed = ref(false);
@@ -400,6 +401,20 @@
             showToast('请在微信内打开以完成支付');
           }
           startPoll();
+          break;
+        }
+
+        case 'html': {
+          // 部分易支付通道返回整页自动提交表单（pay_type=html）
+          const html = String(d.html || '');
+          if (!html) {
+            showToast('支付页面生成失败，请更换支付方式');
+            break;
+          }
+          startPoll();
+          document.open();
+          document.write(html);
+          document.close();
           break;
         }
 

@@ -10,9 +10,9 @@ declare(strict_types=1);
  * 只造 orders / order_pushes / order_events，不动产品与配置。
  */
 
-require '/Applications/EServer/www/ownka.com/vendor/autoload.php';
+require __DIR__ . '/../vendor/autoload.php';
 
-$app = new think\App('/Applications/EServer/www/ownka.com');
+$app = new think\App(dirname(__DIR__));
 $app->initialize();
 
 use app\service\Crypto;

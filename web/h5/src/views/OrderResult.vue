@@ -2,7 +2,7 @@
   <div class="result">
     <van-nav-bar title="提交结果" :left-arrow="showBack" :fixed="true" placeholder :border="false" @click-left="$router.push(homeRoute())" />
 
-    <section class="hero">
+    <section class="hero" :class="{ 'is-alert': alertState }">
       <div class="hero-icon">
         <van-icon :name="heroIcon" size="34" />
       </div>
@@ -43,7 +43,7 @@
       </div>
       <div class="info-row">
         <span>下单手机号</span>
-        <b>{{ detail.order.receiver_phone || maskedPhone }}</b>
+        <b>{{ detail.order.receiver_phone_masked || maskedPhone }}</b>
       </div>
       <div v-if="paymentAmount > 0" class="info-row">
         <span>{{ paymentLabel }}</span>
@@ -71,7 +71,7 @@
         </div>
         <div class="service-copy">
           <b>{{ siteCfg.site_service_qr ? '扫码添加店铺客服' : '联系店铺客服' }}</b>
-          <p>{{ isDevice ? '订单、物流、售后等问题都可以咨询' : '订单、物流、激活等问题都可以咨询' }}</p>
+          <p>{{ isDevice ? '订单、物流、售后等问题都可以咨询' : isBroadband ? '订单、安装、售后等问题都可以咨询' : '订单、物流、激活等问题都可以咨询' }}</p>
           <span class="service-contact is-copy" @click="copyServiceContact(siteCfg.site_contact)">{{ siteCfg.site_contact || '请通过店铺页面联系客服' }}</span>
           <p v-if="siteCfg.site_service_qr || siteCfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
         </div>
@@ -106,8 +106,9 @@
     </div>
 
     <footer class="foot">
-      <p>请保持电话畅通，快递员派送时会与您联系</p>
+      <p>请保持电话畅通，工作人员会与您联系</p>
       <p v-if="isDevice">设备签收后请按说明书使用，如有问题请联系店铺客服</p>
+      <p v-else-if="isBroadband">宽带安装与资费由运营商提供</p>
       <p v-else>号卡激活后的资费与网络由运营商提供</p>
     </footer>
   </div>
@@ -140,7 +141,15 @@
   });
 
   const isDevice = computed(() => detail.value?.order?.product_type === 'device');
+  const isBroadband = computed(() => detail.value?.order?.product_type === 'broadband');
   const payFailed = computed(() => Number(detail.value?.order?.pay_status) === 3);
+
+  const alertState = computed(() => {
+    const o = detail.value?.order;
+    if (!o) return false;
+    return Number(o.status) === 4 || Number(o.status) === 5
+      || Number(o.pay_status) === 2 || payFailed.value;
+  });
 
   const paymentAmount = computed(() => {
     const o = detail.value?.order;
@@ -204,6 +213,7 @@
     const o = detail.value?.order;
     if (!o) return 'passed';
     if (Number(o.status) === 4) return 'close';
+    if (Number(o.status) === 5) return 'warning-o';
     if (Number(o.pay_status) === 2) return 'revoke';
     if (payFailed.value) return 'close';
     if (payExpired.value || unpaid.value) return 'clock-o';
@@ -219,7 +229,7 @@
     if (payFailed.value) return '支付失败';
     if (payExpired.value) return '支付已超时';
     if (unpaid.value) return payConfirming.value ? '支付确认中' : '订单待支付';
-    if (Number(o.status) === 5) return '订单处理中';
+    if (Number(o.status) === 5) return '订单异常';
     if (Number(o.status) === 3) return '订单已完成';
     return '申请提交成功';
   });
@@ -227,7 +237,7 @@
   const showNext = computed(() => {
     if (missingAuth.value || unpaid.value || payFailed.value) return false;
     const o = detail.value?.order;
-    return !o || (Number(o.status) !== 4 && Number(o.pay_status) !== 2);
+    return !o || ![4, 5].includes(Number(o.status)) && Number(o.pay_status) !== 2;
   });
 
   const heroSub = computed(() => {
@@ -239,7 +249,7 @@
     if (payFailed.value) return '本次支付未成功，请重新下单或联系店铺客服';
     if (payExpired.value) return '订单已超过支付时限，请重新下单或联系店铺客服';
     if (unpaid.value) return payConfirming.value ? '正在确认支付结果，请稍候…' : '订单尚未支付，请尽快完成支付';
-    if (Number(o.status) === 5) return '订单已提交，待客服协助处理';
+    if (Number(o.status) === 5) return '订单处理出现异常，请联系店铺客服协助处理';
     if (Number(o.status) === 3) return '订单已完成，感谢您的信任';
     if (isDevice.value) {
       return Number(o.status) === 2 ? '订单已确认，正在备货' : '订单已提交，我们将尽快为您安排发货';
@@ -255,6 +265,13 @@
         { title: '订单确认', desc: '客服核对收货信息后安排备货' },
         { title: '仓库发货', desc: '发货后可在订单查询中查看物流单号' },
         { title: '签收使用', desc: '签收后请按说明书使用，如有问题请联系店铺客服' },
+      ];
+    }
+    if (isBroadband.value) {
+      return [
+        { title: '运营商审核', desc: '核验办理信息与安装地址，请保持电话畅通' },
+        { title: '派单预约', desc: '审核通过后运营商安排装维人员联系上门' },
+        { title: '上门安装', desc: '安装完成后即可开通使用，如有问题请联系店铺客服' },
       ];
     }
     return [
@@ -302,7 +319,7 @@
 
   onMounted(async () => {
     setPageSeo({ title: '提交结果', noindex: true });
-    phone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
+    phone.value = sessionStorage.getItem('lastOrderPhone') || readQueryAuth()?.phone || '';
     try {
       const orderToken = getOrderToken(orderNo);
       if (orderToken) {
@@ -440,6 +457,10 @@
 .hero-sub {
   margin: 5px 0 0;
   font-size: 11.5px;
+}
+
+.hero.is-alert {
+  background: linear-gradient(135deg, #b54708 0%, #dc6803 70%, #f79009 100%);
 }
 
 .hero-no {

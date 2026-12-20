@@ -42,6 +42,11 @@ class Rbac
         'product.del'           => ['group' => '产品管理', 'label' => '删除产品', 'high' => true],
         'product.import'        => ['group' => '产品管理', 'label' => '从上游导入产品', 'high' => false],
 
+        // 开放 API
+        'openapi.view'          => ['group' => '开放 API', 'label' => '查看 API 配置、调用日志与回调记录', 'high' => false],
+        'openapi.manage'        => ['group' => '开放 API', 'label' => '管理 API 配置、密钥与回调重发', 'high' => true],
+        'openapi.balance'       => ['group' => '开放 API', 'label' => '调整销售渠道 API 余额', 'high' => true],
+
         // 数据导出
         'export.view'           => ['group' => '数据导出', 'label' => '查看数据导出中心与导出记录', 'high' => false],
         'export.create'         => ['group' => '数据导出', 'label' => '创建/下载/删除自己的导出任务', 'high' => false],
@@ -193,6 +198,9 @@ class Rbac
         if (in_array('export.pii_full', $list, true)) {
             $list[] = 'export.view';
             $list[] = 'export.create';
+        }
+        if (in_array('openapi.manage', $list, true) || in_array('openapi.balance', $list, true)) {
+            $list[] = 'openapi.view';
         }
         // 有更新权限必然需要查看当前版本/环境；不能只给升级按钮不给系统信息
         if (in_array('system.update', $list, true)) {

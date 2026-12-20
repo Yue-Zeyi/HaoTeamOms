@@ -85,12 +85,18 @@ export function shopPath(
   return `${base}${channel}${tail}`;
 }
 
+export function normalizeOrigin(base?: string): string {
+  const b = String(base || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\//i.test(b) ? b : location.origin;
+}
+
 export function shopUrl(
   kind: 'home' | 'detail' | 'order',
   promo: PromoParams,
   id?: number | string,
+  base?: string,
 ): string {
-  return `${location.origin}${shopPath(kind, promo, id)}`;
+  return `${normalizeOrigin(base)}${shopPath(kind, promo, id)}`;
 }
 
 /** 支付/结果页等无店铺路径页面返回首页 */

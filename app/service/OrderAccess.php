@@ -34,8 +34,13 @@ class OrderAccess
     {
         $raw = SettingService::get('order_query_config', null);
         $cfg = is_array($raw) ? $raw : [];
-        $defaultEnabled = self::smsAvailable();
-        $enabled = array_key_exists('enabled', $cfg) ? (bool) $cfg['enabled'] : $defaultEnabled;
+        $smsAvailable = self::smsAvailable();
+        $enabled = array_key_exists('enabled', $cfg) ? (bool) $cfg['enabled'] : $smsAvailable;
+        // 短信通道不可用时不能强制验证（否则客户既收不到码也查不了单），
+        // 自动降级为手机号直接查单，前端按 sms_available=false 隐藏验证码输入。
+        if (!$smsAvailable) {
+            $enabled = false;
+        }
         $days = (int) ($cfg['token_days'] ?? 30);
         if ($days < 1 || $days > 365) {
             $days = 30;
@@ -43,7 +48,7 @@ class OrderAccess
         return [
             'enabled'     => $enabled,
             'token_days'  => $days,
-            'sms_available' => self::smsAvailable(),
+            'sms_available' => $smsAvailable,
         ];
     }
 

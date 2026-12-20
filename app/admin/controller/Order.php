@@ -38,10 +38,15 @@ class Order extends BaseController
         DataScope::applyOrder($query, $request);
         $archived = (string) $request->get('archived', '0');
         $this->applyArchiveFilter($query, $archived);
+        $orderSource = trim((string) $request->get('orderSource', ''));
+        if (in_array($orderSource, ['h5', 'api'], true)) {
+            $query->where('order_source', $orderSource);
+        }
 
         // 独立字段精确/模糊筛选（支持多条件 AND 组合，互不干扰）
         $textFilters = [
             'channelOrderNo'  => ['channel_order_no', 'like'],
+            'apiOrderId'      => ['api_order_id', 'like'],
             'receiverPhone'   => ['receiver_phone', '='],
             'selectNumber'    => ['select_number', '='],
             'receiverName'    => ['receiver_name', 'like'],
@@ -287,6 +292,7 @@ class Order extends BaseController
                 customer_match_status, customer_link_source, customer_phone_mismatch,
                 attribution_conflict, customer_linked_at,
                 admin_note, create_ip, create_ua,
+                order_source, open_api_client_id, api_order_id,
                 pay_status, pay_amount, pay_method, pay_transaction_id, pay_time,
                 submitted_at, completed_at, archived_at, archived_by, archive_reason, created_at')
             ->select();
@@ -441,6 +447,9 @@ class Order extends BaseController
                 // 支付信息（免费单：已支付 + 0 + 免费）
                 $row['payText']     = \app\service\pay\PayService::STATUS_LABELS[(int) ($row['pay_status'] ?? 0)] ?? '';
                 $row['payMethodText'] = \app\service\pay\PayService::methodLabel((string) ($row['pay_method'] ?? ''));
+                $row['orderSource'] = (string) ($row['order_source'] ?? 'h5');
+                $row['orderSourceText'] = $row['orderSource'] === 'api' ? 'API' : 'C端';
+                $row['apiOrderId'] = (string) ($row['api_order_id'] ?? '');
                 $sub = $logisticsMap[(string) ($row['express_no'] ?? '')] ?? null;
                 $row['logisticsStatus']      = (string) ($sub['logistics_status'] ?? '');
                 $row['logisticsSubStatus']   = (string) ($sub['sub_status'] ?? '');
@@ -609,6 +618,8 @@ class Order extends BaseController
         $row['product_snapshot'] = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: (object) []) : (object) [];
         $row['statusText']    = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
         $row['numberText']    = $row['number_status'] !== null ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';
+        $row['activeText']    = [1 => '未激活', 2 => '已激活'][(int) ($row['active_status'] ?? 0)] ?? '';
+        $row['chargeText']    = [1 => '未充值', 2 => '已充值'][(int) ($row['charge_status'] ?? 0)] ?? '';
         $row['financialText'] = $row['financial_status'] !== null ? (OrderService::FINANCIAL_STATUS_LABELS[(int) $row['financial_status']] ?? '') : '';
         $row['payText']       = \app\service\pay\PayService::STATUS_LABELS[(int) ($row['pay_status'] ?? 0)] ?? '';
         $row['payMethodText'] = \app\service\pay\PayService::methodLabel((string) ($row['pay_method'] ?? ''));
@@ -1320,6 +1331,30 @@ class Order extends BaseController
             }
         }
 
+        // 销售渠道归属（更新快照名称，保证统计展示一致）
+        if (array_key_exists('promo_channel_id', $request->post())) {
+            $newChannelId = (int) $request->post('promo_channel_id', 0);
+            $oldChannelId = (int) ($order['promo_channel_id'] ?? 0);
+            if ($newChannelId <= 0) {
+                if ($oldChannelId > 0) {
+                    $update['promo_channel_id'] = null;
+                    $update['promo_channel_name'] = null;
+                    $changed[] = '销售渠道';
+                }
+            } else {
+                $sc = Db::name('sales_channels')->where('id', $newChannelId)->field('id, name')->find();
+                if (!$sc) {
+                    return json_fail(422, '销售渠道不存在');
+                }
+                $newName = (string) ($sc['name'] ?? '');
+                if ($newChannelId !== $oldChannelId || (string) ($order['promo_channel_name'] ?? '') !== $newName) {
+                    $update['promo_channel_id'] = $newChannelId;
+                    $update['promo_channel_name'] = $newName;
+                    $changed[] = '销售渠道';
+                }
+            }
+        }
+
         // 省市区名称变化时，统一按名称反查国标编码；不信任前端传的编码
         if (array_intersect(['receiver_province', 'receiver_city', 'receiver_district'], array_keys($request->post())) !== []) {
             $province = trim((string) ($update['receiver_province'] ?? $order['receiver_province'] ?? ''));
@@ -1377,7 +1412,10 @@ class Order extends BaseController
         // 状态类字段（本地可改）
         if (array_key_exists('status', $request->post())) {
             $st = (int) $request->post('status');
-            if ($st >= 1 && $st <= 5 && $st !== (int) $order['status']) {
+            if (!isset(OrderService::STATUS_LABELS[$st])) {
+                return json_fail(422, '主状态取值不正确');
+            }
+            if ($st !== (int) $order['status']) {
                 // 通用编辑不能绕过取消/结算的高危权限
                 if ($st === 4 && !Rbac::can((int) $request->adminId, 'order.cancel')) {
                     return json_fail(403, '没有取消订单权限');
@@ -1389,27 +1427,50 @@ class Order extends BaseController
                 $changed[] = '主状态→' . (OrderService::STATUS_LABELS[$st] ?? $st);
             }
         }
-        foreach (['number_status' => '号码状态', 'financial_status' => '财务状态',
-                  'ship_status' => '发货状态', 'active_status' => '激活状态', 'charge_status' => '充值状态'] as $f => $label) {
-            if (array_key_exists($f, $request->post())) {
-                $v = $request->post($f);
-                $v = ($v === '' || $v === null) ? null : (int) $v;
-                if ($f === 'financial_status' && $v === 2
-                    && !Rbac::can((int) $request->adminId, 'order.settle')) {
-                    return json_fail(403, '没有结算权限');
-                }
-                if ($f === 'active_status' && $v === 2
-                    && !Rbac::can((int) $request->adminId, 'order.activate')) {
-                    return json_fail(403, '没有标记已激活权限');
-                }
-                if ($f === 'ship_status' && $v !== (int) ($order[$f] ?? 0)
-                    && !Rbac::can((int) $request->adminId, 'order.express')) {
-                    return json_fail(403, '没有修改发货状态权限');
-                }
-                if ($order[$f] !== $v) {
-                    $update[$f] = $v;
-                    $changed[] = $label;
-                }
+        $statusFieldRules = [
+            'financial_status' => ['label' => '财务状态', 'allowed' => [1, 2, 3, 4]],
+            'ship_status'      => ['label' => '发货状态', 'allowed' => [1, 2, 3]],
+            'active_status'    => ['label' => '激活状态', 'allowed' => [1, 2]],
+            'charge_status'    => ['label' => '充值状态', 'allowed' => [1, 2]],
+        ];
+        // number_status 为历史合并字段，不接受前端直接写入，统一由 active/charge 派生
+        foreach ($statusFieldRules as $f => $rule) {
+            if (!array_key_exists($f, $request->post())) {
+                continue;
+            }
+            $raw = $request->post($f);
+            if ($raw === '' || $raw === null) {
+                continue;
+            }
+            $v = (int) $raw;
+            if (!in_array($v, $rule['allowed'], true)) {
+                return json_fail(422, $rule['label'] . '取值不正确');
+            }
+            $label = $rule['label'];
+            if ($f === 'financial_status' && $v === 2
+                && !Rbac::can((int) $request->adminId, 'order.settle')) {
+                return json_fail(403, '没有结算权限');
+            }
+            if ($f === 'active_status' && $v === 2
+                && !Rbac::can((int) $request->adminId, 'order.activate')) {
+                return json_fail(403, '没有标记已激活权限');
+            }
+            if ($f === 'ship_status' && $v !== (int) ($order[$f] ?? 1)
+                && !Rbac::can((int) $request->adminId, 'order.express')) {
+                return json_fail(403, '没有修改发货状态权限');
+            }
+            if ((int) ($order[$f] ?? 0) !== $v) {
+                $update[$f] = $v;
+                $changed[] = $label;
+            }
+        }
+        // number_status 始终由 active_status / charge_status 派生，保持两套字段一致
+        if (array_key_exists('active_status', $update) || array_key_exists('charge_status', $update)) {
+            $effActive = (int) (array_key_exists('active_status', $update) ? $update['active_status'] : ($order['active_status'] ?? 1));
+            $effCharge = (int) (array_key_exists('charge_status', $update) ? $update['charge_status'] : ($order['charge_status'] ?? 1));
+            $derivedNumber = $effActive === 2 ? ($effCharge === 2 ? 3 : 2) : 1;
+            if ($derivedNumber !== (int) ($order['number_status'] ?? 0)) {
+                $update['number_status'] = $derivedNumber;
             }
         }
         // 手工把发货状态改为已发货时，首次记录发货时间
@@ -2140,7 +2201,7 @@ class Order extends BaseController
                 continue;
             }
             $order = Db::name('orders')->where('id', $id)->field(
-                'id, order_no, status, active_status, number_status, ship_status, archived_at, activation_time'
+                'id, order_no, status, active_status, charge_status, number_status, ship_status, archived_at, activation_time'
             )->find();
             if (!$order) {
                 $skipped[] = ['id' => $id, 'msg' => '订单不存在'];
@@ -2175,8 +2236,9 @@ class Order extends BaseController
             if ($hasActive && (int) ($order['active_status'] ?? 0) !== $active) {
                 $update['active_status'] = $active;
                 if ($active === 2) {
-                    // 已激活同时同步号码状态；已有充值(3)不回退
-                    $update['number_status'] = max(2, (int) ($order['number_status'] ?? 0));
+                    // 已激活同时同步号码状态；已充值则直接为 3
+                    $derived = (int) ($order['charge_status'] ?? 0) === 2 ? 3 : 2;
+                    $update['number_status'] = max($derived, (int) ($order['number_status'] ?? 0));
                     if (empty($order['activation_time'])) {
                         $update['activation_time'] = date('Y-m-d H:i:s');
                     }
@@ -2912,10 +2974,11 @@ class Order extends BaseController
             return json_fail(422, '仅「已提交」状态可标记激活');
         }
         $shipNow = (int) ($order['ship_status'] ?? 1);
+        $numberStatus = (int) ($order['charge_status'] ?? 0) === 2 ? 3 : 2;
         Db::name('orders')->where('id', $id)->update([
             'status'          => $shipNow >= 2 ? 3 : 2, // 发货+激活齐 → 已完成
             'active_status'   => 2,
-            'number_status'   => 2,
+            'number_status'   => $numberStatus,
             'activation_time' => date('Y-m-d H:i:s'),
             'updated_at'      => date('Y-m-d H:i:s'),
         ]);

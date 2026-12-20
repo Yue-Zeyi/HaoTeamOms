@@ -136,6 +136,7 @@
                   <span class="cell-mono copyable" @click="copyText(record.order_no, '订单号')">
                     {{ record.order_no }}
                   </span>
+                  <a-tag v-if="record.orderSource === 'api'" size="small" color="purple" style="margin-left: 4px">API</a-tag>
                   <a-tooltip v-if="record.reject_reason" :content="record.reject_reason">
                     <a-tag :color="statusColor(record.status)" size="small">{{ record.statusText }}</a-tag>
                   </a-tooltip>
@@ -506,6 +507,7 @@
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="cell-mono copyable nowrap" @click="copyText(record.order_no, '订单号')">{{ record.order_no }}</span>
+                <a-tag v-if="record.orderSource === 'api'" size="small" color="purple" style="margin-left: 4px">API</a-tag>
               </div>
             </template>
           </a-table-column>
@@ -930,7 +932,7 @@
             <a-divider orientation="left">订单状态</a-divider>
             <a-form :model="editForm" layout="vertical">
               <a-row :gutter="16">
-                <a-col :span="8">
+                <a-col :span="12">
                   <a-form-item label="主状态">
                     <a-select v-model="editForm.status" allow-clear>
                       <a-option :value="1">待处理</a-option>
@@ -941,16 +943,7 @@
                     </a-select>
                   </a-form-item>
                 </a-col>
-                <a-col v-if="!editForm.isDeviceOrder" :span="8">
-                  <a-form-item label="号码状态">
-                    <a-select v-model="editForm.number_status" allow-clear>
-                      <a-option :value="1">未激活</a-option>
-                      <a-option :value="2">已激活</a-option>
-                      <a-option :value="3">激活且充值</a-option>
-                    </a-select>
-                  </a-form-item>
-                </a-col>
-                <a-col :span="editForm.isDeviceOrder ? 16 : 8">
+                <a-col :span="12">
                   <a-form-item label="财务状态">
                     <a-select v-model="editForm.financial_status" allow-clear>
                       <a-option :value="1">待结算</a-option>
@@ -1283,7 +1276,7 @@
       @before-ok="submitRefund"
     >
       <a-alert class="mb16">
-        退款将按订单实付金额<strong>全额原路退回</strong>客户支付账户；同一订单只能退款一次，退款后支付状态变为「已退款」。
+        退款将按订单实付金额<strong>全额退回原支付方式</strong>（API 余额订单退回开放 API 应用余额）；同一订单只能退款一次，退款后支付状态变为「已退款」。
       </a-alert>
       <a-form :model="refundForm" layout="vertical">
         <a-form-item label="订单号">
@@ -1740,7 +1733,6 @@
     shipStatus: undefined,
     activeStatus: undefined,
     chargeStatus: undefined,
-    numberStatus: undefined,
     financialStatus: undefined,
     payKind: undefined,
     payMethod: undefined,
@@ -1752,9 +1744,11 @@
     payTxnId: '',
     noteKeyword: '',
     source: '',
+    apiOrderId: '',
     productType: undefined as string | undefined,
     promoChannelId: undefined as number | undefined,
     promoUserId: undefined as number | undefined,
+    orderSource: undefined as string | undefined,
     hasReject: undefined,
     customerMatchStatus: undefined,
     dateRange: [],
@@ -2059,6 +2053,7 @@
 
       // ===== 单号与身份 =====
       { field: 'channelOrderNo', label: '上游单号', type: 'input' as const, placeholder: '上游单号' },
+      { field: 'apiOrderId', label: 'API 订单号', type: 'input' as const, placeholder: '下游订单号或片段' },
       { field: 'receiverIdcard', label: '身份证号', type: 'input' as const, placeholder: '18 位身份证号（完整）' },
       { field: 'selectNumber', label: '生产号码', type: 'input' as const, placeholder: '生产号码' },
       { field: 'iccid', label: 'ICCID', type: 'input' as const, placeholder: 'ICCID' },
@@ -2089,6 +2084,11 @@
       // ===== 订单来源 =====
       { field: 'promoUserId', label: '推广用户', type: 'select' as const, placeholder: '推广用户', options: ownerFilterOptions },
       { field: 'promoChannelId', label: '订单来源', type: 'select' as const, placeholder: '订单来源', options: salesFilterOptions },
+      { field: 'source', label: '推广来源标识', type: 'input' as const, placeholder: '如 xhs001（未匹配渠道也保留）' },
+      {
+        field: 'orderSource', label: '来源类型', type: 'select' as const, placeholder: '来源类型',
+        options: [{ label: 'C 端订单', value: 'h5' }, { label: 'API 订单', value: 'api' }],
+      },
 
       // ===== 状态与履约 =====
       {
@@ -2150,6 +2150,7 @@
           { label: '支付宝', value: 'alipay' },
           { label: '微信支付', value: 'wxpay' },
           { label: '免费', value: 'free' },
+          { label: 'API 余额', value: 'balance' },
         ],
       },
       { field: 'payTxnId', label: '支付单号', type: 'input' as const, placeholder: '支付单号' },
@@ -2747,9 +2748,6 @@
   const MAIN_STATUS_TEXT: Record<number, string> = {
     1: '待处理', 2: '已提交', 3: '已完成', 4: '订单失败', 5: '异常',
   };
-  const NUMBER_STATUS_TEXT: Record<number, string> = {
-    1: '未激活', 2: '已激活', 3: '激活且充值',
-  };
   const FINANCIAL_STATUS_TEXT: Record<number, string> = {
     1: '待结算', 2: '已结算', 3: '数据修正', 4: '拒绝结算',
   };
@@ -2860,7 +2858,6 @@
       add('上游单号', n.channel_order_no);
       add('选号', n.select_number);
       add('ICCID', n.iccid);
-      if (n.number_status !== undefined) add('号码状态', NUMBER_STATUS_TEXT[Number(n.number_status)] ?? n.number_status);
       if (n.ship_status !== undefined) add('发货状态', SHIP_TEXT[Number(n.ship_status)] ?? n.ship_status);
       if (n.active_status !== undefined) add('激活状态', ACTIVE_TEXT[Number(n.active_status)] ?? n.active_status);
       if (n.charge_status !== undefined) add('充值状态', CHARGE_STATUS_TEXT[Number(n.charge_status)] ?? n.charge_status);
@@ -2887,12 +2884,12 @@
         shipStatus: queryForm.shipStatus,
         activeStatus: queryForm.activeStatus,
         chargeStatus: queryForm.chargeStatus,
-        numberStatus: queryForm.numberStatus,
         financialStatus: queryForm.financialStatus,
         payKind: queryForm.payKind,
         payMethod: queryForm.payMethod,
         orderNo: queryForm.orderNo || undefined,
         channelOrderNo: queryForm.channelOrderNo || undefined,
+        apiOrderId: queryForm.apiOrderId || undefined,
         receiverPhone: queryForm.receiverPhone || undefined,
         receiverName: queryForm.receiverName || undefined,
         receiverIdcard: queryForm.receiverIdcard || undefined,
@@ -2912,6 +2909,7 @@
         productType: queryForm.productType || undefined,
         promoChannelId: queryForm.promoChannelId || undefined,
         promoUserId: queryForm.promoUserId || undefined,
+        orderSource: queryForm.orderSource || undefined,
         hasReject: queryForm.hasReject,
         customerMatchStatus: queryForm.customerMatchStatus || undefined,
         createdAtStart: queryForm.dateRange?.[0],
@@ -2948,14 +2946,14 @@
   };
   const resetQueryForm = () => {
     Object.assign(queryForm, {
-      orderNo: '', channelOrderNo: '', receiverPhone: '', receiverName: '', receiverIdcard: '', addressKeyword: '',
+      orderNo: '', channelOrderNo: '', apiOrderId: '', receiverPhone: '', receiverName: '', receiverIdcard: '', addressKeyword: '',
       selectNumber: '', iccid: '', expressNo: '', createIp: '',
       archived: 0,
       status: undefined, pushStatus: undefined, shipStatus: undefined,
-      activeStatus: undefined, chargeStatus: undefined, numberStatus: undefined,
+      activeStatus: undefined, chargeStatus: undefined,
       financialStatus: undefined, payKind: undefined, payMethod: undefined, productId: undefined, operator: undefined,
       channelId: undefined, channelProductCode: '', channelNote: '', payTxnId: '', noteKeyword: '',
-      source: '', productType: undefined, promoChannelId: undefined, promoUserId: undefined, hasReject: undefined, customerMatchStatus: undefined, dateRange: [],
+      source: '', productType: undefined, promoChannelId: undefined, promoUserId: undefined, orderSource: undefined, hasReject: undefined, customerMatchStatus: undefined, dateRange: [],
     });
   };
   const resetQuery = () => {
@@ -2967,11 +2965,22 @@
     Object.assign(queryForm, query || {});
     reload();
   };
+  /** 产品列表单页上限 50：逐页拉全量，避免超过 50 个产品时筛选/重提缺失选项 */
+  const fetchAllProducts = async (params: Record<string, any> = {}) => {
+    const all: any[] = [];
+    for (let page = 1; page <= 100; page += 1) {
+      const res = await getProductList({ ...params, page, pageSize: 50 });
+      const list = res.data?.list ?? [];
+      all.push(...list);
+      if (all.length >= Number(res.data?.total ?? 0) || list.length < 50) break;
+    }
+    return all;
+  };
   const loadProductOptions = async () => {
     if (!perm.has('product.view')) return;
     try {
-      const res = await getProductList({ page: 1, pageSize: 200 });
-      productOptions.value = (res.data.list ?? []).map((p: any) => ({ label: p.title, value: p.id }));
+      const all = await fetchAllProducts();
+      productOptions.value = all.map((p: any) => ({ label: p.title, value: p.id }));
     } catch {
       /* 忽略 */
     }
@@ -3065,7 +3074,6 @@
       select_number: record.select_number ?? '',
       receiver_idcard: '',
       status: record.status,
-      number_status: (record as any).number_status ?? undefined,
       financial_status: (record as any).financial_status ?? undefined,
       ship_status: (record as any).ship_status ?? undefined,
       active_status: (record as any).active_status ?? undefined,
@@ -3260,7 +3268,13 @@
     try {
       const res = await getProductDetail(record.product_id);
       // regionText：可发地区是 6 位码，弹窗要展示名称
-      productDetail.value = { ...res.data, regionText: serviceRegionsText(res.data.service_regions) };
+      productDetail.value = {
+        ...res.data,
+        regionText: serviceRegionsText(
+          res.data.service_regions,
+          Number(res.data.region_mode) === 2 ? 2 : 1,
+        ),
+      };
     } catch {
       Message.error('产品不存在或已删除');
       productVisible.value = false;
@@ -3303,8 +3317,8 @@
     repushVisible.value = true;
     if (!allProducts.value.length) {
       try {
-        const res = await getProductList({ page: 1, pageSize: 200, status: 1 });
-        allProducts.value = (res.data.list ?? [])
+        const list = await fetchAllProducts({ status: 1 });
+        allProducts.value = list
           .filter((p: any) => p.source_type === 2)
           .map((p: any) => ({ ...p, label: `${p.title}（${p.channel_product_code}）`, value: p.id }));
       } catch { /* ignore */ }
@@ -3440,7 +3454,7 @@
        'express_company', 'express_no', 'iccid', 'device_no', 'source', 'promo_channel_id', 'reject_reason'].forEach((k) => {
         payload[k] = editForm.value[k] ?? '';
       });
-      ['status', 'number_status', 'financial_status', 'ship_status', 'active_status', 'charge_status'].forEach((k) => {
+      ['status', 'financial_status', 'ship_status', 'active_status', 'charge_status'].forEach((k) => {
         if (editForm.value[k] !== undefined && editForm.value[k] !== null) {
           payload[k] = editForm.value[k];
         }
@@ -3752,8 +3766,14 @@
   /** 归属人下拉（无 admin.view 权限时静默失败） */
   const loadOwnerOptions = async () => {
     try {
-      const res = await getAdminList({ page: 1, pageSize: 100 });
-      ownerFilterOptions.value = res.data.list
+      const all: any[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const res: any = await getAdminList({ page, pageSize: 100 });
+        const rows = res.data?.list ?? [];
+        all.push(...rows);
+        if (all.length >= Number(res.data?.total ?? 0) || rows.length < 100) break;
+      }
+      ownerFilterOptions.value = all
         .filter((u) => u.status === 1)
         .map((u) => ({ label: u.name || u.username, value: u.id }));
     } catch {

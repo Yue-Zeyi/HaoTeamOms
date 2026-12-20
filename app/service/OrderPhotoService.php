@@ -338,6 +338,64 @@ final class OrderPhotoService
     }
 
     /**
+     * 开放 API：直接用已解析好的照片资源（临时 token / 公网 URL）覆盖保存
+     *
+     * @param array $order 订单行
+     * @param array $fresh key => {file,token,size}
+     * @return array{local_saved:bool,upstream_synced:?bool,upstream_msg:string,changed:string[]}
+     */
+    public static function saveResources(array $order, array $fresh, string $operator): array
+    {
+        $orderId = (int) ($order['id'] ?? 0);
+        if ($orderId <= 0) {
+            throw new RuntimeException('订单不存在');
+        }
+        if ($fresh === []) {
+            throw new RuntimeException('请提供需要修改的材料照片');
+        }
+        $current = self::decodePhotos($order['photos'] ?? null);
+        $required = self::requiredKeys($order);
+        $newPhotos = array_merge($current, $fresh);
+        self::assertRequired($newPhotos, $required);
+
+        $changed = array_keys($fresh);
+        $stale = [];
+        foreach ($changed as $key) {
+            $old = trim((string) ($current[$key]['file'] ?? ''));
+            if ($old !== '' && $old !== '[cleaned]') {
+                $stale[] = $old;
+            }
+        }
+
+        Db::name('orders')->where('id', $orderId)->update([
+            'photos'     => json_encode($newPhotos, JSON_UNESCAPED_UNICODE),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        if ($stale !== []) {
+            try {
+                ImageGc::deleteMany($stale, "修改订单照片 #{$orderId}");
+            } catch (\Throwable $e) {
+                Log::error("[order-photo] 清理旧照片失败 #{$orderId}: " . $e->getMessage());
+            }
+        }
+
+        self::event($orderId, 'photo_update', '修改照片：' . implode('、', array_map(
+            static fn (string $k): string => self::LABELS[$k] ?? $k,
+            $changed
+        )), ['keys' => $changed], $operator);
+
+        $upstream = self::syncUpstream($order, $newPhotos, $operator);
+
+        return [
+            'local_saved'     => true,
+            'upstream_synced' => $upstream['synced'],
+            'upstream_msg'    => $upstream['msg'],
+            'changed'         => $changed,
+        ];
+    }
+
+    /**
      * 保存照片（管理端 / 客户链接共用）
      *
      * @param array  $order    订单行

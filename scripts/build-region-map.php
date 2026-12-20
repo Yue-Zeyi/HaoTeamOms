@@ -6,7 +6,7 @@
  * 输出：app/service/channel/guangmeng/region-map.php
  *
  * 用法（项目根目录）：
- *   /Applications/EServer/bin/php scripts/build-region-map.php
+ *   php scripts/build-region-map.php
  */
 
 declare(strict_types=1);

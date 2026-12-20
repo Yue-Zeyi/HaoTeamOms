@@ -473,6 +473,7 @@
     yunhaoka: 'gold',
     tianhaocheng: 'pinkpurple',
     haokeyun: 'red',
+    haoteam: 'lime',
   };
   const adapterColor = (code: string) => ADAPTER_COLORS[code] ?? 'gray';
 

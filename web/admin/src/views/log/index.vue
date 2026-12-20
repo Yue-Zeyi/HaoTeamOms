@@ -556,12 +556,14 @@
         { value: 2, label: '全部成功' },
         { value: 3, label: '部分失败' },
         { value: 4, label: '全部失败' },
+        { value: 5, label: '已忽略' },
       ],
     },
     { field: 'dateRange', label: '时间', type: 'range' },
   ]);
 
-  const ntChannelLabel = (c: string) => ({ site: '站内信', webhook: 'Webhook', mail: '邮件' }[c] || c);
+  const ntChannelLabel = (c: string) =>
+    ({ site: '站内信', webhook: 'Webhook', mail: '邮件', wecom_app: '企业微信' } as Record<string, string>)[c] || c;
   const ntLevelColor = (lv: number) => (lv === 3 ? 'red' : lv === 2 ? 'orange' : 'gray');
   const ntDispatchColor = (d: number) => {
     if (d === 2) return 'green';

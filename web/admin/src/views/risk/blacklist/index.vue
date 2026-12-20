@@ -103,13 +103,6 @@
               </a-tag>
             </template>
           </a-table-column>
-          <a-table-column title="状态" :width="100" align="center">
-            <template #cell="{ record }">
-              <a-tag :color="record.status === 1 ? 'red' : 'gray'" size="small">
-                {{ record.status === 1 ? '拦截中' : '已解除' }}
-              </a-tag>
-            </template>
-          </a-table-column>
           <a-table-column title="拉黑时间" data-index="created_at" :width="170" />
           <a-table-column title="操作" :width="130" fixed="right" align="center">
             <template #cell="{ record }">

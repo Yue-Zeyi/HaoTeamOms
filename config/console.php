@@ -7,6 +7,8 @@ return [
     'commands' => [
         'data:clean' => \app\command\DataClean::class,
         'export:run' => \app\command\ExportRun::class,
+        'openapi:push' => \app\command\OpenApiPush::class,
+        'openapi:dispatch' => \app\command\OpenApiDispatch::class,
         'notify:dispatch' => \app\command\NotifyDispatch::class,
         'order:close' => \app\command\OrderClose::class,
         'schedule:run' => \app\command\ScheduleRun::class,

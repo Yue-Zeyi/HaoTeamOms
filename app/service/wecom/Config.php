@@ -97,7 +97,7 @@ final class Config
     /**
      * 对外展示的站点根地址（回调 / 管理端 OAuth / 后台链接）
      *
-     * site_url 可能被配置成 C 端入口（如 https://bankala.cn/site），
+     * site_url 可能被配置成 C 端入口（如 https://example.com/site），
      * 但 /admin、/callback、/manage 都挂在站点根，必须先去掉末尾 /site；
      * 否则会拼出 /site/manage/...、/site/callback/... 这类错误地址。
      */

@@ -1,0 +1,1130 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>开放 API 接入文档 · {{SITE_NAME}}</title>
+<link rel="icon" href="{{SITE_LOGO}}">
+<style>
+  :root {
+    --text: #1d2129;
+    --text-2: #4e5969;
+    --muted: #86909c;
+    --faint: #a9aeb8;
+    --border: #e5e6eb;
+    --bg: #f2f3f5;
+    --surface: #ffffff;
+    --surface-2: #f7f8fa;
+    --accent: #165dff;
+    --accent-dark: #0e42d2;
+    --accent-soft: #e8f3ff;
+    --green: #00b42a;
+    --green-soft: #e8ffea;
+    --orange: #ff7d00;
+    --code-bg: #f7f8fa;
+    --code-text: #1d2129;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --shadow-sm: 0 1px 2px rgba(29, 33, 41, .04), 0 1px 3px rgba(29, 33, 41, .03);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+  body { margin: 0; color: var(--text); background: var(--bg); font: 14.5px/1.75 var(--sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { font-family: var(--mono); font-size: 12.5px; }
+  p code, td code, li code, .doc-header code { padding: 2px 6px; background: #f2f3f5; border: 1px solid #e5e6eb; border-radius: 5px; color: #1d2129; }
+  p code, li code { word-break: break-word; }
+  .code-block { margin: 14px 0 20px; overflow: hidden; background: #f7f8fa; border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 1px 2px rgba(29, 33, 41, .03); }
+  .code-bar { display: flex; align-items: center; justify-content: space-between; padding: 7px 9px 7px 14px; background: #f2f3f5; border-bottom: 1px solid var(--border); }
+  .code-bar-left { display: flex; align-items: center; gap: 8px; color: #86909c; font: 600 10.5px/1 var(--sans); letter-spacing: .07em; text-transform: uppercase; }
+  .code-dots { display: flex; gap: 4px; }
+  .code-dots i { display: block; width: 7px; height: 7px; border-radius: 50%; background: #c9cdd4; }
+  .code-dots i:nth-child(1) { background: #ff7d00; }
+  .code-dots i:nth-child(2) { background: #f7ba1e; }
+  .code-dots i:nth-child(3) { background: #00b42a; }
+  .copy-btn { padding: 4px 10px; border: 1px solid #d6dee8; border-radius: 6px; background: #fff; color: #4e5969; font: 11px/1.4 var(--sans); cursor: pointer; transition: .15s; }
+  .copy-btn:hover { background: #f0f6ff; color: #165dff; border-color: #bed4ff; }
+  .copy-btn.copied { color: #00b42a; border-color: #b7ebc2; }
+  .code-block pre { position: relative; margin: 0; padding: 16px 18px; overflow: auto; max-height: 560px; background: transparent; border: 0; border-radius: 0; color: var(--code-text); font: 12.5px/1.75 var(--mono); tab-size: 2; }
+  pre code { padding: 0; border: 0; background: transparent; color: inherit; font-size: inherit; white-space: pre; }
+  pre::-webkit-scrollbar { height: 8px; }
+  pre::-webkit-scrollbar-thumb { background: #d9dce2; border-radius: 999px; }
+  .tok-key { color: #165dff; }
+  .tok-str { color: #0e7a3d; }
+  .tok-num { color: #c2410c; }
+  .tok-bool { color: #7c3aed; }
+  .tok-kw { color: #7c3aed; font-weight: 600; }
+  .tok-var { color: #b45309; }
+  .tok-comment { color: #86909c; font-style: italic; }
+
+  #reading-progress { position: fixed; top: 0; left: 0; height: 3px; width: 0; z-index: 50; background: linear-gradient(90deg, #165dff, #4080ff); box-shadow: 0 0 10px rgba(22, 93, 255, .55); transition: width .1s linear; }
+
+  .topbar { position: sticky; top: 0; z-index: 40; height: 64px; display: flex; align-items: center; justify-content: space-between; padding: 0 24px; background: rgba(255, 255, 255, .94); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(229, 230, 235, .95); }
+  .topbar .brand { display: flex; align-items: center; gap: 11px; color: var(--text); font-weight: 700; font-size: 15px; letter-spacing: -.01em; }
+  .brand-logo { display: block; flex: 0 0 30px; width: 30px; height: 30px; object-fit: contain; }
+  .brand-text { display: flex; align-items: baseline; gap: 9px; }
+  .brand-text span { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .topbar .meta { display: flex; align-items: center; gap: 14px; font-size: 12px; color: var(--muted); }
+  .version-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-dark); font-weight: 600; border: 1px solid #bed4ff; }
+  .version-badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #00b42a; box-shadow: 0 0 0 3px rgba(0, 180, 42, .15); }
+  .topbar .meta a { color: var(--muted); padding: 6px 10px; border-radius: 7px; transition: .15s; }
+  .topbar .meta a:hover { color: var(--text); background: var(--surface-2); text-decoration: none; }
+
+  .layout { display: flex; align-items: flex-start; width: 100%; max-width: none; margin: 0; min-height: calc(100vh - 64px); background: var(--surface); border: 0; border-radius: 0; box-shadow: none; }
+  .sidebar { position: sticky; top: 64px; flex: 0 0 260px; width: 260px; height: calc(100vh - 64px); padding: 26px 18px 48px 24px; overflow-y: auto; border-right: 1px solid var(--border); background: linear-gradient(180deg, #fbfcfe 0%, #f7f8fa 100%); }
+  .sidebar::-webkit-scrollbar { width: 6px; }
+  .sidebar::-webkit-scrollbar-thumb { background: #d9dce2; border-radius: 999px; }
+  .sidebar .group { margin: 22px 0 8px; padding: 0 10px; font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--faint); text-transform: uppercase; }
+  .sidebar .group:first-child { margin-top: 0; }
+  .sidebar a { display: block; position: relative; padding: 7px 12px; margin: 1px 0; color: var(--muted); font-size: 13px; line-height: 1.45; border-radius: 8px; transition: background .15s, color .15s; }
+  .sidebar a:hover { color: var(--text); background: #f0f6ff; text-decoration: none; }
+  .sidebar a.active { color: var(--accent-dark); font-weight: 600; background: #e8f3ff; }
+  .sidebar a.active::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 99px; background: var(--accent); }
+
+  .content { flex: 1; min-width: 0; max-width: 1280px; margin: 0 auto; padding: 40px 56px 96px; }
+  .doc-header { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 28px; overflow: hidden; padding: 30px 32px; margin-bottom: 32px; border-radius: 12px; color: #fff; background: linear-gradient(100deg, #1d5bff 0%, #2f7bff 58%, #4f8dff 100%); box-shadow: 0 14px 30px -18px rgba(29, 91, 255, .45); }
+  .doc-header::before { content: ''; position: absolute; inset: 0; z-index: 0; background-image: linear-gradient(rgba(255,255,255,.06) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.06) 1px, transparent 1px); background-size: 26px 26px; mask-image: linear-gradient(100deg, transparent 0%, rgba(0,0,0,.55) 48%, #000 100%); pointer-events: none; }
+  .doc-header::after { content: ''; position: absolute; z-index: 0; top: -70%; right: -6%; width: 340px; height: 340px; background: radial-gradient(circle, rgba(255, 255, 255, .20) 0%, transparent 62%); pointer-events: none; }
+  .doc-header-main { position: relative; z-index: 1; flex: 1; min-width: 0; }
+  .doc-header .eyebrow { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 7px; margin-bottom: 12px; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .24); border-radius: 999px; background: rgba(255, 255, 255, .12); color: rgba(255, 255, 255, .88); font-size: 10.5px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; }
+  .doc-header .eyebrow::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #b7f7c4; box-shadow: 0 0 0 3px rgba(183, 247, 196, .16); }
+  .doc-header h1 { position: relative; z-index: 1; margin: 0 0 10px; font-size: 30px; font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
+  .doc-header .lead { position: relative; z-index: 1; margin: 0; max-width: 620px; color: rgba(255, 255, 255, .88); font-size: 14px; line-height: 1.8; }
+  .doc-header .lead code { color: #fff; background: rgba(255, 255, 255, .18); border-color: rgba(255, 255, 255, .28); }
+  .doc-header .facts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; font-size: 11.5px; color: rgba(255, 255, 255, .76); }
+  .doc-header .facts span { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .24); border-radius: 999px; background: rgba(255, 255, 255, .12); backdrop-filter: blur(4px); }
+  .doc-header .facts b { font-weight: 600; color: #fff; }
+  .doc-header-card { position: relative; z-index: 1; flex: 0 0 300px; padding: 15px; border: 1px solid rgba(255, 255, 255, .26); border-radius: 12px; background: rgba(15, 35, 95, .20); box-shadow: 0 14px 28px -18px rgba(9, 24, 72, .55); backdrop-filter: blur(8px); }
+  .hc-head { display: flex; align-items: center; justify-content: space-between; width: 100%; margin-bottom: 10px; color: rgba(255, 255, 255, .78); font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+  .hc-status { display: inline-flex; align-items: center; gap: 5px; color: #d8f8e0; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .hc-status::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #86efac; }
+  .hc-endpoint { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; padding: 8px 9px; border-radius: 8px; background: rgba(15, 35, 95, .28); color: #fff; font: 600 11.5px/1.5 var(--mono); word-break: break-all; }
+  .hc-post { flex: 0 0 auto; padding: 1px 5px; border-radius: 4px; background: #fff; color: #165dff; font: 700 9px var(--mono); }
+  .hc-row span { white-space: nowrap; }
+  .hc-row { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-top: 1px solid rgba(255, 255, 255, .14); color: rgba(255, 255, 255, .70); font-size: 10.5px; }
+  .hc-row b { color: #fff; font: 500 10px/1.5 var(--mono); text-align: right; word-break: break-all; }
+
+  h2 { position: relative; margin: 44px 0 16px; padding: 0 0 0 15px; font-size: 21px; font-weight: 700; letter-spacing: -.01em; color: var(--text); scroll-margin-top: 84px; }
+  h2::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 4px; border-radius: 99px; background: linear-gradient(180deg, #165dff, #4080ff); }
+  h2 .anchor { position: absolute; margin-left: 8px; color: var(--faint); font-weight: 500; opacity: 0; transition: opacity .15s; }
+  h2:hover .anchor { opacity: 1; }
+  h3 { margin: 26px 0 10px; padding-top: 2px; font-size: 15.5px; font-weight: 650; color: #1d2129; }
+  p { margin: 11px 0; color: var(--text-2); }
+  ul, ol { margin: 11px 0; padding-left: 22px; color: var(--text-2); }
+  li { margin: 5px 0; }
+  strong, b { color: var(--text); }
+
+  .method-row { display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin: 16px 0 18px; background: linear-gradient(180deg, #ffffff, #fafbfc); border: 1px solid var(--border); border-radius: 11px; box-shadow: var(--shadow-sm); }
+  .method { flex: 0 0 auto; min-width: 48px; text-align: center; padding: 3px 9px; font: 700 11px/18px var(--mono); letter-spacing: .03em; color: var(--green); background: var(--green-soft); border: 1px solid #b7ebc2; border-radius: 6px; }
+  .method.get { color: var(--accent-dark); background: var(--accent-soft); border-color: #bed4ff; }
+  .method-row .path { font: 600 13.5px/1.5 var(--mono); color: #1d2129; word-break: break-all; }
+  .method-row .scope { margin-left: auto; padding: 3px 10px; border-radius: 999px; background: #f2f3f5; color: var(--muted); font-size: 11.5px; white-space: nowrap; }
+
+  table { width: 100%; margin: 14px 0 20px; border-collapse: separate; border-spacing: 0; border: 1px solid var(--border); border-radius: 11px; overflow: hidden; font-size: 13px; background: #fff; }
+  th, td { padding: 10px 13px; text-align: left; vertical-align: top; border: 0; border-bottom: 1px solid #f0f1f4; border-right: 1px solid #f0f1f4; }
+  th:last-child, td:last-child { border-right: 0; }
+  tbody tr:last-child td { border-bottom: 0; }
+  th { font-weight: 600; font-size: 12.5px; background: #f7f8fa; color: var(--text-2); white-space: nowrap; }
+  .overview-table th:first-child, .overview-table td:first-child { white-space: nowrap; }
+  td { color: var(--text-2); }
+  td code { white-space: nowrap; }
+  tbody tr:nth-child(even) td { background: #fafbfc; }
+  tbody tr:hover td { background: #f2f7ff; }
+
+  .note, .warn { position: relative; padding: 13px 16px 13px 18px; margin: 16px 0; font-size: 13px; line-height: 1.75; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 10px; background: #f0f6ff; color: var(--text-2); }
+  .warn { border-left-color: var(--orange); background: #fff9f2; border-color: #ffe0bd; }
+  .note p, .warn p { margin: 5px 0; color: inherit; }
+  .note code, .warn code { background: #e8f3ff; border-color: #bed4ff; }
+  .warn code { background: #fff3e6; border-color: #ffe0bd; }
+
+  .steps { margin: 16px 0 18px; padding-left: 0; list-style: none; counter-reset: step; }
+  .steps li { position: relative; margin: 0 0 12px; padding: 13px 16px 13px 50px; background: #fafbfc; border: 1px solid var(--border); border-radius: 11px; counter-increment: step; color: var(--text-2); }
+  .steps li::before { content: counter(step); position: absolute; left: 16px; top: 14px; width: 22px; height: 22px; border-radius: 7px; display: flex; align-items: center; justify-content: center; background: var(--accent-soft); color: var(--accent-dark); font: 700 12px/1 var(--mono); border: 1px solid #bed4ff; }
+  .kv { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0; margin: 14px 0 18px; border: 1px solid var(--border); border-radius: 11px; overflow: hidden; }
+  .kv > div { padding: 10px 13px; border-bottom: 1px solid #f0f1f4; font-size: 13px; color: var(--text-2); }
+  .kv > div:nth-child(odd) { font-weight: 600; color: var(--text-2); background: #f7f8fa; }
+  .kv > div:nth-last-child(-n+2) { border-bottom: 0; }
+  .footer { padding-top: 28px; margin-top: 48px; border-top: 1px solid var(--border); color: var(--faint); font-size: 12px; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+  #back-top { position: fixed; right: 24px; bottom: 24px; z-index: 35; width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 10px; background: rgba(255, 255, 255, .92); color: var(--muted); font-size: 16px; cursor: pointer; box-shadow: var(--shadow-sm); opacity: 0; pointer-events: none; transition: .2s; backdrop-filter: blur(8px); }
+  #back-top.show { opacity: 1; pointer-events: auto; }
+  #back-top:hover { color: var(--accent); border-color: #bed4ff; }
+
+  .side-search { position: relative; margin: 0 0 16px; }
+  .side-search input { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); font: 12.5px/1 var(--sans); outline: none; transition: border-color .15s, box-shadow .15s; }
+  .side-search input::placeholder { color: var(--faint); }
+  .side-search input:focus { border-color: #165dff; box-shadow: 0 0 0 3px rgba(22, 93, 255, .10); }
+  .side-empty { display: none; padding: 12px 8px; color: var(--faint); font-size: 12px; }
+  .method-row { border-left: 4px solid #165dff; padding: 13px 15px; background: #fff; }
+  .method-row .method { border-color: transparent; }
+  .note, .warn { padding-left: 46px; }
+  .note::before, .warn::before { position: absolute; left: 14px; top: 13px; display: flex; align-items: center; justify-content: center; width: 19px; height: 19px; border-radius: 50%; color: #fff; font: 700 11px/1 var(--sans); }
+  .note::before { content: 'i'; background: #165dff; }
+  .warn::before { content: '!'; background: #ff7d00; }
+  .footer { align-items: center; }
+  .footer-right { color: var(--faint); font-family: var(--mono); font-size: 11px; }
+
+  @media (max-width: 1080px) {
+    .doc-header-card { display: none; }
+    .doc-header { padding: 24px 24px; }
+  }
+  @media (max-width: 820px) {
+    .doc-header { padding: 22px 20px; }
+  }
+  @media (max-width: 1080px) {
+    .content { padding: 36px 38px 80px; }
+    .sidebar { flex-basis: 224px; width: 224px; padding-left: 18px; padding-right: 12px; }
+  }
+  @media (max-width: 900px) {
+    .sidebar { display: none; }
+    .layout { min-height: calc(100vh - 58px); }
+    .content { padding: 22px 18px 64px; }
+    .topbar { padding: 0 16px; height: 58px; }
+    .brand-text span { display: none; }
+    .doc-header { padding: 24px 22px; border-radius: 14px; }
+    .doc-header h1 { font-size: 24px; }
+    .doc-header .lead { font-size: 13.5px; }
+    .method-row { flex-wrap: wrap; align-items: flex-start; }
+    .method-row .scope { margin-left: 0; width: 100%; white-space: normal; }
+    table { display: block; overflow-x: auto; border-radius: 9px; -webkit-overflow-scrolling: touch; }
+    th:first-child, td:first-child { min-width: 84px; white-space: nowrap; }
+    .overview-table th:nth-child(4), .overview-table td:nth-child(4) { min-width: 220px; }
+    .kv { grid-template-columns: 1fr; }
+    .kv > div:nth-child(odd) { border-bottom: 0; }
+    .kv > div:nth-last-child(-n+2) { border-bottom: 1px solid #f0f1f4; }
+    .kv > div:last-child { border-bottom: 0; }
+    pre { padding: 14px 14px; border-radius: 10px; }
+    .copy-btn { top: 8px; right: 8px; }
+  }
+  @media (max-width: 480px) {
+    .doc-header { padding: 20px 18px; }
+    .doc-header h1 { font-size: 21px; }
+    h2 { font-size: 19px; margin-top: 36px; }
+    .steps li { padding: 12px 13px 12px 44px; }
+    .steps li::before { left: 12px; top: 13px; }
+  }
+</style>
+</head>
+<body>
+<div id="reading-progress"></div>
+<header class="topbar">
+  <div class="brand">
+    <img class="brand-logo" src="{{SITE_LOGO}}" alt="{{SITE_NAME}}">
+    <div class="brand-text">{{SITE_NAME}} <span>开放 API 文档</span></div>
+  </div>
+  <div class="meta">
+    <span class="version-badge">API v1</span>
+    <a href="/openapi/doc/logout">退出文档</a>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="sidebar">
+    <div class="side-search"><input id="nav-search" type="search" placeholder="搜索章节…" autocomplete="off" aria-label="搜索章节"></div>
+    <div id="nav-empty" class="side-empty">未找到匹配章节</div>
+    <div class="group">接入指南</div>
+    <a href="#quickstart">快速开始</a>
+    <a href="#overview">接口概览</a>
+    <a href="#auth">鉴权与签名</a>
+    <a href="#response">响应与错误码</a>
+    <div class="group">基础数据</div>
+    <a href="#products">产品查询</a>
+    <a href="#numbers">选号</a>
+    <a href="#ping">应用信息</a>
+    <div class="group">订单</div>
+    <a href="#create">提交订单</a>
+    <a href="#query">查询订单</a>
+    <a href="#photos">补传照片</a>
+    <div class="group">回调</div>
+    <a href="#order-callback">订单回调</a>
+    <a href="#product-callback">商品回调</a>
+    <div class="group">附录</div>
+    <a href="#status">状态字典</a>
+    <a href="#balance">余额与结算</a>
+    <a href="#photo-mode">照片处理</a>
+    <a href="#example">调用示例</a>
+    <a href="#faq">常见问题</a>
+    <a href="#notes">接入注意事项</a>
+  </nav>
+
+  <main class="content">
+    <div class="doc-header">
+      <div class="doc-header-main">
+        <div class="eyebrow">{{SITE_NAME}} · Open API</div>
+        <h1>开放 API 接入文档</h1>
+        <p class="lead">面向接入方研发人员的 HTTP API 参考文档。通过本 API 可完成产品查询、选号、下单、订单查询、材料照片补传，并接收订单与商品状态回调。</p>
+        <div class="facts">
+          <span>接口版本：<b>v1</b></span>
+          <span>协议：<b>HTTPS</b></span>
+          <span>请求格式：<b>JSON</b></span>
+          <span>鉴权：<b>HMAC-SHA256</b></span>
+          <span>金额单位：<b>人民币元</b></span>
+        </div>
+      </div>
+      <div class="doc-header-card" aria-hidden="true">
+        <div class="hc-head"><span>Quick Reference</span><span class="hc-status">API v1 · 已启用</span></div>
+        <div class="hc-endpoint"><span class="hc-post">POST</span><span>/openapi/v1/orders/create</span></div>
+        <div class="hc-row"><span>Base URL</span><b data-api-base>—</b></div>
+        <div class="hc-row"><span>Auth</span><b>HMAC-SHA256</b></div>
+        <div class="hc-row"><span>Content-Type</span><b>application/json</b></div>
+        <div class="hc-row"><span>Encoding</span><b>UTF-8</b></div>
+      </div>
+    </div>
+
+    <h2 id="quickstart">快速开始</h2>
+    <ol class="steps">
+      <li><b>获取接入信息：</b>接入开通后，平台对接人会提供 API 基础地址、<code>AppKey</code>、<code>AppSecret</code>，以及当前应用已开通的接口范围、IP 白名单、回调地址与照片处理模式。<code>AppSecret</code> 仅用于服务端签名，切勿写入前端或客户端代码。</li>
+      <li><b>了解请求规范：</b>业务接口统一为 <code>POST</code> + JSON，请求头需携带 <code>X-App-Key</code>、<code>X-Timestamp</code>、<code>X-Nonce</code>、<code>X-Signature</code>，签名算法见「鉴权与签名」。</li>
+      <li><b>获取产品：</b>调用 <code>POST /openapi/v1/products</code> 获取当前可售产品。以返回的 <code>product_id</code> 作为产品唯一标识，同时读取 <code>api_price</code>、<code>api_commission</code> 与办理要求（是否选号、材料照片、配送范围等）。</li>
+      <li><b>选号（可选）：</b>当产品 <code>need_select_number=1</code> 时，调用 <code>POST /openapi/v1/products/numbers</code> 获取号码，提交订单时回传 <code>select_number</code>。</li>
+      <li><b>提交订单：</b>调用 <code>POST /openapi/v1/orders/create</code>。<code>api_order_id</code> 是接入方唯一订单号与幂等键；收件信息、选号和材料照片 URL 在同一请求中提交。创建成功立即返回 <code>order_no</code>，后续状态通过回调或查询接口获取。</li>
+      <li><b>跟踪与补传：</b>接收订单回调 <code>order.updated</code> 或调用 <code>/openapi/v1/orders/query</code> 获取最新状态；需要补传材料时调用 <code>/openapi/v1/orders/photos</code>。</li>
+    </ol>
+    <div class="note">
+      <p><b>product_id：</b>产品在接口中的唯一数字标识，由产品查询接口返回。下单、选号与订单查询均使用该值，不需要也不存在其他产品编码。</p>
+      <p><b>时间与金额：</b>时间均为北京时间 <code>YYYY-MM-DD HH:mm:ss</code>；金额均为人民币元、两位小数字符串（如 <code>"9.90"</code>）。文档中的「平台」指本 API 的提供方。</p>
+    </div>
+
+    <h2 id="overview">接口概览</h2>
+    <p>基础地址：<code id="api-base"></code></p>
+    <table class="overview-table">
+      <thead><tr><th>接口</th><th>方法与路径</th><th>权限范围</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>产品查询</td><td><code>POST /openapi/v1/products</code></td><td><code>product</code></td><td>不传 product_id 返回筛选后的产品列表；传 product_id 返回单个产品</td></tr>
+        <tr><td>选号</td><td><code>POST /openapi/v1/products/numbers</code></td><td><code>number</code></td><td>按产品与归属地获取可选号码</td></tr>
+        <tr><td>提交订单</td><td><code>POST /openapi/v1/orders/create</code></td><td><code>order</code></td><td>创建订单并扣减应用余额，图片随单传公网 URL</td></tr>
+        <tr><td>订单查询</td><td><code>POST /openapi/v1/orders/query</code></td><td><code>query</code></td><td>按单号批量或按条件筛选分页查询本应用订单</td></tr>
+        <tr><td>补传照片</td><td><code>POST /openapi/v1/orders/photos</code></td><td><code>photo</code></td><td>对已有订单补传或替换材料照片</td></tr>
+        <tr><td>应用信息</td><td><code>POST /openapi/v1/ping</code></td><td>已鉴权</td><td>返回应用信息、接口权限范围、余额与照片模式</td></tr>
+      </tbody>
+    </table>
+    <div class="note">所有 v1 业务接口均为 <code>POST</code> JSON 请求。每个应用只能访问自身数据，订单查询范围限定在当前应用下。调用具体接口前，请确认当前应用已开通对应权限范围（scope）。</div>
+
+    <h2 id="auth">鉴权与签名</h2>
+    <p>每个开放 API 应用拥有独立的 <code>AppKey</code> 与 <code>AppSecret</code>。请求必须携带以下请求头：</p>
+    <table>
+      <thead><tr><th>请求头</th><th>必填</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>X-App-Key</code></td><td>是</td><td>应用 AppKey</td></tr>
+        <tr><td><code>X-Timestamp</code></td><td>是</td><td>秒级时间戳，与服务器时间偏差不超过 300 秒</td></tr>
+        <tr><td><code>X-Nonce</code></td><td>是</td><td>随机字符串，8–64 位，10 分钟内不可重复</td></tr>
+        <tr><td><code>X-Signature</code></td><td>是</td><td>HMAC-SHA256 签名，十六进制小写</td></tr>
+        <tr><td><code>X-Request-Id</code></td><td>否</td><td>调用方请求追踪号，用于排查日志</td></tr>
+      </tbody>
+    </table>
+    <h3>签名计算</h3>
+    <pre><code>canonical = METHOD + "\n"
+          + REQUEST_PATH + "\n"
+          + X-Timestamp + "\n"
+          + X-Nonce + "\n"
+          + sha256(rawBody)
+
+signature = HMAC-SHA256(AppSecret, canonical)   // hex 小写
+
+METHOD       = "POST"
+REQUEST_PATH = "/openapi/v1/orders/create"      // 只含路径，不含协议、域名、查询串
+rawBody      = 实际发送的请求体原文</code></pre>
+    <div class="warn">签名必须基于实际发送的 JSON 原始字符串计算，签名后不要再序列化或修改请求体。请求体使用 UTF-8 JSON，并携带 <code>Content-Type: application/json</code>。每个应用受每分钟调用频率限制（默认 120 次/分钟，以当前应用配置为准）及 IP 白名单约束（支持单个 IP 与 CIDR 网段）。</div>
+
+    <h2 id="response">响应与错误码</h2>
+    <p>除文件下载接口外，所有接口返回统一 JSON 结构：</p>
+    <pre><code>{
+  "code": 0,
+  "msg": "ok",
+  "data": {}
+}</code></pre>
+    <table>
+      <thead><tr><th>HTTP 状态 / code</th><th>说明</th><th>处理方式</th></tr></thead>
+      <tbody>
+        <tr><td><code>200 / 0</code></td><td>请求成功</td><td>读取 data</td></tr>
+        <tr><td><code>401</code></td><td>缺少鉴权头、时间戳无效、nonce 重复、签名错误、AppKey 无效</td><td>检查 AppKey/AppSecret、签名串与服务器时间</td></tr>
+        <tr><td><code>403</code></td><td>应用已停用、未开通对应接口权限、IP 不在白名单</td><td>检查应用状态、接口权限与 IP 白名单；如需调整请联系平台对接人</td></tr>
+        <tr><td><code>422</code></td><td>参数或业务校验失败，如产品下架、余额不足、缺少材料照片、风控拦截</td><td>根据 msg 修正后重试</td></tr>
+        <tr><td><code>429</code></td><td>超过每分钟调用频率</td><td>降低请求频率后重试</td></tr>
+        <tr><td><code>500</code></td><td>服务端错误</td><td>稍后重试；持续失败请联系平台对接人</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="products">产品查询</h2>
+    <div class="method-row"><span class="method">POST</span><span class="path">/openapi/v1/products</span><span class="scope">权限范围：product</span></div>
+    <p>产品列表与产品详情合并为一个接口。传入 <code>product_id</code> 时返回单个产品（<code>data.product</code>）；不传时返回分页列表（<code>data.list</code>）。列表仅返回已上架（<code>status=1</code>）且开放 API 的产品；详情接口可返回已开放 API 但已下架的产品，此时 <code>is_on_sale=0</code>，该产品不可选号或下单。</p>
+    <div class="note"><code>product_id</code> 是产品在接口中的唯一数字标识（如 <code>55</code>），不是字符串编码；下单、选号与查询筛选都使用该值。</div>
+    <h3>列表筛选参数</h3>
+    <table>
+      <thead><tr><th>参数</th><th>类型</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>product_id</code></td><td>int</td><td>产品 ID；传入时返回单个产品（<code>data.product</code>）</td></tr>
+        <tr><td><code>page</code></td><td>int</td><td>页码，默认 1</td></tr>
+        <tr><td><code>page_size</code></td><td>int</td><td>每页条数，默认 20，最大 100</td></tr>
+        <tr><td><code>product_type</code></td><td>string</td><td><code>sim</code> / <code>broadband</code> / <code>device</code></td></tr>
+        <tr><td><code>operator</code></td><td>string</td><td><code>mobile</code> / <code>unicom</code> / <code>telecom</code> / <code>broadcast</code></td></tr>
+        <tr><td><code>keyword</code></td><td>string</td><td>标题 / 副标题关键词</td></tr>
+        <tr><td><code>need_select_number</code></td><td>0 / 1</td><td>是否需要选号</td></tr>
+        <tr><td><code>need_idcard_photos</code></td><td>0 / 1</td><td>是否需要三照</td></tr>
+        <tr><td><code>need_photo4</code></td><td>0 / 1</td><td>是否需要第四照</td></tr>
+        <tr><td><code>rebate_type</code></td><td>1 / 2</td><td>结算模式：1 月返 / 2 秒返</td></tr>
+        <tr><td><code>monthly_fee_min</code> / <code>monthly_fee_max</code></td><td>number</td><td>月租区间（按下单产品月租筛选）</td></tr>
+        <tr><td><code>price_min</code> / <code>price_max</code></td><td>number</td><td>当前应用实际 API 价格区间</td></tr>
+        <tr><td><code>commission_min</code> / <code>commission_max</code></td><td>number</td><td>当前应用实际 API 佣金区间</td></tr>
+      </tbody>
+    </table>
+    <h3>产品字段</h3>
+    <table>
+      <thead><tr><th>字段</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>product_id</code></td><td>产品 ID（数字，由产品查询接口返回）</td></tr>
+        <tr><td><code>title</code> / <code>subtitle</code></td><td>产品标题、资费摘要</td></tr>
+        <tr><td><code>product_type</code> / <code>product_type_text</code></td><td>产品类型：<code>sim</code> 号卡 / <code>broadband</code> 宽带 / <code>device</code> 设备及中文名</td></tr>
+        <tr><td><code>operator</code> / <code>operator_text</code></td><td>运营商编码与中文名；号卡/宽带为单个运营商，设备通常为空</td></tr>
+        <tr><td><code>supported_operators</code> / <code>supported_operators_text</code></td><td>设备支持的运营商编码数组（如 <code>["mobile","unicom"]</code>）及中文拼接文本</td></tr>
+        <tr><td><code>cover_img</code></td><td>封面图完整 URL</td></tr>
+        <tr><td><code>selling_points</code></td><td>卖点标签数组（字符串数组）</td></tr>
+        <tr><td><code>monthly_fee</code></td><td>月租（元，number 或 null）</td></tr>
+        <tr><td><code>data_general</code> / <code>data_directional</code> / <code>voice_minutes</code></td><td>通用流量、定向流量、通话说明（字符串，可为空）</td></tr>
+        <tr><td><code>broadband_rate</code> / <code>broadband_extra</code></td><td>宽带速率（如 1000M）与宽带附加说明，非宽带为空字符串</td></tr>
+        <tr><td><code>is_converged</code></td><td>宽带是否融合：1 融合 / 0 单宽（非宽带为 0）</td></tr>
+        <tr><td><code>contract_period</code></td><td>合约期说明（字符串）</td></tr>
+        <tr><td><code>age_min</code> / <code>age_max</code></td><td>办理年龄下限 / 上限（整数或 null，null 表示不限）</td></tr>
+        <tr><td><code>location_desc</code></td><td>号码归属地说明（字符串）</td></tr>
+        <tr><td><code>service_regions</code></td><td>可发地区白名单 JSON（key 为省级行政区编码，value 为允许的市级编码数组；空数组表示全省可发，null 表示全国可发）</td></tr>
+        <tr><td><code>region_mode</code></td><td>配送范围配置方式：1 按可发地区配置 / 2 按禁发地区配置（<code>service_regions</code> 已归一为可发白名单）</td></tr>
+        <tr><td><code>forbidden_regions</code></td><td>禁发地区原始文本（保留字段，业务判断请以 <code>service_regions</code> 与 <code>region_mode</code> 为准）</td></tr>
+        <tr><td><code>delivery_method</code> / <code>delivery_desc</code></td><td>配送方式与发货说明</td></tr>
+        <tr><td><code>need_select_number</code> / <code>need_idcard_photos</code> / <code>need_photo4</code></td><td>办理要求开关：0 否 / 1 是（设备订单固定为 0；<code>need_idcard_photos=1</code> 表示需要身份证人像面、国徽面和手持身份证照）</td></tr>
+        <tr><td><code>photo4_title</code> / <code>photo4_prompt</code> / <code>photo4_demo</code></td><td>第四照标题、上传提示与示例图 URL</td></tr>
+        <tr><td><code>activation_desc</code> / <code>first_charge_desc</code></td><td>激活说明、首充说明</td></tr>
+        <tr><td><code>detail_content</code></td><td>产品详情正文（已清洗的 HTML 字符串）</td></tr>
+        <tr><td><code>tariff_desc</code></td><td>资费说明（JSON 字符串或 null）</td></tr>
+        <tr><td><code>rebate_type</code> / <code>rebate_type_text</code></td><td>结算模式：1 月返 / 2 秒返（可为 null）；及对应中文文本</td></tr>
+        <tr><td><code>api_price</code> / <code>api_commission</code></td><td>当前应用实际结算价（元）与佣金（元），以此为准进行扣款与对账</td></tr>
+        <tr><td><code>is_on_sale</code></td><td>是否在售：1 可售 / 0 不可售</td></tr>
+        <tr><td><code>status</code></td><td>产品状态：0 草稿 / 1 上架 / 2 下架</td></tr>
+        <tr><td><code>take_down_time</code></td><td>定时下架时间（YYYY-MM-DD HH:mm:ss 或 null）</td></tr>
+        <tr><td><code>updated_at</code></td><td>产品最后更新时间</td></tr>
+      </tbody>
+    </table>
+    <div class="note">列表接口返回 <code>{ list, total, page, page_size }</code>；详情接口传 <code>product_id</code> 时返回 <code>{ product: {...} }</code>。以下为单个产品字段示例：</div>
+    <pre><code>{
+  "code": 0,
+  "msg": "ok",
+  "data": {
+    "list": [
+      {
+        "product_id": 55,
+        "title": "示例流量卡",
+        "subtitle": "19元/月 100G通用",
+        "product_type": "sim",
+        "product_type_text": "号卡",
+        "operator": "mobile",
+        "operator_text": "移动",
+        "supported_operators": [],
+        "supported_operators_text": "",
+        "cover_img": "https://your-domain/storage/products/cover.jpg",
+        "selling_points": ["大流量", "长期套餐"],
+        "monthly_fee": 19,
+        "data_general": "100G",
+        "data_directional": "30G",
+        "broadband_rate": "",
+        "broadband_extra": "",
+        "voice_minutes": "0.1元/分钟",
+        "contract_period": "6个月",
+        "age_min": 18,
+        "age_max": 60,
+        "is_converged": 0,
+        "location_desc": "全国发货",
+        "forbidden_regions": "",
+        "service_regions": null,
+        "region_mode": 2,
+        "delivery_method": "快递包邮",
+        "need_select_number": 1,
+        "need_idcard_photos": 1,
+        "need_photo4": 0,
+        "photo4_title": "",
+        "photo4_prompt": "",
+        "photo4_demo": "",
+        "activation_desc": "收到卡后按说明激活",
+        "first_charge_desc": "激活后首充 50 元",
+        "delivery_desc": "下单后 48 小时内发货",
+        "detail_content": "&lt;p&gt;详情内容&lt;/p&gt;",
+        "tariff_desc": null,
+        "rebate_type": 1,
+        "rebate_type_text": "月返",
+        "api_price": 0.00,
+        "api_commission": 100.00,
+        "is_on_sale": 1,
+        "status": 1,
+        "take_down_time": null,
+        "updated_at": "2026-12-18 10:00:00"
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "page_size": 20
+  }
+}</code></pre>
+
+    <h2 id="numbers">选号</h2>
+    <div class="method-row"><span class="method">POST</span><span class="path">/openapi/v1/products/numbers</span><span class="scope">权限范围：number</span></div>
+    <table>
+      <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>product_id</code></td><td>int</td><td>是</td><td>产品 ID（先调产品接口获取）</td></tr>
+        <tr><td><code>province</code> / <code>city</code></td><td>string</td><td>建议</td><td>归属地省、市名称，如 浙江省 / 杭州市</td></tr>
+        <tr><td><code>page</code></td><td>int</td><td>否</td><td>页码，默认 1</td></tr>
+        <tr><td><code>search_name</code></td><td>string</td><td>否</td><td>幸运数字筛选</td></tr>
+      </tbody>
+    </table>
+    <pre><code>{
+  "code": 0,
+  "msg": "ok",
+  "data": {
+    "product_id": 55,
+    "province": "浙江省",
+    "city": "杭州市",
+    "page": 1,
+    "list": ["13800000001", "13800000002"]
+  }
+}</code></pre>
+    <div class="note">仅当产品 <code>need_select_number=1</code> 且平台支持选号时可调用；产品不需要选号或暂不支持选号时返回 422。</div>
+
+    <h2 id="create">提交订单</h2>
+    <div class="method-row"><span class="method">POST</span><span class="path">/openapi/v1/orders/create</span><span class="scope">权限范围：order</span></div>
+    <p>提交订单与材料照片合并为一个接口，接入方直接传公网图片 URL。</p>
+    <div class="note"><code>api_order_id</code> 是接入方自己的订单号，用于幂等与对账；<code>order_no</code> 是平台生成的系统订单号。查询订单和订单回调都会同时返回这两个单号。</div>
+    <table>
+      <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>api_order_id</code></td><td>string</td><td>是</td><td>接入方订单号，最多 64 字符；同一应用下唯一，用作幂等键</td></tr>
+        <tr><td><code>product_id</code></td><td>int</td><td>是</td><td>产品 ID（先调产品接口获取）</td></tr>
+        <tr><td><code>receiver_name</code></td><td>string</td><td>是</td><td>收件人姓名，最多 50 字</td></tr>
+        <tr><td><code>receiver_phone</code></td><td>string</td><td>是</td><td>11 位手机号</td></tr>
+        <tr><td><code>receiver_idcard</code></td><td>string</td><td>号卡 / 宽带必填</td><td>18 位身份证号；设备订单可空</td></tr>
+        <tr><td><code>receiver_province</code> / <code>receiver_city</code> / <code>receiver_district</code></td><td>string</td><td>是</td><td>收货省、市、区县名称</td></tr>
+        <tr><td><code>receiver_address</code></td><td>string</td><td>是</td><td>详细地址，最多 255 字</td></tr>
+        <tr><td><code>select_number</code></td><td>string</td><td>选号产品必填</td><td>选中的号码</td></tr>
+        <tr><td><code>photos</code></td><td>object</td><td>按产品要求</td><td>材料照片 URL：<code>idcard_front</code> / <code>idcard_back</code> / <code>idcard_hand</code> / <code>photo4</code></td></tr>
+      </tbody>
+    </table>
+    <pre><code>{
+  "api_order_id": "PARTNER-20261218-0001",
+  "product_id": 55,
+  "receiver_name": "张三",
+  "receiver_phone": "13800138000",
+  "receiver_idcard": "110101199001011234",
+  "receiver_province": "浙江省",
+  "receiver_city": "杭州市",
+  "receiver_district": "西湖区",
+  "receiver_address": "文三路100号",
+  "select_number": "13800000001",
+  "photos": {
+    "idcard_front": "https://partner.example.com/photos/front.jpg",
+    "idcard_back": "https://partner.example.com/photos/back.jpg",
+    "idcard_hand": "https://partner.example.com/photos/hand.jpg"
+  }
+}</code></pre>
+    <pre><code>{
+  "code": 0,
+  "msg": "下单成功",
+  "data": {
+    "order_no": "261218001",
+    "api_order_id": "PARTNER-20261218-0001",
+    "status": 1,
+    "status_text": "待处理",
+    "pay_amount": "0.00",
+    "created_at": "2026-12-18 10:00:00",
+    "existing": false
+  }
+}</code></pre>
+    <div class="note">
+      <p><b>幂等：</b>同一应用重复提交相同 <code>api_order_id</code> 返回已有订单，<code>existing=true</code>，不会重复扣款或重复下单。</p>
+      <p><b>异步处理：</b>订单创建成功即返回；平台异步受理并持续更新状态，状态变化通过 <code>order.updated</code> 回调通知，也可主动调用订单查询接口。</p>
+      <p><b>余额：</b>提交时按当前应用实际 <code>api_price</code> 扣减预充值余额，余额不足返回 422；订单失败或退款自动退回余额。</p>
+    </div>
+    <h3>响应字段</h3>
+    <table>
+      <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>order_no</code></td><td>string</td><td>平台系统订单号（唯一）</td></tr>
+        <tr><td><code>api_order_id</code></td><td>string</td><td>接入方订单号</td></tr>
+        <tr><td><code>status</code> / <code>status_text</code></td><td>int / string</td><td>订单主状态及中文名（新单为 1 待处理）</td></tr>
+        <tr><td><code>pay_amount</code></td><td>string</td><td>本单扣减的 API 结算价（两位小数字符串）</td></tr>
+        <tr><td><code>created_at</code></td><td>string</td><td>下单时间</td></tr>
+        <tr><td><code>existing</code></td><td>bool</td><td>是否为重复提交返回的已有订单</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="query">查询订单</h2>
+    <div class="method-row"><span class="method">POST</span><span class="path">/openapi/v1/orders/query</span><span class="scope">权限范围：query</span></div>
+    <p>支持两种查询方式：</p>
+    <ul>
+      <li><b>按接入方订单号批量查询</b>：传 <code>api_order_ids</code>（数组或逗号分隔字符串），单次最多 50 个，返回 <code>list</code> 与 <code>missing</code>。</li>
+      <li><b>按条件筛选分页查询</b>：不传 <code>api_order_ids</code> 时，可组合下列筛选条件，返回分页结果。</li>
+    </ul>
+    <table>
+      <thead><tr><th>参数</th><th>类型</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>api_order_ids</code></td><td>string[] / string</td><td>接入方订单号批量查询，最多 50 个</td></tr>
+        <tr><td><code>api_order_id</code></td><td>string</td><td>单个接入方订单号精确查询（兼容）</td></tr>
+        <tr><td><code>order_no</code></td><td>string</td><td>平台订单号，完整单号精确匹配，片段模糊匹配</td></tr>
+        <tr><td><code>receiver_phone</code></td><td>string</td><td>收件人手机号（精确）</td></tr>
+        <tr><td><code>receiver_name</code></td><td>string</td><td>收件人姓名（模糊）</td></tr>
+        <tr><td><code>receiver_idcard</code></td><td>string</td><td>完整 18 位身份证号（精确）</td></tr>
+        <tr><td><code>select_number</code></td><td>string</td><td>选号 / 生产号码（精确）</td></tr>
+        <tr><td><code>iccid</code></td><td>string</td><td>ICCID，完整走精确匹配，片段模糊匹配</td></tr>
+        <tr><td><code>express_no</code></td><td>string</td><td>物流单号（模糊）</td></tr>
+        <tr><td><code>product_id</code></td><td>int</td><td>按下单产品 ID 筛选</td></tr>
+        <tr><td><code>status</code></td><td>int</td><td>主状态 1-5</td></tr>
+        <tr><td><code>push_status</code></td><td>int</td><td>订单受理状态 0-2（0 待受理 / 1 已受理 / 2 受理失败）</td></tr>
+        <tr><td><code>pay_status</code></td><td>int</td><td>支付状态 0-3</td></tr>
+        <tr><td><code>financial_status</code></td><td>int</td><td>财务状态 1-4</td></tr>
+        <tr><td><code>ship_status</code></td><td>int</td><td>发货状态 1-3</td></tr>
+        <tr><td><code>active_status</code></td><td>int</td><td>激活状态 1-2</td></tr>
+        <tr><td><code>charge_status</code></td><td>int</td><td>充值状态 1-2</td></tr>
+        <tr><td><code>has_reject</code></td><td>0 / 1</td><td>是否有异常原因：1 有 / 0 无</td></tr>
+        <tr><td><code>created_start</code> / <code>created_end</code></td><td>string</td><td>下单时间范围，<code>YYYY-MM-DD</code> 或 <code>YYYY-MM-DD HH:mm:ss</code></td></tr>
+        <tr><td><code>updated_start</code> / <code>updated_end</code></td><td>string</td><td>更新时间范围，<code>YYYY-MM-DD</code> 或 <code>YYYY-MM-DD HH:mm:ss</code></td></tr>
+        <tr><td><code>page</code> / <code>page_size</code></td><td>int</td><td>分页参数，默认 1 / 20，page_size 最大 100</td></tr>
+      </tbody>
+    </table>
+    <pre><code>{
+  "api_order_ids": ["PARTNER-20261218-0001", "PARTNER-20261218-0002"]
+}</code></pre>
+    <pre><code>{
+  "receiver_phone": "13800138000",
+  "status": 2,
+  "created_start": "2026-12-01",
+  "created_end": "2026-12-18",
+  "page": 1,
+  "page_size": 20
+}</code></pre>
+    <h3>响应示例</h3>
+    <pre><code>{
+  "code": 0,
+  "msg": "ok",
+  "data": {
+    "list": [
+      {
+        "api_order_id": "PARTNER-20261218-0001",
+        "order_no": "261218001",
+        "status": 2,
+        "status_text": "已提交",
+        "upstream_status_text": "",
+        "push_status": 1,
+        "financial_status": 1,
+        "financial_status_text": "待结算",
+        "ship_status": 2,
+        "active_status": 1,
+        "charge_status": 1,
+        "express_company": "顺丰速运",
+        "express_no": "SF1234567890",
+        "select_number": "13800000001",
+        "iccid": "",
+        "activation_time": "",
+        "recharge_amount": "0.00",
+        "reject_reason": "",
+        "pay_status": 1,
+        "pay_amount": "0.00",
+        "created_at": "2026-12-18 10:00:00",
+        "updated_at": "2026-12-18 10:05:00"
+      }
+    ],
+    "total": 1,
+    "page": 1,
+    "page_size": 20,
+    "missing": []
+  }
+}</code></pre>
+    <h3>订单字段说明</h3>
+    <table>
+      <thead><tr><th>字段</th><th>类型</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>api_order_id</code></td><td>string</td><td>接入方订单号（幂等键）</td></tr>
+        <tr><td><code>order_no</code></td><td>string</td><td>平台系统订单号</td></tr>
+        <tr><td><code>status</code> / <code>status_text</code></td><td>int / string</td><td>主状态及中文名，取值见「状态字典」</td></tr>
+        <tr><td><code>upstream_status_text</code></td><td>string</td><td>更细的上游状态文字（如「待上传照片」），无则为空字符串</td></tr>
+        <tr><td><code>push_status</code></td><td>int</td><td>订单受理状态：0 待受理 / 1 已受理 / 2 受理失败</td></tr>
+        <tr><td><code>financial_status</code> / <code>financial_status_text</code></td><td>int / string</td><td>财务状态及中文名，无数据时返回 1 待结算</td></tr>
+        <tr><td><code>ship_status</code></td><td>int</td><td>发货状态：1 未发货 / 2 已发货 / 3 已签收</td></tr>
+        <tr><td><code>active_status</code></td><td>int</td><td>激活状态：1 未激活 / 2 已激活</td></tr>
+        <tr><td><code>charge_status</code></td><td>int</td><td>充值状态：1 未充值 / 2 已充值</td></tr>
+        <tr><td><code>express_company</code> / <code>express_no</code></td><td>string</td><td>物流公司、物流单号，未发货为空字符串</td></tr>
+        <tr><td><code>select_number</code></td><td>string</td><td>选号 / 生产号码，无则为空字符串</td></tr>
+        <tr><td><code>iccid</code></td><td>string</td><td>ICCID，无则为空字符串</td></tr>
+        <tr><td><code>activation_time</code></td><td>string</td><td>激活时间，未激活为空字符串</td></tr>
+        <tr><td><code>recharge_amount</code></td><td>string</td><td>首充金额（两位小数字符串，无则为空字符串）</td></tr>
+        <tr><td><code>reject_reason</code></td><td>string</td><td>失败 / 异常原因，无则为空字符串</td></tr>
+        <tr><td><code>pay_status</code></td><td>int</td><td>支付状态：0 待支付 / 1 已支付 / 2 已退款 / 3 支付失败（仅查询接口返回）</td></tr>
+        <tr><td><code>pay_amount</code></td><td>string</td><td>支付金额（仅查询接口返回）</td></tr>
+        <tr><td><code>created_at</code></td><td>string</td><td>下单时间（仅查询接口返回）</td></tr>
+        <tr><td><code>updated_at</code></td><td>string</td><td>最后更新时间</td></tr>
+      </tbody>
+    </table>
+    <div class="note">传 <code>api_order_ids</code> 或 <code>api_order_id</code> 时按接入方订单号精确查询，只返回 <code>list</code> 与 <code>missing</code>，不返回分页字段 <code>total/page/page_size</code>；<code>missing</code> 为未找到的接入方订单号。筛选 <code>active_status=1</code> / <code>charge_status=1</code> / <code>ship_status=1</code> / <code>financial_status=1</code> 时会同时匹配历史未设置状态值的记录，与对外返回的默认值一致。</div>
+
+    <h2 id="photos">补传 / 替换材料照片</h2>
+    <div class="method-row"><span class="method">POST</span><span class="path">/openapi/v1/orders/photos</span><span class="scope">权限范围：photo</span></div>
+    <p>用于补传或替换订单材料照片（如订单状态提示待补传、或需要更新三照 / 第四照），照片同样传公网 URL，只需传本次要新增或替换的 key。</p>
+    <table>
+      <thead><tr><th>参数</th><th>类型</th><th>必填</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>api_order_id</code></td><td>string</td><td>是</td><td>接入方订单号</td></tr>
+        <tr><td><code>photos</code></td><td>object</td><td>是</td><td>key 同下单接口，值为公网图片 URL</td></tr>
+      </tbody>
+    </table>
+    <pre><code>{
+  "api_order_id": "PARTNER-20261218-0001",
+  "photos": {
+    "idcard_front": "https://partner.example.com/photos/front-new.jpg",
+    "idcard_back": "https://partner.example.com/photos/back-new.jpg",
+    "idcard_hand": "https://partner.example.com/photos/hand-new.jpg"
+  }
+}</code></pre>
+    <pre><code>{
+  "code": 0,
+  "msg": "ok",
+  "data": {
+    "api_order_id": "PARTNER-20261218-0001",
+    "order_no": "261218001",
+    "local_saved": true,
+    "upstream_synced": true,
+    "upstream_msg": "已同步",
+    "changed": ["idcard_front", "idcard_back", "idcard_hand"]
+  }
+}</code></pre>
+    <table>
+      <thead><tr><th>响应字段</th><th>类型</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>local_saved</code></td><td>bool</td><td>照片是否已保存到平台</td></tr>
+        <tr><td><code>upstream_synced</code></td><td>bool / null</td><td>是否已同步到订单处理侧；无需同步的订单（如纯本地订单、尚未受理）为 null</td></tr>
+        <tr><td><code>upstream_msg</code></td><td>string</td><td>同步结果说明或失败原因，成功可为空字符串</td></tr>
+        <tr><td><code>changed</code></td><td>string[]</td><td>本次实际更新 / 补传的照片 key 列表</td></tr>
+      </tbody>
+    </table>
+    <div class="note"><code>upstream_synced=true</code> 表示照片更新已同步成功；<code>false</code> 表示平台已保存但同步失败，可查看 <code>upstream_msg</code> 后重试；<code>null</code> 表示该订单无需同步，照片仅在平台侧保存。</div>
+
+    <h2 id="ping">应用信息</h2>
+    <div class="method-row"><span class="method">POST</span><span class="path">/openapi/v1/ping</span><span class="scope">已鉴权即可</span></div>
+    <pre><code>{
+  "code": 0,
+  "msg": "ok",
+  "data": {
+    "client_id": 12,
+    "client_name": "同行A",
+    "sales_channel_code": "api001",
+    "sales_channel_name": "同行A",
+    "scopes": ["product", "number", "order", "query", "photo", "balance"],
+    "balance": "1000.00",
+    "photo_mode": "transfer",
+    "server_time": "2026-12-18 10:00:00"
+  }
+}</code></pre>
+    <table>
+      <thead><tr><th>字段</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>client_id</code> / <code>client_name</code></td><td>应用 ID 与应用名称</td></tr>
+        <tr><td><code>sales_channel_code</code> / <code>sales_channel_name</code></td><td>平台为当前应用分配的应用编码与名称（用于对账识别，可忽略）</td></tr>
+        <tr><td><code>scopes</code></td><td>当前应用已开通的接口权限范围数组</td></tr>
+        <tr><td><code>balance</code></td><td>当前预充值余额（两位小数字符串）</td></tr>
+        <tr><td><code>photo_mode</code></td><td>照片处理模式：<code>transfer</code> 下载转存 / <code>direct</code> 直存 URL</td></tr>
+        <tr><td><code>server_time</code></td><td>服务器当前时间（北京时间）</td></tr>
+      </tbody>
+    </table>
+
+    <h2 id="order-callback">订单回调通知</h2>
+    <p>当订单状态或履约字段发生变化时，平台向接入时登记的订单回调地址发送 <code>POST</code> JSON 请求。</p>
+    <h3>回调请求头</h3>
+    <table>
+      <thead><tr><th>请求头</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>X-OpenApi-Event</code></td><td>固定为 <code>order.updated</code></td></tr>
+        <tr><td><code>X-OpenApi-Timestamp</code></td><td>秒级时间戳</td></tr>
+        <tr><td><code>X-OpenApi-Nonce</code></td><td>随机字符串</td></tr>
+        <tr><td><code>X-OpenApi-Signature</code></td><td><code>HMAC-SHA256(AppSecret, timestamp + "\n" + rawBody)</code>，十六进制小写</td></tr>
+        <tr><td><code>X-OpenApi-Delivery</code></td><td>投递标识（回调 ID:尝试次数），用于排查</td></tr>
+      </tbody>
+    </table>
+    <h3>回调请求体</h3>
+    <pre><code>{
+  "event_id": "evt_3f9c2a7d8b1e",
+  "event": "order.updated",
+  "api_order_id": "PARTNER-20261218-0001",
+  "order_no": "261218001",
+  "status": 2,
+  "status_text": "已提交",
+  "upstream_status_text": "",
+  "push_status": 1,
+  "financial_status": 1,
+  "financial_status_text": "待结算",
+  "ship_status": 2,
+  "active_status": 1,
+  "charge_status": 1,
+  "express_company": "顺丰速运",
+  "express_no": "SF1234567890",
+  "select_number": "13800000001",
+  "iccid": "",
+  "activation_time": "",
+  "recharge_amount": "0.00",
+  "reject_reason": "",
+  "updated_at": "2026-12-18 10:05:00"
+}</code></pre>
+    <div class="note">回调请求体字段与订单查询返回一致，另有 <code>event_id</code> / <code>event</code>；不包含查询接口的 <code>pay_status</code> / <code>pay_amount</code> / <code>created_at</code>。</div>
+    <h3>应答约定</h3>
+    <p>接入方收到回调后返回以下任一形式即视为成功：</p>
+    <ul>
+      <li>纯文本 <code>OK</code>（不区分大小写）</li>
+      <li>JSON：<code>{"code":0}</code></li>
+    </ul>
+    <div class="warn">失败（超时、非 2xx、响应格式不符）按 1 分钟、5 分钟、15 分钟、30 分钟、1 小时…指数退避重试，最多 8 次。请按 <code>event_id</code> / <code>updated_at</code> 做幂等处理。</div>
+
+    <h2 id="product-callback">商品上下架回调通知</h2>
+    <p>当前应用可见产品发生上架、下架、定时下架或取消 API 可见性等变化时，平台向接入时登记的商品回调地址发送 <code>POST</code> JSON 请求：</p>
+    <pre><code>{
+  "event_id": "evt_a1b2c3d4",
+  "event": "product.status_changed",
+  "product_id": 55,
+  "is_on_sale": 1,
+  "status": 1,
+  "take_down_time": "2026-12-31 23:59:59",
+  "updated_at": "2026-12-18 10:10:00"
+}</code></pre>
+    <table>
+      <thead><tr><th>字段</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>event_id</code></td><td>事件唯一 ID</td></tr>
+        <tr><td><code>event</code></td><td>固定为 <code>product.status_changed</code></td></tr>
+        <tr><td><code>product_id</code></td><td>产品 ID（与产品查询接口一致）</td></tr>
+        <tr><td><code>is_on_sale</code></td><td>当前是否可售：1 可售 / 0 不可售</td></tr>
+        <tr><td><code>status</code></td><td>产品状态：0 草稿 / 1 上架 / 2 下架</td></tr>
+        <tr><td><code>take_down_time</code></td><td>定时下架时间或 null</td></tr>
+        <tr><td><code>updated_at</code></td><td>产品更新时间</td></tr>
+      </tbody>
+    </table>
+    <p>请求头与签名算法同订单回调，事件头为 <code>X-OpenApi-Event: product.status_changed</code>；应答约定同为 <code>OK</code> 或 <code>{"code":0}</code>，失败自动重试。收到 <code>is_on_sale=0</code> 后请停止销售该产品。</p>
+
+    <h2 id="status">状态字典</h2>
+    <h3>订单主状态 status</h3>
+    <table>
+      <thead><tr><th>值</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td>待处理（订单已创建，等待平台受理）</td></tr>
+        <tr><td>2</td><td>已提交（平台已受理，履约中）</td></tr>
+        <tr><td>3</td><td>已完成</td></tr>
+        <tr><td>4</td><td>订单失败（查看 <code>reject_reason</code>）</td></tr>
+        <tr><td>5</td><td>异常（受理失败或业务异常，可查看 <code>reject_reason</code> 或联系平台对接人）</td></tr>
+      </tbody>
+    </table>
+    <table>
+      <thead><tr><th>字段</th><th>取值</th></tr></thead>
+      <tbody>
+        <tr><td><code>push_status</code></td><td>0 待受理 / 1 已受理 / 2 受理失败</td></tr>
+        <tr><td><code>pay_status</code></td><td>0 待支付 / 1 已支付 / 2 已退款 / 3 支付失败</td></tr>
+        <tr><td><code>ship_status</code></td><td>1 未发货 / 2 已发货 / 3 已签收</td></tr>
+        <tr><td><code>active_status</code></td><td>1 未激活 / 2 已激活</td></tr>
+        <tr><td><code>charge_status</code></td><td>1 未充值 / 2 已充值</td></tr>
+        <tr><td><code>financial_status</code></td><td>1 待结算 / 2 已结算 / 3 数据修正 / 4 拒绝结算</td></tr>
+        <tr><td><code>product_type</code></td><td>sim 号卡 / broadband 宽带 / device 设备</td></tr>
+        <tr><td><code>operator</code></td><td>mobile 移动 / unicom 联通 / telecom 电信 / broadcast 广电</td></tr>
+        <tr><td><code>rebate_type</code></td><td>1 月返 / 2 秒返</td></tr>
+        <tr><td><code>product.status</code></td><td>0 草稿 / 1 上架 / 2 下架</td></tr>
+        <tr><td><code>product.is_on_sale</code></td><td>1 可售 / 0 不可售</td></tr>
+      </tbody>
+    </table>
+    <div class="note">订单对外返回的状态字段会做归一化：<code>active_status</code> 与 <code>charge_status</code> 固定为 1/2；<code>ship_status</code> 无值时返回 1（未发货）；<code>financial_status</code> 无值时返回 1（待结算）。激活与充值是独立维度：<code>active_status</code> 表示号卡是否激活，<code>charge_status</code> 表示是否完成首充/充值。未激活或未充值固定返回 <code>1</code>，例如已激活但未充值返回 <code>active_status=2</code>、<code>charge_status=1</code>。本接口不返回合并的号码状态字段。</div>
+
+    <h2 id="balance">余额与结算</h2>
+    <ul>
+      <li>采用预充值余额模式，余额不足时请联系平台对接人充值；当前余额可通过 <code>/openapi/v1/ping</code> 查询。</li>
+      <li>下单时按当前应用实际 <code>api_price</code> 原子扣减余额，余额不足返回 422。</li>
+      <li>实际结算价与佣金以产品查询接口返回的 <code>api_price</code> / <code>api_commission</code> 为准。</li>
+      <li>订单失败（<code>status=4</code>）或退款时，平台按订单实付金额自动退回应用余额并记录流水，不会重复退回。</li>
+    </ul>
+
+    <h2 id="photo-mode">照片处理模式</h2>
+    <p>材料照片统一由接入方传入公网 URL。平台按当前应用接入时确定的处理模式处理，可在 <code>/openapi/v1/ping</code> 返回的 <code>photo_mode</code> 查看：</p>
+    <table>
+      <thead><tr><th>模式</th><th>处理方式</th><th>适用场景</th></tr></thead>
+      <tbody>
+        <tr><td><code>direct</code></td><td>校验 URL 合法性后直接保存原 URL，不下载不转存</td><td>图片长期稳定可公网访问</td></tr>
+        <tr><td><code>transfer</code></td><td>平台下载图片，校验格式、大小与公网可访问性后转存至平台存储</td><td>临时链接、会过期图片、需要稳定留档</td></tr>
+      </tbody>
+    </table>
+    <p>图片要求：<code>http/https</code> 公网地址，不能是回环或内网地址，URL 最长 1000 字符；产品要求三照时必须提供 <code>idcard_front</code>、<code>idcard_back</code>、<code>idcard_hand</code>；要求第四照时还必须提供 <code>photo4</code>。</p>
+    <p><code>direct</code> 模式只校验 URL 合法性与长度，不下载图片，需确保 URL 长期有效；<code>transfer</code> 模式会下载并校验图片格式（jpg / jpeg / png / webp / gif）与单张 8MB 上限后转存。</p>
+
+    <h2 id="example">调用示例</h2>
+    <p>以下为 PHP 参考实现，包含请求签名、产品查询、下单与回调验签。</p>
+    <pre><code>&lt;?php
+function openApiPost(string $path, array $payload, string $appKey, string $appSecret, string $baseUrl): array
+{
+    $raw   = json_encode($payload, JSON_UNESCAPED_UNICODE);
+    $ts    = (string) time();
+    $nonce = bin2hex(random_bytes(8));
+
+    $canonical = "POST\n" . $path . "\n" . $ts . "\n" . $nonce . "\n" . hash('sha256', $raw);
+    $sign      = hash_hmac('sha256', $canonical, $appSecret);
+
+    $ch = curl_init($baseUrl . $path);
+    curl_setopt_array($ch, [
+        CURLOPT_POST           =&gt; true,
+        CURLOPT_POSTFIELDS     =&gt; $raw,
+        CURLOPT_RETURNTRANSFER =&gt; true,
+        CURLOPT_TIMEOUT        =&gt; 20,
+        CURLOPT_HTTPHEADER     =&gt; [
+            'Content-Type: application/json',
+            'X-App-Key: ' . $appKey,
+            'X-Timestamp: ' . $ts,
+            'X-Nonce: ' . $nonce,
+            'X-Signature: ' . $sign,
+        ],
+    ]);
+    $body = curl_exec($ch);
+    $http = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    return ['http' =&gt; $http, 'json' =&gt; json_decode((string) $body, true)];
+}
+
+$appKey    = 'YOUR_APP_KEY';
+$appSecret = 'YOUR_APP_SECRET';
+$baseUrl   = 'https://your-domain';
+
+// 1. 产品列表
+$products = openApiPost('/openapi/v1/products', ['page' =&gt; 1, 'page_size' =&gt; 20], $appKey, $appSecret, $baseUrl);
+
+// 2. 提交订单
+$order = openApiPost('/openapi/v1/orders/create', [
+    'api_order_id'      =&gt; 'PARTNER-20261218-0001',
+    'product_id'        =&gt; 55,
+    'receiver_name'     =&gt; '张三',
+    'receiver_phone'    =&gt; '13800138000',
+    'receiver_idcard'   =&gt; '110101199001011234',
+    'receiver_province' =&gt; '浙江省',
+    'receiver_city'     =&gt; '杭州市',
+    'receiver_district' =&gt; '西湖区',
+    'receiver_address'  =&gt; '文三路100号',
+    'select_number'     =&gt; '13800000001',
+    'photos'            =&gt; [
+        'idcard_front' =&gt; 'https://partner.example.com/front.jpg',
+        'idcard_back'  =&gt; 'https://partner.example.com/back.jpg',
+        'idcard_hand'  =&gt; 'https://partner.example.com/hand.jpg',
+    ],
+], $appKey, $appSecret, $baseUrl);
+
+// 3. 查询订单
+$query = openApiPost('/openapi/v1/orders/query', [
+    'api_order_ids' =&gt; ['PARTNER-20261218-0001'],
+], $appKey, $appSecret, $baseUrl);
+</code></pre>
+    <h3>回调验签示例（PHP）</h3>
+    <pre><code>$raw       = file_get_contents('php://input');
+$ts        = $_SERVER['HTTP_X_OPENAPI_TIMESTAMP'] ?? '';
+$signature = $_SERVER['HTTP_X_OPENAPI_SIGNATURE'] ?? '';
+$expect    = hash_hmac('sha256', $ts . "\n" . $raw, $appSecret);
+
+if (hash_equals($expect, $signature)) {
+    $data = json_decode($raw, true);
+    // 按 event_id 做幂等处理
+    echo 'OK';
+} else {
+    http_response_code(401);
+    echo json_encode(['code' =&gt; 401, 'msg' =&gt; 'sign error']);
+}</code></pre>
+
+    <h2 id="faq">常见问题</h2>
+    <h3>1. product_id 从哪里获取？</h3>
+    <p>调用 <code>POST /openapi/v1/products</code> 拉取产品列表，每个产品返回的 <code>product_id</code> 就是唯一标识（例如 <code>55</code>）。下单、选号与查询都使用该值，不需要其他产品编码。</p>
+    <h3>2. 下单后订单状态为什么是「待处理」？</h3>
+    <p>下单接口完成订单创建和余额扣减后立即返回，此时订单处于「待处理」。平台随后异步受理并更新状态，变化会通过 <code>order.updated</code> 回调通知；也可以轮询订单查询接口获取最新状态。若长时间停留在待处理或变为异常，可查看 <code>reject_reason</code> 或联系平台对接人。</p>
+    <h3>3. 重复提交同一个 api_order_id 会重复扣款吗？</h3>
+    <p>不会。同一应用下 <code>api_order_id</code> 唯一，重复提交返回已有订单并在响应中标记 <code>existing=true</code>，不会重复创建订单或重复扣款。</p>
+    <h3>4. 材料照片的 direct 与 transfer 有什么区别？</h3>
+    <p>照片统一传公网可访问的图片 URL。当前应用为 <code>direct</code> 时，平台直接保存该 URL，需保证链接长期有效；为 <code>transfer</code> 时，平台会下载校验并转存至平台存储，适合临时链接。当前模式可通过 <code>/openapi/v1/ping</code> 的 <code>photo_mode</code> 查看。</p>
+    <h3>5. 余额不足或订单失败怎么办？</h3>
+    <p>余额不足时下单接口返回 422，请联系平台对接人充值后再提交。订单失败（<code>status=4</code>）或退款时，平台会自动将订单实付金额退回应用余额，无需单独申请。</p>
+
+    <h2 id="notes">接入注意事项</h2>
+    <ul>
+      <li><code>REQUEST_PATH</code> 必须与签名串中的路径完全一致，包含前导斜杠，不含协议、域名与查询参数。</li>
+      <li><code>AppSecret</code> 仅用于服务端签名，不要放入浏览器或客户端代码；如怀疑泄露请联系平台对接人重置。</li>
+      <li>每个应用每分钟调用次数受限（默认 120 次/分钟，以当前应用配置为准），超限返回 429。</li>
+      <li>订单批量查询 <code>api_order_ids</code> 单次最多 50 个；订单查询、产品列表分页最大 100 条/页。</li>
+      <li>同一应用下 <code>api_order_id</code> 是幂等键，重复提交返回已有订单；不要用不同订单号重复提交同一笔业务订单。</li>
+      <li>回调地址需公网可访问，建议使用 HTTPS。回调失败按 1 分钟、5 分钟、15 分钟、30 分钟、1 小时…指数退避重试，最多 8 次；请做好幂等。排查时请向平台对接人提供 <code>event_id</code> 或 <code>X-OpenApi-Delivery</code>。</li>
+      <li>产品可能因下架、定时下架或平台调整停止销售，请以商品回调与产品查询实时结果为准；收到 <code>is_on_sale=0</code> 后停止销售。</li>
+      <li>余额不足时请勿重复提交订单，联系平台对接人充值后再下单。</li>
+    </ul>
+
+    <div class="footer"><span>{{SITE_NAME}} 开放 API v1 · 文档内容以系统当前版本为准</span><span class="footer-right">BASE /openapi/v1</span></div>
+  </main>
+</div>
+
+<button id="back-top" type="button" aria-label="回到顶部" title="回到顶部">↑</button>
+<script>
+  (function () {
+    const API_BASE = location.origin + '/openapi/v1';
+    const baseEl = document.getElementById('api-base');
+    if (baseEl) baseEl.textContent = API_BASE;
+    document.querySelectorAll('[data-api-base]').forEach((el) => { el.textContent = API_BASE; });
+  })();
+  if ('IntersectionObserver' in window) {
+    const links = Array.from(document.querySelectorAll('.sidebar a'));
+    const map = new Map();
+    document.querySelectorAll('h2[id]').forEach((h) => map.set(h.id, h));
+    const setActive = (id) => {
+      links.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + id));
+    };
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible.length) setActive(visible[0].target.id);
+    }, { rootMargin: '-72px 0px -65% 0px', threshold: [0, 1] });
+    map.forEach((el) => observer.observe(el));
+  }
+
+  // 代码块：语言识别 + 轻量语法高亮 + 复制
+  const escHtml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+  const detectLang = (text) => {
+    const t = String(text || '').trim();
+    if (t.startsWith('{') || t.startsWith('[')) return 'json';
+    if (t.includes('<?php') || /(?:^|\n)\s*\$[A-Za-z_]/.test(t)) return 'php';
+    if (/^(GET|POST|PUT|DELETE|PATCH)\s/.test(t)) return 'http';
+    if (t.includes('canonical =') || t.includes('HMAC-SHA256')) return 'signature';
+    return 'text';
+  };
+
+  const highlightJson = (raw) => {
+    const re = /("(?:\\.|[^"\\])*")(\s*:)?|(-?\b\d+(?:\.\d+)?\b)|\b(true|false|null)\b/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(raw))) {
+      out += escHtml(raw.slice(last, m.index));
+      if (m[1]) {
+        if (m[2]) out += '<span class="tok-key">' + escHtml(m[1]) + '</span>' + escHtml(m[2]);
+        else out += '<span class="tok-str">' + escHtml(m[1]) + '</span>';
+      } else if (m[3]) out += '<span class="tok-num">' + escHtml(m[3]) + '</span>';
+      else if (m[4]) out += '<span class="tok-bool">' + escHtml(m[4]) + '</span>';
+      last = re.lastIndex;
+    }
+    return out + escHtml(raw.slice(last));
+  };
+
+  const highlightPhp = (raw) => {
+    const re = /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|#[^\n]*)|('(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*")|(\$[A-Za-z_]\w*)|\b(function|return|if|else|elseif|foreach|as|array|new|true|false|null|echo|require|require_once|include|use|class|public|private|static|const|try|catch|throw|match|fn|isset|empty|int|string|float|bool)\b|(-?\b\d+(?:\.\d+)?\b)/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(raw))) {
+      out += escHtml(raw.slice(last, m.index));
+      if (m[1]) out += '<span class="tok-comment">' + escHtml(m[1]) + '</span>';
+      else if (m[2]) out += '<span class="tok-str">' + escHtml(m[2]) + '</span>';
+      else if (m[3]) out += '<span class="tok-var">' + escHtml(m[3]) + '</span>';
+      else if (m[4]) out += '<span class="tok-kw">' + escHtml(m[4]) + '</span>';
+      else if (m[5]) out += '<span class="tok-num">' + escHtml(m[5]) + '</span>';
+      last = re.lastIndex;
+    }
+    return out + escHtml(raw.slice(last));
+  };
+
+  document.querySelectorAll('pre').forEach((pre) => {
+    const codeEl = pre.querySelector('code');
+    const raw = (codeEl ? codeEl.textContent : pre.textContent) || '';
+    const lang = detectLang(raw);
+    if (codeEl) {
+      if (lang === 'json') codeEl.innerHTML = highlightJson(raw);
+      else if (lang === 'php') codeEl.innerHTML = highlightPhp(raw);
+    }
+
+    const wrap = document.createElement('div');
+    wrap.className = 'code-block';
+    pre.parentNode.insertBefore(wrap, pre);
+    wrap.appendChild(pre);
+
+    const bar = document.createElement('div');
+    bar.className = 'code-bar';
+    const left = document.createElement('div');
+    left.className = 'code-bar-left';
+    const dots = document.createElement('span');
+    dots.className = 'code-dots';
+    dots.innerHTML = '<i></i><i></i><i></i>';
+    const langEl = document.createElement('span');
+    langEl.textContent = lang === 'signature' ? 'SIGNATURE' : lang === 'text' ? 'TEXT' : lang.toUpperCase();
+    left.appendChild(dots);
+    left.appendChild(langEl);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'copy-btn';
+    btn.textContent = '复制';
+    btn.setAttribute('aria-label', '复制代码');
+    btn.addEventListener('click', async () => {
+      const text = codeEl ? codeEl.innerText : pre.innerText;
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch (e) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { ok = document.execCommand('copy'); } catch (_) { /* ignore */ }
+        document.body.removeChild(ta);
+      }
+      btn.textContent = ok ? '已复制' : '复制失败';
+      btn.classList.toggle('copied', ok);
+      setTimeout(() => { btn.textContent = '复制'; btn.classList.remove('copied'); }, 1600);
+    });
+    bar.appendChild(left);
+    bar.appendChild(btn);
+    wrap.insertBefore(bar, pre);
+  });
+
+  // 标题锚点
+  document.querySelectorAll('h2[id]').forEach((h2) => {
+    const a = document.createElement('a');
+    a.className = 'anchor';
+    a.href = '#' + h2.id;
+    a.textContent = '#';
+    a.setAttribute('aria-label', '本节链接');
+    h2.appendChild(a);
+  });
+
+  // 阅读进度与回到顶部
+  const progress = document.getElementById('reading-progress');
+  const backTop = document.getElementById('back-top');
+  const onScroll = () => {
+    const doc = document.documentElement;
+    const max = doc.scrollHeight - doc.clientHeight;
+    const pct = max > 0 ? Math.min(100, Math.max(0, (doc.scrollTop / max) * 100)) : 0;
+    progress.style.width = pct + '%';
+    backTop.classList.toggle('show', doc.scrollTop > 600);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+  backTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+
+  // 侧栏章节搜索
+  const navSearch = document.getElementById('nav-search');
+  const navEmpty = document.getElementById('nav-empty');
+  if (navSearch) {
+    navSearch.addEventListener('input', () => {
+      const q = navSearch.value.trim().toLowerCase();
+      let total = 0;
+      document.querySelectorAll('.sidebar a').forEach((a) => {
+        const hit = !q || (a.textContent || '').toLowerCase().includes(q);
+        a.style.display = hit ? '' : 'none';
+        if (hit) total += 1;
+      });
+      document.querySelectorAll('.sidebar .group').forEach((g) => {
+        let el = g.nextElementSibling, any = false;
+        while (el && !el.classList.contains('group')) {
+          if (el.matches('a') && el.style.display !== 'none') any = true;
+          el = el.nextElementSibling;
+        }
+        g.style.display = any || !q ? '' : 'none';
+      });
+      if (navEmpty) navEmpty.style.display = q && total === 0 ? 'block' : 'none';
+    });
+  }
+</script>
+</body>
+</html>

@@ -30,7 +30,6 @@ class Setting extends BaseController
         'site_service_qr',
         'h5_notice',
         'h5_footer',
-        'h5_banner',
         'h5_slogan',
         // ICP 备案号（登录页与后台页脚展示，点击跳转工信部备案系统）
         'site_icp',

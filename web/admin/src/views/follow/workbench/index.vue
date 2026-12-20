@@ -433,7 +433,10 @@
       const [res] = await Promise.all([getProductDetail(productId), loadRegions()]);
       productDetail.value = {
         ...res.data,
-        regionText: serviceRegionsText(res.data.service_regions),
+        regionText: serviceRegionsText(
+          res.data.service_regions,
+          Number(res.data.region_mode) === 2 ? 2 : 1,
+        ),
       };
     } catch {
       Message.error('产品不存在或已删除');
@@ -889,16 +892,30 @@
       }).catch(() => undefined));
     }
     if (perm.has('product.view')) {
-      jobs.push(getProductList({ page: 1, pageSize: 200 }).then((prodRes) => {
-        productOptions.value = (prodRes.data.list || []).map((p: any) => ({ label: p.title, value: p.id }));
-      }).catch(() => undefined));
+      jobs.push((async () => {
+        const all: any[] = [];
+        for (let page = 1; page <= 100; page += 1) {
+          const prodRes: any = await getProductList({ page, pageSize: 50 });
+          const rows = prodRes.data?.list || [];
+          all.push(...rows);
+          if (all.length >= Number(prodRes.data?.total ?? 0) || rows.length < 50) break;
+        }
+        productOptions.value = all.map((p: any) => ({ label: p.title, value: p.id }));
+      })().catch(() => undefined));
     }
     if (perm.has('follow.assign') && perm.has('admin.view')) {
-      jobs.push(getAdminList({ page: 1, pageSize: 200 }).then((adminRes) => {
-        adminOptions.value = (adminRes.data.list || [])
+      jobs.push((async () => {
+        const all: any[] = [];
+        for (let page = 1; page <= 100; page += 1) {
+          const adminRes: any = await getAdminList({ page, pageSize: 100 });
+          const rows = adminRes.data?.list || [];
+          all.push(...rows);
+          if (all.length >= Number(adminRes.data?.total ?? 0) || rows.length < 100) break;
+        }
+        adminOptions.value = all
           .filter((a: any) => a.status === 1)
           .map((a: any) => ({ id: a.id, name: a.name || a.username, username: a.username }));
-      }).catch(() => undefined));
+      })().catch(() => undefined));
     }
     await Promise.all(jobs);
     const targetOrderId = Number(route.query.order_id || 0);

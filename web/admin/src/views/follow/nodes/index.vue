@@ -30,7 +30,9 @@
           </a-table-column>
           <a-table-column title="类型" :width="96">
             <template #cell="{ record }">
-              <a-tag :color="record.node_type === 'manual' ? 'arcoblue' : 'orange'">{{ record.typeLabel }}</a-tag>
+              <a-tag :color="({ manual: 'arcoblue', wait: 'orange', auto: 'green', condition: 'purple' } as Record<string, string>)[record.node_type] || 'gray'">
+                {{ record.typeLabel }}
+              </a-tag>
             </template>
           </a-table-column>
           <a-table-column title="负责人" :width="110">
@@ -84,6 +86,8 @@
               <a-select v-model="nodeForm.node_type">
                 <a-option value="manual">人工节点</a-option>
                 <a-option value="wait">等待节点</a-option>
+                <a-option value="auto">自动节点</a-option>
+                <a-option value="condition">条件节点</a-option>
               </a-select>
             </a-form-item>
           </a-col>
@@ -139,14 +143,15 @@
           </div>
         </a-alert>
 
-        <!-- 人工节点：动作 -->
-        <template v-if="nodeForm.node_type === 'manual'">
+        <!-- 人工 / 自动节点：动作 -->
+        <template v-if="nodeForm.node_type === 'manual' || nodeForm.node_type === 'auto'">
           <div class="section-head">
             <div>
               <b>节点动作</b>
-              <span>按顺序展示；表单字段是完成节点前必须填写的</span>
+              <span v-if="nodeForm.node_type === 'manual'">按顺序展示；表单字段是完成节点前必须填写的</span>
+              <span v-else>自动节点进入后自动执行以下动作（目前支持修改订单字段）</span>
             </div>
-            <a-dropdown trigger="click" @select="addAction">
+            <a-dropdown v-if="nodeForm.node_type === 'manual'" trigger="click" @select="addAction">
               <a-button size="small">
                 <template #icon><icon-plus /></template>
                 添加动作
@@ -161,6 +166,10 @@
                 <a-doption value="order_update">修改订单字段</a-doption>
               </template>
             </a-dropdown>
+            <a-button v-else size="small" @click="addAction('order_update')">
+              <template #icon><icon-plus /></template>
+              添加自动动作
+            </a-button>
           </div>
 
           <div v-for="(a, ai) in nodeForm.actions" :key="ai" class="action-card">
@@ -219,8 +228,13 @@
           <a-empty v-if="!nodeForm.actions.length" description="还没有动作，点击右上角添加" />
         </template>
 
+        <!-- 条件节点：分支条件在流程编辑器的连线上配置 -->
+        <a-alert v-else-if="nodeForm.node_type === 'condition'" type="info" class="force-alert">
+          条件节点本身不执行动作，也不产生待办；请在流程编辑器中为节点连线配置分支条件。
+        </a-alert>
+
         <!-- 等待节点：等待条件 -->
-        <template v-else>
+        <template v-else-if="nodeForm.node_type === 'wait'">
           <div class="section-head">
             <div>
               <b>等待条件</b>
@@ -236,7 +250,8 @@
                   <a-option value="order.select_number">选号号码</a-option>
                   <a-option value="order.express_no">物流单号</a-option>
                   <a-option value="order.active_status">激活状态</a-option>
-                  <a-option value="order.number_status">号码状态</a-option>
+                  <a-option value="order.charge_status">充值状态</a-option>
+                  <a-option value="order.number_status">号码状态（旧）</a-option>
                 </a-select>
               </a-form-item>
             </a-col>
@@ -291,7 +306,12 @@
     { field: 'keyword', label: '节点名称', type: 'input' as const, placeholder: '节点名称' },
     {
       field: 'node_type', label: '节点类型', type: 'select' as const,
-      options: [{ label: '人工节点', value: 'manual' }, { label: '等待节点', value: 'wait' }],
+      options: [
+        { label: '人工节点', value: 'manual' },
+        { label: '等待节点', value: 'wait' },
+        { label: '自动节点', value: 'auto' },
+        { label: '条件节点', value: 'condition' },
+      ],
     },
     {
       field: 'status', label: '状态', type: 'select' as const,
@@ -351,6 +371,7 @@
     assignee_id: undefined, sla_minutes: 0, allow_skip: 0, status: 1,
     actions: [] as Array<Record<string, any>>,
     waitField: 'order.push_status', waitOp: 'eq', waitValue: '',
+    auto: null as Record<string, any> | null,
   });
 
   const openEdit = async (row?: FollowNodeRow) => {
@@ -379,6 +400,7 @@
         waitField: d.wait?.field || 'order.push_status',
         waitOp: d.wait?.op || 'eq',
         waitValue: d.wait?.value ?? '',
+        auto: d.auto ?? null,
       });
       originalNodeType.value = String(d.node_type || '');
       forceOverwrite.value = false;
@@ -387,6 +409,7 @@
         id: 0, title: '', node_type: 'manual', description: '', assignee_type: 'order_owner',
         assignee_id: undefined, sla_minutes: 0, allow_skip: 0, status: 1,
         actions: [], waitField: 'order.push_status', waitOp: 'eq', waitValue: '',
+        auto: null,
       });
     }
     editVisible.value = true;
@@ -442,10 +465,14 @@
         sla_minutes: nodeForm.sla_minutes,
         allow_skip: nodeForm.allow_skip,
         status: nodeForm.status,
-        actions: nodeForm.node_type === 'manual' ? serializeActions() : [],
+        actions: ['manual', 'auto'].includes(nodeForm.node_type) ? serializeActions() : [],
         fields: [],
         wait: nodeForm.node_type === 'wait'
           ? { field: nodeForm.waitField, op: nodeForm.waitOp, value: nodeForm.waitValue }
+          : null,
+        // 自动节点已有扩展配置在不改类型时原样保留，避免被前端清空
+        auto: nodeForm.node_type === 'auto' && nodeForm.id && nodeForm.node_type === originalNodeType.value
+          ? nodeForm.auto
           : null,
         force_overwrite: forceOverwrite.value && !nodeTypeChanged.value ? 1 : 0,
       });
@@ -474,8 +501,14 @@
     await load();
     if (!perm.has('admin.view')) return;
     try {
-      const res = await getAdminList({ page: 1, pageSize: 200 });
-      admins.value = (res.data.list || [])
+      const all: any[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const res: any = await getAdminList({ page, pageSize: 100 });
+        const rows = res.data?.list || [];
+        all.push(...rows);
+        if (all.length >= Number(res.data?.total ?? 0) || rows.length < 100) break;
+      }
+      admins.value = all
         .filter((a: any) => a.status === 1)
         .map((a: any) => ({ id: a.id, name: a.name || a.username, username: a.username }));
     } catch {

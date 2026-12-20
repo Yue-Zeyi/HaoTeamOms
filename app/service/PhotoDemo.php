@@ -42,7 +42,7 @@ class PhotoDemo
     public const LABELS = [
         'front'  => '身份证人像面',
         'back'   => '身份证国徽面',
-        'hand'   => '自拍半身照',
+        'hand'   => '手持身份证照',
         'custom' => '自定义照片（系统默认）',
     ];
 

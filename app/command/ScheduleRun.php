@@ -87,6 +87,8 @@ class ScheduleRun extends Command
             'notify:dispatch' => [],
             'follow:tick' => [],
             'export:run' => [],
+            'openapi:push' => [],
+            'openapi:dispatch' => [],
         ];
         // 每 5 分钟
         if ($minute % 5 === 0) {

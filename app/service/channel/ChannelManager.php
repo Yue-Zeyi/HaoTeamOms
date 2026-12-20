@@ -6,6 +6,7 @@ namespace app\service\channel;
 use app\service\channel\gantanhao\GantanhaoChannel;
 use app\service\channel\haokeyun\HaokeyunChannel;
 use app\service\channel\haoka172\Haoka172Channel;
+use app\service\channel\haoteam\HaoteamChannel;
 use app\service\channel\guangmeng\GuangmengChannel;
 use app\service\channel\haoyi\HaoyiChannel;
 use app\service\channel\jituan\JituanChannel;
@@ -32,6 +33,7 @@ class ChannelManager
         'yunhaoka'  => YunhaokaChannel::class,
         'tianhaocheng' => TianhaochengChannel::class,
         'haokeyun'  => HaokeyunChannel::class,
+        'haoteam'   => HaoteamChannel::class,
     ];
 
     public static function isSupported(string $code): bool

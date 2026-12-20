@@ -94,6 +94,12 @@ class Sales extends BaseController
             }
         }
 
+        // 开放 API 应用自动创建的归因渠道（只读，不允许在此编辑/启停/删除）
+        $linkedIds = $ids
+            ? Db::name('open_api_clients')->whereIn('sales_channel_id', $ids)->column('sales_channel_id')
+            : [];
+        $linkedIdMap = array_fill_keys(array_map('intval', $linkedIds), true);
+
         // 负责人姓名
         $ownerIds = array_values(array_unique(array_filter(array_column($rows, 'owner_id'))));
         $ownerMap = $ownerShopMap = [];
@@ -115,6 +121,7 @@ class Sales extends BaseController
             $r['platform']        = (string) ($r['platform'] ?? '');
             $r['platform_text']   = $r['platform'] !== '' ? $r['platform'] : '—';
             $r['is_mine']         = $r['owner_id'] !== null && $r['owner_id'] === (int) $request->adminId;
+            $r['is_openapi_linked'] = isset($linkedIdMap[$id]);
             $r['owner_name']      = $r['owner_name'] ?: '未指定';
             $r['total_orders']    = $totalMap[$id]['orders'] ?? 0;
             $r['total_commission'] = $totalMap[$id]['commission'] ?? 0;
@@ -317,6 +324,9 @@ class Sales extends BaseController
         if (!$row) {
             return json_fail(404, '销售渠道不存在');
         }
+        if (Db::name('open_api_clients')->where('sales_channel_id', $id)->count() > 0) {
+            return json_fail(422, '该销售渠道由开放 API 自动创建，请到「开放 API」管理中修改');
+        }
         // 数据范围：非全部可见时只能改自己的渠道
         if (!DataScope::canAccessSales($id, $request)) {
             return json_fail(403, '无权修改该销售渠道');
@@ -357,6 +367,9 @@ class Sales extends BaseController
         if (!$row) {
             return json_fail(404, '销售渠道不存在');
         }
+        if (Db::name('open_api_clients')->where('sales_channel_id', $id)->count() > 0) {
+            return json_fail(422, '该销售渠道由开放 API 自动创建，请到「开放 API」管理中启停');
+        }
         if (!DataScope::canAccessSales($id, $request)) {
             return json_fail(403, '无权操作该销售渠道');
         }
@@ -382,6 +395,9 @@ class Sales extends BaseController
         }
         if (!DataScope::canAccessSales($id, $request)) {
             return json_fail(403, '无权删除该销售渠道');
+        }
+        if (Db::name('open_api_clients')->where('sales_channel_id', $id)->count() > 0) {
+            return json_fail(422, '该销售渠道由开放 API 自动创建，请到「开放 API」管理中删除应用');
         }
         $used = Db::name('orders')->where('promo_channel_id', $id)->count();
         if ($used > 0) {

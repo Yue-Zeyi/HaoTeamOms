@@ -30,12 +30,6 @@
                 {{ pushTextOf(detail) }}
               </a-tag>
             </div>
-            <div v-if="!detailIsDevice" class="od-status-item">
-              <span class="od-label">号码</span>
-              <a-tag size="small" :color="detail.number_status === 3 ? 'green' : detail.number_status === 2 ? 'arcoblue' : 'gray'">
-                {{ detail.numberText || '未选号' }}
-              </a-tag>
-            </div>
             <div class="od-status-item">
               <span class="od-label">发货</span>
               <a-tag size="small" :color="detail.ship_status === 3 ? 'green' : detail.ship_status === 2 ? 'arcoblue' : 'gray'">
@@ -45,7 +39,13 @@
             <div v-if="!detailIsDevice" class="od-status-item">
               <span class="od-label">激活</span>
               <a-tag size="small" :color="detail.active_status === 2 ? 'green' : 'gray'">
-                {{ detail.active_status ? activeTextOf(detail) : '未激活' }}
+                {{ detail.activeText || activeTextOf(detail) || '未激活' }}
+              </a-tag>
+            </div>
+            <div v-if="!detailIsDevice" class="od-status-item">
+              <span class="od-label">充值</span>
+              <a-tag size="small" :color="detail.charge_status === 2 ? 'green' : 'gray'">
+                {{ CHARGE_STATUS_TEXT[Number(detail.charge_status)] || detail.chargeText || '未充值' }}
               </a-tag>
             </div>
             <div class="od-status-item">
@@ -154,6 +154,19 @@
 
                 <div class="od-section-title">订单来源</div>
                 <div class="od-grid">
+                  <div class="od-cell">
+                    <span class="od-label">来源类型</span>
+                    <span class="od-value">
+                      <a-tag v-if="detail.order_source === 'api'" size="small" color="purple">API 订单</a-tag>
+                      <template v-else>C 端订单</template>
+                    </span>
+                  </div>
+                  <div v-if="detail.order_source === 'api' && detail.api_order_id" class="od-cell is-wide">
+                    <span class="od-label">下游订单号</span>
+                    <span class="od-value mono copyable" title="点击复制下游订单号" @click="copyText(detail.api_order_id, '下游订单号')">
+                      {{ detail.api_order_id }}
+                    </span>
+                  </div>
                   <div class="od-cell">
                     <span class="od-label">推广用户</span>
                     <span class="od-value">
@@ -510,7 +523,7 @@
 
                 <div v-if="detail.pay_status === 1 && Number(detail.pay_amount) > 0" class="od-refund">
                   <a-button v-if="operable && perm.has('order.refund')" status="danger" size="small" @click="openRefund(detail)">发起退款</a-button>
-                  <span class="od-hint">原路退回客户支付账户；全额退款后支付状态变为「已退款」</span>
+                  <span class="od-hint">{{ detail.pay_method === 'balance' ? '退回开放 API 应用余额' : '原路退回客户支付账户' }}；全额退款后支付状态变为「已退款」</span>
                 </div>
               </div>
             </a-tab-pane>
@@ -990,9 +1003,6 @@
   const MAIN_STATUS_TEXT: Record<number, string> = {
     1: '待处理', 2: '已提交', 3: '已完成', 4: '订单失败', 5: '异常',
   };
-  const NUMBER_STATUS_TEXT: Record<number, string> = {
-    1: '未激活', 2: '已激活', 3: '激活且充值',
-  };
   const FINANCIAL_STATUS_TEXT: Record<number, string> = {
     1: '待结算', 2: '已结算', 3: '数据修正', 4: '拒绝结算',
   };
@@ -1112,7 +1122,6 @@
       add('上游单号', n.channel_order_no);
       add('选号', n.select_number);
       add('ICCID', n.iccid);
-      if (n.number_status !== undefined) add('号码状态', NUMBER_STATUS_TEXT[Number(n.number_status)] ?? n.number_status);
       if (n.ship_status !== undefined) add('发货状态', SHIP_TEXT[Number(n.ship_status)] ?? n.ship_status);
       if (n.active_status !== undefined) add('激活状态', ACTIVE_TEXT[Number(n.active_status)] ?? n.active_status);
       if (n.charge_status !== undefined) add('充值状态', CHARGE_STATUS_TEXT[Number(n.charge_status)] ?? n.charge_status);

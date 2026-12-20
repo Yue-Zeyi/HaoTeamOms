@@ -28,11 +28,14 @@ const loadSdk = (): Promise<boolean> => {
   return sdkPromise;
 };
 
-const absolute = (url: string): string => {
+const absolute = (url: string, base?: string): string => {
   const u = String(url || '').trim();
   if (u === '') return '';
   if (/^https?:\/\//i.test(u)) return u;
-  return `${location.origin}${u.startsWith('/') ? '' : '/'}${u}`;
+  const origin = /^https?:\/\//i.test(String(base || '').trim())
+    ? String(base).trim().replace(/\/+$/, '')
+    : location.origin;
+  return `${origin}${u.startsWith('/') ? '' : '/'}${u}`;
 };
 
 /**
@@ -66,8 +69,9 @@ export async function initWechatShare(data: WechatShareData, enabled?: boolean):
     wx.ready(() => {
       const title = String(data.title || cfg.site_name || '').slice(0, 100);
       const desc = String(data.desc || cfg.h5_slogan || '').slice(0, 200);
-      const link = absolute(data.link);
-      const imgUrl = absolute(data.imgUrl || cfg.wechat_share?.image || cfg.site_logo || '/storage/brand/logo.png');
+      const base = String(cfg.site_url || '').trim();
+      const link = absolute(data.link, base);
+      const imgUrl = absolute(data.imgUrl || cfg.wechat_share?.image || cfg.site_logo || '/storage/brand/logo.png', base);
       const payload = { title, desc, link, imgUrl };
       if (typeof wx.updateAppMessageShareData === 'function') {
         wx.updateAppMessageShareData(payload);

@@ -19,7 +19,7 @@ class Config extends BaseController
     /** 允许 C 端读取的展示键（不包含任何密钥） */
     private const PUBLIC_KEYS = [
         'site_name', 'site_logo', 'site_contact', 'site_service_qr', 'site_url',
-        'h5_notice', 'h5_footer', 'h5_banner', 'h5_slogan',
+        'h5_notice', 'h5_footer', 'h5_slogan',
         'site_icp',
     ];
 

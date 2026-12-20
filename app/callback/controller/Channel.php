@@ -168,8 +168,8 @@ class Channel extends BaseController
     {
         $params = $request->param();
 
-        $body = (string) $request->getContent();
-        $body = trim($body);
+        $rawBody = (string) $request->getContent();
+        $body = trim($rawBody);
         if ($body !== '') {
             if (str_starts_with($body, '{') || str_starts_with($body, '[')) {
                 $json = json_decode($body, true);
@@ -183,10 +183,28 @@ class Channel extends BaseController
                 $params = array_merge($params, $form);
             }
         }
+        // 原始请求体：同系统开放 API 的回调验签按原始 body 计算，不能重新 json_encode。
+        // 仅带 X-OpenApi-Signature 的回调才附加，避免影响其它渠道按全部参数验签的适配器（如号易）。
+        if ($rawBody !== '' && ($request->header('X-OpenApi-Signature') ?? '') !== '') {
+            $params['_raw_body'] = $rawBody;
+        }
 
         // 签名相关 Header（大小写不敏感）
         foreach (['appID', 'apiVersion', 'traceID', 'timestamp', 'sign'] as $key) {
             $val = $request->header($key);
+            if ($val !== null && $val !== '' && !isset($params[$key])) {
+                $params[$key] = $val;
+            }
+        }
+        // 同系统开放 API 回调签名头（X-OpenApi-Signature = HMAC(ts + "\n" + rawBody)）
+        foreach ([
+            'X-OpenApi-Signature' => '_openapi_signature',
+            'X-OpenApi-Timestamp' => '_openapi_timestamp',
+            'X-OpenApi-Nonce'     => '_openapi_nonce',
+            'X-OpenApi-Event'     => '_openapi_event',
+            'X-OpenApi-Delivery'  => '_openapi_delivery',
+        ] as $header => $key) {
+            $val = $request->header($header);
             if ($val !== null && $val !== '' && !isset($params[$key])) {
                 $params[$key] = $val;
             }
@@ -203,11 +221,13 @@ class Channel extends BaseController
             $apiPath = $channelId > 0
                 ? "callback/channel#{$channelId}/{$scene}"
                 : "callback/invalid/{$scene}";
+            $logParams = $params;
+            unset($logParams['_raw_body']); // 原始 body 不重复落日志（避免绕过字段脱敏）
             Db::name('channel_logs')->insert([
                 'channel_id' => $channelId > 0 ? $channelId : null,
                 'direction'  => 2,
                 'api_path'   => $apiPath,
-                'request'    => json_encode(\app\service\channel\AbstractChannel::maskSensitive($params), JSON_UNESCAPED_UNICODE),
+                'request'    => json_encode(\app\service\channel\AbstractChannel::maskSensitive($logParams), JSON_UNESCAPED_UNICODE),
                 'source_ip'  => $request->ip(),
             ]);
         } catch (\Throwable) {

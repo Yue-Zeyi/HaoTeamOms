@@ -78,6 +78,9 @@ class ProductOffline extends Command
             return;
         }
 
+        foreach ($rows as $r) {
+            try { \app\service\openapi\CallbackService::enqueueProduct((int) $r['id']); } catch (\Throwable) {}
+        }
         $output->writeln(sprintf('%s 定时下架完成：%d 条', date('Y-m-d H:i:s'), $n));
         foreach ($rows as $r) {
             $output->writeln("  #{$r['id']} {$r['title']}");

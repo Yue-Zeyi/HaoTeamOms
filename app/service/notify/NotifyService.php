@@ -197,8 +197,8 @@ final class NotifyService
             $snapshot = is_array($decoded) ? $decoded : [];
         }
 
-        $rebate = match ((int) ($order['rebate_type'] ?? 1)) {
-            2 => '日返', 3 => '月返', default => '一次性'
+        $rebate = match ((int) ($order['rebate_type'] ?? 0)) {
+            1 => '月返', 2 => '秒返', default => '本地'
         };
 
         $promoter = '';

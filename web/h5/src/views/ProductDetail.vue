@@ -82,19 +82,8 @@
       </p>
     </section>
 
-    <!-- ============ 无详情图文时：严格图片模式不绘制模板 ============ -->
-    <section v-if="!isDevice && !hasDetail" class="pd-card pd-detail-empty">
-      <div class="pd-head">
-        <h2>商品详情</h2>
-      </div>
-      <div class="pd-empty-hint">
-        <van-icon name="info-o" size="30" />
-        <p>商品详情整理中，请稍后再看</p>
-      </div>
-    </section>
-
-    <!-- ============ 商品详情 / 商品资料 ============ -->
-    <section v-if="!isDevice && hasDetail" class="pd-card">
+    <!-- ============ 商品详情 / 商品资料（无详情图文时直接展示商品资料） ============ -->
+    <section v-if="!isDevice" class="pd-card">
       <div v-if="hasDetail" class="pd-segment">
         <button
           type="button"
@@ -207,7 +196,7 @@
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
   import AiCardChat from '../components/AiCardChat.vue';
-  import { promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl } from '../utils/promo';
+  import { promoOf, shopRoute, canShowBack, goBackOrShop, shopUrl, normalizeOrigin } from '../utils/promo';
   import { tagTone } from '../utils/tagTone';
   import { loadRegions, detailRegionDisplay, type RegionNode } from '../utils/region';
   import { buildProductView } from '../utils/productView';
@@ -302,6 +291,7 @@
       items.push({ value: hasSpecValue(bandwidthText.value) ? bandwidthText.value : '0M', label: '宽带速率' });
       if (Number(pv.is_converged ?? 0) === 1) {
         items.push({ value: hasSpecValue(flowText.value) ? flowText.value : '0G', label: '通用流量' });
+        items.push({ value: hasSpecValue(directionalText.value) ? directionalText.value : '0G', label: '定向流量' });
         items.push({ value: hasSpecValue(voiceText.value) ? voiceText.value : '—', label: '通话' });
       } else {
         items.push({ value: view.value.deliveryText, label: '安装方式' });
@@ -358,16 +348,22 @@
       return filterFilled(rows);
     }
 
+    const broadband = isBroadband.value;
+    const extra = String(pv.broadband_extra ?? '').trim();
     const rows = [
       { label: '产品名称', value: text(pv.title) },
-      { label: '办理年龄', value: view.value.ageText },
-      { label: '配送方式', value: view.value.deliveryText },
+      { label: '办理年龄', value: broadband ? '' : view.value.ageText },
+      { label: broadband ? '安装方式' : '配送方式', value: view.value.deliveryText },
+      { label: '归属地', value: view.value.locationText },
       { label: '合约期限', value: text(pv.contract_period, '') },
+      ...(broadband && extra ? [{ label: '宽带说明', value: extra }] : []),
       { label: '首充要求', value: view.value.firstChargeHtml || '', html: true },
-      { label: '开卡说明', value: text(pv.activation_desc, ''), html: true },
+      { label: broadband ? '开通说明' : '开卡说明', value: text(pv.activation_desc, ''), html: true },
+      { label: broadband ? '安装说明' : '配送说明', value: String(pv.delivery_desc ?? '').trim(), html: true },
+      { label: '资费说明', value: String(pv.tariff_desc ?? '').trim() },
       regionRow,
     ];
-    return filterFilled(rows);
+    return filterFilled(rows as Array<{ label: string; value: string; html?: boolean }>);
   });
 
   /** 下架产品：仍可查看详情，但不展示底部下单按钮 */
@@ -412,11 +408,12 @@
     // 描述只用资费副标题：卖点里可能有「仅限私域」等内部渠道限制，不适合出现在搜索结果
     const description = String(product.subtitle || '').trim() || title;
     const shop = promo.value.user;
+    const siteOrigin = normalizeOrigin(cfg.value?.site_url);
     // 渠道链接与店铺链接内容相同，canonical 统一指向不带 /c/ 的店铺链接
     const canonical = shop
-      ? `${location.origin}/site/s/${shop}/product/${product.id}`
-      : `${location.origin}${location.pathname}`;
-    const image = absoluteAsset(product.cover_img);
+      ? `${siteOrigin}/site/s/${shop}/product/${product.id}`
+      : `${siteOrigin}${location.pathname}`;
+    const image = absoluteAsset(product.cover_img, cfg.value?.site_url);
     const siteName = String(cfg.value?.site_name || '');
     const salePrice = Number(product.sale_price ?? 0);
     const price = salePrice > 0 ? salePrice : Number(product.monthly_fee ?? 0) || 0;
@@ -446,7 +443,7 @@
             '@type': 'ListItem',
             position: 1,
             name: siteName || '店铺首页',
-            item: `${location.origin}/site/s/${shop}`,
+            item: `${siteOrigin}/site/s/${shop}`,
           },
           { '@type': 'ListItem', position: 2, name: product.title, item: canonical },
         ],
@@ -496,7 +493,7 @@
           || (product.selling_points ?? []).slice(0, 2).join(' · ')
           || cfg.value.wechat_share?.desc
           || '',
-        link: shopUrl('detail', promo.value, product.id),
+        link: shopUrl('detail', promo.value, product.id, cfg.value.site_url),
         imgUrl: product.cover_img
           || cfg.value.wechat_share?.image
           || cfg.value.site_logo
@@ -797,6 +794,7 @@
 
 .pd-info-value--text {
   word-break: break-word;
+  white-space: pre-line;
 }
 
 .pd-device-desc {

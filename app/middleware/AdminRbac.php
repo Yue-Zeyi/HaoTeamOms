@@ -106,6 +106,13 @@ class AdminRbac
         'customer/link'         => 'customer.link',
 
         // 销售渠道
+        'openapi/clientsave'     => 'openapi.manage',
+        'openapi/rotatekey'      => 'openapi.manage',
+        'openapi/deleteclient'   => 'openapi.manage',
+        'openapi/clientpricing'  => 'openapi.manage',
+        'openapi/callbackresend' => 'openapi.manage',
+        'openapi/savedocpassword' => 'openapi.manage',
+        'openapi/balanceadjust'  => 'openapi.balance',
         'sales/save'            => 'sales.write',
         'sales/status'          => 'sales.write',
         'sales/del'             => 'sales.del',

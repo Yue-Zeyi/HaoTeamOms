@@ -149,7 +149,6 @@ export interface ProductDetail extends ProductCard {
   activation_desc: string | null;
   first_charge_desc: string | null;
   delivery_desc: string | null;
-  forbidden_text: string | null;
   photo4_title: string | null;
   photo4_prompt: string | null;
   /** 自定义照片示例图（产品级；留空用系统默认 photo_demo.custom） */
@@ -239,6 +238,9 @@ export interface AiChatProduct {
   selling_points: string[];
   age_min: number | null;
   age_max: number | null;
+  broadband_rate?: string | null;
+  broadband_extra?: string | null;
+  is_converged?: number;
   status: number;
 }
 

@@ -137,6 +137,7 @@ class ProductSync extends Command
                 if (!$affected) {
                     continue;
                 }
+                try { \app\service\openapi\CallbackService::enqueueProduct((int) $product['id']); } catch (\Throwable) {}
                 $downCodes[] = (string) $product['channel_product_code'];
                 $totalDown++;
 

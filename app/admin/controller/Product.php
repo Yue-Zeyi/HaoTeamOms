@@ -117,17 +117,22 @@ class Product extends BaseController
         // JSON_CONTAINS_PATH 用于判断是否明确包含该省。
         $province = trim((string) $request->get('province', ''));
         if ($province !== '') {
-            $query->where(function ($q) use ($province) {
-                $q->whereNull('service_regions')
-                  ->whereOr('service_regions', '')
-                  ->whereOr('service_regions', '[]')
-                  ->whereOr('service_regions', '{}')
-                  ->whereOrRaw('JSON_LENGTH(service_regions) = 0')
-                  ->whereOrRaw(
-                      'JSON_CONTAINS_PATH(service_regions, "one", ?)',
-                      ['$."' . str_replace('"', '', $province) . '"']
-                  );
-            });
+            // service_regions 的 key 是国标 6 位省码；前端传省名时先转码（也兼容直接传 6 位码）
+            $pcode = preg_match('/^\d{6}$/', $province)
+                ? $province
+                : (\app\service\Region::codeByName($province, 1)
+                    ?: \app\service\Region::codeByShortName($province, 1));
+            if ($pcode !== '') {
+                $path = '$."' . $pcode . '"';
+                $query->where(function ($q) use ($path) {
+                    $q->whereNull('service_regions')
+                      ->whereOr('service_regions', '')
+                      ->whereOr('service_regions', '[]')
+                      ->whereOr('service_regions', '{}')
+                      ->whereOrRaw('JSON_LENGTH(service_regions) = 0')
+                      ->whereOrRaw('JSON_CONTAINS_PATH(service_regions, "one", ?)', [$path]);
+                });
+            }
         }
 
         // 客户年龄：产品能覆盖该年龄即可（区间重叠判定，不是简单的 >= / <=）
@@ -168,6 +173,12 @@ class Product extends BaseController
             $query->whereNotNull('take_down_time');
         } elseif ($hasTakeDown === '0') {
             $query->whereNull('take_down_time');
+        }
+
+        // 开放 API：1已开放 / 0未开放
+        $openapiEnabled = (string) $request->get('openapiEnabled', '');
+        if (in_array($openapiEnabled, ['0', '1'], true)) {
+            $query->where('openapi_enabled', (int) $openapiEnabled);
         }
 
         $page    = max(1, (int) $request->get('page', 1));
@@ -713,6 +724,7 @@ class Product extends BaseController
             'operator' => 'nstr', 'supported_operators' => 'jsonStrArr', 'cover_img' => 'nstr',
             'selling_points' => 'jsonStrArr', 'sort' => 'int',
             'monthly_fee' => 'dec', 'data_general' => 'nstr50', 'data_directional' => 'nstr50',
+            'location_desc' => 'nstr100',
             'broadband_rate' => 'nstr50', 'broadband_extra' => 'nstr100', 'is_converged' => 'int01',
             'voice_minutes' => 'nstr50', 'contract_period' => 'nstr50',
             'age_min' => 'intNull', 'age_max' => 'intNull',
@@ -737,6 +749,7 @@ class Product extends BaseController
             // 上游关联（留空 = 纯本地产品）
             'channel_id' => 'intNull', 'channel_product_code' => 'nstr50',
             'follow_flow_id' => 'intNull',
+            'openapi_enabled' => 'int01', 'openapi_price' => 'dec', 'openapi_commission' => 'dec',
         ];
 
         // 编辑（id>0）为部分更新：仅校验携带的字段；新建 title 必填
@@ -777,6 +790,9 @@ class Product extends BaseController
         if (isset($row['region_mode']) && !in_array((int) $row['region_mode'], [1, 2], true)) {
             return json_fail(422, '配送范围配置方式不正确');
         }
+        if (array_key_exists('status', $row) && !in_array((int) $row['status'], [0, 1, 2], true)) {
+            return json_fail(422, '产品状态仅支持 0草稿 / 1上架 / 2下架');
+        }
 
         $effType = array_key_exists('product_type', $row)
             ? (string) $row['product_type']
@@ -808,6 +824,10 @@ class Product extends BaseController
         } elseif (array_key_exists('product_type', $row)) {
             // 从设备切回号卡/宽带时清空设备多选运营商
             $row['supported_operators'] = null;
+        }
+        if ($effType === ProductType::BROADBAND) {
+            // 宽带不选号：忽略历史残留值，避免 C 端隐藏选号后后端仍要求必填
+            $row['need_select_number'] = 0;
         }
 
         if (array_key_exists('follow_flow_id', $row) && !empty($row['follow_flow_id'])) {
@@ -851,11 +871,13 @@ class Product extends BaseController
             }
         }
 
+        $wasOpenApi = false;
         if ($id > 0) {
             $oldProduct = Db::name('products')->where('id', $id)->find();
             if (!$oldProduct) {
                 return json_fail(404, '产品不存在');
             }
+            $wasOpenApi = (int) ($oldProduct['openapi_enabled'] ?? 0) === 1;
             Db::name('products')->where('id', $id)->update($row);
 
             /**
@@ -873,6 +895,14 @@ class Product extends BaseController
             $row['source_type'] = $row['source_type'] ?? 1;
             $row['status']      = $row['status'] ?? 0;
             $id = (int) Db::name('products')->insertGetId($row);
+        }
+
+        $freshProduct = Db::name('products')->where('id', $id)->find();
+        if ($freshProduct && ($wasOpenApi || (int) ($freshProduct['openapi_enabled'] ?? 0) === 1)) {
+            try {
+                \app\service\openapi\CallbackService::enqueueProduct($id);
+            } catch (\Throwable) {
+            }
         }
 
         // 审计
@@ -903,6 +933,9 @@ class Product extends BaseController
             return json_fail(422, "该产品已有 {$used} 笔订单，禁止删除，可下架处理");
         }
         $product = Db::name('products')->where('id', $id)->find();
+        if ($product && (int) ($product['openapi_enabled'] ?? 0) === 1) {
+            try { \app\service\openapi\CallbackService::enqueueProduct($id, 'product.status_changed', true); } catch (\Throwable) {}
+        }
         Db::name('products')->where('id', $id)->delete();
 
         // 先删记录再清图（referenced 会查表，顺序反了会永远删不掉）
@@ -924,6 +957,7 @@ class Product extends BaseController
             return json_fail(404, '产品不存在');
         }
         Db::name('products')->where('id', $id)->update(['status' => $status]);
+        try { \app\service\openapi\CallbackService::enqueueProduct($id); } catch (\Throwable) {}
         \app\service\AuditLog::write($request, 'product.status', '变更产品上下架状态', [
             'status'     => $status,
             'statusText' => [1 => '上架', 2 => '下架'][$status] ?? '',
@@ -944,6 +978,9 @@ class Product extends BaseController
         }
 
         $count = Db::name('products')->whereIn('id', $ids)->update(['status' => $status]);
+        foreach (Db::name('products')->whereIn('id', $ids)->where('openapi_enabled', 1)->column('id') as $pid) {
+            try { \app\service\openapi\CallbackService::enqueueProduct((int) $pid); } catch (\Throwable) {}
+        }
         \app\service\AuditLog::write($request, 'product.batch_status', '批量变更产品状态', [
             'ids'        => $ids,
             'status'     => $status,
@@ -977,6 +1014,9 @@ class Product extends BaseController
             if ($used > 0) {
                 $skipped[] = ['id' => $id, 'title' => (string) $product['title'], 'reason' => "已有 {$used} 笔订单"];
                 continue;
+            }
+            if ((int) ($product['openapi_enabled'] ?? 0) === 1) {
+                try { \app\service\openapi\CallbackService::enqueueProduct($id, 'product.status_changed', true); } catch (\Throwable) {}
             }
             Db::name('products')->where('id', $id)->delete();
             // 先删记录再清图（referenced 会查表，顺序反了永远删不掉）
@@ -1222,6 +1262,8 @@ class Product extends BaseController
             'title'               => $draft['title'],
             'subtitle'            => $draft['subtitle'],
             'operator'            => $draft['operator'],
+            'supported_operators' => ($draft['product_type'] === ProductType::DEVICE && !empty($draft['supported_operators']))
+                ? json_encode(ProductType::normalizeOperators($draft['supported_operators']), JSON_UNESCAPED_UNICODE) : null,
             'cover_img'           => $draft['cover_img'],
             'selling_points'      => json_encode($draft['selling_points'], JSON_UNESCAPED_UNICODE),
             'monthly_fee'         => $draft['monthly_fee'] !== null && $draft['monthly_fee'] !== '' ? (float) $draft['monthly_fee'] : null,
@@ -1250,8 +1292,8 @@ class Product extends BaseController
             'region_mode'         => $this->inferRegionMode($draft['service_regions'] ?? null),
             'need_select_number'  => $draft['need_select_number'],
             'select_number_code'  => $draft['select_number_code'],
-            // 上游要求短信验证 → 自动开启 C 端短信验证（verify_mode=1），避免两处语义打架
-            'verify_mode'         => !empty($draft['need_sms_code']) ? 1 : 0,
+            // 上游要求短信验证 → 自动开启 C 端短信验证（verify_mode=1）；设备无实名/验证
+            'verify_mode'         => $draft['product_type'] === ProductType::DEVICE ? 0 : (!empty($draft['need_sms_code']) ? 1 : 0),
             'need_idcard_photos'  => $draft['need_idcard_photos'],
             'need_photo4'         => $draft['need_photo4'],
             'photo4_title'        => $draft['photo4_title'],
@@ -1261,6 +1303,8 @@ class Product extends BaseController
             'first_charge_desc'   => $draft['first_charge_desc'],
             'delivery_desc'       => $draft['delivery_desc'],
             'detail_content'      => $draft['detail_content'],
+            'tariff_desc'         => $this->normalizeTariffDesc($draft['tariff_desc'] ?? null),
+            'popup_content'       => $draft['popup_content'] ?? null,
             'take_down_time'      => $draft['take_down_time'],
             'status'              => $status,
             'created_at'          => $now,
@@ -1326,6 +1370,7 @@ class Product extends BaseController
             'title'                => '',
             'subtitle'             => '',
             'operator'             => null,
+            'supported_operators'  => [],
             'cover_img'            => '',
             'selling_points'       => [],
             'monthly_fee'          => null,
@@ -1370,6 +1415,7 @@ class Product extends BaseController
         $merged = array_replace($defaults, array_intersect_key($draft, $defaults));
         // 上游宽带草稿兼容：历史适配器把速率放在 data_general、附加说明放在 data_directional
         if ((string) $merged['product_type'] === 'broadband') {
+            $merged['need_select_number'] = 0;
             if (trim((string) ($merged['broadband_rate'] ?? '')) === '' && trim((string) ($merged['data_general'] ?? '')) !== '') {
                 $merged['broadband_rate'] = $merged['data_general'];
                 $merged['data_general'] = null;
@@ -1384,6 +1430,14 @@ class Product extends BaseController
         }
         if (!is_array($merged['upstream_raw'])) {
             $merged['upstream_raw'] = [];
+        }
+        if ((string) $merged['product_type'] === ProductType::DEVICE) {
+            $merged['operator'] = null;
+            $merged['supported_operators'] = ProductType::normalizeOperators($merged['supported_operators'] ?? []);
+            $merged['need_select_number'] = 0;
+            $merged['need_idcard_photos'] = 0;
+            $merged['need_photo4'] = 0;
+            $merged['need_sms_code'] = 0;
         }
         return $merged;
     }
@@ -1474,6 +1528,7 @@ class Product extends BaseController
             photo4_title, photo4_prompt, photo4_demo,
             service_regions, region_mode, delivery_method,
             activation_desc, first_charge_desc, delivery_desc, detail_content,
+            openapi_enabled, openapi_price, openapi_commission,
             status, take_down_time, created_at, updated_at';
     }
 
@@ -1486,6 +1541,9 @@ class Product extends BaseController
     /** 详情模板资费 JSON：兼容历史纯文本，统一清洗后存 JSON */
     private function normalizeTariffDesc(mixed $value): ?string
     {
+        if (is_array($value)) {
+            $value = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
         $raw = trim((string) ($value ?? ''));
         if ($raw === '') {
             return null;

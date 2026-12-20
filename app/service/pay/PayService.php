@@ -43,9 +43,10 @@ class PayService
 
     /** 支付方式（对外）标签 */
     public const METHOD_LABELS = [
-        'alipay' => '支付宝',
-        'wxpay'  => '微信支付',
-        'free'   => '免费',
+        'alipay'  => '支付宝',
+        'wxpay'   => '微信支付',
+        'free'    => '免费',
+        'balance' => 'API 余额',
     ];
 
     /**
@@ -460,6 +461,25 @@ class PayService
         }
 
         $payMethod = (string) $order['pay_method'];
+        // 开放 API 预充值余额订单：退款直接退回销售渠道余额（不经过第三方支付通道）
+        if ($payMethod === 'balance') {
+            Db::name('orders')->where('id', $orderId)->update([
+                'updated_at'   => date('Y-m-d H:i:s'),
+                'refund_state' => 2,
+                'pay_status'   => 2,
+            ]);
+            \app\service\OrderService::addEvent($orderId, 'refund', '余额订单退款成功', [
+                'amount' => $amount,
+                'reason' => $reason,
+                'channel' => 'balance',
+            ], $operator);
+            return [
+                'ok' => true,
+                'msg' => '退款成功（已退回销售渠道余额）',
+                'refund_no' => $refundNo ?: 'R' . $order['order_no'],
+                'provider' => 'balance',
+            ];
+        }
         $cfg = SettingService::payConfig();
         try {
             $route = PayCapabilities::resolve($cfg, $payMethod, 'pc');

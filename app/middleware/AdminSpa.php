@@ -99,7 +99,7 @@ class AdminSpa
         }
 
         // 根路径与 C 端前端路由（排除 API/存储前缀）
-        $reserved = ['admin', 'h5', 'callback', 'storage', 'site', 'manage', 'wecom', 'install', 'media', 'm', 'favicon.ico', 'robots.txt', 'index.php'];
+        $reserved = ['admin', 'h5', 'callback', 'storage', 'site', 'manage', 'wecom', 'install', 'media', 'm', 'openapi', 'favicon.ico', 'robots.txt', 'index.php'];
         if ($path === '' || !in_array(explode('/', $path)[0], $reserved, true)) {
             return $this->serveHtml('site/index.html');
         }
@@ -121,6 +121,7 @@ class AdminSpa
             'Disallow: /admin/',
             'Disallow: /h5/',
             'Disallow: /callback/',
+            'Disallow: /openapi/',
             'Disallow: /install/',
             'Disallow: /site/query',
             'Disallow: /site/pay/',

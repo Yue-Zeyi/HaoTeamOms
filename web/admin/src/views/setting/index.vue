@@ -4251,8 +4251,14 @@
     await loadWecomMembers();
     if (perm.has('admin.view') && wecomAdminOptions.value.length === 0) {
       try {
-        const res: any = await axios.get('/admin/admin/list', { params: { page: 1, pageSize: 200 } });
-        wecomAdminOptions.value = (res?.data?.list ?? []).map((a: any) => ({
+        const all: any[] = [];
+        for (let page = 1; page <= 100; page += 1) {
+          const res: any = await axios.get('/admin/admin/list', { params: { page, pageSize: 100 } });
+          const rows = res?.data?.list ?? [];
+          all.push(...rows);
+          if (all.length >= Number(res?.data?.total ?? 0) || rows.length < 100) break;
+        }
+        wecomAdminOptions.value = all.map((a: any) => ({
           id: a.id,
           username: a.username,
           name: a.name,

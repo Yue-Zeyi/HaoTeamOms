@@ -198,6 +198,9 @@ class Product extends BaseController
                     $row['need_idcard_photos'] = 0;
                     $row['need_photo4'] = 0;
                     $row['verify_mode'] = 0;
+                } elseif (($row['product_type'] ?? '') === 'broadband') {
+                    // 宽带不需要选号，历史导入数据可能残留 1
+                    $row['need_select_number'] = 0;
                 }
                 $row['age_min']   = $row['age_min'] === null ? null : (int) $row['age_min'];
                 $row['age_max']   = $row['age_max'] === null ? null : (int) $row['age_max'];
@@ -243,7 +246,35 @@ class Product extends BaseController
         $detailPlain = trim(str_replace("\xC2\xA0", ' ', $detailPlain));
         $hasDetailContent = $detailPlain !== ''
             || preg_match('/<(img|video|table|iframe)\b/i', $detailHtml) === 1;
-        $tariffDesc = trim(str_replace(["\r\n", "\r"], "\n", strip_tags((string) ($row['tariff_desc'] ?? ''))));
+        $tariffRaw = trim((string) ($row['tariff_desc'] ?? ''));
+        $tariffDesc = '';
+        if ($tariffRaw !== '') {
+            $decodedTariff = json_decode($tariffRaw, true);
+            if (is_array($decodedTariff)) {
+                $parts = [];
+                if (trim((string) ($decodedTariff['original_plan'] ?? '')) !== '') {
+                    $parts[] = '原套餐：' . trim((string) $decodedTariff['original_plan']);
+                }
+                $lines = $decodedTariff['lines'] ?? [];
+                if (is_array($lines) && $lines !== []) {
+                    $parts[] = implode("\n", array_map('strval', $lines));
+                } elseif (is_string($lines) && trim($lines) !== '') {
+                    $parts[] = trim($lines);
+                }
+                if (trim((string) ($decodedTariff['summary'] ?? '')) !== '') {
+                    $parts[] = trim((string) $decodedTariff['summary']);
+                }
+                $tips = $decodedTariff['extra_tips'] ?? [];
+                if (is_array($tips) && $tips !== []) {
+                    $parts[] = implode("\n", array_map('strval', $tips));
+                } elseif (is_string($tips) && trim($tips) !== '') {
+                    $parts[] = trim($tips);
+                }
+                $tariffDesc = trim(implode("\n", $parts));
+            } else {
+                $tariffDesc = trim(str_replace(["\r\n", "\r"], "\n", strip_tags($tariffRaw)));
+            }
+        }
 
         $public = [
             'id'               => (int) $row['id'],
@@ -271,10 +302,10 @@ class Product extends BaseController
             'delivery_desc'    => \app\service\HtmlSanitizer::cleanCached((string) ($row['delivery_desc'] ?? '')),
             'activation_desc'  => \app\service\HtmlSanitizer::cleanCached((string) ($row['activation_desc'] ?? '')),
             'first_charge_desc' => \app\service\HtmlSanitizer::cleanCached((string) ($row['first_charge_desc'] ?? '')),
-            // settlement_note 是内部结算/佣金说明，不能透给 C 端；保留空字段兼容旧前端
-            'forbidden_text'   => '',
             // 办理材料开关（C 端表单动态渲染）
-            'need_select_number'   => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_select_number'],
+            'need_select_number'   => (ProductType::isDevice((string) $row['product_type']) || $row['product_type'] === 'broadband')
+                ? 0
+                : (int) $row['need_select_number'],
             'need_idcard_photos'   => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_idcard_photos'],
             'need_photo4'          => ProductType::isDevice((string) $row['product_type']) ? 0 : (int) $row['need_photo4'],
             'photo4_title'         => $row['photo4_title'],

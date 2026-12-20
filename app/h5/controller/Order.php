@@ -294,7 +294,7 @@ class Order extends BaseController
             ->limit(20)
             ->field('id, order_no, product_snapshot, select_number, status, ship_status, express_company, express_no, '
                 . 'receiver_name, receiver_phone, '
-                . 'number_status, activation_time, reject_reason, pay_status, pay_amount, pay_method, '
+                . 'active_status, charge_status, activation_time, reject_reason, pay_status, pay_amount, pay_method, '
                 . 'created_at, submitted_at, completed_at')
             ->select();
 
@@ -315,11 +315,14 @@ class Order extends BaseController
                 $row['data_general']     = (string) ($snapshot['data_general'] ?? '');
                 $row['data_directional'] = (string) ($snapshot['data_directional'] ?? '');
                 $row['voice_minutes']    = (string) ($snapshot['voice_minutes'] ?? '');
+                $row['is_converged']     = (int) ($snapshot['is_converged'] ?? 0);
+                $row['broadband_rate']   = (string) ($snapshot['broadband_rate'] ?? '');
+                $row['broadband_extra']  = (string) ($snapshot['broadband_extra'] ?? '');
                 $row['sale_price']       = (float) ($snapshot['sale_price'] ?? 0);
                 unset($row['product_snapshot']);
                 $row['statusText']  = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
-                $row['numberText']  = $row['number_status'] !== null
-                    ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';
+                $row['activeText']  = [1 => '未激活', 2 => '已激活'][(int) ($row['active_status'] ?? 0)] ?? '';
+                $row['chargeText']  = [1 => '未充值', 2 => '已充值'][(int) ($row['charge_status'] ?? 0)] ?? '';
                 $row['receiver_phone_masked'] = mask_phone((string) ($row['receiver_phone'] ?? ''));
                 unset($row['receiver_phone']);
                 $row['pay_expire_at'] = date('Y-m-d H:i:s', OrderAccess::payDeadline($row));
@@ -372,7 +375,7 @@ class Order extends BaseController
             $query->where('receiver_phone', $phone);
         }
         $order = $query
-            ->field('id, order_no, status, ship_status, select_number, device_no, receiver_name, receiver_phone, express_company, express_no, number_status, '
+            ->field('id, order_no, status, ship_status, select_number, device_no, receiver_name, receiver_phone, express_company, express_no, active_status, charge_status, '
                 . 'activation_time, recharge_amount, reject_reason, created_at, submitted_at, completed_at, product_snapshot, '
                 . 'pay_status, pay_amount, pay_method, pay_time')
             ->find();
@@ -385,9 +388,18 @@ class Order extends BaseController
         unset($order['product_snapshot']);
         $order['product_title'] = (string) ($snapshot['title'] ?? '');
         $order['product_type']  = (string) ($snapshot['product_type'] ?? 'sim');
+        $order['cover_img']     = (string) ($snapshot['cover_img'] ?? '');
+        $order['monthly_fee']   = $snapshot['monthly_fee'] ?? null;
+        $order['data_general']  = (string) ($snapshot['data_general'] ?? '');
+        $order['data_directional'] = (string) ($snapshot['data_directional'] ?? '');
+        $order['voice_minutes'] = (string) ($snapshot['voice_minutes'] ?? '');
+        $order['is_converged']  = (int) ($snapshot['is_converged'] ?? 0);
+        $order['broadband_rate'] = (string) ($snapshot['broadband_rate'] ?? '');
+        $order['broadband_extra'] = (string) ($snapshot['broadband_extra'] ?? '');
+        $order['sale_price']    = (float) ($snapshot['sale_price'] ?? 0);
         $order['statusText']    = OrderService::STATUS_LABELS[(int) $order['status']] ?? '';
-        $order['numberText']    = $order['number_status'] !== null
-            ? (OrderService::NUMBER_STATUS_LABELS[(int) $order['number_status']] ?? '') : '';
+        $order['activeText']    = [1 => '未激活', 2 => '已激活'][(int) ($order['active_status'] ?? 0)] ?? '';
+        $order['chargeText']    = [1 => '未充值', 2 => '已充值'][(int) ($order['charge_status'] ?? 0)] ?? '';
         $order['receiver_phone_masked'] = mask_phone((string) ($order['receiver_phone'] ?? ''));
         unset($order['receiver_phone']);
         $order['refund'] = \app\service\refund\RefundRequestService::viewForOrder(
@@ -495,7 +507,8 @@ class Order extends BaseController
             \app\service\logistics\ExpressSubscribeService::cacheManualQuery($order, $result);
             return json_ok($result);
         } catch (\Throwable $e) {
-            return json_fail(422, $e->getMessage());
+            \think\facade\Log::error('[h5] logistics query failed: ' . $e->getMessage());
+            return json_fail(422, '物流查询失败，请稍后重试');
         }
     }
 }

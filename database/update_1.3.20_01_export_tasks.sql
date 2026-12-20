@@ -5,7 +5,7 @@
 
 CREATE TABLE IF NOT EXISTS `export_tasks` (
   `id`                      BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-  `admin_id`                INT UNSIGNED    NOT NULL                COMMENT '创建人',
+  `admin_id`                INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '创建人 admin_id',
   `object`                  VARCHAR(20)     NOT NULL DEFAULT 'order' COMMENT '导出对象（当前仅 order）',
   `format`                  VARCHAR(10)     NOT NULL DEFAULT 'csv' COMMENT '导出格式 csv/xlsx',
   `time_field`              VARCHAR(20)     NOT NULL DEFAULT 'created_at' COMMENT 'created_at/pay_time/completed_at/updated_at',
@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS `export_tasks` (
   `columns_json`            TEXT            NULL                    COMMENT '导出列 key 数组 JSON',
   `summary_dim`             VARCHAR(20)     NOT NULL DEFAULT 'none' COMMENT '汇总维度',
   `masked`                  TINYINT         NOT NULL DEFAULT 1      COMMENT '1脱敏 0明文（需 export.pii_full）',
-  `scope_all`               TINYINT         NOT NULL DEFAULT 0      COMMENT '创建时是否可看全部订单',
+  `scope_all`               TINYINT         NOT NULL DEFAULT 0      COMMENT '创建时数据范围快照（预留；执行时按创建时权限重新校验）',
   `status`                  TINYINT         NOT NULL DEFAULT 0      COMMENT '0排队 1处理中 2已完成 3失败',
   `total_rows`              INT UNSIGNED    NOT NULL DEFAULT 0,
   `file_name`               VARCHAR(255)    NULL,

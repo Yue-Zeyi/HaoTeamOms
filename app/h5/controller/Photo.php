@@ -48,6 +48,28 @@ class Photo extends BaseController
             $title = (string) (Db::name('products')->where('id', (int) $order['product_id'])->value('title') ?? '');
         }
 
+        $siteName = (string) SettingService::get('site_name', '');
+        $siteContact = (string) SettingService::get('site_contact', '');
+        $shopCode = strtolower(trim((string) ($order['promo_user_code'] ?? '')));
+        if ($shopCode !== '') {
+            $owner = Db::name('admins')
+                ->where('shop_code', $shopCode)
+                ->where('status', 1)
+                ->field('shop_config')
+                ->find();
+            if ($owner) {
+                $shopCfg = is_string($owner['shop_config'])
+                    ? (json_decode($owner['shop_config'], true) ?: [])
+                    : (is_array($owner['shop_config'] ?? null) ? $owner['shop_config'] : []);
+                if (trim((string) ($shopCfg['site_name'] ?? '')) !== '') {
+                    $siteName = (string) $shopCfg['site_name'];
+                }
+                if (trim((string) ($shopCfg['site_contact'] ?? '')) !== '') {
+                    $siteContact = (string) $shopCfg['site_contact'];
+                }
+            }
+        }
+
         return json_ok([
             'order_no'        => (string) ($order['order_no'] ?? ''),
             'product_title'   => $title,
@@ -58,8 +80,8 @@ class Photo extends BaseController
             'last_at'         => (string) ($order['photo_link_last_at'] ?? ''),
             'submit_count'    => (int) ($order['photo_link_count'] ?? 0),
             'requirements'    => $requirements,
-            'contact'         => (string) SettingService::get('site_contact', ''),
-            'site_name'       => (string) SettingService::get('site_name', ''),
+            'contact'         => $siteContact,
+            'site_name'       => $siteName,
         ]);
     }
 

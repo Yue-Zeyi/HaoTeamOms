@@ -25,6 +25,7 @@ final class FollowQueryService
         $now = date('Y-m-d H:i:s');
         $today = date('Y-m-d 00:00:00');
         $base = self::baseRunQuery($request);
+        self::applyScope($base, $request, 'all');
         $out = [
             'current'      => self::countBucket(clone $base, 'current', $now, $today),
             'deferred'     => self::countBucket(clone $base, 'deferred', $now, $today),
@@ -51,21 +52,10 @@ final class FollowQueryService
                 . 'o.pay_status, o.pay_amount, o.pay_method, o.product_id, o.product_snapshot, o.created_at AS order_created_at')
             ->join('follow_flows f', 'f.id = i.flow_id', 'left');
 
-        $scope = (string) $request->get('scope', 'mine');
         $bucket = (string) $request->get('bucket', 'current');
-        if ($scope === 'mine' && $bucket !== 'unassigned') {
-            $adminId = (int) $request->adminId;
-            if (self::canAll($request)) {
-                $query->where('r.assignee_id', $adminId);
-            } else {
-                // 普通客服的「我的任务」包含公共池，否则无法认领
-                $query->where(function ($q) use ($adminId) {
-                    $q->where('r.assignee_id', $adminId)
-                        ->whereOr(function ($q2) {
-                            $q2->whereNull('r.assignee_id');
-                        });
-                });
-            }
+        self::applyScope($query, $request, 'mine');
+        if ((string) $request->get('scope', 'mine') === 'mine' && $bucket === 'unassigned') {
+            // 公共池桶本身就是未分配任务，不叠加「我的」条件（由 applyBucket 处理）
         }
 
         self::applyBucket($query, $bucket, $now, $today);
@@ -281,6 +271,30 @@ final class FollowQueryService
     public static function canManageUnconfigured(Request $request): bool
     {
         return !empty($request->isSuper) || Rbac::can((int) $request->adminId, 'follow.flow');
+    }
+
+    /**
+     * scope=mine 时限制为当前客服任务（主管仅看自己；普通客服含公共池）
+     * stats 未传 scope 时按 all 处理，tasks 未传 scope 时默认 mine
+     */
+    private static function applyScope($query, Request $request, string $default): void
+    {
+        $scope = (string) $request->get('scope', $default);
+        if ($scope !== 'mine') {
+            return;
+        }
+        $adminId = (int) $request->adminId;
+        if (self::canAll($request)) {
+            $query->where('r.assignee_id', $adminId);
+            return;
+        }
+        // 普通客服的「我的任务」包含公共池，否则无法认领
+        $query->where(function ($q) use ($adminId) {
+            $q->where('r.assignee_id', $adminId)
+                ->whereOr(function ($q2) {
+                    $q2->whereNull('r.assignee_id');
+                });
+        });
     }
 
     private static function baseRunQuery(Request $request)

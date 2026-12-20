@@ -285,12 +285,12 @@
         <div class="region-col cities">
           <button
             v-for="ct in draftCities"
-            :key="ct"
+            :key="ct.name"
             class="region-row"
-            :class="{ active: draftCity === ct }"
-            @click="pickCity(ct)"
+            :class="{ active: draftCity === ct.name }"
+            @click="pickCity(ct.name)"
           >
-            {{ ct }}
+            {{ ct.label }}
           </button>
           <div v-if="!draftProvince" class="region-tip">先选择省份</div>
           <div v-else-if="!draftCities.length" class="region-tip">该省份暂无城市数据</div>
@@ -471,7 +471,7 @@
           <van-icon name="service-o" size="40" />
           <p>客服二维码未配置</p>
         </div>
-        <p class="service-contact is-copy" @click="copyServiceContact(cfg.site_contact)">{{ cfg.site_contact || '请在后台「系统设置 → 基础信息」配置客服方式' }}</p>
+        <p class="service-contact is-copy" @click="copyServiceContact(cfg.site_contact)">{{ cfg.site_contact || '请通过店铺页面联系客服' }}</p>
         <p v-if="cfg.site_service_qr || cfg.site_contact" class="service-tip">长按二维码识别，或点击联系方式复制</p>
       </div>
     </van-popup>
@@ -550,7 +550,7 @@
   import NoticePopup from './components/NoticePopup.vue';
   import AiCardChat from '../components/AiCardChat.vue';
   import SharePoster from './components/SharePoster.vue';
-  import { promoOf, shopPath, shopRoute, shopUrl } from '../utils/promo';
+  import { promoOf, shopRoute, shopUrl, normalizeOrigin } from '../utils/promo';
   import { copyServiceContact } from '../utils/service';
   import { initWechatShare } from '../utils/wechatShare';
   import { absoluteAsset, setPageSeo } from '../utils/seo';
@@ -597,7 +597,10 @@
     { code: 'device', name: '设备' },
   ];
   const typeMenuOpen = ref(false);
-  const typeActions = computed(() => typeTabs.map((t) => ({ text: t.name, value: t.code })));
+  const typeActions = computed(() => typeTabs.map((t) => {
+    const count = t.code ? Number(typeCounts.value[t.code] ?? 0) : 0;
+    return { text: t.code && count ? `${t.name}（${count}）` : t.name, value: t.code };
+  }));
   const currentTypeLabel = computed(
     () => typeTabs.find((t) => t.code === productType.value)?.name ?? '全部',
   );
@@ -874,16 +877,27 @@
   const draftProvince = ref('');
   const draftCity = ref('');
 
+  const cityLabel = (province: string, city: string): string => {
+    if (!city) return province;
+    if (city === '市辖区' || city === province) return province;
+    if (city === '县') return `${province}（郊县）`;
+    return city;
+  };
+
+  /** 右侧市级列表：name 提交给后端（国标原始名），label 供用户阅读 */
   const draftCities = computed(() => {
     if (!draftProvince.value) return [];
     const pv = regions.value.find((x) => x.name === draftProvince.value);
     if (!pv) return [];
-    return (pv.children ?? []).map((c) => (c.name === '市辖区' ? pv.name : c.name));
+    return (pv.children ?? []).map((c) => ({
+      name: c.name,
+      label: cityLabel(pv.name, c.name),
+    }));
   });
 
   const regionLabel = computed(() => {
     if (!region.value) return '全国';
-    return region.value.city || region.value.province;
+    return region.value.city ? cityLabel(region.value.province, region.value.city) : region.value.province;
   });
 
   const openRegion = () => {
@@ -993,29 +1007,32 @@
   const shareProduct = ref<ProductPosterData | null>(null);
   const productShareTarget = ref<ProductCard | null>(null);
 
+  /** 分享/海报统一用后台配置的站点域名，避免管理端/内网域名被复制出去 */
+  const siteBase = computed(() => normalizeOrigin(cfg.value.site_url));
+
   /** 海报底图/产品图可能是 /storage 相对路径，统一转成绝对地址 */
   const posterUrl = (url: string): string => {
     if (!url) return '';
     if (/^https?:\/\//i.test(url)) return url;
-    return url.startsWith('/') ? `${location.origin}${url}` : `${location.origin}/${url}`;
+    return url.startsWith('/') ? `${siteBase.value}${url}` : `${siteBase.value}/${url}`;
   };
 
   /** C 端海报直接沿用当前店铺路径（含 /c/{channel}），不提供销售渠道选择 */
   const storePosterBase = computed(() =>
-    `${location.origin}${shopPath('home', promo.value)}`,
+    shopUrl('home', promo.value, undefined, cfg.value.site_url),
   );
 
   const productPosterBase = computed(() => {
     const p = productShareTarget.value;
     if (!p) return '';
-    return `${location.origin}${shopPath('detail', promo.value, p.id)}`;
+    return shopUrl('detail', promo.value, p.id, cfg.value.site_url);
   });
 
   /** 产品图走后端同源代理：上游外链没有 CORS 时 Canvas 也能绘制 */
   const productPosterImage = computed(() => {
     const p = shareProduct.value;
     if (!p?.cover_img) return '';
-    return `${location.origin}/h5/share/productImage?id=${p.id}`;
+    return `${siteBase.value}/h5/share/productImage?id=${p.id}`;
   });
 
   const ensureShareCfg = async (): Promise<ShareConfig | null> => {
@@ -1072,16 +1089,24 @@
   const goDetail = (id: number) => router.push(shopRoute('detail', { id }, promo.value));
 
   onMounted(async () => {
-    fetch('/storage/regions.json')
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => { regions.value = d; })
-      .catch(() => { regions.value = []; });
+    try {
+      const r = await fetch('/storage/regions.json');
+      regions.value = r.ok ? (await r.json()) : [];
+    } catch {
+      regions.value = [];
+    }
 
     try {
       const saved = localStorage.getItem('h5-region');
       if (saved) {
         const r = JSON.parse(saved);
         if (r?.province) region.value = { province: r.province, city: r.city || '' };
+      }
+      // 兼容旧版缓存的「美化城市名」（如直辖市省名），回写成区划原始名
+      const pv = regions.value.find((x) => x.name === region.value?.province);
+      if (pv && region.value?.city) {
+        const raw = pv.children.find((c) => c.name === region.value?.city || cityLabel(pv.name, c.name) === region.value?.city);
+        if (raw) region.value = { province: pv.name, city: raw.name };
       }
     } catch {
       /* 忽略损坏缓存 */
@@ -1098,11 +1123,12 @@
       if (c.site_name) {
         // 店铺首页 SEO：渠道链接与店铺链接内容相同，canonical 统一指向不带 /c/ 的店铺链接
         const siteName = String(c.site_name);
+        const siteOrigin = normalizeOrigin(c.site_url);
         const shop = promo.value.user;
-        const canonical = shop ? `${location.origin}/site/s/${shop}` : `${location.origin}/site/`;
+        const canonical = shop ? `${siteOrigin}/site/s/${shop}` : `${siteOrigin}/site/`;
         const description = String(c.h5_slogan || '').trim()
           || `${siteName} 号卡、宽带、设备在线办理，官方正品，售后无忧。`;
-        const logo = absoluteAsset(c.site_logo);
+        const logo = absoluteAsset(c.site_logo, c.site_url);
         const graph: Record<string, any>[] = [
           { '@type': 'WebSite', name: siteName, url: canonical },
         ];
@@ -1123,7 +1149,7 @@
       void initWechatShare({
         title: c.wechat_share?.title || c.site_name || '',
         desc: c.wechat_share?.desc || c.h5_slogan || '',
-        link: shopUrl('home', promo.value),
+        link: shopUrl('home', promo.value, undefined, c.site_url),
         imgUrl: c.wechat_share?.image || c.site_logo || '/storage/brand/logo.png',
       }, c.wechat_share?.enabled);
     } catch {

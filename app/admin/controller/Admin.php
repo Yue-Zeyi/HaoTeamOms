@@ -255,6 +255,10 @@ class Admin extends BaseController
             ? (json_decode($row['shop_config'], true) ?: [])
             : (is_array($row['shop_config'] ?? null) ? $row['shop_config'] : []);
         $row['shop_baseline'] = $this->shopBaseline();
+        $siteUrl = \app\service\SettingService::get('site_url', '');
+        $row['site_url'] = is_string($siteUrl) && trim($siteUrl) !== ''
+            ? \app\service\SettingService::siteRoot($siteUrl)
+            : '';
         return json_ok($row);
     }
 

@@ -132,12 +132,13 @@ export function detailRegionDisplay(
   const allowed = new Set(entries.map(([code]) => String(code)));
 
   // 地区数据未加载时的稳定兜底（加载完成后组件重算）
+  // 不能把 6 位编码直接展示给用户，统一用可读的概览文案
   if (!provinces.length) {
     if (entries.length === 1) {
-      return { label: '配送范围', value: `仅发${nameOf(String(entries[0][0]))}` };
+      return { label: '配送范围', value: '仅部分省份可发' };
     }
     if (entries.length <= 3) {
-      return { label: '配送范围', value: `仅发${entries.map(([code]) => nameOf(String(code))).join('、')}` };
+      return { label: '配送范围', value: '部分省份可发' };
     }
     return { label: '配送范围', value: '部分省份限发' };
   }

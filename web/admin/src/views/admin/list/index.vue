@@ -676,7 +676,8 @@
     drawerVisible.value = true;
   };
 
-  const openEdit = (row: AdminUser) => {
+  let shopLoadSeq = 0;
+  const openEdit = async (row: AdminUser) => {
     resetForm();
     detailLoading.value = true;
     drawerVisible.value = true;
@@ -693,9 +694,13 @@
     form.wecom_userid = row.wecom_userid ?? '';
     form.wecom_name = row.wecom_name ?? '';
     form.wecom_status = row.wecom_status ?? 0;
-    detailLoading.value = false;
-    // 拉取详情拿 shop_config 与主系统基线
-    loadShopConfig(row.id);
+    // 拉取详情拿 shop_config 与主系统基线；加载完成前禁止保存，避免提交空配置
+    const seq = ++shopLoadSeq;
+    try {
+      await loadShopConfig(row.id, seq);
+    } finally {
+      if (seq === shopLoadSeq) detailLoading.value = false;
+    }
   };
 
   /* ---------------- 店铺海报 ---------------- */
@@ -727,9 +732,10 @@
   };
 
   /** 加载该账户的店铺装修配置 + 主系统基线 */
-  const loadShopConfig = async (id: number) => {
+  const loadShopConfig = async (id: number, seq = 0) => {
     try {
       const res = await getAdminDetail(id);
+      if (seq && (seq !== shopLoadSeq || form.id !== id)) return;
       const d = res.data as any;
       form.shop_config = { ...(d.shop_config ?? {}) };
       baseline.value = d.shop_baseline ?? {};
@@ -801,6 +807,10 @@
 
   /* ---------------- 提交 ---------------- */
   const submit = async () => {
+    if (detailLoading.value) {
+      Message.warning('配置加载中，请稍候再保存');
+      return;
+    }
     if (!form.name.trim()) {
       Message.warning('请填写显示名');
       return;

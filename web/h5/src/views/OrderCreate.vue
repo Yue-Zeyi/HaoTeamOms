@@ -255,8 +255,8 @@
           />
           <my-uploader
             v-model="photoTokens.idcard_hand"
-            label="自拍半身照"
-            hint="无需手持身份证，现场拍摄半身照，露出头部与双肩，不可用证件照或艺术照"
+            label="手持身份证照"
+            hint="本人手持身份证人像面，露出头部与双肩拍摄，确保面部与证件信息清晰"
             :demo="photoDemo.hand"
           />
         </template>
@@ -439,7 +439,7 @@
   import { copyServiceContact } from '../utils/service';
   import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
   import { setPageSeo } from '../utils/seo';
-  import { productFirstChargeText, isDeviceProduct, productSupportedOperatorsText, productDeliveryText } from '../utils/productView';
+  import { productFirstChargeText, isDeviceProduct, productSupportedOperatorsText, productDeliveryText, productBandwidthText } from '../utils/productView';
 
   /**
    * 省市区数据：读 public/storage/regions.json
@@ -540,10 +540,8 @@
     return m ? m[1].replace(/\s+/g, '') : '0G';
   });
   const bandwidthText = computed(() => {
-    const a = p.value;
-    if (!a) return '0M';
-    const m = /(\d+)\s*M(?![a-zA-Z]*B)/i.exec(`${a.title || ''} ${a.subtitle || ''}`);
-    return m ? `${m[1]}M` : '0M';
+    const v = productBandwidthText(p.value);
+    return v === '—' ? '0M' : v;
   });
 
   const voiceText = computed(() => {
@@ -714,21 +712,31 @@
   });
 
   const regionDisplay = computed(() => {
-    // 始终展示省 / 市 / 区三级；直辖市提交值为「市辖区」时用省名代替
+    // 始终展示省 / 市 / 区三级；直辖市原始市级名「市辖区 / 县」做可读化展示
     const province = form.value.receiver_province;
     const rawCity = form.value.receiver_city;
-    const city = rawCity === '市辖区' ? province : rawCity;
+    const city = rawCity === '市辖区' || rawCity === province
+      ? province
+      : rawCity === '县'
+        ? `${province}（郊县）`
+        : rawCity;
     return [province, city, form.value.receiver_district].filter((v) => v && v !== '').join(' ');
   });
   const regionHint = computed(() => regionSummary.value.hint);
 
   const onAreaConfirm = ({ selectedOptions }: any) => {
     const [pOpt, cOpt, dOpt] = selectedOptions ?? [];
-    form.value.receiver_province = pOpt?.text ?? '';
-    // 直辖市展示名做过美化（市辖区 → 省名），提交要用后端认得的原始名
-    const rawCity = cOpt?.text ?? '';
-    form.value.receiver_city = rawCity === form.value.receiver_province ? '市辖区' : rawCity;
-    form.value.receiver_district = dOpt?.text ?? '';
+    // van-area 的 text 是做过可读化展示的（直辖市「市辖区 / 县」被替换），
+    // 提交给后端必须回查原始区划名，否则后端按名称反查编码会失败。
+    const pPrefix = String(pOpt?.value ?? '');
+    const cPrefix = String(cOpt?.value ?? '');
+    const dCode = String(dOpt?.value ?? '');
+    const pNode = regions.value.find((r) => r.code.slice(0, 2) === pPrefix);
+    const cNode = (pNode?.children ?? []).find((c) => c.code.slice(0, 4) === cPrefix);
+    const dNode = (cNode?.children ?? []).find((a) => a.code === dCode);
+    form.value.receiver_province = pNode?.name ?? pOpt?.text ?? '';
+    form.value.receiver_city = cNode?.name ?? cOpt?.text ?? '';
+    form.value.receiver_district = dNode?.name ?? dOpt?.text ?? '';
     showArea.value = false;
   };
 

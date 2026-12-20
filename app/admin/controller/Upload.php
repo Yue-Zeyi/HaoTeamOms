@@ -44,7 +44,7 @@ class Upload extends BaseController
         }
 
         $scene = (string) $request->post('scene', 'products');
-        if (!in_array($scene, ['products', 'editor'], true)) {
+        if (!in_array($scene, ['products', 'editor', 'shop'], true)) {
             $scene = 'products';
         }
 

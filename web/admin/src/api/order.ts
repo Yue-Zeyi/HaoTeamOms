@@ -10,6 +10,8 @@ export interface OrderRow {
   logisticsSubscribed?: boolean;
   id: number;
   order_no: string;
+  orderSource?: string;
+  apiOrderId?: string;
   product_id: number;
   product_title: string;
   receiver_name: string;
@@ -39,8 +41,6 @@ export interface OrderRow {
   push_status: number;
   push_count: number;
   reject_reason: string | null;
-  number_status: number | null;
-  numberText: string;
   financial_status: number | null;
   financialText: string;
   shipText?: string;
@@ -137,6 +137,8 @@ export interface QueryPreview {
 export interface NewOrderAlert {
   id: number;
   order_no: string;
+  orderSource?: string;
+  apiOrderId?: string;
   product_id: number;
   product_title: string;
   cover_img: string;

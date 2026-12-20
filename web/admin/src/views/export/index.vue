@@ -102,7 +102,7 @@
 
                 <div class="soft-divider"></div>
 
-                <div class="form-grid four">
+                <div class="form-grid five">
                   <div v-if="meta.can_view_admin" class="field-item">
                     <label class="field-label">推广账户 / 员工</label>
                     <a-select
@@ -145,6 +145,17 @@
                       placeholder="全部服务人"
                     >
                       <a-option v-for="o in adminOptions" :key="o.value" :value="o.value">{{ o.label }}</a-option>
+                    </a-select>
+                  </div>
+                  <div v-if="meta.can_view_openapi" class="field-item">
+                    <label class="field-label">开放 API</label>
+                    <a-select
+                      v-model="filters.openApiClientId"
+                      allow-clear
+                      filterable
+                      placeholder="全部开放 API"
+                    >
+                      <a-option v-for="o in (meta.options.openApiClients || [])" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                     </a-select>
                   </div>
                 </div>
@@ -193,12 +204,6 @@
                     </a-select>
                   </div>
                   <div class="field-item">
-                    <label class="field-label">号码状态</label>
-                    <a-select v-model="filters.numberStatus" allow-clear placeholder="号码状态">
-                      <a-option v-for="o in meta.options.numberStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
-                    </a-select>
-                  </div>
-                  <div class="field-item">
                     <label class="field-label">财务状态</label>
                     <a-select v-model="filters.financialStatus" allow-clear placeholder="财务状态">
                       <a-option v-for="o in meta.options.financialStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
@@ -239,6 +244,17 @@
                     <a-select v-model="filters.customerMatchStatus" allow-clear placeholder="客户匹配状态">
                       <a-option v-for="o in meta.options.customerMatchStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                     </a-select>
+                  </div>
+                  <div class="field-item">
+                    <label class="field-label">来源类型</label>
+                    <a-select v-model="filters.orderSource" allow-clear placeholder="来源类型">
+                      <a-option value="h5">C 端订单</a-option>
+                      <a-option value="api">API 订单</a-option>
+                    </a-select>
+                  </div>
+                  <div class="field-item">
+                    <label class="field-label">API 订单号</label>
+                    <a-input v-model="filters.apiOrderId" allow-clear placeholder="下游订单号或片段" />
                   </div>
                 </div>
 
@@ -709,13 +725,15 @@
     promoChannelId: undefined as number | undefined,
     channelId: undefined as number | undefined,
     serviceAdminId: undefined as number | undefined,
+    openApiClientId: undefined as number | undefined,
     archived: '0' as string | undefined,
+    orderSource: undefined as string | undefined,
+    apiOrderId: '',
     status: undefined as number | undefined,
     pushStatus: undefined as number | undefined,
     payStatus: undefined as number | undefined,
     payKind: undefined as string | undefined,
     payMethod: undefined as string | undefined,
-    numberStatus: undefined as number | undefined,
     financialStatus: undefined as number | undefined,
     shipStatus: undefined as number | undefined,
     activeStatus: undefined as number | undefined,
@@ -923,11 +941,12 @@
       jobs.push((async () => {
         const all: any[] = [];
         try {
-          for (let page = 1; page <= 10; page += 1) {
-            const res = await getProductList({ page, pageSize: 100 });
+          for (let page = 1; page <= 100; page += 1) {
+            // 后端 Product::list 单页上限 50：按实际返回条数判断是否还有下一页
+            const res = await getProductList({ page, pageSize: 50 });
             const list = res.data?.list ?? [];
             all.push(...list);
-            if (all.length >= Number(res.data?.total ?? 0) || list.length < 100) break;
+            if (all.length >= Number(res.data?.total ?? 0) || list.length < 50) break;
           }
           productOptions.value = all.map((p: any) => ({
             value: p.id,
@@ -1417,6 +1436,10 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  .form-grid.five {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
   .field-item {
     display: flex;
     flex-direction: column;
@@ -1836,7 +1859,8 @@
       grid-column: 1 / -1;
     }
 
-    .form-grid.four {
+    .form-grid.four,
+    .form-grid.five {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
@@ -1854,7 +1878,8 @@
   }
 
   @media (max-width: 992px) {
-    .form-grid.four {
+    .form-grid.four,
+    .form-grid.five {
       grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
@@ -1896,7 +1921,8 @@
       grid-column: auto;
     }
 
-    .form-grid.four {
+    .form-grid.four,
+    .form-grid.five {
       grid-template-columns: 1fr;
     }
 

@@ -66,7 +66,7 @@
         />
 
         <div v-if="info.last_at" class="last-tip">
-          上次提交时间：{{ info.last_at }}
+          上次提交时间：{{ info.last_at }}<span v-if="info.submit_count">（已提交 {{ info.submit_count }} 次）</span>
         </div>
       </section>
 

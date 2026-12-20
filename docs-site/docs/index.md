@@ -31,8 +31,8 @@ features:
     link: /wecom/
     linkText: 查看企微教程
   - icon: 🔗
-    title: 9 家上游直连
-    details: 卡业联盟、广梦云、号易、敢探号、172、极团、云号卡、天号城、号氪云，按适配器扩展。
+    title: 10 家上游直连
+    details: 卡业联盟、广梦云、号易、敢探号、172、极团、云号卡、天号城、号氪云与同系统 HaoTeam OMS，按适配器扩展。
     link: /admin/channel
     linkText: 渠道管理
   - icon: 🔐

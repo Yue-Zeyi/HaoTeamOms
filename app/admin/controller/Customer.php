@@ -241,10 +241,17 @@ class Customer extends BaseController
             return json_fail(404, '客户不存在');
         }
 
+        $sourceLabels = [
+            'contact_way' => '活码添加',
+            'manual' => '手工/导入',
+            'import' => '通讯录同步',
+            'order' => '订单匹配',
+        ];
+        $sourceType = (string) ($customer['source_type'] ?? '');
         $items = [];
         $items[] = [
             'type' => 'customer', 'time' => (string) ($customer['wecom_added_at'] ?: $customer['created_at']),
-            'title' => '客户进入档案', 'desc' => '来源：' . (string) ($customer['source_type'] ?? '未知'),
+            'title' => '客户进入档案', 'desc' => '来源：' . ($sourceLabels[$sourceType] ?? ($sourceType !== '' ? $sourceType : '未知')),
         ];
 
         foreach (Db::name('customer_notes')->alias('n')->leftJoin('admins a', 'a.id = n.admin_id')
@@ -653,7 +660,7 @@ class Customer extends BaseController
         return json_ok(['target_id' => $target]);
     }
 
-    /** POST /admin/customer/status {id, status:1|3} 停用/恢复客户 */
+    /** POST /admin/customer/status {id, status:1|4} 停用/恢复客户（3=已合并不可改） */
     public function status(Request $request)
     {
         if ($deny = Rbac::guard($request, 'customer.edit')) {
@@ -664,8 +671,15 @@ class Customer extends BaseController
         if ($id <= 0 || !DataScope::canAccessCustomer($id, $request)) {
             return json_fail(403, '客户不存在或无权操作');
         }
-        if (!in_array($status, [1, 3], true)) {
-            return json_fail(422, '状态仅支持 1正常 / 3停用');
+        if (!in_array($status, [1, 4], true)) {
+            return json_fail(422, '状态仅支持 1正常 / 4停用');
+        }
+        $current = (int) Db::name('customers')->where('id', $id)->value('status');
+        if ($current === 3) {
+            return json_fail(422, '已合并客户不可修改状态');
+        }
+        if ($current === 2) {
+            return json_fail(422, '已删除客户不可修改状态');
         }
         Db::name('customers')->where('id', $id)->update([
             'status' => $status,

@@ -15,7 +15,7 @@ const EXPORT: AppRouteRecordRaw = {
     locale: 'menu.export',
     requiresAuth: true,
     icon: 'icon-download',
-    order: 3.7,
+    order: 7.5,
     permission: 'export.view',
   },
   children: [

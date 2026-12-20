@@ -65,11 +65,14 @@ function upsertJsonLd(data: Record<string, any> | null): void {
 }
 
 /** 相对资源补成绝对地址（og:image / JSON-LD 需要绝对地址） */
-export function absoluteAsset(url: string | null | undefined): string {
+export function absoluteAsset(url: string | null | undefined, base?: string): string {
   const value = String(url ?? '').trim();
   if (!value) return '';
   if (/^https?:\/\//i.test(value)) return value;
-  return `${location.origin}${value.startsWith('/') ? '' : '/'}${value}`;
+  const origin = /^https?:\/\//i.test(String(base || '').trim())
+    ? String(base).trim().replace(/\/+$/, '')
+    : location.origin;
+  return `${origin}${value.startsWith('/') ? '' : '/'}${value}`;
 }
 
 /** 首屏主图预加载（同一地址只插入一次） */

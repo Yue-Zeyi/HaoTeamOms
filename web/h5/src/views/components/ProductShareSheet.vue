@@ -40,7 +40,7 @@
   import { showToast } from 'vant';
   import SharePoster from './SharePoster.vue';
   import { getShareConfig, getShareProduct, ShareConfig } from '../../api';
-  import { promoFromLocation, shopUrl } from '../../utils/promo';
+  import { promoFromLocation, shopUrl, normalizeOrigin } from '../../utils/promo';
 
   interface PosterProduct {
     id: number;
@@ -61,13 +61,15 @@
   const cfg = ref<ShareConfig | null>(null);
   const product = ref<PosterProduct | null>(null);
 
+  const siteBase = computed(() => normalizeOrigin(cfg.value?.base || (window as any).__SITE_CONFIG__?.site_url));
+
   const posterUrl = (url: string): string => {
     if (!url) return '';
     if (/^https?:\/\//i.test(url)) return url;
-    return url.startsWith('/') ? `${location.origin}${url}` : `${location.origin}/${url}`;
+    return url.startsWith('/') ? `${siteBase.value}${url}` : `${siteBase.value}/${url}`;
   };
 
-  const baseLink = computed(() => shopUrl('detail', promoFromLocation(), props.productId));
+  const baseLink = computed(() => shopUrl('detail', promoFromLocation(), props.productId, siteBase.value));
 
   /**
    * 严格图片模式：只使用已生成/上传的产品封面。
@@ -75,7 +77,7 @@
    */
   const productImage = computed(() =>
     product.value?.cover_img
-      ? `${location.origin}/h5/share/productImage?id=${product.value.id}&v=2`
+      ? `${siteBase.value}/h5/share/productImage?id=${product.value.id}&v=2`
       : '',
   );
 

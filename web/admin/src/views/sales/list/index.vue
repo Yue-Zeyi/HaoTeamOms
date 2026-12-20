@@ -50,7 +50,7 @@
         :pagination="{ total, current: page, pageSize, showTotal: true }"
         :bordered="false"
         row-key="id"
-        :scroll="{ x: 1400 }"
+        :scroll="{ x: 1520 }"
         @page-change="onPageChange"
       >
         <template #columns>
@@ -102,6 +102,12 @@
             </template>
           </a-table-column>
 
+          <a-table-column title="累计佣金" :width="120" align="right">
+            <template #cell="{ record }">
+              <span class="price">¥{{ moneyText(record.total_commission) }}</span>
+            </template>
+          </a-table-column>
+
           <a-table-column title="备注" :width="180">
             <template #cell="{ record }">
               <a-tooltip v-if="record.remark" :content="record.remark">
@@ -114,11 +120,16 @@
           <a-table-column title="启用" :width="80" align="center">
             <template #cell="{ record }">
               <a-switch
-                v-if="perm.has('sales.write')"
+                v-if="perm.has('sales.write') && !record.is_openapi_linked"
                 :model-value="record.status === 1"
                 size="small"
                 @change="(v: string | number | boolean) => toggleStatus(record, Boolean(v))"
               />
+              <a-tooltip v-else-if="record.is_openapi_linked" content="由开放 API 应用自动创建，请在「开放 API」中启停">
+                <a-tag :color="record.status === 1 ? 'green' : 'gray'" size="small">
+                  {{ record.status === 1 ? '启用' : '停用' }}
+                </a-tag>
+              </a-tooltip>
               <a-tag v-else :color="record.status === 1 ? 'green' : 'gray'" size="small">
                 {{ record.status === 1 ? '启用' : '停用' }}
               </a-tag>
@@ -129,8 +140,11 @@
             <template #cell="{ record }">
               <a-space :size="6">
                 <button class="op-btn op-green" @click="openAnalytics(record)">分析</button>
-                <button v-if="perm.has('sales.write')" class="op-btn" @click="openEdit(record)">编辑</button>
-                <button v-if="perm.has('sales.del')" class="op-btn op-danger-btn" @click="removeChannel(record)">删除</button>
+                <button v-if="perm.has('sales.write') && !record.is_openapi_linked" class="op-btn" @click="openEdit(record)">编辑</button>
+                <button v-if="perm.has('sales.del') && !record.is_openapi_linked" class="op-btn op-danger-btn" @click="removeChannel(record)">删除</button>
+                <a-tooltip v-if="record.is_openapi_linked" content="由开放 API 应用自动创建，请在「开放 API」中管理">
+                  <a-tag size="small" color="purple">API 自动创建</a-tag>
+                </a-tooltip>
               </a-space>
             </template>
           </a-table-column>
@@ -368,8 +382,14 @@
   const loadOwners = async () => {
     if (!perm.has('admin.view')) return;
     try {
-      const res = await getAdminList({ page: 1, pageSize: 100 });
-      owners.value = res.data.list
+      const all: any[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const res: any = await getAdminList({ page, pageSize: 100 });
+        const rows = res.data?.list ?? [];
+        all.push(...rows);
+        if (all.length >= Number(res.data?.total ?? 0) || rows.length < 100) break;
+      }
+      owners.value = all
         .filter((u) => u.status === 1)
         .map((u) => ({ id: u.id, name: u.name, username: u.username }));
     } catch {

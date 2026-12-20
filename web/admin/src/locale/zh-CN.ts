@@ -12,6 +12,7 @@ export default {
   'menu.sales.list': '渠道列表',
   'menu.orders': '订单管理',
   'menu.orders.list': '订单列表',
+  'menu.openapi': '开放 API',
   'menu.export': '数据导出',
   'menu.export.index': '数据导出',
   'menu.customers': '企微客户',

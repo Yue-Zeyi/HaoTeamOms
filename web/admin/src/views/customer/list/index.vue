@@ -190,7 +190,10 @@
               <a-dropdown v-if="perm.has('customer.merge') || perm.has('customer.edit')">
                 <a-button size="small">更多 <icon-down /></a-button>
                 <template #content>
-                  <a-doption v-if="perm.has('customer.edit')" @click="toggleStatus">
+                  <a-doption
+                    v-if="perm.has('customer.edit') && detail.customer.status !== 3 && detail.customer.status !== 2"
+                    @click="toggleStatus"
+                  >
                     {{ detail.customer.status === 1 ? '停用客户' : '恢复客户' }}
                   </a-doption>
                   <a-doption v-if="perm.has('customer.merge')" class="danger-item" divided @click="openMerge">
@@ -285,7 +288,12 @@
 
           <div class="section-block">
             <div class="section-head-row">
-              <b>关联订单（{{ detail.order_total }}）</b>
+              <b>
+                关联订单（{{ detail.order_total }}）
+                <span v-if="detail.order_total > detail.orders.length" class="cell-sub">
+                  ，仅显示最近 {{ detail.orders.length }} 条
+                </span>
+              </b>
               <a-button v-if="perm.has('customer.bind')" size="mini" @click="openBind(detail.customer)">
                 绑定历史订单
               </a-button>
@@ -573,14 +581,14 @@
 
   const statusOptions = [
     { label: '正常', value: 1 },
+    { label: '已停用', value: 4 },
+    { label: '已合并', value: 3 },
     { label: '已删除', value: 2 },
-    { label: '已停用/合并', value: 3 },
   ];
   const sourceOptions = [
     { label: '活码添加', value: 'contact_way' },
     { label: '手工/导入', value: 'manual' },
     { label: '通讯录同步', value: 'import' },
-    { label: '订单匹配', value: 'order' },
   ];
   const hasOrderOptions = [
     { label: '有订单', value: '1' },
@@ -673,8 +681,14 @@
   const loadAdmins = async () => {
     if (!perm.has('admin.view')) return;
     try {
-      const res: any = await axios.get('/admin/admin/list', { params: { page: 1, pageSize: 200 } });
-      adminOptions.value = (res?.data?.list ?? []).map((a: any) => ({
+      const all: any[] = [];
+      for (let page = 1; page <= 100; page += 1) {
+        const res: any = await axios.get('/admin/admin/list', { params: { page, pageSize: 100 } });
+        const rows = res?.data?.list ?? [];
+        all.push(...rows);
+        if (all.length >= Number(res?.data?.total ?? 0) || rows.length < 100) break;
+      }
+      adminOptions.value = all.map((a: any) => ({
         id: a.id, username: a.username, name: a.name,
       }));
     } catch {
@@ -685,8 +699,14 @@
   const loadChannels = async () => {
     if (!(perm.has('sales.view') || perm.has('sales.view.all'))) return;
     try {
-      const res: any = await axios.get('/admin/sales/list', { params: { page: 1, pageSize: 200 } });
-      salesOptions.value = (res?.data?.list ?? []).map((c: any) => ({ label: c.name, value: c.id }));
+      const all: any[] = [];
+      for (let page = 1; page <= 50; page += 1) {
+        const res: any = await axios.get('/admin/sales/list', { params: { page, pageSize: 100 } });
+        const list = res?.data?.list ?? [];
+        all.push(...list);
+        if (all.length >= Number(res?.data?.total ?? 0) || list.length < 100) break;
+      }
+      salesOptions.value = all.map((c: any) => ({ label: c.name, value: c.id }));
     } catch {
       salesOptions.value = [];
     }
@@ -695,7 +715,7 @@
   const sourceText = (v: string) =>
     ({ contact_way: '活码添加', manual: '手工/导入', import: '通讯录同步', order: '订单匹配' } as Record<string, string>)[v] || '—';
   const sourceColor = (v: string) => (v === 'contact_way' ? 'arcoblue' : v === 'order' ? 'orange' : 'gray');
-  const statusText = (v: number) => ({ 1: '正常', 2: '已删除', 3: '已合并' } as Record<number, string>)[v] || '—';
+  const statusText = (v: number) => ({ 1: '正常', 2: '已删除', 3: '已合并', 4: '已停用' } as Record<number, string>)[v] || '—';
   const money = (v: any) => Number(v || 0).toFixed(2);
   const shortTime = (v: string | null) => (v ? String(v).slice(5, 16) : '');
   const orderStatusText = (v: number) =>
@@ -927,10 +947,14 @@
   const toggleStatus = async () => {
     if (!detail.value) return;
     const c = detail.value.customer;
-    const next = c.status === 1 ? 3 : 1;
+    if (c.status === 3 || c.status === 2) {
+      Message.warning('已合并/已删除客户不可修改状态');
+      return;
+    }
+    const next = c.status === 1 ? 4 : 1;
     try {
       await axios.post('/admin/customer/status', { id: c.id, status: next });
-      Message.success(next === 3 ? '已停用' : '已恢复');
+      Message.success(next === 4 ? '已停用' : '已恢复');
       await openDetail({ id: c.id });
       load();
     } catch (e: any) {

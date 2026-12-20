@@ -126,6 +126,22 @@
             </div>
             </template>
 
+            <!-- 开放 API：仅已开放产品展示 -->
+            <template v-if="Number(data.openapi_enabled) === 1">
+              <div class="pd-block-title mt">开放 API</div>
+              <div class="pd-grid">
+                <div class="pd-cell"><span class="pd-cell-label">开放状态</span><span class="pd-cell-value">已开放</span></div>
+                <div class="pd-cell">
+                  <span class="pd-cell-label">API 价格</span>
+                  <span class="pd-cell-value">{{ data.openapi_price !== null && data.openapi_price !== undefined ? `¥${moneyText(data.openapi_price)}` : '回退商品价格' }}</span>
+                </div>
+                <div class="pd-cell">
+                  <span class="pd-cell-label">API 佣金</span>
+                  <span class="pd-cell-value">{{ data.openapi_commission !== null && data.openapi_commission !== undefined ? `¥${moneyText(data.openapi_commission)}` : '回退佣金' }}</span>
+                </div>
+              </div>
+            </template>
+
             <!-- 基本信息：只列头部没有的运营字段 -->
             <div class="pd-block-title mt">基本信息</div>
             <div class="pd-grid is-2">

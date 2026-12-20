@@ -27,6 +27,7 @@ export interface ExportMeta {
   can_view_sales: boolean;
   can_view_channel: boolean;
   can_view_product: boolean;
+  can_view_openapi: boolean;
   options: {
     statuses: ExportOption[];
     pushStatuses: ExportOption[];
@@ -36,13 +37,13 @@ export interface ExportMeta {
     shipStatuses: ExportOption[];
     activeStatuses: ExportOption[];
     chargeStatuses: ExportOption[];
-    numberStatuses: ExportOption[];
     financialStatuses: ExportOption[];
     archived: ExportOption[];
     productTypes: ExportOption[];
     operators: ExportOption[];
     hasRejects: ExportOption[];
     customerMatchStatuses: ExportOption[];
+    openApiClients: ExportOption[];
   };
 }
 

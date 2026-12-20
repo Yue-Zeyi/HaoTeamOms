@@ -83,6 +83,7 @@ class OrderService
             throw new RuntimeException('该产品已下架或不存在');
         }
         $isDevice = ProductType::isDevice((string) ($product['product_type'] ?? ''));
+        $isBroadband = ($product['product_type'] ?? '') === 'broadband';
         if (trim((string) ($in['receiver_district'] ?? '')) === '') {
             throw new RuntimeException('请选择收货区县');
         }
@@ -131,10 +132,11 @@ class OrderService
             );
         }
 
-        // 4. 材料完备性（按产品开关）；设备不需要照片和选号
+        // 4. 材料完备性（按产品开关）；设备不需要照片，设备/宽带不需要选号
         $photos = $isDevice ? [] : self::materializePhotos($product, (array) ($in['photos'] ?? []));
-        $selectNumber = $isDevice ? '' : trim((string) ($in['select_number'] ?? ''));
-        if (!$isDevice && (int) $product['need_select_number'] === 1 && $selectNumber === '') {
+        $needSelect = !$isDevice && !$isBroadband;
+        $selectNumber = $needSelect ? trim((string) ($in['select_number'] ?? '')) : '';
+        if ($needSelect && (int) $product['need_select_number'] === 1 && $selectNumber === '') {
             throw new RuntimeException('该产品需要选择号码');
         }
 
@@ -291,6 +293,12 @@ class OrderService
             'create_ip'             => (string) ($in['ip'] ?? ''),
             'create_ua'             => mb_substr($ua, 0, 255) ?: null,
             'status'                => 1,
+            // 履约/财务状态显式初始化，避免库里 NULL 导致各端展示与筛选口径不一
+            'ship_status'           => 1,
+            'active_status'         => 1,
+            'charge_status'         => 1,
+            'number_status'         => 1,
+            'financial_status'      => 1,
             // 支付：免费单直接标记已支付，金额 0
             'pay_status'            => $needPay ? 0 : 1,
             'pay_amount'            => $salePrice,
@@ -983,6 +991,13 @@ class OrderService
 
         // 事件 → 通知（内部自行判断是否需要发、发给谁；任何异常都不影响主流程）
         self::dispatchNotify($orderId, $type, $title);
+
+        // 开放 API 订单事件：进入下游回调队列 / 失败单自动退回渠道余额
+        try {
+            \app\service\openapi\OrderApiService::onOrderEvent($orderId, $type);
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[openapi] onOrderEvent #' . $orderId . ': ' . $e->getMessage());
+        }
     }
 
     /**
@@ -1062,7 +1077,7 @@ class OrderService
      *
      * 用户提交的是名称（四川省 / 成都市），先用 Region 换成编码再比对。
      */
-    private static function checkRegion(array $product, string $province, string $city): void
+    public static function checkRegion(array $product, string $province, string $city): void
     {
         $regions = self::decode($product['service_regions'] ?? null);
         if (empty($regions) || !is_array($regions)) {
@@ -1101,7 +1116,7 @@ class OrderService
     }
 
     /** 年龄校验：身份证出生日期 vs 产品 age_min/age_max */
-    private static function checkAge(array $product, string $idcard): void
+    public static function checkAge(array $product, string $idcard): void
     {
         $ageMin = $product['age_min'] !== null ? (int) $product['age_min'] : null;
         $ageMax = $product['age_max'] !== null ? (int) $product['age_max'] : null;
@@ -1182,7 +1197,7 @@ class OrderService
      * 示例：261121001、261121002 … 261121999 → 2611211000
      * 唯一性：order_no 唯一索引 + 冲突重试
      */
-    private static function genOrderNo(): string
+    public static function genOrderNo(): string
     {
         $prefix = date('ymd'); // 261121
         $prefixLen = strlen($prefix);

@@ -61,7 +61,9 @@ class OrderExportService
     /** 列白名单：key => [label, group, default] */
     public const COLUMNS = [
         'order_no'            => ['label' => '订单号', 'group' => '订单信息', 'default' => true],
+        'api_order_id'        => ['label' => 'API 订单号', 'group' => '订单信息', 'default' => false],
         'order_id'            => ['label' => '订单 ID', 'group' => '订单信息', 'default' => false],
+        'order_source_text'   => ['label' => '订单来源', 'group' => '订单信息', 'default' => false],
         'channel_order_no'    => ['label' => '上游单号', 'group' => '订单信息', 'default' => true],
         'status_text'         => ['label' => '主状态', 'group' => '订单信息', 'default' => true],
         'push_status_text'    => ['label' => '推送状态', 'group' => '订单信息', 'default' => true],
@@ -101,9 +103,8 @@ class OrderExportService
 
         'select_number'       => ['label' => '选号', 'group' => '履约与物流', 'default' => true],
         'ship_status_text'    => ['label' => '发货状态', 'group' => '履约与物流', 'default' => false],
-        'active_status_text'  => ['label' => '激活状态', 'group' => '履约与物流', 'default' => false],
-        'charge_status_text'  => ['label' => '充值状态', 'group' => '履约与物流', 'default' => false],
-        'number_status_text'  => ['label' => '号码状态', 'group' => '履约与物流', 'default' => true],
+        'active_status_text'  => ['label' => '激活状态', 'group' => '履约与物流', 'default' => true],
+        'charge_status_text'  => ['label' => '充值状态', 'group' => '履约与物流', 'default' => true],
         'express_company'     => ['label' => '物流公司', 'group' => '履约与物流', 'default' => true],
         'express_no'          => ['label' => '物流单号', 'group' => '履约与物流', 'default' => true],
         'iccid'               => ['label' => 'ICCID', 'group' => '履约与物流', 'default' => true],
@@ -160,6 +161,14 @@ class OrderExportService
         foreach (self::FORMATS as $key => $label) {
             $formats[] = ['value' => $key, 'label' => $label];
         }
+        $options = self::filterOptions();
+        $canViewOpenApi = Rbac::can($adminId, 'openapi.view');
+        $options['openApiClients'] = $canViewOpenApi
+            ? array_map(static fn(array $r): array => [
+                'value' => (int) $r['id'],
+                'label' => (string) $r['name'] . ' #' . (int) $r['id'],
+            ], Db::name('open_api_clients')->field('id,name')->order('id', 'desc')->select()->toArray())
+            : [];
         return [
             'columns'       => $columns,
             'time_fields'   => $timeFields,
@@ -177,7 +186,8 @@ class OrderExportService
             'can_view_sales' => Rbac::canAny($adminId, ['sales.view', 'sales.view.all']),
             'can_view_channel' => Rbac::can($adminId, 'channel.view'),
             'can_view_product' => Rbac::can($adminId, 'product.view'),
-            'options'       => self::filterOptions(),
+            'can_view_openapi' => $canViewOpenApi,
+            'options'       => $options,
         ];
     }
 
@@ -215,6 +225,7 @@ class OrderExportService
                 ['value' => 'alipay', 'label' => '支付宝'],
                 ['value' => 'wxpay', 'label' => '微信支付'],
                 ['value' => 'free', 'label' => '免费'],
+                ['value' => 'balance', 'label' => 'API 余额'],
             ],
             'shipStatuses' => [
                 ['value' => 1, 'label' => '未发货'],
@@ -228,11 +239,6 @@ class OrderExportService
             'chargeStatuses' => [
                 ['value' => 1, 'label' => '未充值'],
                 ['value' => 2, 'label' => '已充值'],
-            ],
-            'numberStatuses' => [
-                ['value' => 1, 'label' => '未激活'],
-                ['value' => 2, 'label' => '已激活'],
-                ['value' => 3, 'label' => '激活且充值'],
             ],
             'financialStatuses' => [
                 ['value' => 1, 'label' => '待结算'],
@@ -354,6 +360,7 @@ class OrderExportService
         // 文本类筛选
         $textFields = [
             'orderNo'            => 60,
+            'apiOrderId'         => 64,
             'channelOrderNo'     => 50,
             'receiverPhone'      => 20,
             'receiverName'       => 50,
@@ -371,6 +378,7 @@ class OrderExportService
             'keyword'            => 60,
             'operator'           => 20,
             'productType'        => 20,
+            'orderSource'        => 20,
             'payMethod'          => 20,
             'payKind'            => 20,
             'hasReject'          => 2,
@@ -423,6 +431,9 @@ class OrderExportService
         )) {
             throw new InvalidArgumentException('产品类型筛选参数不正确');
         }
+        if (isset($out['orderSource']) && !in_array($out['orderSource'], ['h5', 'api'], true)) {
+            throw new InvalidArgumentException('订单来源筛选参数不正确');
+        }
         if (isset($out['customerMatchStatus']) && !in_array(
             $out['customerMatchStatus'],
             ['unmatched', 'pending', 'auto', 'manual', 'link'],
@@ -442,7 +453,6 @@ class OrderExportService
             'shipStatus'      => [1, 2, 3],
             'activeStatus'    => [1, 2],
             'chargeStatus'    => [1, 2],
-            'numberStatus'    => [1, 2, 3],
             'financialStatus' => [1, 2, 3, 4],
         ];
         foreach ($enumFields as $field => $allowed) {
@@ -457,7 +467,7 @@ class OrderExportService
         }
 
         // ID 类筛选
-        $idFields = ['channelId', 'promoChannelId', 'promoUserId', 'serviceAdminId', 'productId'];
+        $idFields = ['channelId', 'promoChannelId', 'promoUserId', 'serviceAdminId', 'productId', 'openApiClientId'];
         foreach ($idFields as $field) {
             $val = $raw[$field] ?? '';
             if ($val === '' || $val === null) {
@@ -559,6 +569,10 @@ class OrderExportService
             throw new InvalidArgumentException('不支持的时间字段');
         }
         $query = Db::name('orders');
+        $orderSource = trim((string) ($filters['orderSource'] ?? ''));
+        if (in_array($orderSource, ['h5', 'api'], true)) {
+            $query->where('order_source', $orderSource);
+        }
 
         $filters['archived'] = $filters['archived'] ?? '0';
         if ($filters['archived'] !== '-1') {
@@ -602,6 +616,10 @@ class OrderExportService
             } else {
                 $query->whereLike('order_no', "%{$orderNo}%");
             }
+        }
+        $apiOrderId = trim((string) ($filters['apiOrderId'] ?? ''));
+        if ($apiOrderId !== '') {
+            $query->whereLike('api_order_id', "%{$apiOrderId}%");
         }
         $channelOrderNo = trim((string) ($filters['channelOrderNo'] ?? ''));
         if ($channelOrderNo !== '') {
@@ -656,16 +674,17 @@ class OrderExportService
             'shipStatus'      => 'ship_status',
             'activeStatus'    => 'active_status',
             'chargeStatus'    => 'charge_status',
-            'numberStatus'    => 'number_status',
             'financialStatus' => 'financial_status',
             'channelId'       => 'channel_id',
             'promoChannelId'  => 'promo_channel_id',
             'promoUserId'     => 'promo_user_id',
             'serviceAdminId'  => 'service_admin_id',
             'productId'       => 'product_id',
+            'openApiClientId' => 'open_api_client_id',
         ] as $param => $field) {
             if (isset($filters[$param]) && $filters[$param] !== '') {
-                $query->where($field, (int) $filters[$param]);
+                $num = (int) $filters[$param];
+                $query->where($field, $num);
             }
         }
 
@@ -1142,7 +1161,7 @@ class OrderExportService
     private static function xlsxColumnWidth(string $col): int
     {
         $map = [
-            'order_no' => 18, 'order_id' => 10, 'channel_order_no' => 20, 'status_text' => 10,
+            'order_no' => 18, 'api_order_id' => 22, 'order_source_text' => 10, 'order_id' => 10, 'channel_order_no' => 20, 'status_text' => 10,
             'push_status_text' => 12, 'upstream_status_text' => 16, 'reject_reason' => 28,
             'created_at' => 20, 'pay_time' => 20, 'submitted_at' => 20, 'completed_at' => 20,
             'updated_at' => 20, 'activation_time' => 20, 'create_ip' => 16,
@@ -1460,6 +1479,10 @@ class OrderExportService
         switch ($key) {
             case 'order_no':
                 return (string) ($r['order_no'] ?? '');
+            case 'api_order_id':
+                return (string) ($r['api_order_id'] ?? '');
+            case 'order_source_text':
+                return ((string) ($r['order_source'] ?? 'h5')) === 'api' ? 'API' : 'C端';
             case 'order_id':
                 return (string) ($r['id'] ?? '');
             case 'channel_order_no':
@@ -1577,10 +1600,6 @@ class OrderExportService
                 return [1 => '未激活', 2 => '已激活'][(int) ($r['active_status'] ?? 0)] ?? '';
             case 'charge_status_text':
                 return [1 => '未充值', 2 => '已充值'][(int) ($r['charge_status'] ?? 0)] ?? '';
-            case 'number_status_text':
-                return $r['number_status'] !== null
-                    ? (OrderService::NUMBER_STATUS_LABELS[(int) $r['number_status']] ?? '')
-                    : '';
             case 'express_company':
                 return (string) ($r['express_company'] ?? '');
             case 'express_no':

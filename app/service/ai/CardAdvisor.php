@@ -378,7 +378,24 @@ TXT;
             $brief['activation_desc'] = self::plainText((string) ($product['activation_desc'] ?? ''), 300);
             $brief['first_charge_desc'] = self::plainText((string) ($product['first_charge_desc'] ?? ''), 300);
             $brief['delivery_desc'] = self::plainText((string) ($product['delivery_desc'] ?? ''), 300);
-            $brief['tariff_desc'] = self::plainText((string) ($product['tariff_desc'] ?? ''), 400);
+            $rawTariff = trim((string) ($product['tariff_desc'] ?? ''));
+            $decodedTariff = $rawTariff !== '' ? json_decode($rawTariff, true) : null;
+            if (is_array($decodedTariff)) {
+                $tariffParts = [];
+                if (trim((string) ($decodedTariff['original_plan'] ?? '')) !== '') {
+                    $tariffParts[] = trim((string) $decodedTariff['original_plan']);
+                }
+                $tariffLines = $decodedTariff['lines'] ?? [];
+                if (is_array($tariffLines)) $tariffParts = array_merge($tariffParts, array_map('strval', $tariffLines));
+                if (trim((string) ($decodedTariff['summary'] ?? '')) !== '') {
+                    $tariffParts[] = trim((string) $decodedTariff['summary']);
+                }
+                $tariffTips = $decodedTariff['extra_tips'] ?? [];
+                if (is_array($tariffTips)) $tariffParts = array_merge($tariffParts, array_map('strval', $tariffTips));
+                $brief['tariff_desc'] = self::plainText(implode(' ', $tariffParts), 400);
+            } else {
+                $brief['tariff_desc'] = self::plainText($rawTariff, 400);
+            }
         }
         return $brief;
     }
@@ -397,6 +414,8 @@ TXT;
             'data_directional' => (string) ($product['data_directional'] ?? ''),
             'voice_minutes'    => (string) ($product['voice_minutes'] ?? ''),
             'contract_period'  => (string) ($product['contract_period'] ?? ''),
+            'broadband_rate'   => (string) ($product['broadband_rate'] ?? ''),
+            'is_converged'     => (int) ($product['is_converged'] ?? 0),
             'sale_price'       => (float) ($product['sale_price'] ?? 0),
             'selling_points'   => array_slice(self::sellingPoints($product), 0, 3),
             'age_min'          => $product['age_min'] === null ? null : (int) $product['age_min'],

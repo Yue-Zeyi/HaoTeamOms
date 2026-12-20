@@ -139,12 +139,14 @@
   const loading = ref(false);
   const saving = ref(false);
   const shopCode = ref('');
+  const siteUrl = ref('');
   const baseline = ref<Record<string, string>>({});
   const form = reactive<{ shop_config: Record<string, string> }>({ shop_config: { ...EMPTY } });
 
   const shopLink = computed(() => {
     if (!shopCode.value) return '';
-    return `${window.location.origin}/site/s/${shopCode.value}`;
+    const base = String(siteUrl.value || '').trim().replace(/\/+$/, '') || window.location.origin;
+    return `${base}/site/s/${shopCode.value}`;
   });
 
   const load = async () => {
@@ -153,6 +155,7 @@
       const res = await axios.get<never, { code: number; data: any }>('/admin/admin/myShop');
       const d = res.data ?? {};
       shopCode.value = String(d.shop_code || '');
+      siteUrl.value = String(d.site_url || '');
       baseline.value = d.shop_baseline ?? {};
       form.shop_config = { ...EMPTY, ...(d.shop_config ?? {}) };
     } catch {
