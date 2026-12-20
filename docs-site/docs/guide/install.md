@@ -1,7 +1,7 @@
 # 安装部署
 
 ::: tip 适用场景
-全新服务器首次安装。系统提供宝塔部署包与安装向导，最快当天上线。
+全新服务器首次安装。直接下载 GitHub Releases 完整运行时包，通过宝塔面板与安装向导快速部署，最快当天上线。
 :::
 
 ## 环境要求
@@ -16,9 +16,23 @@
 
 ## 安装步骤
 
-### 1. 上传并解压部署包
+### 1. 下载 Releases 并解压
 
-在宝塔面板新建站点（PHP 版本选 8.2+，数据库 MySQL utf8mb4），将部署包 `HaoTeamOMS_bt_vX.Y_日期.zip` 上传到站点根目录解压。
+1. 打开 GitHub Releases 页面，下载最新版本的完整运行时包 `HaoTeamOMS_update_v*.zip`（已包含 `vendor` 依赖与前端构建产物，无需在服务器安装 Composer / Node.js）
+2. 在宝塔面板新建站点（PHP 版本选 8.2+，运行目录设置为 `/public`，数据库 MySQL 8.0 utf8mb4）
+3. 将压缩包上传到**站点根目录**（不是 `public` 目录）并解压；解压后根目录应直接包含 `app/`、`config/`、`database/`、`install/`、`public/`、`vendor/`、`think`、`version.json` 等
+4. 伪静态填入 ThinkPHP 规则并保存：
+
+```nginx
+location / {
+    if (!-e $request_filename) {
+        rewrite ^(.*)$ /index.php?s=$1 last;
+        break;
+    }
+}
+```
+
+5. 确保站点根目录所有者可写（`www`），`runtime/`、`public/storage/`、`install/` 可写
 
 ### 2. 访问安装向导
 
@@ -62,6 +76,12 @@
 | 提示「已安装」但想重装 | 手动删除站点根目录 `install/install.lock`（会清空数据库，先备份！） |
 | 环境检测不通过 | 按提示安装缺失的 PHP 扩展或调整目录权限 |
 | 页面 404 / 白屏 | 检查 Nginx 伪静态是否使用部署包内置的 `install/nginx-security.conf` 示例配置 |
+
+## 版本更新基线说明
+
+- Releases 页面的压缩包与系统在线更新包同构，都是**完整运行时包**；全新部署与后续升级都可以直接使用 Releases 包。
+- **如果走版本更新基线**：直接下载 Releases 包一键部署即可作为当前版本基线，后续跟随系统版本更新（后台在线更新或下载新 Releases 包覆盖升级均可），无需重新安装。
+- 覆盖升级不会删除 `.env`、`runtime/`、`install/install.lock` 与用户上传目录；升级前建议先备份数据库与 `public/storage`。
 
 ::: info 授权激活
 安装完成后需完成授权激活才能正常使用，见下一章[授权激活](/guide/license)。

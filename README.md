@@ -305,6 +305,8 @@ sequenceDiagram
 
 ## 快速开始
 
+> **不想自己构建？** 前往 [GitHub Releases](https://github.com/Yue-Zeyi/HaoTeamOms/releases/latest) 下载最新完整运行时包（已包含 `vendor` 依赖与前端构建产物），可直接按下方「[宝塔面板快速部署](#宝塔面板快速部署releases-包)」安装；该包同时可作为版本更新基线，后续跟随系统版本更新。
+
 ### 环境要求
 
 | 项 | 要求 |
@@ -409,6 +411,79 @@ server {
 | 移动端管理 | `https://你的域名/m/` |
 | 企业微信侧边栏 | `https://你的域名/wecom/` |
 | 开放 API 文档 | `https://你的域名/openapi/doc`（密码在后台「开放 API」中配置） |
+
+## 宝塔面板快速部署（Releases 包）
+
+适合没有本地开发环境、只想在 Linux 服务器上快速上线的情况。Releases 中的压缩包是**完整运行时包**（已包含后端代码、`vendor` 依赖、安装向导与已构建的前端页面），不需要在服务器上安装 Composer / Node.js。
+
+### 1. 准备宝塔环境
+
+1. 安装宝塔 Linux 面板，进入「软件商店」安装 **Nginx**、**MySQL 8.0**、**PHP 8.2+**（推荐 PHP 8.3 / 8.5）
+2. 在 PHP 设置 → 安装扩展中确认已启用：`pdo_mysql`、`mbstring`、`json`、`openssl`、`curl`、`fileinfo`、`session`、`gd`、`zip`
+3. 如使用企业微信扫码登录、聊天侧边栏、微信支付等能力，请为站点申请并配置 HTTPS 证书
+
+### 2. 新建站点与数据库
+
+1. 宝塔「网站 → 添加站点」：填写已解析到服务器的域名，PHP 版本选择 8.2+，同时创建 MySQL 数据库（字符集 `utf8mb4`），记录数据库名、用户名、密码
+2. 进入站点设置 → **网站目录**：将「运行目录」设置为 `/public`（重要，ThinkPHP 入口为 `public/index.php`）
+3. 进入站点设置 → **伪静态**，填入 ThinkPHP 规则并保存：
+
+```nginx
+location / {
+    if (!-e $request_filename) {
+        rewrite ^(.*)$ /index.php?s=$1 last;
+        break;
+    }
+}
+```
+
+### 3. 上传并解压 Releases 包
+
+1. 打开本仓库的 [Releases](https://github.com/Yue-Zeyi/HaoTeamOms/releases/latest) 页面，下载最新版本的 `HaoTeamOMS_update_v*.zip`（例如 `HaoTeamOMS_update_v1.3.24_20261219.zip`）
+2. 进入宝塔「文件」→ 站点根目录（不是 `public` 目录），上传压缩包并解压
+3. 解压后站点根目录应能看到 `app/`、`config/`、`database/`、`install/`、`public/`、`vendor/`、`think`、`version.json`、`composer.json` 等文件；不要多套一层文件夹
+4. 目录权限：将站点根目录所有者设为 `www`，确保 `runtime/`、`public/storage/`、`install/` 与站点根目录可写（安装向导需要写 `.env` 与 `install/install.lock`）
+
+### 4. 运行安装向导
+
+1. 浏览器访问 `http://您的域名/install/`
+2. 按四步完成：
+   - **许可协议** → 阅读并同意
+   - **环境检测** → PHP 版本、扩展、目录权限全部通过
+   - **数据库配置** → 填写宝塔创建的数据库信息
+   - **安装完成** → 自动建表、写入 `.env`、生成密钥、写入安装锁
+3. 如当前发行版包含授权激活步骤，按向导填写授权编号完成激活（详见上方「关于授权模块」说明）
+4. 安装完成后建议在站点 Nginx 配置中加入 `install/nginx-security.conf` 中的安全规则，并禁止公网访问 `/install/`：
+
+```nginx
+location ^~ /install/ {
+    deny all;
+    return 404;
+}
+```
+
+### 5. 首次登录与基础配置
+
+1. 访问 `https://您的域名/manage/`，初始管理员账号 `admin` / `admin123`，**登录后立即修改密码**
+2. 进入「系统设置」依次配置：基础信息（站点名称、Logo、`site_url` 必须为带协议的完整域名）、支付配置、存储配置、消息通知、风控规则、安全防护
+3. 进入「对接渠道」新增上游渠道账户并填写凭证；到上游平台配置回调地址
+4. 进入「产品管理」新建产品或从上游导入产品，然后可访问 C 端店铺 `/site/s/{店铺码}` 验证下单流程
+
+### 6. 配置宝塔计划任务
+
+在宝塔「计划任务」添加一条 Shell 脚本，执行周期选择「每分钟」：
+
+```bash
+* * * * * cd /www/wwwroot/您的站点目录 && php think schedule:run >> runtime/schedule.log 2>&1
+```
+
+所有定时任务（订单超时关闭、商品同步、定时下架、通知投递、客服跟进、导出执行、开放 API 推送 / 回调、数据清理等）由 `schedule:run` 统一调度。可在宝塔计划任务日志或 `runtime/schedule.log` 查看执行情况。
+
+### 7. 版本更新基线说明
+
+- Releases 页面的压缩包与系统在线更新包同构，都是**完整运行时包**；全新部署、后续升级都可以直接使用 Releases 包。
+- **如果走版本更新基线**：直接下载 Releases 包一键部署即可作为当前版本基线，后续跟随系统版本更新（后台在线更新或下载新 Releases 包覆盖升级均可），无需重新安装。
+- 升级前建议备份数据库与 `public/storage`；覆盖升级不会删除 `.env`、`runtime`、`install/install.lock` 与用户上传目录。
 
 ## 目录结构
 
