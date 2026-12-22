@@ -111,20 +111,6 @@
       </div>
     </section>
 
-    <!-- ============ 办理流程（设备与下架商品不展示） ============ -->
-    <section v-if="!isDevice && !isOffline" class="pd-card">
-      <div class="pd-head">
-        <h2>办理流程</h2>
-        <span>4 步完成</span>
-      </div>
-      <div class="pd-flow-row">
-        <div v-for="(s, i) in flowSteps" :key="s" class="pd-flow-step">
-          <span class="pd-flow-num">{{ i + 1 }}</span>
-          <b>{{ s }}</b>
-        </div>
-      </div>
-    </section>
-
     <!-- ============ 底部操作栏：全宽按钮，金额直接写在按钮上 ============ -->
     <div class="pd-bottom">
       <van-button
@@ -314,7 +300,7 @@
 
   /**
    * 商品资料：只展示已填写字段；空值 / 占位「—」不渲染。
-   * 首充要求 / 开卡说明可能是富文本，用 html 标记走 v-html。
+   * 首充要求 / 激活说明可能是富文本，用 html 标记走 v-html。
    */
   const infoRows = computed(() => {
     const pv = p.value;
@@ -325,14 +311,16 @@
       return s !== '' ? s : fallback;
     };
 
-    /** 富文本先剥标签再判断是否为空，避免空白 <p></p> 占一行 */
+    /** 富文本先剥标签再判断是否为空，避免空白 <p></p> 占一行；纯图片内容也要保留 */
     const filterFilled = <T extends { value: string }>(rows: T[]): T[] =>
       rows.filter((row) => {
-        const plain = String(row.value ?? '')
+        const raw = String(row.value ?? '');
+        const plain = raw
           .replace(/<[^>]*>/g, ' ')
           .replace(/&nbsp;|&#160;/gi, ' ')
           .trim();
-        return plain !== '' && plain !== '—';
+        const hasMedia = /<(img|video|table|iframe)\b/i.test(raw);
+        return hasMedia || (plain !== '' && plain !== '—');
       });
 
     // 配送范围：与后台详情图同一套规则（仅发某省 / 仅发 A、B / 禁发地区）
@@ -358,9 +346,8 @@
       { label: '合约期限', value: text(pv.contract_period, '') },
       ...(broadband && extra ? [{ label: '宽带说明', value: extra }] : []),
       { label: '首充要求', value: view.value.firstChargeHtml || '', html: true },
-      { label: broadband ? '开通说明' : '开卡说明', value: text(pv.activation_desc, ''), html: true },
+      { label: '激活说明', value: text(pv.activation_desc, ''), html: true },
       { label: broadband ? '安装说明' : '配送说明', value: String(pv.delivery_desc ?? '').trim(), html: true },
-      { label: '资费说明', value: String(pv.tariff_desc ?? '').trim() },
       regionRow,
     ];
     return filterFilled(rows as Array<{ label: string; value: string; html?: boolean }>);
@@ -380,14 +367,6 @@
   const ctaText = computed(() =>
     isFreeProduct.value ? '立即领取' : `${salePriceText.value} 立即购买`,
   );
-
-  /** 办理流程：一行四步（号卡 / 宽带 / 设备文案不同） */
-  const flowSteps = computed(() => {
-    if (isDevice.value) return ['提交申请', '订单确认', '快递寄送', '签收使用'];
-    return isBroadband.value
-      ? ['提交申请', '审核派单', '上门安装', '开通使用']
-      : ['提交申请', '运营商审核', '快递寄送', '激活使用'];
-  });
 
   const toQuery = () => router.push({ name: 'query' });
   const toOrder = () => {
@@ -840,63 +819,6 @@
 
 .pd-detail-rich {
   font-size: 12.5px;
-}
-
-/* ---------- 办理流程（一行四步） ---------- */
-.pd-flow-row {
-  display: flex;
-  align-items: flex-start;
-}
-
-.pd-flow-step {
-  position: relative;
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  min-width: 0;
-  text-align: center;
-}
-
-.pd-flow-step:not(:last-child)::after {
-  content: '';
-  position: absolute;
-  top: 10px;
-  left: calc(50% + 14px);
-  right: calc(-50% + 14px);
-  height: 1px;
-  background: var(--line);
-}
-
-.pd-flow-num {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  margin-bottom: 5px;
-  border-radius: 6px;
-  background: #d9dee7;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 700;
-}
-
-.pd-flow-step:first-child .pd-flow-num {
-  background: var(--brand);
-}
-
-.pd-flow-step b {
-  overflow: hidden;
-  max-width: 100%;
-  color: var(--ink);
-  font-size: 10.5px;
-  font-weight: 600;
-  line-height: 15px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 /* ---------- 底部唯一 CTA ---------- */
