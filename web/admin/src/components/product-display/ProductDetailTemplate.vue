@@ -3,7 +3,6 @@
     <div ref="inner" class="pdt-canvas" :style="{ transform: `scale(${scale})` }">
       <header class="pdt-head">
         <div class="pdt-headline">
-          <i class="pdt-title-bar" aria-hidden="true"></i>
           <h1 class="pdt-title">{{ title }}</h1>
           <span class="pdt-op">{{ operator }}</span>
         </div>
@@ -14,7 +13,6 @@
             <b :class="{ 'is-compact': item.value.length > 6, 'is-micro': item.value.length > 7 }">{{ item.value }}</b>
           </div>
         </div>
-        <span class="pdt-head-cap" aria-hidden="true"></span>
       </header>
 
       <main class="pdt-body">
@@ -203,42 +201,46 @@
     position: absolute;
     top: 0;
     left: 0;
+    box-sizing: border-box;
     width: 750px;
+    padding-top: 8px;
     transform-origin: 0 0;
     background: #f3f5f8;
   }
 
   .pdt-head {
     position: relative;
-    padding: 48px 24px 18px;
+    margin: 0 12px;
+    padding: 24px 20px 20px;
     overflow: hidden;
-    background:
-      radial-gradient(circle at 86% 8%, rgba(255, 255, 255, 0.22), transparent 36%),
-      linear-gradient(180deg, var(--pdt-bg1) 0%, var(--pdt-bg2) 58%, #f3f5f8 82%, #f3f5f8 100%);
+    border: 1px solid #e9edf3;
+    border-radius: 18px;
+    background: linear-gradient(135deg, #ffffff 0%, #ffffff 54%, var(--pdt-soft) 100%);
   }
 
   .pdt-head::before {
     content: '';
     position: absolute;
-    z-index: 0;
+    top: -128px;
+    right: -72px;
+    width: 292px;
+    height: 292px;
     border-radius: 50%;
+    background: var(--pdt-soft);
+    opacity: 0.8;
     pointer-events: none;
-    top: -120px;
-    right: -60px;
-    width: 300px;
-    height: 300px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.04);
   }
 
-  .pdt-head-cap {
+  .pdt-head::after {
+    content: '';
     position: absolute;
-    right: 0;
-    bottom: 0;
-    left: 0;
-    z-index: 3;
-    height: 6px;
-    background: #f3f5f8;
+    top: -54px;
+    right: 42px;
+    width: 172px;
+    height: 172px;
+    border: 1px solid var(--pdt-accent);
+    border-radius: 50%;
+    opacity: 0.12;
     pointer-events: none;
   }
 
@@ -247,16 +249,9 @@
     z-index: 2;
     display: flex;
     align-items: center;
-    gap: 12px;
+    justify-content: space-between;
+    gap: 16px;
     min-width: 0;
-  }
-
-  .pdt-title-bar {
-    flex: 0 0 auto;
-    width: 7px;
-    height: 44px;
-    border-radius: 5px;
-    background: #ffd166;
   }
 
   .pdt-op {
@@ -264,23 +259,23 @@
     flex: 0 0 auto;
     align-items: center;
     gap: 7px;
-    padding: 7px 16px;
+    padding: 6px 14px;
+    border: 1px solid #e9edf2;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.96);
+    background: #fff;
     color: var(--pdt-accent);
-    font-size: 20px;
-    font-weight: 800;
-    line-height: 28px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 26px;
     white-space: nowrap;
-    box-shadow: 0 6px 16px rgba(8, 16, 32, 0.14);
   }
 
   .pdt-op::before {
     content: '';
-    width: 8px;
-    height: 8px;
+    width: 7px;
+    height: 7px;
     border-radius: 50%;
-    background: currentColor;
+    background: var(--pdt-accent);
   }
 
   .pdt-title {
@@ -288,15 +283,14 @@
     min-width: 0;
     margin: 0;
     overflow: hidden;
-    color: #fff;
-    font-size: 42px;
-    font-weight: 900;
-    line-height: 52px;
+    color: #1d2635;
+    font-size: 36px;
+    font-weight: 800;
+    line-height: 48px;
     letter-spacing: 0.2px;
     text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
-    text-shadow: 0 2px 14px rgba(8, 16, 32, 0.12);
   }
 
   .pdt-kpis {
@@ -304,25 +298,24 @@
     z-index: 2;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    margin-top: 44px;
-    overflow: hidden;
-    border-radius: 18px;
-    background: #fff;
-    box-shadow: 0 -6px 22px rgba(8, 16, 32, 0.08);
+    margin-top: 24px;
+    padding-top: 22px;
+    border-top: 1px solid #e8ecf1;
   }
 
   .pdt-kpi {
     min-width: 0;
-    padding: 20px 8px 18px;
+    padding: 0 8px;
     text-align: center;
-    border-left: 1px solid #edf0f4;
+    border-left: 1px solid #e9edf2;
   }
   .pdt-kpi:first-child { border-left: 0; }
 
   .pdt-kpi span {
     display: block;
-    color: #8b94a3;
+    color: #5f6b7a;
     font-size: 19px;
+    font-weight: 500;
     line-height: 26px;
   }
 
@@ -348,12 +341,12 @@
   }
 
   .pdt-body {
-    padding: 14px 24px 28px;
+    padding: 10px 12px 16px;
   }
 
   .pdt-card {
-    margin-bottom: 20px;
-    padding: 26px;
+    margin-bottom: 16px;
+    padding: 24px;
     border-radius: 18px;
     background: #fff;
     box-shadow: 0 4px 14px rgba(20, 32, 56, 0.04);
@@ -379,7 +372,7 @@
   }
 
   .pdt-plan-compare {
-    margin-bottom: 20px;
+    margin-bottom: 16px;
     padding: 18px 20px;
     border: 1px solid #e6e9ee;
     border-radius: 16px;
@@ -389,10 +382,10 @@
 
   .pdt-plan-line {
     margin: 0;
-    color: #3c4656;
-    font-size: 20px;
+    color: #273142;
+    font-size: 21px;
     font-weight: 600;
-    line-height: 30px;
+    line-height: 32px;
     word-break: break-word;
   }
 
@@ -441,10 +434,10 @@
     flex: 1;
     min-width: 0;
     margin: 0;
-    color: #3c4656;
-    font-size: 21px;
+    color: #273142;
+    font-size: 22px;
     font-weight: 700;
-    line-height: 31px;
+    line-height: 33px;
     word-break: break-word;
   }
 
@@ -470,9 +463,10 @@
 
   .pdt-summary-block p {
     margin: 6px 0 0;
-    color: #3c4656;
-    font-size: 21px;
-    line-height: 32px;
+    color: #273142;
+    font-size: 22px;
+    font-weight: 500;
+    line-height: 34px;
     word-break: break-word;
     white-space: pre-wrap;
   }
@@ -486,9 +480,10 @@
   .pdt-tariff li {
     position: relative;
     padding-left: 18px;
-    color: #5b6472;
-    font-size: 21px;
-    line-height: 34px;
+    color: #273142;
+    font-size: 22px;
+    font-weight: 500;
+    line-height: 36px;
   }
 
   .pdt-tariff li + li {
@@ -498,7 +493,7 @@
   .pdt-tariff li::before {
     content: '';
     position: absolute;
-    top: 13px;
+    top: 14px;
     left: 2px;
     width: 7px;
     height: 7px;
@@ -525,9 +520,10 @@
   .pdt-notice-list li {
     position: relative;
     padding-left: 18px;
-    color: #5b6472;
-    font-size: 21px;
-    line-height: 34px;
+    color: #273142;
+    font-size: 22px;
+    font-weight: 500;
+    line-height: 36px;
     word-break: break-word;
   }
 
@@ -538,7 +534,7 @@
   .pdt-notice-list li::before {
     content: '';
     position: absolute;
-    top: 13px;
+    top: 14px;
     left: 2px;
     width: 7px;
     height: 7px;
@@ -559,10 +555,10 @@
     border: 1px solid #eeddd5;
     border-radius: 14px;
     background: #fffaf8;
-    color: #6b5b52;
-    font-size: 18px;
+    color: #533f36;
+    font-size: 19px;
     font-weight: 500;
-    line-height: 29px;
+    line-height: 30px;
   }
 
   .pdt-compliance-icon {

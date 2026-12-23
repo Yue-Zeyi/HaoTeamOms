@@ -2165,7 +2165,8 @@
     const canvas = await html2canvas(wrap, {
       width,
       height,
-      scale: 1,
+      // 详情图按 2 倍分辨率输出（1500px 宽），避免在手机/高分屏上放大发虚
+      scale: kind === 'detail' ? 2 : 1,
       useCORS: true,
       backgroundColor: null,
       logging: false,

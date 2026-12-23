@@ -83,7 +83,7 @@
     </section>
 
     <!-- ============ 商品详情 / 商品资料（无详情图文时直接展示商品资料） ============ -->
-    <section v-if="!isDevice" class="pd-card">
+    <section v-if="!isDevice" class="pd-card pd-detail-card">
       <div v-if="hasDetail" class="pd-segment">
         <button
           type="button"
@@ -682,6 +682,11 @@
   box-shadow: var(--shadow);
 }
 
+/* 详情 / 资料卡片：两个 Tab 共用同一套紧凑内边距 */
+.pd-detail-card {
+  padding: 10px;
+}
+
 .pd-head {
   display: flex;
   align-items: baseline;
@@ -719,7 +724,7 @@
 .pd-segment {
   display: flex;
   gap: 4px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
   padding: 3px;
   border-radius: 9px;
   background: #f2f3f5;
