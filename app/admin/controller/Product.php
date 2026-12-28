@@ -725,7 +725,8 @@ class Product extends BaseController
             'selling_points' => 'jsonStrArr', 'sort' => 'int',
             'monthly_fee' => 'dec', 'data_general' => 'nstr50', 'data_directional' => 'nstr50',
             'location_desc' => 'nstr100',
-            'broadband_rate' => 'nstr50', 'broadband_extra' => 'nstr100', 'is_converged' => 'int01',
+            'broadband_rate' => 'nstr50', 'broadband_up_rate' => 'nstr50', 'broadband_extra' => 'nstr100',
+            'broadband_install_cost' => 'dec', 'broadband_payment_model' => 'int01', 'is_converged' => 'int01',
             'voice_minutes' => 'nstr50', 'contract_period' => 'nstr50',
             'age_min' => 'intNull', 'age_max' => 'intNull',
             'rebate_type' => 'intNull', 'settlement_note' => 'nstr255', 'channel_note' => 'nstr255', 'sale_price' => 'dec2', 'verify_mode' => 'int',
@@ -828,6 +829,11 @@ class Product extends BaseController
         if ($effType === ProductType::BROADBAND) {
             // 宽带不选号：忽略历史残留值，避免 C 端隐藏选号后后端仍要求必填
             $row['need_select_number'] = 0;
+            if (array_key_exists('broadband_payment_model', $row)) {
+                $row['broadband_payment_model'] = (int) $row['broadband_payment_model'] === 1 ? 1 : 0;
+            }
+        } else {
+            $row['broadband_payment_model'] = 0;
         }
 
         if (array_key_exists('follow_flow_id', $row) && !empty($row['follow_flow_id'])) {
@@ -1270,7 +1276,11 @@ class Product extends BaseController
             'data_general'        => $draft['data_general'],
             'data_directional'    => $draft['data_directional'],
             'broadband_rate'      => $draft['broadband_rate'] ?? null,
+            'broadband_up_rate'   => $draft['broadband_up_rate'] ?? null,
             'broadband_extra'     => $draft['broadband_extra'] ?? null,
+            'broadband_install_cost' => ($draft['broadband_install_cost'] ?? null) !== null && $draft['broadband_install_cost'] !== ''
+                ? (float) $draft['broadband_install_cost'] : null,
+            'broadband_payment_model' => (int) ($draft['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
             'is_converged'        => (int) ($draft['is_converged'] ?? 0),
             'voice_minutes'       => $draft['voice_minutes'],
             'contract_period'     => $draft['contract_period'],
@@ -1377,7 +1387,10 @@ class Product extends BaseController
             'data_general'         => null,
             'data_directional'     => null,
             'broadband_rate'       => null,
+            'broadband_up_rate'    => null,
             'broadband_extra'      => null,
+            'broadband_install_cost' => null,
+            'broadband_payment_model' => 0,
             'is_converged'         => 0,
             'voice_minutes'        => null,
             'contract_period'      => null,
@@ -1416,6 +1429,7 @@ class Product extends BaseController
         // 上游宽带草稿兼容：历史适配器把速率放在 data_general、附加说明放在 data_directional
         if ((string) $merged['product_type'] === 'broadband') {
             $merged['need_select_number'] = 0;
+            $merged['broadband_payment_model'] = (int) ($merged['broadband_payment_model'] ?? 0) === 1 ? 1 : 0;
             if (trim((string) ($merged['broadband_rate'] ?? '')) === '' && trim((string) ($merged['data_general'] ?? '')) !== '') {
                 $merged['broadband_rate'] = $merged['data_general'];
                 $merged['data_general'] = null;
@@ -1521,7 +1535,7 @@ class Product extends BaseController
     {
         return 'id, product_type, title, subtitle, selling_points, operator, supported_operators, cover_img,
             sort, is_top, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
-            is_converged, broadband_rate, broadband_extra,
+            is_converged, broadband_rate, broadband_up_rate, broadband_extra, broadband_install_cost, broadband_payment_model,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, follow_flow_id, location_desc,
             need_select_number, select_number_code, need_idcard_photos, need_photo4,

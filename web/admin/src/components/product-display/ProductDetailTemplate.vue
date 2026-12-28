@@ -69,9 +69,9 @@
 <script setup lang="ts">
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import {
-    DisplayProduct, operatorName, themeOf, monthlyText, generalText, directionalText,
+    DisplayProduct, operatorName, themeOf, monthlyText, priceLabel as priceLabelOf, generalText, directionalText,
     voiceText, tariffSummary, firstChargeBadge, plainText, detailInfoRows,
-    broadbandRateText, isConvergedBroadband,
+    broadbandRateText, broadbandInstallCostText, isConvergedBroadband,
     tariffContent as buildTariffContent,
   } from './format';
   import { loadRegions, regionsSync } from '@/utils/region';
@@ -89,6 +89,7 @@
   const theme = computed(() => themeOf(props.product));
   const operator = computed(() => operatorName(props.product));
   const title = computed(() => String(props.product.title ?? '').trim() || '产品名称');
+  const priceTitle = computed(() => priceLabelOf(props.product));
   const summary = computed(() => tariffSummary(props.product));
   const firstCharge = computed(() => plainText(props.product.first_charge_desc));
   const tariff = computed(() => buildTariffContent(props.product));
@@ -115,21 +116,24 @@
       const rate = broadbandRateText(props.product);
       if (isConvergedBroadband(props.product)) {
         return [
-          { label: '月租', value: monthlyText(props.product) },
+          { label: priceTitle.value, value: monthlyText(props.product) },
           { label: '宽带速率', value: rate },
           { label: '通用流量', value: generalText(props.product) },
           { label: '通话', value: voiceText(props.product) },
         ];
       }
+      const installCost = broadbandInstallCostText(props.product);
       return [
-        { label: '月租', value: monthlyText(props.product) },
+        { label: priceTitle.value, value: monthlyText(props.product) },
         { label: '宽带速率', value: rate },
         { label: '合约期', value: String(props.product.contract_period ?? '').trim() || '—' },
-        { label: '安装方式', value: String(props.product.delivery_method ?? '').trim() || '—' },
+        installCost !== ''
+          ? { label: '安装费', value: installCost }
+          : { label: '安装方式', value: String(props.product.delivery_method ?? '').trim() || '—' },
       ];
     }
     return [
-      { label: '月租', value: monthlyText(props.product) },
+      { label: priceTitle.value, value: monthlyText(props.product) },
       { label: '通用流量', value: generalText(props.product) },
       { label: '定向流量', value: directionalText(props.product) },
       { label: '通话', value: voiceText(props.product) },

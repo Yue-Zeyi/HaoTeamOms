@@ -291,7 +291,7 @@
                 <template v-else>
                 <div class="od-grid is-4">
                   <div class="od-cell">
-                    <span class="od-label">月租</span>
+                    <span class="od-label">{{ snapPriceLabel(detail) }}</span>
                     <span class="od-value">{{ snapMonthly(detail) }}</span>
                   </div>
                   <div class="od-cell">
@@ -873,6 +873,9 @@
     const m = String(s).match(re);
     return m ? m[0].replace(/\s+/g, '') : '';
   };
+
+  const snapPriceLabel = (d: any): string =>
+    detailIsBroadband.value && Number(d?.product_snapshot?.broadband_payment_model ?? 0) === 1 ? '年费' : '月租';
 
   const snapMonthly = (d: any): string => {
     const v = String(d?.product_snapshot?.monthly_fee ?? '').trim();

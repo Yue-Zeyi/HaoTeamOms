@@ -225,7 +225,7 @@ abstract class AbstractChannel implements ChannelInterface
                 $data[$k] = strlen($v) >= 8 ? substr($v, 0, 4) . str_repeat('*', 10) . substr($v, -4) : '***';
             } elseif (preg_match('/phone|mobile|moblie|^number$/', $key)) {
                 $data[$k] = strlen($v) >= 7 ? substr($v, 0, 3) . '****' . substr($v, -4) : '***';
-            } elseif (in_array($key, ['name', 'username', 'receivername', 'receiver_name', 'certname', 'realname', 'fullname', 'id_name', 'order_name'], true)) {
+            } elseif (in_array($key, ['name', 'username', 'receivername', 'receiver_name', 'customername', 'customer_name', 'certname', 'realname', 'fullname', 'id_name', 'order_name'], true)) {
                 $data[$k] = mb_substr($v, 0, 1) . str_repeat('*', max(1, mb_strlen($v) - 1));
             } elseif (str_contains($key, 'address')) {
                 $data[$k] = mb_substr($v, 0, 6) . '***';

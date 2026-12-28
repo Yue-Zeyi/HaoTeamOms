@@ -130,7 +130,10 @@ export interface ProductCard {
   voice_minutes: string | null;
   is_converged: number;
   broadband_rate: string | null;
+  broadband_up_rate?: string | null;
   broadband_extra: string | null;
+  broadband_install_cost?: number | null;
+  broadband_payment_model: number;
   contract_period: string | null;
   delivery_method: string | null;
   age_min: number | null;
@@ -239,7 +242,10 @@ export interface AiChatProduct {
   age_min: number | null;
   age_max: number | null;
   broadband_rate?: string | null;
+  broadband_up_rate?: string | null;
   broadband_extra?: string | null;
+  broadband_install_cost?: number | null;
+  broadband_payment_model?: number;
   is_converged?: number;
   status: number;
 }

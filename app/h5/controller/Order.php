@@ -317,7 +317,11 @@ class Order extends BaseController
                 $row['voice_minutes']    = (string) ($snapshot['voice_minutes'] ?? '');
                 $row['is_converged']     = (int) ($snapshot['is_converged'] ?? 0);
                 $row['broadband_rate']   = (string) ($snapshot['broadband_rate'] ?? '');
+                $row['broadband_up_rate'] = (string) ($snapshot['broadband_up_rate'] ?? '');
                 $row['broadband_extra']  = (string) ($snapshot['broadband_extra'] ?? '');
+                $row['broadband_install_cost'] = ($snapshot['broadband_install_cost'] ?? null) !== null
+                    ? (float) $snapshot['broadband_install_cost'] : null;
+                $row['broadband_payment_model'] = (int) ($snapshot['broadband_payment_model'] ?? 0) === 1 ? 1 : 0;
                 $row['sale_price']       = (float) ($snapshot['sale_price'] ?? 0);
                 unset($row['product_snapshot']);
                 $row['statusText']  = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
@@ -395,7 +399,11 @@ class Order extends BaseController
         $order['voice_minutes'] = (string) ($snapshot['voice_minutes'] ?? '');
         $order['is_converged']  = (int) ($snapshot['is_converged'] ?? 0);
         $order['broadband_rate'] = (string) ($snapshot['broadband_rate'] ?? '');
+        $order['broadband_up_rate'] = (string) ($snapshot['broadband_up_rate'] ?? '');
         $order['broadband_extra'] = (string) ($snapshot['broadband_extra'] ?? '');
+        $order['broadband_install_cost'] = ($snapshot['broadband_install_cost'] ?? null) !== null
+            ? (float) $snapshot['broadband_install_cost'] : null;
+        $order['broadband_payment_model'] = (int) ($snapshot['broadband_payment_model'] ?? 0) === 1 ? 1 : 0;
         $order['sale_price']    = (float) ($snapshot['sale_price'] ?? 0);
         $order['statusText']    = OrderService::STATUS_LABELS[(int) $order['status']] ?? '';
         $order['activeText']    = [1 => '未激活', 2 => '已激活'][(int) ($order['active_status'] ?? 0)] ?? '';

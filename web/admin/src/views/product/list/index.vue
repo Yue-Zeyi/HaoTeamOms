@@ -613,16 +613,28 @@
               </a-radio-group>
               <span class="field-hint">融合宽带可填写通用流量、定向流量和通话</span>
             </a-form-item>
+            <a-form-item v-if="isBbForm" label="付费方式" field="broadband_payment_model">
+              <a-radio-group v-model="form.broadband_payment_model" type="button">
+                <a-radio :value="0">包月</a-radio>
+                <a-radio :value="1">包年</a-radio>
+              </a-radio-group>
+              <span class="field-hint">包年时下方填写的「年费」按年展示</span>
+            </a-form-item>
 
             <a-row v-if="isBbForm" :gutter="16">
               <a-col :span="8">
-                <a-form-item label="月租（元）" field="monthly_fee">
+                <a-form-item :label="form.broadband_payment_model === 1 ? '年费（元）' : '月租（元）'" field="monthly_fee">
                   <a-input-number v-model="form.monthly_fee" :min="0" :precision="2" style="width: 100%" />
                 </a-form-item>
               </a-col>
               <a-col :span="8">
                 <a-form-item label="宽带速率" field="broadband_rate">
                   <a-input v-model="form.broadband_rate" placeholder="如 1000M" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="8">
+                <a-form-item label="上行速率" field="broadband_up_rate">
+                  <a-input v-model="form.broadband_up_rate" placeholder="如 20M" />
                 </a-form-item>
               </a-col>
               <a-col :span="8">
@@ -635,7 +647,12 @@
                   <a-input v-model="form.delivery_method" placeholder="如 上门安装" />
                 </a-form-item>
               </a-col>
-              <a-col :span="16">
+              <a-col :span="8">
+                <a-form-item label="安装费（元）" field="broadband_install_cost">
+                  <a-input-number v-model="form.broadband_install_cost" :min="0" :precision="2" style="width: 100%" />
+                </a-form-item>
+              </a-col>
+              <a-col :span="24">
                 <a-form-item
                   label="附加说明"
                   field="broadband_extra"
@@ -1184,7 +1201,7 @@
               <div class="imp-sub">{{ record.subtitle || '—' }}</div>
               <div class="imp-tags">
                 <a-tag v-if="record.operator" size="small" :color="opColor(record.operator)">{{ opLabel(record.operator) }}</a-tag>
-                <span v-if="record.monthly_fee" class="imp-meta">月租 ¥{{ moneyText(record.monthly_fee) }}</span>
+                <span v-if="record.monthly_fee" class="imp-meta">{{ Number(record.broadband_payment_model) === 1 ? '年费' : '月租' }} ¥{{ moneyText(record.monthly_fee) }}</span>
                 <span v-if="record.data_general" class="imp-meta">{{ record.data_general }}</span>
                 <span v-if="record.voice_minutes" class="imp-meta">{{ record.voice_minutes }}</span>
                 <span v-if="record.contract_period" class="imp-meta">{{ record.contract_period }}</span>
@@ -1484,8 +1501,8 @@
     { field: 'age', label: '客户年龄', type: 'input' as const, placeholder: '客户年龄' },
 
     // ---- 价格与佣金 ----
-    { field: 'feeMin', label: '月租下限', type: 'input' as const, placeholder: '月租下限' },
-    { field: 'feeMax', label: '月租上限', type: 'input' as const, placeholder: '月租上限' },
+    { field: 'feeMin', label: '月租/年费下限', type: 'input' as const, placeholder: '月租/年费下限' },
+    { field: 'feeMax', label: '月租/年费上限', type: 'input' as const, placeholder: '月租/年费上限' },
     { field: 'commissionMin', label: '佣金下限', type: 'input' as const, placeholder: '佣金下限' },
     { field: 'commissionMax', label: '佣金上限', type: 'input' as const, placeholder: '佣金上限' },
     { field: 'priceMin', label: '售价下限', type: 'input' as const, placeholder: '售价下限' },
@@ -1734,7 +1751,8 @@
     forbidden_regions: '',
     selling_points: [] as string[], sort: 0,
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
-    is_converged: 0, broadband_rate: '', broadband_extra: '',
+    is_converged: 0, broadband_payment_model: 0, broadband_rate: '', broadband_up_rate: '', broadband_extra: '',
+    broadband_install_cost: null as number | null,
     contract_period: '', age_min: null, age_max: null,
     rebate_type: null, settlement_note: '', channel_note: '',
     need_select_number: 0, select_number_code: '', need_idcard_photos: 0, need_photo4: 0,
@@ -1854,8 +1872,11 @@
         rebate_type: rebateType && rebateType > 0 ? rebateType : null,
         verify_mode: formNum(d.verify_mode) ?? 0,
         is_converged: formNum(d.is_converged) === 1 ? 1 : 0,
+        broadband_payment_model: formNum(d.broadband_payment_model) === 1 ? 1 : 0,
         broadband_rate: String(d.broadband_rate ?? ''),
+        broadband_up_rate: String(d.broadband_up_rate ?? ''),
         broadband_extra: String(d.broadband_extra ?? ''),
+        broadband_install_cost: formNum(d.broadband_install_cost),
         status: formNum(d.status) ?? 0,
         openapi_enabled: formNum(d.openapi_enabled) === 1 ? 1 : 0,
         openapi_price: formNum(d.openapi_price),

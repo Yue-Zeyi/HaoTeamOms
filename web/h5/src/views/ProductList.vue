@@ -174,7 +174,7 @@
             </template>
             <template v-else-if="isBroadband(p)">
               <div v-if="monthlySpecOf(p)" class="spec spec--price">
-                <b>{{ monthlySpecOf(p) }}</b><span>月租</span>
+                <b>{{ monthlySpecOf(p) }}</b><span>{{ priceLabelOf(p) }}</span>
               </div>
               <div v-if="hasSpecValue(bandwidthOf(p))" class="spec">
                 <b>{{ bandwidthOf(p) }}</b><span>宽带速率</span>
@@ -328,10 +328,10 @@
           </section>
 
           <section class="filter-group">
-            <h3>月租 / 流量 / 年龄</h3>
+            <h3>月租/年费 / 流量 / 年龄</h3>
             <div class="numeric-filters">
               <div class="numeric-row">
-                <span class="numeric-label">月租</span>
+                <span class="numeric-label">月租/年费</span>
                 <input
                   v-model="draftMonthlyMin"
                   class="range-input"
@@ -540,7 +540,7 @@
 
 <script lang="ts" setup>
   import { computed, onMounted, ref } from 'vue';
-  import { isBroadbandProduct, isDeviceProduct, productAgeText, productBandwidthText, productFlowText, productDirectionalText, productVoiceText, productMonthlyText, productDeliveryText, productSupportedOperatorsText } from '../utils/productView';
+  import { isBroadbandProduct, isDeviceProduct, productAgeText, productBandwidthText, productFlowText, productDirectionalText, productVoiceText, productMonthlyText, productPriceLabel, productDeliveryText, productSupportedOperatorsText } from '../utils/productView';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
   import {
@@ -607,7 +607,7 @@
   const sortTabs = [
     { code: 'default', name: '综合' },
     { code: 'new', name: '最新' },
-    { code: 'price', name: '月租' },
+    { code: 'price', name: '资费' },
     { code: 'data', name: '流量' },
   ];
   const photoNeedOptions = [
@@ -683,7 +683,7 @@
     if (photoNeed.value) out.push({ key: 'photoNeed', label: labelOf(photoNeedOptions, photoNeed.value) });
     if (selectNumber.value) out.push({ key: 'selectNumber', label: labelOf(selectNumberOptions, selectNumber.value) });
 
-    const monthly = rangeLabel('月租', monthlyMin.value, monthlyMax.value, '元');
+    const monthly = rangeLabel('月租/年费', monthlyMin.value, monthlyMax.value, '元');
     if (monthly) out.push({ key: 'monthly', label: monthly });
     const data = rangeLabel('流量', dataMin.value, dataMax.value, 'G');
     if (data) out.push({ key: 'data', label: data });
@@ -962,6 +962,7 @@
     const v = productMonthlyText(p);
     return v === '—' ? '' : v;
   };
+  const priceLabelOf = (p: ProductCard) => productPriceLabel(p);
   const isFreeProduct = (p: ProductCard) => Number(p.sale_price ?? 0) <= 0;
   const paidPriceText = (p: ProductCard) => {
     const price = Number(p.sale_price ?? 0);

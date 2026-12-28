@@ -106,7 +106,7 @@
             <!-- 资费与规格：四个核心指标固定一行 -->
             <div class="pd-block-title">资费与规格</div>
             <div class="pd-grid is-4">
-              <div class="pd-cell"><span class="pd-cell-label">月租</span><span class="pd-cell-value">{{ monthlyFeeText(data) }}</span></div>
+              <div class="pd-cell"><span class="pd-cell-label">{{ priceLabel(data) }}</span><span class="pd-cell-value">{{ monthlyFeeText(data) }}</span></div>
               <div class="pd-cell">
                 <span class="pd-cell-label">{{ isBroadband(data) ? '宽带速率' : '通用流量' }}</span>
                 <span class="pd-cell-value">{{ generalText(data) }}</span>
@@ -121,7 +121,11 @@
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">合约期</span><span class="pd-cell-value">{{ data.contract_period || '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">年龄限制</span><span class="pd-cell-value">{{ ageText(data) }}</span></div>
-              <div class="pd-cell"><span class="pd-cell-label">配送方式</span><span class="pd-cell-value">{{ data.delivery_method || '—' }}</span></div>
+              <div class="pd-cell"><span class="pd-cell-label">{{ isBroadband(data) ? '安装方式' : '配送方式' }}</span><span class="pd-cell-value">{{ data.delivery_method || '—' }}</span></div>
+              <template v-if="isBroadband(data)">
+                <div class="pd-cell"><span class="pd-cell-label">上行速率</span><span class="pd-cell-value">{{ data.broadband_up_rate || '—' }}</span></div>
+                <div class="pd-cell"><span class="pd-cell-label">安装费</span><span class="pd-cell-value">{{ installCostText(data) }}</span></div>
+              </template>
               <div class="pd-cell is-wide"><span class="pd-cell-label">结算规则说明</span><span class="pd-cell-value is-wrap">{{ data.settlement_note || '—' }}</span></div>
             </div>
             </template>
@@ -372,6 +376,8 @@
 
   const isBroadband = (p: Record<string, any>) => p.product_type === 'broadband';
   const isDevice = (p: Record<string, any>) => p.product_type === 'device';
+  const priceLabel = (p: Record<string, any>) =>
+    isBroadband(p) && Number(p.broadband_payment_model ?? 0) === 1 ? '年费' : '月租';
   const supportedOperatorsText = (p: Record<string, any>) => {
     const map: Record<string, string> = { mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' };
     return (Array.isArray(p.supported_operators) ? p.supported_operators : [])
@@ -398,6 +404,12 @@
     if (v) return `¥${moneyText(v)}`;
     const parsed = parseFromText(p, /(\d+(?:\.\d+)?)\s*元/);
     return parsed ? `¥${parsed.replace('元', '')}` : '—';
+  };
+
+  const installCostText = (p: Record<string, any>) => {
+    const n = Number(p.broadband_install_cost ?? 0);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    return `¥${moneyText(n)}`;
   };
 
   const generalText = (p: Record<string, any>) => {

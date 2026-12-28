@@ -63,6 +63,21 @@ export function productFirstChargeText(p: ProductLike | null | undefined, max = 
   return stripHtmlText(p?.first_charge_desc, max) || '无强制要求';
 }
 
+/** 宽带付费方式：0包月 1包年（非宽带恒为 0） */
+export function productBroadbandPaymentModel(p: ProductLike | null | undefined): number {
+  return isBroadbandProduct(p) && Number(p?.broadband_payment_model ?? 0) === 1 ? 1 : 0;
+}
+
+/** 资费标签：宽带包年为「年费」，其余为「月租」 */
+export function productPriceLabel(p: ProductLike | null | undefined): string {
+  return productBroadbandPaymentModel(p) === 1 ? '年费' : '月租';
+}
+
+/** 资费周期单位：年 / 月 */
+export function productPricePeriod(p: ProductLike | null | undefined): string {
+  return productBroadbandPaymentModel(p) === 1 ? '年' : '月';
+}
+
 export function productMonthlyText(p: ProductLike | null | undefined): string {
   const fee = String(p?.monthly_fee ?? '').trim();
   if (fee) {
@@ -93,6 +108,18 @@ export function productVoiceText(p: ProductLike | null | undefined): string {
   if (v) return /^\d+(?:\.\d+)?$/.test(v) ? `${v}分钟` : v;
   const m = /(\d+)\s*分钟/.exec(`${p?.subtitle ?? ''} ${p?.title ?? ''}`);
   return m ? `${m[1]}分钟` : '—';
+}
+
+/** 宽带上行速率（如 20M），未配置返回空串 */
+export function productBroadbandUpRateText(p: ProductLike | null | undefined): string {
+  return String(p?.broadband_up_rate ?? '').trim();
+}
+
+/** 宽带安装/调测费，未配置或为 0 返回空串 */
+export function productInstallCostText(p: ProductLike | null | undefined): string {
+  const n = Number(p?.broadband_install_cost ?? 0);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return `${Number.isInteger(n) ? n : n.toFixed(2)}元`;
 }
 
 export function productBandwidthText(p: ProductLike | null | undefined): string {
@@ -132,10 +159,15 @@ export function buildProductView(p: ProductLike | null | undefined, regions: Reg
     firstChargeHtml: productFirstChargeHtml(p),
     firstChargeText: productFirstChargeText(p),
     monthlyText: productMonthlyText(p),
+    priceLabel: productPriceLabel(p),
+    pricePeriod: productPricePeriod(p),
+    isAnnualBroadband: productBroadbandPaymentModel(p) === 1,
     flowText: productFlowText(p),
     directionalText: productDirectionalText(p),
     voiceText: productVoiceText(p),
     bandwidthText: productBandwidthText(p),
+    upRateText: productBroadbandUpRateText(p),
+    installCostText: productInstallCostText(p),
     regionSummary: productRegionSummary(p, regions),
   };
 }

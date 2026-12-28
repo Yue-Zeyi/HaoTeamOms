@@ -456,7 +456,7 @@
   import { copyServiceContact } from '../utils/service';
   import { setPageSeo } from '../utils/seo';
   import { writeClipboard } from '../utils/clipboard';
-  import { productBandwidthText, productDirectionalText, productFlowText, productMonthlyText, productVoiceText } from '../utils/productView';
+  import { productBandwidthText, productDirectionalText, productFlowText, productMonthlyText, productPricePeriod, productVoiceText } from '../utils/productView';
   import {
     getQueryToken, saveQueryAuth, readQueryAuth, getOrderToken, saveOrderToken,
   } from '../utils/orderAuth';
@@ -549,7 +549,7 @@
       return parts.join(' · ');
     }
     const monthly = productMonthlyText(o);
-    if (monthly !== '—') parts.push(`${monthly}/月`);
+    if (monthly !== '—') parts.push(`${monthly}/${productPricePeriod(o)}`);
     if (o.product_type === 'broadband') {
       const bw = productBandwidthText(o);
       if (bw !== '—') parts.push(bw);

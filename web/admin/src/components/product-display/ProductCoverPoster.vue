@@ -67,6 +67,7 @@
   import {
     DisplayProduct, operatorName, themeOf, totalData, generalText, directionalText,
     voiceText, ageText, regionText, isDevice, isBroadband, isConvergedBroadband,
+    priceLabel as priceLabelOf, pricePeriod,
   } from './format';
 
   const props = defineProps<{ product: DisplayProduct }>();
@@ -108,8 +109,8 @@
     return Number.isFinite(n) && n > 0 ? n.toFixed(2).replace(/\.00$/, '') : '—';
   });
 
-  const priceLabel = computed(() => (isDeviceProduct.value ? '售价' : '月租'));
-  const priceUnit = computed(() => (isDeviceProduct.value ? '元' : '元/月'));
+  const priceLabel = computed(() => (isDeviceProduct.value ? '售价' : priceLabelOf(props.product)));
+  const priceUnit = computed(() => (isDeviceProduct.value ? '元' : `元/${pricePeriod(props.product)}`));
 
   const supportedText = computed(() => {
     const names: Record<string, string> = { mobile: '移动', unicom: '联通', telecom: '电信', broadcast: '广电' };

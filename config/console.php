@@ -15,6 +15,7 @@ return [
         'notify:report' => \app\command\NotifyReport::class,
         'product:offline' => \app\command\ProductOffline::class,
         'product:sync' => \app\command\ProductSync::class,
+        'haomazhijia:clean-detail' => \app\command\HaomazhijiaCleanDetail::class,
         'logistics:subscribe' => \app\command\LogisticsSubscribe::class,
         'follow:tick' => \app\command\FollowTick::class,
         'follow:backfill' => \app\command\FollowBackfill::class,

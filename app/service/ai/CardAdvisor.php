@@ -24,7 +24,7 @@ final class CardAdvisor
 
     private const PRODUCT_FIELDS = 'id,product_type,title,subtitle,selling_points,operator,cover_img,'
         . 'monthly_fee,data_general,data_directional,voice_minutes,contract_period,delivery_method,'
-        . 'is_converged,broadband_rate,broadband_extra,age_min,age_max,sale_price,sold_count,'
+        . 'is_converged,broadband_rate,broadband_up_rate,broadband_extra,broadband_install_cost,broadband_payment_model,age_min,age_max,sale_price,sold_count,'
         . 'location_desc,status,activation_desc,first_charge_desc,delivery_desc,tariff_desc';
 
     /** 读取 C 端选卡配置（与 AiClient 共用 ai_config） */
@@ -370,6 +370,9 @@ TXT;
             'location_desc'    => (string) ($product['location_desc'] ?? ''),
             'delivery_method'  => (string) ($product['delivery_method'] ?? ''),
             'broadband_rate'   => (string) ($product['broadband_rate'] ?? ''),
+            'broadband_up_rate' => (string) ($product['broadband_up_rate'] ?? ''),
+            'broadband_payment_model' => (int) ($product['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
+            'broadband_install_cost' => $product['broadband_install_cost'] !== null ? (float) $product['broadband_install_cost'] : null,
             'broadband_extra'  => (string) ($product['broadband_extra'] ?? ''),
             'selling_points'   => array_slice($points, 0, 6),
             'status'           => (int) ($product['status'] ?? 0),
@@ -415,6 +418,9 @@ TXT;
             'voice_minutes'    => (string) ($product['voice_minutes'] ?? ''),
             'contract_period'  => (string) ($product['contract_period'] ?? ''),
             'broadband_rate'   => (string) ($product['broadband_rate'] ?? ''),
+            'broadband_up_rate' => (string) ($product['broadband_up_rate'] ?? ''),
+            'broadband_install_cost' => $product['broadband_install_cost'] !== null ? (float) $product['broadband_install_cost'] : null,
+            'broadband_payment_model' => (int) ($product['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
             'is_converged'     => (int) ($product['is_converged'] ?? 0),
             'sale_price'       => (float) ($product['sale_price'] ?? 0),
             'selling_points'   => array_slice(self::sellingPoints($product), 0, 3),

@@ -63,7 +63,7 @@ class Channel extends BaseController
     /**
      * 成功应答：由适配器 capabilities()['callback_ack'] 声明
      *
-     * OK / HTTP200 / success（号易，小写）/ SUCCESS（敢探号，大写）/ JSON（172）/ JSON_SUCCESS（天号城）/ UNKNOWN（暂按 OK）
+     * OK / HTTP200 / success（号易，小写）/ SUCCESS（敢探号，大写）/ JSON（172）/ JSON_SUCCESS（天号城）/ JSON_EMPTY（号码之家）/ UNKNOWN（暂按 OK）
      */
     private function replyOk(?ChannelInterface $channel): \think\Response
     {
@@ -75,6 +75,7 @@ class Channel extends BaseController
             'SUCCESS' => $this->text('SUCCESS'),      // 敢探号：大写
             'JSON'    => json(['code' => 0, 'message' => '上传成功']),
             'JSON_SUCCESS' => json(['success' => true]), // 天号城
+            'JSON_EMPTY' => response('{}', 200, ['Content-Type' => 'application/json; charset=utf-8']), // 号码之家：HTTP 200 {}
             default   => $this->text('OK'),
         };
     }
@@ -89,6 +90,7 @@ class Channel extends BaseController
             'SUCCESS' => $this->text('FAIL'),
             'JSON'    => json(['code' => 1, 'message' => '处理失败']),
             'JSON_SUCCESS' => json(['success' => false]),
+            'JSON_EMPTY' => response('{}', 500, ['Content-Type' => 'application/json; charset=utf-8']),
             default   => $this->text('ERR'),
         };
     }

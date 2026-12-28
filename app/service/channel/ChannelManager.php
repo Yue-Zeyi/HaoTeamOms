@@ -5,6 +5,7 @@ namespace app\service\channel;
 
 use app\service\channel\gantanhao\GantanhaoChannel;
 use app\service\channel\haokeyun\HaokeyunChannel;
+use app\service\channel\haomazhijia\HaomazhijiaChannel;
 use app\service\channel\haoka172\Haoka172Channel;
 use app\service\channel\haoteam\HaoteamChannel;
 use app\service\channel\guangmeng\GuangmengChannel;
@@ -33,6 +34,7 @@ class ChannelManager
         'yunhaoka'  => YunhaokaChannel::class,
         'tianhaocheng' => TianhaochengChannel::class,
         'haokeyun'  => HaokeyunChannel::class,
+        'haomazhijia' => HaomazhijiaChannel::class,
         'haoteam'   => HaoteamChannel::class,
     ];
 

@@ -12,7 +12,10 @@ export interface DisplayProduct {
   data_general?: string | null;
   data_directional?: string | null;
   broadband_rate?: string | null;
+  broadband_up_rate?: string | null;
   broadband_extra?: string | null;
+  broadband_install_cost?: number | string | null;
+  broadband_payment_model?: number | string | null;
   is_converged?: number | string | null;
   voice_minutes?: string | null;
   contract_period?: string | null;
@@ -122,9 +125,26 @@ const numText = (value: unknown): string => {
   return n.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
 };
 
+export function broadbandPaymentModel(p: DisplayProduct): number {
+  return isBroadband(p) && Number(p.broadband_payment_model ?? 0) === 1 ? 1 : 0;
+}
+
+export function priceLabel(p: DisplayProduct): string {
+  return broadbandPaymentModel(p) === 1 ? '年费' : '月租';
+}
+
+export function pricePeriod(p: DisplayProduct): string {
+  return broadbandPaymentModel(p) === 1 ? '年' : '月';
+}
+
+export function broadbandInstallCostText(p: DisplayProduct): string {
+  const n = numText(p.broadband_install_cost);
+  return n === '' ? '' : `${n}元`;
+}
+
 export function monthlyText(p: DisplayProduct): string {
   const n = numText(p.monthly_fee);
-  return n === '' ? '—' : `${n}元/月`;
+  return n === '' ? '—' : `${n}元/${pricePeriod(p)}`;
 }
 
 export function broadbandRateText(p: DisplayProduct): string {
@@ -231,7 +251,7 @@ export function tariffSummary(p: DisplayProduct): string {
   if (subtitle !== '') return subtitle;
   const monthly = numText(p.monthly_fee);
   const parts: string[] = [];
-  if (monthly !== '') parts.push(`${monthly}元`);
+  if (monthly !== '') parts.push(`${monthly}元/${pricePeriod(p)}`);
   if (isBroadband(p)) {
     const rate = broadbandRateText(p);
     if (rate !== '—') parts.push(rate);
@@ -323,12 +343,15 @@ export function detailRegionRow(p: DisplayProduct): { label: string; value: stri
 }
 
 export function detailInfoRows(p: DisplayProduct): Array<{ label: string; value: string }> {
+  const broadband = isBroadband(p);
   const rows = [
-    { label: isBroadband(p) ? '安装方式' : '配送方式', value: (isBroadband(p) && !isConvergedBroadband(p)) ? '' : clean(p.delivery_method) },
+    { label: broadband ? '安装方式' : '配送方式', value: clean(p.delivery_method) },
+    { label: '上行速率', value: broadband ? clean(p.broadband_up_rate) : '' },
+    { label: '安装费', value: broadband ? broadbandInstallCostText(p) : '' },
     { label: '办理年龄', value: ageText(p) },
     detailRegionRow(p),
     { label: '套餐合约', value: clean(p.contract_period) },
-    { label: '附加说明', value: isBroadband(p) ? clean(p.broadband_extra) : '' },
+    { label: '附加说明', value: broadband ? clean(p.broadband_extra) : '' },
   ];
   return rows.filter((row) => row.value !== '');
 }

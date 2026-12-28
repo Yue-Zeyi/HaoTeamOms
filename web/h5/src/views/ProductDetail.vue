@@ -18,10 +18,10 @@
     <section class="pd-hero">
       <div
         class="pd-media"
-        :class="{ 'has-cover': !!p.cover_img }"
-        :style="{ background: p.cover_img ? '#f3f5f9' : heroBg }"
+        :class="{ 'has-cover': !!heroImage }"
+        :style="{ background: heroImage ? '#f3f5f9' : heroBg }"
       >
-        <img v-if="p.cover_img" :src="p.cover_img" :alt="p.title" class="pd-cover" decoding="async" fetchpriority="high" />
+        <img v-if="heroImage" :src="heroImage" :alt="p.title" class="pd-cover" decoding="async" fetchpriority="high" />
         <div v-else class="pd-cover-empty">
           <van-icon name="photo-o" size="38" />
           <span>主图整理中</span>
@@ -68,7 +68,7 @@
       <div class="pd-head">
         <h2>商品详情</h2>
       </div>
-      <div class="pd-rich pd-detail-rich" v-html="p.detail_content" />
+      <div class="pd-rich pd-detail-rich" v-html="detailHtml" />
     </section>
 
     <!-- 设备未配置详情图文时的兜底说明，避免详情页主体过空 -->
@@ -100,7 +100,7 @@
         <h2>商品资料</h2>
       </div>
 
-      <div v-if="hasDetail && activeDetailTab === 'detail'" class="pd-rich pd-detail-rich" v-html="p.detail_content" />
+      <div v-if="hasDetail && activeDetailTab === 'detail'" class="pd-rich pd-detail-rich" v-html="detailHtml" />
 
       <div v-else>
         <div v-for="row in infoRows" :key="row.label" class="pd-info-row">
@@ -224,6 +224,23 @@
   const isBroadband = computed(() => view.value.isBroadband);
   const isDevice = computed(() => view.value.isDevice);
   const supportedOperatorsText = computed(() => view.value.supportedOperatorsText);
+  /** 商品详情首图之后的正文，宽带页用来把首图提到顶部做 hero */
+  const rawDetailHtml = computed(() => String(p.value?.detail_content ?? '').trim());
+  const leadingDetailImage = computed(() => {
+    const match = rawDetailHtml.value.match(
+      /^\s*(?:<p\b[^>]*>\s*<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*<\/p\s*>|<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>)/i,
+    );
+    return String(match?.[1] || match?.[2] || '').trim();
+  });
+  /** 宽带且详情首图可用：用详情首图替代低分辨率封面做产品详情头图 */
+  const detailHero = computed(() => {
+    if (!isBroadband.value) return '';
+    const src = leadingDetailImage.value;
+    if (!src || /beijingtu/i.test(src)) return '';
+    return src;
+  });
+  /** 详情页主图：宽带优选用详情首图，其余沿用商品主图 */
+  const heroImage = computed(() => detailHero.value || p.value?.cover_img || '');
 
   /** 运营商中文名 */
   const operatorName = computed(() =>
@@ -270,7 +287,7 @@
 
     const monthly = monthlyText.value === '—' ? '¥0' : monthlyText.value;
     const items: Array<{ value: string; label: string; price?: boolean }> = [
-      { value: monthly, label: '月租', price: true },
+      { value: monthly, label: view.value.priceLabel, price: true },
     ];
 
     if (isBroadband.value) {
@@ -291,12 +308,23 @@
     return items;
   });
 
-  /** 商品详情图文是否有内容（有才显示「商品详情 / 商品资料」切换） */
-  const hasDetail = computed(() => {
-    const flag = p.value?.has_detail_content;
-    if (typeof flag === 'boolean') return flag;
-    return Boolean(String(p.value?.detail_content ?? '').trim());
+  /** 详情正文：移除已提到顶部的宽带首图，并兜底过滤号码之家背景图（beijingtu） */
+  const detailHtml = computed(() => {
+    let html = rawDetailHtml.value;
+    if (!html) return '';
+    if (detailHero.value) {
+      html = html.replace(
+        /^\s*(?:<p\b[^>]*>\s*<img\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>\s*<\/p\s*>|<img\b[^>]*\bsrc\s*=\s*["'][^"']+["'][^>]*>)/i,
+        '',
+      );
+    }
+    return html
+      .replace(/<p[^>]*>\s*<img\b[^>]*src=["'][^"']*beijingtu[^"']*["'][^>]*>\s*<\/p>/gi, '')
+      .replace(/<img\b[^>]*src=["'][^"']*beijingtu[^"']*["'][^>]*>/gi, '');
   });
+
+  /** 商品详情图文是否有内容（有才显示「商品详情 / 商品资料」切换） */
+  const hasDetail = computed(() => Boolean(detailHtml.value.trim()));
 
   /**
    * 商品资料：只展示已填写字段；空值 / 占位「—」不渲染。
@@ -342,6 +370,10 @@
       { label: '产品名称', value: text(pv.title) },
       { label: '办理年龄', value: broadband ? '' : view.value.ageText },
       { label: broadband ? '安装方式' : '配送方式', value: view.value.deliveryText },
+      ...(broadband ? [
+        { label: '上行速率', value: view.value.upRateText },
+        { label: '安装费', value: view.value.installCostText },
+      ] : []),
       { label: '归属地', value: view.value.locationText },
       { label: '合约期限', value: text(pv.contract_period, '') },
       ...(broadband && extra ? [{ label: '宽带说明', value: extra }] : []),
@@ -392,7 +424,7 @@
     const canonical = shop
       ? `${siteOrigin}/site/s/${shop}/product/${product.id}`
       : `${siteOrigin}${location.pathname}`;
-    const image = absoluteAsset(product.cover_img, cfg.value?.site_url);
+    const image = absoluteAsset(detailHero.value || product.cover_img, cfg.value?.site_url);
     const siteName = String(cfg.value?.site_name || '');
     const salePrice = Number(product.sale_price ?? 0);
     const price = salePrice > 0 ? salePrice : Number(product.monthly_fee ?? 0) || 0;
@@ -473,7 +505,7 @@
           || cfg.value.wechat_share?.desc
           || '',
         link: shopUrl('detail', promo.value, product.id, cfg.value.site_url),
-        imgUrl: product.cover_img
+        imgUrl: detailHero.value || product.cover_img
           || cfg.value.wechat_share?.image
           || cfg.value.site_logo
           || '/storage/brand/logo.png',

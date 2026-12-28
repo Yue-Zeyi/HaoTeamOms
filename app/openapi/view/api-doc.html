@@ -382,8 +382,10 @@ rawBody      = 实际发送的请求体原文</code></pre>
         <tr><td><code>selling_points</code></td><td>卖点标签数组（字符串数组）</td></tr>
         <tr><td><code>monthly_fee</code></td><td>月租（元，number 或 null）</td></tr>
         <tr><td><code>data_general</code> / <code>data_directional</code> / <code>voice_minutes</code></td><td>通用流量、定向流量、通话说明（字符串，可为空）</td></tr>
-        <tr><td><code>broadband_rate</code> / <code>broadband_extra</code></td><td>宽带速率（如 1000M）与宽带附加说明，非宽带为空字符串</td></tr>
+        <tr><td><code>broadband_rate</code> / <code>broadband_up_rate</code> / <code>broadband_extra</code></td><td>宽带下行速率（如 1000M）、上行速率（如 20M）与宽带附加说明，非宽带为空字符串</td></tr>
+        <tr><td><code>broadband_install_cost</code></td><td>宽带安装/调测费（元，number 或 null）</td></tr>
         <tr><td><code>is_converged</code></td><td>宽带是否融合：1 融合 / 0 单宽（非宽带为 0）</td></tr>
+        <tr><td><code>broadband_payment_model</code></td><td>宽带付费方式：0 包月 / 1 包年（非宽带为 0；<code>monthly_fee</code> 为对应周期费用）</td></tr>
         <tr><td><code>contract_period</code></td><td>合约期说明（字符串）</td></tr>
         <tr><td><code>age_min</code> / <code>age_max</code></td><td>办理年龄下限 / 上限（整数或 null，null 表示不限）</td></tr>
         <tr><td><code>location_desc</code></td><td>号码归属地说明（字符串）</td></tr>
@@ -426,12 +428,15 @@ rawBody      = 实际发送的请求体原文</code></pre>
         "data_general": "100G",
         "data_directional": "30G",
         "broadband_rate": "",
+        "broadband_up_rate": "",
         "broadband_extra": "",
+        "broadband_install_cost": null,
         "voice_minutes": "0.1元/分钟",
         "contract_period": "6个月",
         "age_min": 18,
         "age_max": 60,
         "is_converged": 0,
+        "broadband_payment_model": 0,
         "location_desc": "全国发货",
         "forbidden_regions": "",
         "service_regions": null,

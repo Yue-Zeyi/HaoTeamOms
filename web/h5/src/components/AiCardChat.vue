@@ -551,7 +551,8 @@
     const fee = product.monthly_fee ? Number(product.monthly_fee) : 0;
     if (!Number.isFinite(fee) || fee <= 0) return '';
     const amount = Number.isInteger(fee) ? fee.toFixed(0) : fee.toFixed(2);
-    return `月租 ¥${amount}`;
+    const label = Number(product.broadband_payment_model ?? 0) === 1 ? '年费' : '月租';
+    return `${label} ¥${amount}`;
   };
 
   onMounted(async () => {

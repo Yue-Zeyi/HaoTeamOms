@@ -16,7 +16,7 @@ class Product extends BaseController
     /** 卡片列表透出的字段（列表与详情同源，避免两处不一致） */
     private const CARD_FIELDS = 'id, product_type, title, subtitle, selling_points, operator, supported_operators, cover_img, '
         . 'monthly_fee, data_general, data_directional, voice_minutes, contract_period, delivery_method, '
-        . 'is_converged, broadband_rate, broadband_extra, '
+        . 'is_converged, broadband_rate, broadband_up_rate, broadband_extra, broadband_install_cost, broadband_payment_model, '
         . 'age_min, age_max, sale_price, sold_count, location_desc, '
         . 'need_select_number, need_idcard_photos, need_photo4, verify_mode';
 
@@ -206,6 +206,9 @@ class Product extends BaseController
                 $row['age_max']   = $row['age_max'] === null ? null : (int) $row['age_max'];
                 $row['sale_price'] = (float) $row['sale_price'];
                 $row['sold_count'] = (int) $row['sold_count'];
+                $row['broadband_payment_model'] = (int) ($row['broadband_payment_model'] ?? 0) === 1 ? 1 : 0;
+                $row['broadband_install_cost'] = ($row['broadband_install_cost'] ?? null) !== null
+                    ? (float) $row['broadband_install_cost'] : null;
                 return $row;
             });
 
@@ -289,7 +292,11 @@ class Product extends BaseController
             'monthly_fee'      => $row['monthly_fee'],
             'is_converged'     => (int) ($row['is_converged'] ?? 0),
             'broadband_rate'   => $row['broadband_rate'] ?? null,
+            'broadband_up_rate' => $row['broadband_up_rate'] ?? null,
             'broadband_extra'  => $row['broadband_extra'] ?? null,
+            'broadband_install_cost' => ($row['broadband_install_cost'] ?? null) !== null
+                ? (float) $row['broadband_install_cost'] : null,
+            'broadband_payment_model' => (int) ($row['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
             'data_general'     => $row['data_general'],
             'data_directional' => $row['data_directional'],
             'voice_minutes'    => $row['voice_minutes'],
