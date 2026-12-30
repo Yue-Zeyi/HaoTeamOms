@@ -221,6 +221,7 @@ final class CardAdvisor
     {
         $rows = Db::name('products')
             ->where('status', 1)
+            ->where('hide_in_shop', 0)
             ->field(self::PRODUCT_FIELDS)
             ->order('is_top', 'desc')
             ->order('sort', 'desc')

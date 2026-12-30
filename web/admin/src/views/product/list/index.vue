@@ -150,6 +150,7 @@
                   </a-tag>
                   <span class="card-title" :title="p.title">{{ p.title }}</span>
                   <a-tag v-if="Number(p.spec_count) > 0" color="purple" size="small" class="head-tag">多规格 {{ p.spec_count }}</a-tag>
+                  <a-tag v-if="Number(p.hide_in_shop) === 1" color="gold" size="small" class="head-tag">店铺隐藏</a-tag>
                   <a-tag v-if="Number(p.service_mode) === 1" color="orange" size="small" class="head-tag">直接跳转</a-tag>
                   <a-tag v-else-if="Number(p.service_mode) === 2" color="orange" size="small" class="head-tag">下单后跳转</a-tag>
                   <a-tag v-if="Number(p.openapi_enabled) === 1" color="purple" size="small" class="head-tag">API</a-tag>
@@ -395,6 +396,17 @@
                 </a-form-item>
               </a-col>
             </a-row>
+
+            <a-form-item
+              label="店铺展示"
+              field="hide_in_shop"
+              extra="选择「仅分享链接可见」后，产品不会出现在店铺首页、搜索和筛选结果中，只能通过单独分享的产品详情链接进入下单；后台仍可在「推广」中获取链接和海报"
+            >
+              <a-radio-group v-model="form.hide_in_shop" type="button">
+                <a-radio :value="0">店铺正常展示</a-radio>
+                <a-radio :value="1">仅分享链接可见</a-radio>
+              </a-radio-group>
+            </a-form-item>
 
             <a-divider orientation="left">办理方式</a-divider>
             <a-form-item
@@ -2074,7 +2086,7 @@
   const blankForm = () => ({
     product_type: 'sim', title: '', subtitle: '', operator: null, supported_operators: [] as string[], cover_img: '', location_desc: '',
     forbidden_regions: '',
-    selling_points: [] as string[], sort: 0,
+    selling_points: [] as string[], sort: 0, hide_in_shop: 0,
     monthly_fee: null, data_general: '', data_directional: '', voice_minutes: '',
     is_converged: 0, broadband_payment_model: 0, broadband_rate: '', broadband_up_rate: '', broadband_extra: '',
     broadband_install_cost: null as number | null,
@@ -2248,6 +2260,7 @@
         broadband_extra: String(d.broadband_extra ?? ''),
         broadband_install_cost: formNum(d.broadband_install_cost),
         status: formNum(d.status) ?? 0,
+        hide_in_shop: formNum(d.hide_in_shop) === 1 ? 1 : 0,
         openapi_enabled: formNum(d.openapi_enabled) === 1 ? 1 : 0,
         openapi_price: formNum(d.openapi_price),
         openapi_commission: formNum(d.openapi_commission),

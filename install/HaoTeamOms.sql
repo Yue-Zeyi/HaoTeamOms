@@ -159,6 +159,7 @@ CREATE TABLE `products` (
   `cover_img`            VARCHAR(1000)   NULL                   COMMENT '封面图（兼容较长的上游图片 URL）',
   `sort`                 INT             NOT NULL DEFAULT 0     COMMENT '排序权重',
   `is_top`               TINYINT         NOT NULL DEFAULT 0     COMMENT 'C端置顶：1是 0否',
+  `hide_in_shop`         TINYINT         NOT NULL DEFAULT 0     COMMENT '店铺隐藏：1仅通过链接访问 0正常展示',
   `sold_count`           INT             NOT NULL DEFAULT 0     COMMENT '销量冗余（下单即累加，含后续失败/退款单，仅作展示排序参考）',
   `monthly_fee`          DECIMAL(6,2)    NULL                   COMMENT '每月月租',
   `data_general`         VARCHAR(50)     NULL                   COMMENT '通用流量展示串',

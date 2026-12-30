@@ -25,7 +25,8 @@ class Product extends BaseController
     /** GET /h5/product/list 卡片流列表 */
     public function list(Request $request)
     {
-        $query = Db::name('products')->where('status', 1);
+        // 上架且未设置为店铺隐藏的产品才进入店铺列表
+        $query = Db::name('products')->where('status', 1)->where('hide_in_shop', 0);
 
         // 运营商：号卡/宽带按单值匹配，设备按支持运营商数组匹配
         $operator = (string) $request->get('operator', '');
@@ -271,9 +272,9 @@ class Product extends BaseController
 
         // 各类型在售数量（Tab 角标，不受当前筛选影响）
         $typeCounts = [
-            'sim'       => (int) Db::name('products')->where('status', 1)->where('product_type', 'sim')->count(),
-            'broadband' => (int) Db::name('products')->where('status', 1)->where('product_type', 'broadband')->count(),
-            'device'    => (int) Db::name('products')->where('status', 1)->where('product_type', 'device')->count(),
+            'sim'       => (int) Db::name('products')->where('status', 1)->where('hide_in_shop', 0)->where('product_type', 'sim')->count(),
+            'broadband' => (int) Db::name('products')->where('status', 1)->where('hide_in_shop', 0)->where('product_type', 'broadband')->count(),
+            'device'    => (int) Db::name('products')->where('status', 1)->where('hide_in_shop', 0)->where('product_type', 'device')->count(),
         ];
 
         return json_ok([

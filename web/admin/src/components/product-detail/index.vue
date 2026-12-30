@@ -166,6 +166,7 @@
             <!-- 基本信息：只列头部没有的运营字段 -->
             <div class="pd-block-title mt">基本信息</div>
             <div class="pd-grid is-2">
+              <div class="pd-cell"><span class="pd-cell-label">店铺展示</span><span class="pd-cell-value">{{ Number(data.hide_in_shop) === 1 ? '仅分享链接可见（店铺隐藏）' : '店铺正常展示' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">办理方式</span><span class="pd-cell-value">{{ serviceModeText(data.service_mode) }}</span></div>
               <div v-if="Number(data.service_mode) !== 0" class="pd-cell"><span class="pd-cell-label">跳转链接</span><span class="pd-cell-value is-wrap pd-mono">{{ data.redirect_url || '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">定时下架</span><span class="pd-cell-value">{{ data.take_down_time || '未设置' }}</span></div>

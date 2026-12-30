@@ -804,7 +804,7 @@ class Product extends BaseController
         $fieldMap = [
             'product_type' => 'str100', 'title' => 'str100', 'subtitle' => 'str200',
             'operator' => 'nstr', 'supported_operators' => 'jsonStrArr', 'cover_img' => 'nstr1000',
-            'selling_points' => 'jsonStrArr', 'sort' => 'int',
+            'selling_points' => 'jsonStrArr', 'sort' => 'int', 'hide_in_shop' => 'int01',
             'monthly_fee' => 'dec', 'data_general' => 'nstr50', 'data_directional' => 'nstr50',
             'location_desc' => 'nstr100',
             'broadband_rate' => 'nstr50', 'broadband_up_rate' => 'nstr50', 'broadband_extra' => 'nstr100',
@@ -1508,7 +1508,7 @@ class Product extends BaseController
     private function listFields(): string
     {
         return 'id, product_type, title, subtitle, selling_points, operator, supported_operators, cover_img,
-            sort, is_top, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
+            sort, is_top, hide_in_shop, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             is_converged, broadband_rate, broadband_up_rate, broadband_extra, broadband_install_cost, broadband_payment_model,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
             source_type, channel_id, channel_product_code, service_mode, redirect_url, follow_flow_id, location_desc,

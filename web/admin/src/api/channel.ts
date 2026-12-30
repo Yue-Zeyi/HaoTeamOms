@@ -145,6 +145,8 @@ export interface ProductRow {
   region_mode?: number;
   /** C端置顶：1 是，0 否 */
   is_top?: number;
+  /** 店铺隐藏：1 仅通过链接访问，0 店铺正常展示 */
+  hide_in_shop?: number;
   sold_count: number;
   /** 商品级累计表现 */
   orders_total?: number;
