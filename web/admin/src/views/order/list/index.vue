@@ -186,14 +186,21 @@
                   <a-link @click="openProduct(record)">{{ record.product_title }}</a-link>
                   <span class="cell-mono cell-dim">＃{{ record.product_id }}</span>
                 </div>
-                <div class="cell-row">
+                <div v-if="record.spec_name" class="cell-row">
+                  <span class="cell-label">套餐规格</span>
+                  <a-tag size="small" color="purple">{{ record.spec_name }}</a-tag>
+                  <a-tooltip v-if="record.spec_desc" :content="record.spec_desc">
+                    <span class="note-ellipsis">{{ record.spec_desc }}</span>
+                  </a-tooltip>
+                </div>
+                <div v-if="perm.has('order.commission_view')" class="cell-row">
                   <span class="cell-label">结算规则</span>
                   <span v-if="record.commission" class="price">
                     {{ record.rebateText || '' }}¥{{ moneyText(record.commission) }}
                   </span>
                   <span v-else class="cell-dim">--</span>
                 </div>
-                <div class="cell-row">
+                <div v-if="perm.has('product.upstream_info_view')" class="cell-row">
                   <span class="cell-label">上游渠道</span>
                   <span v-if="record.channelName">{{ record.channelName }}</span>
                   <span v-else class="cell-dim">本地</span>
@@ -206,7 +213,7 @@
                   </span>
                   <span v-else class="cell-dim">--</span>
                 </div>
-                <div class="cell-row">
+                <div v-if="perm.has('product.upstream_info_view')" class="cell-row">
                   <span class="cell-label">渠道备注</span>
                   <a-tooltip v-if="record.channelNote" :content="record.channelNote">
                     <span class="note-ellipsis">{{ record.channelNote }}</span>
@@ -375,7 +382,7 @@
                   <span class="cell-label">充值状态</span>
                   <span>
                     <a-tag :color="record.charge_status === 2 ? 'green' : 'gray'">{{ record.chargeText || '--' }}</a-tag>
-                    <span v-if="record.charge_status === 2 && record.recharge_amount" class="price">
+                    <span v-if="perm.has('order.finance_view') && record.charge_status === 2 && record.recharge_amount" class="price">
                       ¥{{ moneyText(record.recharge_amount) }}
                     </span>
                   </span>
@@ -397,6 +404,7 @@
                     {{ record.payText || '待支付' }}
                   </a-tag>
                 </div>
+                <template v-if="perm.has('order.finance_view')">
                 <div class="cell-row">
                   <span class="cell-label">支付金额</span>
                   <span class="nowrap price">¥{{ moneyText(record.pay_amount) }}</span>
@@ -422,6 +430,7 @@
                   <span class="cell-label">支付时间</span>
                   <span class="nowrap">{{ record.pay_time || '--' }}</span>
                 </div>
+                </template>
               </div>
             </template>
           </a-table-column>
@@ -444,7 +453,7 @@
                   </a-tooltip>
                   <span v-else>--</span>
                 </div>
-                <div class="cell-row is-note">
+                <div v-if="perm.has('order.finance_view')" class="cell-row is-note">
                   <span class="cell-label">财务原因</span>
                   <a-tooltip v-if="record.financial_reason" :content="record.financial_reason">
                     <span class="note-ellipsis">{{ record.financial_reason }}</span>
@@ -579,11 +588,14 @@
               <div class="c-cell">
                 <a-link @click="openProduct(record)">{{ record.product_title }}</a-link>
                 <span class="cell-mono cell-dim">＃{{ record.product_id }}</span>
+                <div v-if="record.spec_name" class="cell-sub">
+                  规格：{{ record.spec_name }}<template v-if="record.spec_desc"> · {{ record.spec_desc }}</template>
+                </div>
               </div>
             </template>
           </a-table-column>
 
-          <a-table-column title="佣金" :width="110">
+          <a-table-column v-if="perm.has('order.commission_view')" title="佣金" :width="110">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span v-if="record.commission" class="price nowrap">{{ record.rebateText || '' }}¥{{ moneyText(record.commission) }}</span>
@@ -592,7 +604,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="上游渠道" :width="240">
+          <a-table-column v-if="perm.has('product.upstream_info_view')" title="上游渠道" :width="240">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span v-if="record.channelName">{{ record.channelName }}</span>
@@ -896,7 +908,7 @@
           <a-table-column title="激活状态" :width="92">
             <template #cell="{ record }">{{ record.activeText || '—' }}</template>
           </a-table-column>
-          <a-table-column title="佣金" :width="70">
+          <a-table-column v-if="perm.has('order.commission_view')" title="佣金" :width="70">
             <template #cell="{ record }">
               <span v-if="record.commission !== null && record.commission !== undefined && record.commission !== ''" class="price nowrap">
                 ¥{{ moneyText(record.commission) }}
@@ -943,7 +955,7 @@
                     </a-select>
                   </a-form-item>
                 </a-col>
-                <a-col :span="12">
+                <a-col v-if="perm.has('order.finance_view')" :span="12">
                   <a-form-item label="财务状态">
                     <a-select v-model="editForm.financial_status" allow-clear>
                       <a-option :value="1">待结算</a-option>
@@ -956,7 +968,7 @@
               </a-row>
 
               <a-row :gutter="16">
-                <a-col :span="8">
+                <a-col v-if="perm.has('order.commission_view')" :span="8">
                   <a-form-item label="佣金（元）">
                     <a-input-number
                       v-model="editForm.commission"
@@ -967,7 +979,7 @@
                     />
                   </a-form-item>
                 </a-col>
-                <a-col v-if="!editForm.isDeviceOrder" :span="8">
+                <a-col v-if="!editForm.isDeviceOrder && perm.has('order.finance_view')" :span="8">
                   <a-form-item label="首充金额（元）">
                     <a-input-number v-model="editForm.recharge_amount" :precision="2" :min="0" style="width: 100%" />
                   </a-form-item>
@@ -1154,6 +1166,15 @@
           />
         </a-form-item>
         <div class="repush-hint">当前产品：{{ repushForm.currentTitle }}</div>
+
+        <a-form-item v-if="repushSpecs.length" label="套餐规格" required>
+          <a-select
+            v-model="repushForm.specId"
+            :options="repushSpecOptions"
+            placeholder="请选择套餐规格"
+            allow-search
+          />
+        </a-form-item>
 
         <template v-if="repushPhotoSlots.length">
           <a-divider orientation="left">材料照片</a-divider>
@@ -2161,6 +2182,8 @@
     ];
 
     return items.filter((item) => {
+      if (['financialStatus', 'payKind', 'payMethod', 'payTxnId'].includes(item.field) && !perm.has('order.finance_view')) return false;
+      if (['channelId', 'channelProductCode', 'channelNote'].includes(item.field) && !perm.has('product.upstream_info_view')) return false;
       if (item.field === 'productId') return perm.has('product.view');
       if (item.field === 'channelId') return perm.has('channel.view');
       if (item.field === 'promoUserId') return perm.has('admin.view');
@@ -2251,6 +2274,15 @@
   const allProducts = ref<Array<Record<string, any>>>([]);
   const repushPhotos = ref<Record<string, any>>({});
   const repushPhotoTokens = ref<Record<string, string>>({});
+  const repushSpecs = ref<Array<Record<string, any>>>([]);
+  const repushSpecOptions = computed(() =>
+    repushSpecs.value
+      .filter((s) => Number(s.status) === 1)
+      .map((s) => ({
+        label: s.spec_desc ? `${s.spec_name} · ${s.spec_desc}` : String(s.spec_name),
+        value: Number(s.id),
+      }))
+  );
 
   const editVisible = ref(false);
   const editSaving = ref(false);
@@ -2884,9 +2916,9 @@
         shipStatus: queryForm.shipStatus,
         activeStatus: queryForm.activeStatus,
         chargeStatus: queryForm.chargeStatus,
-        financialStatus: queryForm.financialStatus,
-        payKind: queryForm.payKind,
-        payMethod: queryForm.payMethod,
+        financialStatus: perm.has('order.finance_view') ? queryForm.financialStatus : undefined,
+        payKind: perm.has('order.finance_view') ? queryForm.payKind : undefined,
+        payMethod: perm.has('order.finance_view') ? queryForm.payMethod : undefined,
         orderNo: queryForm.orderNo || undefined,
         channelOrderNo: queryForm.channelOrderNo || undefined,
         apiOrderId: queryForm.apiOrderId || undefined,
@@ -2900,10 +2932,10 @@
         createIp: queryForm.createIp || undefined,
         productId: queryForm.productId,
         operator: queryForm.operator,
-        channelId: queryForm.channelId,
-        channelProductCode: queryForm.channelProductCode || undefined,
-        channelNote: queryForm.channelNote || undefined,
-        payTxnId: queryForm.payTxnId || undefined,
+        channelId: perm.has('product.upstream_info_view') ? queryForm.channelId : undefined,
+        channelProductCode: perm.has('product.upstream_info_view') ? (queryForm.channelProductCode || undefined) : undefined,
+        channelNote: perm.has('product.upstream_info_view') ? (queryForm.channelNote || undefined) : undefined,
+        payTxnId: perm.has('order.finance_view') ? (queryForm.payTxnId || undefined) : undefined,
         noteKeyword: queryForm.noteKeyword || undefined,
         source: queryForm.source || undefined,
         productType: queryForm.productType || undefined,
@@ -3283,6 +3315,23 @@
     }
   };
 
+  /** 拉取目标产品的套餐规格；切换产品后重置规格选择 */
+  const loadRepushSpecs = async (productId?: number, preferredId?: number) => {
+    repushSpecs.value = [];
+    repushForm.value.specId = undefined;
+    if (!productId) return;
+    try {
+      const res = await getProductDetail(Number(productId));
+      const specs = Array.isArray(res.data?.specs) ? res.data.specs : [];
+      repushSpecs.value = specs;
+      const active = specs.filter((s: any) => Number(s.status) === 1);
+      const preferred = active.find((s: any) => Number(s.id) === Number(preferredId || 0));
+      repushForm.value.specId = preferred ? Number(preferred.id) : (active[0] ? Number(active[0].id) : undefined);
+    } catch {
+      /* 规格加载失败不阻塞普通产品重提 */
+    }
+  };
+
   // 重提（可选产品重新提交上游）
   const openRepush = async (record: OrderRow) => {
     if (record.status === 4) {
@@ -3299,6 +3348,7 @@
       id: record.id,
       order_no: record.order_no,
       productId: record.product_id,
+      specId: Number(detailRes?.data.order?.spec_id || 0) || undefined,
       currentTitle: record.product_title,
       receiver_name: record.receiver_name ?? '',
       receiver_phone: record.receiver_phone ?? '',
@@ -3315,6 +3365,7 @@
     repushRegionPath.value = regionPathOf(record as Record<string, any>);
     if (repushRegionPath.value.length) applyRegionPath(repushRegionPath.value, repushForm.value);
     repushVisible.value = true;
+    void loadRepushSpecs(record.product_id, Number(detailRes?.data.order?.spec_id || 0));
     if (!allProducts.value.length) {
       try {
         const list = await fetchAllProducts({ status: 1 });
@@ -3338,9 +3389,10 @@
     }
   };
 
-  /** 切换产品后清空已选照片 token（保留订单已有照片预览） */
+  /** 切换产品后清空已选照片 token（保留订单已有照片预览），并刷新规格选项 */
   const onRepushProductChange = () => {
     repushPhotoTokens.value = {};
+    void loadRepushSpecs(Number(repushForm.value.productId || 0));
   };
 
   const submitRepush = async () => {
@@ -3367,6 +3419,17 @@
     if (f.receiver_idcard && !/^\d{17}[\dX]$/i.test(String(f.receiver_idcard).trim())) {
       Message.warning('身份证号应为 18 位');
       return;
+    }
+    if (repushSpecs.value.length) {
+      const activeSpecs = repushSpecs.value.filter((s) => Number(s.status) === 1);
+      if (!activeSpecs.length) {
+        Message.warning('该产品的套餐规格均已停用，无法重提');
+        return;
+      }
+      if (!Number(f.specId)) {
+        Message.warning('请选择套餐规格');
+        return;
+      }
     }
     const missingPhotos = repushPhotoSlots.value.filter(
       (slot) => slot.required && !slot.file && !repushPhotoTokens.value[slot.key]
@@ -3395,7 +3458,7 @@
         ...(f.receiver_idcard ? { receiver_idcard: String(f.receiver_idcard).trim() } : {}),
         ...(Object.keys(photos).length ? { photos } : {}),
       };
-      const res = (await pushOrder(f.id, f.productId, receiver)) as unknown as HttpResponse<null>;
+      const res = (await pushOrder(f.id, f.productId, receiver, f.specId ? Number(f.specId) : undefined)) as unknown as HttpResponse<null>;
       repushVisible.value = false;
       afterAction(res.msg || '重提成功');
     } catch (e: any) {

@@ -37,6 +37,9 @@ class Api extends BaseController
                 'data' => [
                     'order_no'      => (string) ($order['order_no'] ?? ''),
                     'api_order_id'  => (string) ($order['api_order_id'] ?? ($input['api_order_id'] ?? '')),
+                    'spec_id'       => isset($order['spec_id']) && $order['spec_id'] !== null && $order['spec_id'] !== ''
+                        ? (int) $order['spec_id'] : null,
+                    'spec_name'     => (string) ($order['spec_name'] ?? ''),
                     'status'        => $status,
                     'status_text'   => OrderService::STATUS_LABELS[$status] ?? '',
                     'pay_amount'    => number_format((float) ($order['pay_amount'] ?? 0), 2, '.', ''),

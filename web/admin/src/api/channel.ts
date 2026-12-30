@@ -104,6 +104,20 @@ export function testChannel(id: number) {
 }
 
 // ---------- 产品 ----------
+export interface ProductSpecRow {
+  id?: number;
+  product_id?: number;
+  spec_name: string;
+  spec_desc?: string | null;
+  upstream_code?: string | null;
+  redirect_url?: string | null;
+  commission?: number | string | null;
+  status?: number;
+  sort?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
 export interface ProductRow {
   id: number;
   product_type: string;
@@ -121,6 +135,10 @@ export interface ProductRow {
   source_type: number;
   channel_id: number | null;
   channel_product_code: string | null;
+  service_mode?: number;
+  redirect_url?: string | null;
+  specs?: ProductSpecRow[];
+  spec_count?: number;
   status: number;
   sort: number;
   /** 配送范围配置方式：1 按可发地区，2 按禁发地区 */
@@ -279,13 +297,68 @@ export interface ImportResult {
  *
  * status：0 草稿 / 1 直接上架 / 2 直接下架
  */
-export function importProducts(channelId: number, productCodes: string[], status = 0, transferImages = true) {
+export function importProducts(channelId: number, productCodes: string[], status = 1, transferImages = false) {
   return axios.post<ImportResult>('/admin/product/import', {
     channel_id: channelId,
     product_codes: productCodes,
     status,
     transfer_images: transferImages,
   });
+}
+
+export interface ImportTask {
+  id: number;
+  channel_id: number;
+  channel_name?: string;
+  status: number;
+  status_text: string;
+  import_status: number;
+  transfer_images: boolean;
+  page_cursor: number;
+  total_pages: number;
+  total_upstream: number;
+  scanned: number;
+  imported: number;
+  skipped: number;
+  failed: number;
+  progress: number;
+  message: string;
+  last_error: string;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+/** 创建全量导入任务（后台分页/限频续跑） */
+export function startImportAll(params: {
+  channelId: number;
+  status?: number;
+  transferImages?: boolean;
+}) {
+  return axios.post<{ task: ImportTask }>('/admin/product/importAll', {
+    channel_id: params.channelId,
+    status: params.status ?? 1,
+    transfer_images: params.transferImages ?? false,
+  });
+}
+
+/** 查询导入任务进度；不传 id 时返回该渠道当前进行中的任务 */
+export function getImportTask(params: { id?: number; channelId?: number }) {
+  return axios.get<{ task: ImportTask | null }>('/admin/product/importTask', {
+    params: {
+      id: params.id || undefined,
+      channel_id: params.channelId || undefined,
+    },
+  });
+}
+
+export function cancelImportTask(id: number) {
+  return axios.post<{ task: ImportTask }>('/admin/product/importTaskCancel', { id });
+}
+
+export function retryImportTask(id: number) {
+  return axios.post<{ task: ImportTask }>('/admin/product/importTaskRetry', { id });
 }
 
 // ---------- 系统设置 ----------

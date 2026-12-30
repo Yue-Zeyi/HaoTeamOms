@@ -41,6 +41,9 @@ class Rbac
         'product.write'         => ['group' => '产品管理', 'label' => '新增/编辑产品、上下架', 'high' => false],
         'product.del'           => ['group' => '产品管理', 'label' => '删除产品', 'high' => true],
         'product.import'        => ['group' => '产品管理', 'label' => '从上游导入产品', 'high' => false],
+        'product.commission_view' => ['group' => '产品管理', 'label' => '查看商品佣金与结算规则（列表/详情/规格/导入/排序/筛选/侧边栏）', 'high' => true, 'field' => true],
+        'product.api_pricing_view' => ['group' => '产品管理', 'label' => '查看开放 API 价格与佣金', 'high' => true, 'field' => true],
+        'product.upstream_info_view' => ['group' => '产品管理', 'label' => '查看上游渠道/编码/备注/原始数据', 'high' => false, 'field' => true],
 
         // 开放 API
         'openapi.view'          => ['group' => '开放 API', 'label' => '查看 API 配置、调用日志与回调记录', 'high' => false],
@@ -70,6 +73,8 @@ class Rbac
         'order.blacklist'       => ['group' => '订单管理', 'label' => '从订单拉黑客户', 'high' => false],
         'order.archive'         => ['group' => '订单管理', 'label' => '归档/恢复订单', 'high' => false],
         'order.purge'           => ['group' => '订单管理', 'label' => '彻底删除订单（不可恢复）', 'high' => true],
+        'order.commission_view' => ['group' => '订单管理', 'label' => '查看订单佣金与佣金统计（列表/详情/导出/看板）', 'high' => true, 'field' => true],
+        'order.finance_view'    => ['group' => '订单管理', 'label' => '查看订单财务信息（支付/首充/退款/财务状态）', 'high' => true, 'field' => true],
 
         // 客户管理
         'customer.view'         => ['group' => '企微客户', 'label' => '查看客户（仅自己服务/推广的）', 'high' => false],
@@ -81,7 +86,6 @@ class Rbac
         'customer.merge'        => ['group' => '企微客户', 'label' => '合并重复客户', 'high' => true],
         'customer.link'         => ['group' => '企微客户', 'label' => '生成客户专属下单链接', 'high' => false],
         'wecom.sidebar'         => ['group' => '企微客户', 'label' => '使用企业微信聊天侧边栏', 'high' => false],
-        'product.commission_view' => ['group' => '产品管理', 'label' => '在侧边栏查看产品佣金', 'high' => true],
 
         // 客服跟进
         'follow.view'           => ['group' => '客服跟进', 'label' => '查看客服工作台', 'high' => false],
@@ -202,6 +206,17 @@ class Rbac
         if (in_array('openapi.manage', $list, true) || in_array('openapi.balance', $list, true)) {
             $list[] = 'openapi.view';
         }
+        // 修改佣金/退款/结算必然需要查看对应字段
+        if (in_array('order.commission', $list, true)) {
+            $list[] = 'order.commission_view';
+        }
+        if (in_array('order.refund', $list, true) || in_array('order.settle', $list, true)) {
+            $list[] = 'order.finance_view';
+        }
+        // 上游导入必须使用上游产品编码，自动附带上游信息查看权限
+        if (in_array('product.import', $list, true)) {
+            $list[] = 'product.upstream_info_view';
+        }
         // 有更新权限必然需要查看当前版本/环境；不能只给升级按钮不给系统信息
         if (in_array('system.update', $list, true)) {
             $list[] = 'system.info';
@@ -245,6 +260,7 @@ class Rbac
                 'code'  => $code,
                 'label' => $meta['label'],
                 'high'  => $meta['high'],
+                'field' => (bool) ($meta['field'] ?? false),
             ];
         }
         return $out;

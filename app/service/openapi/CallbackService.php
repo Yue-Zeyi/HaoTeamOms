@@ -302,11 +302,15 @@ final class CallbackService
         $financialStatus = in_array($financialRaw, [1, 2, 3, 4], true) ? $financialRaw : 1;
         $shipRaw = (int) ($order['ship_status'] ?? 0);
         $shipStatus = in_array($shipRaw, [1, 2, 3], true) ? $shipRaw : 1;
+        $specId = isset($order['spec_id']) && $order['spec_id'] !== null && $order['spec_id'] !== ''
+            ? (int) $order['spec_id'] : null;
         return [
             'event_id'       => 'evt_' . bin2hex(random_bytes(8)),
             'event'          => 'order.updated',
             'api_order_id'   => (string) ($order['api_order_id'] ?? ''),
             'order_no'       => (string) ($order['order_no'] ?? ''),
+            'spec_id'        => $specId,
+            'spec_name'      => (string) ($order['spec_name'] ?? ''),
             'status'         => $status,
             'status_text'    => OrderService::STATUS_LABELS[$status] ?? '',
             'upstream_status_text' => (string) ($order['upstream_status_text'] ?? ''),

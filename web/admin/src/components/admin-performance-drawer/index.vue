@@ -37,8 +37,8 @@
             <div v-if="report.account.status !== 1" class="perf-rank-off">已禁用，不参与排名</div>
             <template v-else>
               <div>订单排名 <b>{{ report.rank.orders_rank ?? '—' }}</b> / {{ report.rank.account_count }}</div>
-              <div>佣金排名 <b>{{ report.rank.commission_rank ?? '—' }}</b> / {{ report.rank.account_count }}</div>
-              <div class="perf-rank-sub">团队均单 {{ report.rank.avg_orders }} · 均佣 {{ money(report.rank.avg_commission) }}</div>
+              <div v-if="canCommission">佣金排名 <b>{{ report.rank.commission_rank ?? '—' }}</b> / {{ report.rank.account_count }}</div>
+              <div class="perf-rank-sub">团队均单 {{ report.rank.avg_orders }}<template v-if="canCommission"> · 均佣 {{ money(report.rank.avg_commission) }}</template></div>
             </template>
           </div>
         </div>
@@ -89,7 +89,7 @@
           <a-tab-pane key="overview" title="概览">
             <div class="perf-grid">
               <a-card class="perf-card" :bordered="false">
-                <div class="perf-card-title">订单与佣金趋势</div>
+                <div class="perf-card-title">{{ canCommission ? '订单与佣金趋势' : '订单趋势' }}</div>
                 <Chart :options="trendOptions" style="height: 300px" />
               </a-card>
               <a-card class="perf-card" :bordered="false">
@@ -126,8 +126,8 @@
               <div class="perf-lifetime-grid">
                 <div><span>累计订单</span><b>{{ report.lifetime.orders }}</b></div>
                 <div><span>累计已支付</span><b>{{ report.lifetime.paid }}</b></div>
-                <div><span>累计收款</span><b class="price">{{ money(report.lifetime.pay_amount) }}</b></div>
-                <div><span>累计预计佣金</span><b class="price">{{ money(report.lifetime.commission) }}</b></div>
+                <div v-if="canFinance"><span>累计收款</span><b class="price">{{ money(report.lifetime.pay_amount) }}</b></div>
+                <div v-if="canCommission"><span>累计预计佣金</span><b class="price">{{ money(report.lifetime.commission) }}</b></div>
                 <div><span>累计客户数</span><b>{{ report.lifetime.customers }}</b></div>
               </div>
             </a-card>
@@ -147,10 +147,10 @@
                 <a-table-column title="商品" data-index="title" :width="360" ellipsis tooltip />
                 <a-table-column title="订单量" data-index="orders" :width="100" align="right" />
                 <a-table-column title="已支付" data-index="paid" :width="100" align="right" />
-                <a-table-column title="收款金额" :width="130" align="right">
+                <a-table-column v-if="canFinance" title="收款金额" :width="130" align="right">
                   <template #cell="{ record }"><span class="price">{{ money(record.pay_amount) }}</span></template>
                 </a-table-column>
-                <a-table-column title="预计佣金" :width="130" align="right">
+                <a-table-column v-if="canCommission" title="预计佣金" :width="130" align="right">
                   <template #cell="{ record }"><span class="price">{{ money(record.commission) }}</span></template>
                 </a-table-column>
               </template>
@@ -172,10 +172,10 @@
                 <a-table-column title="销售渠道" data-index="name" :width="360" ellipsis tooltip />
                 <a-table-column title="订单量" data-index="orders" :width="100" align="right" />
                 <a-table-column title="已支付" data-index="paid" :width="100" align="right" />
-                <a-table-column title="收款金额" :width="130" align="right">
+                <a-table-column v-if="canFinance" title="收款金额" :width="130" align="right">
                   <template #cell="{ record }"><span class="price">{{ money(record.pay_amount) }}</span></template>
                 </a-table-column>
-                <a-table-column title="预计佣金" :width="130" align="right">
+                <a-table-column v-if="canCommission" title="预计佣金" :width="130" align="right">
                   <template #cell="{ record }"><span class="price">{{ money(record.commission) }}</span></template>
                 </a-table-column>
               </template>
@@ -214,6 +214,7 @@
   import { IconRefresh } from '@arco-design/web-vue/es/icon';
   import { getAdminPerformance, AdminPerformance } from '@/api/admin';
   import { moneyShort } from '@/utils';
+  import usePermission from '@/hooks/permission';
 
   const props = withDefaults(defineProps<{
     visible: boolean;
@@ -221,6 +222,9 @@
     accountName?: string;
   }>(), { accountName: '' });
   const emit = defineEmits<{ (e: 'update:visible', v: boolean): void }>();
+  const perm = usePermission();
+  const canCommission = computed(() => perm.has('order.commission_view'));
+  const canFinance = computed(() => perm.has('order.finance_view'));
 
   const loading = ref(false);
   const report = ref<AdminPerformance | null>(null);
@@ -382,7 +386,7 @@
     const rows = report.value?.trend ?? [];
     return {
       tooltip: { trigger: 'axis' },
-      legend: { data: ['订单量', '预计佣金'], left: 'center', top: 0 },
+      legend: { data: canCommission.value ? ['订单量', '预计佣金'] : ['订单量'], left: 'center', top: 0 },
       grid: { left: 44, right: 58, top: 38, bottom: 28 },
       xAxis: {
         type: 'category',
@@ -401,7 +405,7 @@
           data: rows.map((r) => r.orders),
           itemStyle: { color: 'rgb(22,93,255)', borderRadius: [3, 3, 0, 0] },
         },
-        {
+        ...(canCommission.value ? [{
           name: '预计佣金',
           type: 'line',
           yAxisIndex: 1,
@@ -410,7 +414,7 @@
           data: rows.map((r) => r.commission),
           itemStyle: { color: 'rgb(245,63,63)' },
           lineStyle: { width: 2 },
-        },
+        }] : []),
       ],
     };
   });

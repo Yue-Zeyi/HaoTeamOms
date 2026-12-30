@@ -1,0 +1,26 @@
+-- v1.3.29：上游产品全量导入任务表
+CREATE TABLE IF NOT EXISTS `product_import_tasks` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `channel_id`      INT UNSIGNED    NOT NULL                COMMENT '渠道账户 ID',
+  `admin_id`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '创建人 admin_id',
+  `status`          TINYINT         NOT NULL DEFAULT 0      COMMENT '0排队 1处理中 2已完成 3失败 4已取消',
+  `import_status`   TINYINT         NOT NULL DEFAULT 0      COMMENT '导入后本地状态：0草稿 1上架 2下架',
+  `transfer_images` TINYINT         NOT NULL DEFAULT 1      COMMENT '是否转存图片：1是 0否',
+  `page_cursor`     INT UNSIGNED    NOT NULL DEFAULT 1      COMMENT '下一页待拉取页码',
+  `total_pages`     INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '上游总页数',
+  `total_upstream`  INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '上游在售产品总数',
+  `scanned`         INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '已扫描产品数',
+  `imported`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '成功导入数',
+  `skipped`         INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '跳过数（已导入/多规格等）',
+  `failed`          INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '失败数',
+  `last_error`      VARCHAR(500)    NULL                    COMMENT '最近一次错误或跳过原因',
+  `message`         VARCHAR(500)    NULL                    COMMENT '当前状态说明',
+  `started_at`      DATETIME        NULL,
+  `finished_at`     DATETIME        NULL,
+  `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_channel_status` (`channel_id`, `status`),
+  KEY `idx_status_id` (`status`, `id`),
+  KEY `idx_admin_id` (`admin_id`, `id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '上游产品全量导入任务';

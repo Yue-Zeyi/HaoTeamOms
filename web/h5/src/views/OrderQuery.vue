@@ -113,6 +113,9 @@
               <span class="o-tag" :class="tagClass(o)">{{ payTag(o) }}</span>
             </div>
             <div v-if="productSummary(o)" class="o-spec">{{ productSummary(o) }}</div>
+            <div v-if="o.spec_name" class="o-spec-name">
+              已选规格：{{ o.spec_name }}<span v-if="o.spec_desc"> · {{ o.spec_desc }}</span>
+            </div>
             <div v-if="o.receiver_name || o.receiver_phone_masked" class="o-person">
               办理人：{{ o.receiver_name || '—' }} · {{ o.receiver_phone_masked || '—' }}
             </div>
@@ -215,6 +218,9 @@
             办理人：{{ progress.order.receiver_name || '—' }} · {{ progress.order.receiver_phone_masked || '—' }}
           </div>
           <div v-if="productSummary(progress.order)" class="p-spec">{{ productSummary(progress.order) }}</div>
+          <div v-if="progress.order.spec_name" class="p-spec-name">
+            已选规格：{{ progress.order.spec_name }}<span v-if="progress.order.spec_desc"> · {{ progress.order.spec_desc }}</span>
+          </div>
           <span class="p-status" :class="statusClass(progress.order.status)">
             {{ progress.order.statusText }}
           </span>
@@ -440,6 +446,8 @@
         </div>
       </div>
     </van-popup>
+
+    <StoreBottomNav active="orders" />
   </div>
 </template>
 
@@ -457,6 +465,7 @@
   import { setPageSeo } from '../utils/seo';
   import { writeClipboard } from '../utils/clipboard';
   import { productBandwidthText, productDirectionalText, productFlowText, productMonthlyText, productPricePeriod, productVoiceText } from '../utils/productView';
+  import StoreBottomNav from '../components/StoreBottomNav.vue';
   import {
     getQueryToken, saveQueryAuth, readQueryAuth, getOrderToken, saveOrderToken,
   } from '../utils/orderAuth';
@@ -542,6 +551,8 @@
   /** 订单卡片/进度里的产品快照摘要（与下单时一致，不随后续改价变化） */
   const productSummary = (o: any): string => {
     if (!o) return '';
+    // 有规格订单只显示规格信息，避免与商品级旧参数冲突（规格详情单独一行展示）
+    if (o.spec_name) return '';
     const parts: string[] = [];
     const price = Number(o.sale_price ?? 0);
     if (o.product_type === 'device') {
@@ -957,7 +968,7 @@
 <style scoped>
 .query {
   min-height: 100vh;
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
   background: var(--bg);
 }
 
@@ -2063,5 +2074,13 @@
   color: var(--ink);
   font-size: 15px;
   font-weight: 600;
+}
+
+.o-spec-name,
+.p-spec-name {
+  margin-top: 4px;
+  color: #e8542a;
+  font-size: 11.5px;
+  line-height: 17px;
 }
 </style>

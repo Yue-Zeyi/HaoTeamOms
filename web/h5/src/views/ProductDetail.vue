@@ -38,7 +38,7 @@
           </span>
         </div>
 
-        <div class="pd-specs">
+        <div v-if="!hasSpecs" class="pd-specs">
           <div
             v-for="s in specItems"
             :key="s.label"
@@ -61,6 +61,35 @@
           </button>
         </div>
       </div>
+    </section>
+
+    <!-- ============ 套餐规格选择 ============ -->
+    <section v-if="hasSpecs" class="pd-card pd-spec-card">
+      <div class="pd-head">
+        <h2>选择套餐</h2>
+        <span>请选择一个规格后下单</span>
+      </div>
+      <div class="pd-spec-options">
+        <button
+          v-for="spec in p.specs"
+          :key="spec.id"
+          type="button"
+          class="pd-spec-option"
+          :class="{
+            'is-active': selectedSpecId === spec.id,
+            'is-disabled': Number(spec.status) !== 1,
+          }"
+          :disabled="Number(spec.status) !== 1"
+          @click="selectSpec(spec)"
+        >
+          <span class="pso-main">
+            <b>{{ spec.spec_name }}</b>
+            <em v-if="spec.spec_desc">{{ spec.spec_desc }}</em>
+          </span>
+          <van-icon v-if="selectedSpecId === spec.id" name="checked" size="18" class="pso-check" />
+        </button>
+      </div>
+      <p v-if="!activeSpecs.length" class="pd-spec-empty">该产品的套餐规格暂不可办理</p>
     </section>
 
     <!-- ============ 设备详情（仅保留商品详情正文） ============ -->
@@ -114,13 +143,13 @@
     <!-- ============ 底部操作栏：全宽按钮，金额直接写在按钮上 ============ -->
     <div class="pd-bottom">
       <van-button
-        v-if="isOffline"
+        v-if="isOffline || (hasSpecs && !selectedSpec)"
         block
         round
         disabled
         class="pd-cta is-offline"
       >
-        该产品已停售
+        {{ isOffline ? '该产品已停售' : '套餐规格暂不可办理' }}
       </van-button>
       <van-button v-else type="danger" block round class="pd-cta" @click="toOrder">
         {{ ctaText }}
@@ -177,7 +206,7 @@
   import { useRoute, useRouter } from 'vue-router';
   import { showToast } from 'vant';
   import {
-    getProductDetail, fetchSiteConfig, ProductDetail as Detail, SiteConfig,
+    getProductDetail, fetchSiteConfig, ProductDetail as Detail, ProductSpec, SiteConfig,
     OPERATOR_COLOR, OPERATOR_LABEL,
   } from '../api';
   import ProductShareSheet from './components/ProductShareSheet.vue';
@@ -188,6 +217,7 @@
   import { buildProductView } from '../utils/productView';
   import { copyServiceContact } from '../utils/service';
   import { initWechatShare } from '../utils/wechatShare';
+  import { buildRedirectUrl, openRedirectUrl } from '../utils/redirect';
   import { absoluteAsset, preloadImage, setPageSeo } from '../utils/seo';
 
   const route = useRoute();
@@ -205,6 +235,27 @@
   const showProductShare = ref(false);
   const showPopupNotice = ref(false);
   const activeDetailTab = ref<'detail' | 'info'>('detail');
+  const selectedSpecId = ref<number | null>(null);
+  const specList = computed<ProductSpec[]>(() => p.value?.specs ?? []);
+  const hasSpecs = computed(() => specList.value.length > 0);
+  const activeSpecs = computed(() => specList.value.filter((s) => Number(s.status) === 1));
+  const selectedSpec = computed(
+    () => activeSpecs.value.find((s) => s.id === selectedSpecId.value) ?? null,
+  );
+  const selectSpec = (spec: ProductSpec) => {
+    if (Number(spec.status) !== 1) return;
+    selectedSpecId.value = spec.id;
+  };
+  const initSpecSelection = () => {
+    const specs = activeSpecs.value;
+    if (!specs.length) {
+      selectedSpecId.value = null;
+      return;
+    }
+    if (!specs.some((s) => s.id === selectedSpecId.value)) {
+      selectedSpecId.value = specs[0]?.id ?? null;
+    }
+  };
 
   const popupHtml = computed(() => String(p.value?.popup_content ?? '').trim());
   const hasPopupContent = computed(() => {
@@ -224,6 +275,19 @@
   const isBroadband = computed(() => view.value.isBroadband);
   const isDevice = computed(() => view.value.isDevice);
   const supportedOperatorsText = computed(() => view.value.supportedOperatorsText);
+  /** 号码之家详情图里的页面底色（beijingtu / 中文「背景」），不是详情内容 */
+  const isBackgroundImage = (url: string): boolean => {
+    const raw = String(url ?? '').trim();
+    if (!raw) return false;
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      /* 保留原串，按原样判断 */
+    }
+    const path = decoded.split(/[?#]/)[0] ?? decoded;
+    return /beijingtu/i.test(path) || path.includes('背景');
+  };
   /** 商品详情首图之后的正文，宽带页用来把首图提到顶部做 hero */
   const rawDetailHtml = computed(() => String(p.value?.detail_content ?? '').trim());
   const leadingDetailImage = computed(() => {
@@ -236,7 +300,7 @@
   const detailHero = computed(() => {
     if (!isBroadband.value) return '';
     const src = leadingDetailImage.value;
-    if (!src || /beijingtu/i.test(src)) return '';
+    if (!src || isBackgroundImage(src)) return '';
     return src;
   });
   /** 详情页主图：宽带优选用详情首图，其余沿用商品主图 */
@@ -318,9 +382,11 @@
         '',
       );
     }
-    return html
-      .replace(/<p[^>]*>\s*<img\b[^>]*src=["'][^"']*beijingtu[^"']*["'][^>]*>\s*<\/p>/gi, '')
-      .replace(/<img\b[^>]*src=["'][^"']*beijingtu[^"']*["'][^>]*>/gi, '');
+    return html.replace(
+      /<p\b[^>]*>\s*<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>\s*<\/p\s*>|<img\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi,
+      (match, srcInParagraph: string, srcOnly: string) =>
+        isBackgroundImage(srcInParagraph || srcOnly || '') ? '' : match,
+    );
   });
 
   /** 商品详情图文是否有内容（有才显示「商品详情 / 商品资料」切换） */
@@ -396,9 +462,17 @@
     const num = price.toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1');
     return `¥${num}`;
   });
-  const ctaText = computed(() =>
-    isFreeProduct.value ? '立即领取' : `${salePriceText.value} 立即购买`,
-  );
+  const redirectUrl = computed(() => {
+    const specUrl = selectedSpec.value?.redirect_url;
+    if (specUrl && String(specUrl).trim() !== '') return String(specUrl).trim();
+    return String(p.value?.redirect_url ?? '').trim();
+  });
+  const isDirectRedirect = computed(() => Number(p.value?.service_mode) === 1);
+  const ctaText = computed(() => {
+    if (isDirectRedirect.value) return '立即办理';
+    const base = isFreeProduct.value ? '立即领取' : `${salePriceText.value} 立即购买`;
+    return selectedSpec.value ? `${base} · ${selectedSpec.value.spec_name}` : base;
+  });
 
   const toQuery = () => router.push({ name: 'query' });
   const toOrder = () => {
@@ -406,7 +480,19 @@
       showToast('该产品已下架，暂时无法下单');
       return;
     }
-    router.push(shopRoute('order', { id: (p.value as Detail).id }, promo.value));
+    if (hasSpecs.value && !selectedSpec.value) {
+      showToast('请选择套餐规格');
+      return;
+    }
+    if (isDirectRedirect.value) {
+      if (!openRedirectUrl(buildRedirectUrl(redirectUrl.value))) {
+        showToast('跳转链接无效，请联系店铺客服');
+      }
+      return;
+    }
+    const target = shopRoute('order', { id: (p.value as Detail).id }, promo.value);
+    const query = selectedSpec.value ? { spec_id: String(selectedSpec.value.id) } : {};
+    router.push({ ...target, query });
   };
 
   /** 页面 SEO：标题 + 描述 + og + canonical + Product 结构化数据 */
@@ -484,6 +570,7 @@
       ]);
       regions.value = regionList;
       p.value = res.data;
+      initSpecSelection();
       applySeo();
       // 有详情图文时默认展示详情，切到资料由用户主动点
       activeDetailTab.value = 'detail';
@@ -703,6 +790,73 @@
 
 .pd-service:active {
   background: #eef0f4;
+}
+
+/* ---------- 套餐规格 ---------- */
+.pd-spec-card {
+  padding-bottom: 14px;
+}
+
+.pd-spec-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pd-spec-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  text-align: left;
+}
+
+.pd-spec-option.is-active {
+  border-color: var(--brand);
+  background: #fff8f5;
+}
+
+.pd-spec-option.is-disabled {
+  opacity: 0.45;
+}
+
+.pso-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pso-main b {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.pso-main em {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-style: normal;
+  line-height: 17px;
+}
+
+.pso-check {
+  flex: 0 0 auto;
+  color: var(--brand);
+}
+
+.pd-spec-empty {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 /* ---------- 内容卡片 ---------- */

@@ -7,6 +7,7 @@ use app\BaseController;
 use app\service\AuditLog;
 use app\service\customer\CustomerService;
 use app\service\DataScope;
+use app\service\FieldPermission;
 use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
@@ -136,6 +137,7 @@ class Customer extends BaseController
         }
         unset($row);
 
+        FieldPermission::sanitizeOrderPayload($rows, (int) $request->adminId);
         return json_ok(['list' => $rows, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize]);
     }
 
@@ -213,6 +215,7 @@ class Customer extends BaseController
             $sourceMap[(string) ($s['source_type'] ?: 'unknown')] = (int) $s['n'];
         }
 
+        FieldPermission::sanitizeOrderPayload($serviceRows, (int) $request->adminId);
         return json_ok([
             'total' => $total,
             'new_month' => $newMonth,
@@ -348,7 +351,7 @@ class Customer extends BaseController
         $customer['order_count'] = (int) $customer['order_count'];
         $customer['order_amount'] = (float) $customer['order_amount'];
         $customer['order_commission'] = (float) $customer['order_commission'];
-        return json_ok([
+        $out = [
             'customer' => $customer,
             'service_admin' => $service,
             'promo_admin' => $promo,
@@ -358,7 +361,9 @@ class Customer extends BaseController
             'notes' => $notes,
             'orders' => $orders,
             'order_total' => $orderTotal,
-        ]);
+        ];
+        FieldPermission::sanitizeOrderPayload($out, (int) $request->adminId);
+        return json_ok($out);
     }
 
     /** POST /admin/customer/save */

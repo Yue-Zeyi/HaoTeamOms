@@ -125,4 +125,16 @@ class Config extends BaseController
 
         return json_ok($config);
     }
+
+    /**
+     * GET /h5/config/ipLocation
+     *
+     * 按来访网络 IP 推荐收货地（省/市名称与 regions.json 一致）。
+     * 定位失败、内网 IP 或海外 IP 返回空省/市，前端保持「全国（不限）」。
+     */
+    public function ipLocation(Request $request)
+    {
+        $loc = \app\service\IpLocation::locateRequest($request);
+        return json_ok($loc ?: ['province' => '', 'city' => '']);
+    }
 }

@@ -4,12 +4,17 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\AuditLog;
 use app\service\Rbac;
 use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
-use app\service\ImageStore;
+use app\service\FieldPermission;
 use app\service\ProductType;
+use app\service\RedirectUrl;
+use app\service\product\ProductImportService;
+use app\service\product\ProductSpecService;
+use RuntimeException;
 use think\facade\Db;
 use think\Request;
 
@@ -24,6 +29,17 @@ class Product extends BaseController
         if ($deny = Rbac::guard($request, 'product.view')) {
             return $deny;
         }
+        $adminId = (int) $request->adminId;
+        $productCode = trim((string) $request->get('productCode', ''));
+        if (($productCode !== '' || trim((string) $request->get('channelId', '')) !== '')
+            && !FieldPermission::canUpstreamInfo($adminId)) {
+            return json_fail(403, '没有查看上游产品信息的权限，请先开通「查看上游渠道/编码/备注/原始数据」');
+        }
+        if ((trim((string) $request->get('commissionMin', '')) !== ''
+                || trim((string) $request->get('commissionMax', '')) !== '')
+            && !FieldPermission::canProductCommission($adminId)) {
+            return json_fail(403, '没有查看商品佣金的权限');
+        }
         $query = Db::name('products');
 
         // 独立字段筛选（支持多条件组合）
@@ -31,7 +47,6 @@ class Product extends BaseController
         if ($title !== '') {
             $query->whereLike('title', "%{$title}%");
         }
-        $productCode = trim((string) $request->get('productCode', ''));
         if ($productCode !== '') {
             $query->whereLike('channel_product_code', "%{$productCode}%");
         }
@@ -204,8 +219,11 @@ class Product extends BaseController
             ? Db::name('channels')->whereIn('id', $channelIds)->column('name', 'id')
             : [];
         $performanceMap = $this->productPerformanceMap($ids);
+        $specCounts = $ids
+            ? Db::name('product_specs')->whereIn('product_id', $ids)->group('product_id')->column('COUNT(*) AS n', 'product_id')
+            : [];
 
-        $list = $rows->each(function (&$row) use ($channelMap, $performanceMap) {
+        $list = $rows->each(function (&$row) use ($channelMap, $performanceMap, $specCounts) {
             $id = (int) $row['id'];
             $row['selling_points'] = $this->decode($row['selling_points'] ?? null);
             $row['supported_operators'] = ProductType::normalizeOperators($row['supported_operators'] ?? null);
@@ -219,6 +237,7 @@ class Product extends BaseController
                 : (ProductType::OPERATORS[$row['operator'] ?? ''] ?? '');
             $channelId = (int) ($row['channel_id'] ?? 0);
             $row['channelName'] = $channelId > 0 ? (string) ($channelMap[$channelId] ?? '') : '';
+            $row['spec_count'] = (int) ($specCounts[$id] ?? 0);
 
             $perf = $performanceMap[$id] ?? [];
             $orders = (int) ($perf['orders'] ?? 0);
@@ -237,6 +256,10 @@ class Product extends BaseController
             $row['refund_rate']     = $paidTotal > 0 ? round($refunded / $paidTotal * 100, 1) : null;
             $row['exception_rate']  = $orders > 0 ? round($exceptions / $orders * 100, 1) : null;
             unset($row['upstream_raw']);
+            return $row;
+        });
+        $list = $list->each(function (&$row) use ($adminId) {
+            FieldPermission::sanitizeProductPayload($row, $adminId);
             return $row;
         });
 
@@ -275,6 +298,8 @@ class Product extends BaseController
         $row['channelName']  = (int) ($row['channel_id'] ?? 0) > 0
             ? (string) (Db::name('channels')->where('id', (int) $row['channel_id'])->value('name') ?? '')
             : '';
+        $row['specs'] = ProductSpecService::listByProduct((int) $row['id']);
+        FieldPermission::sanitizeProductPayload($row, (int) $request->adminId);
 
         return json_ok($row);
     }
@@ -302,6 +327,11 @@ class Product extends BaseController
         $row['updated_at'] = $row['created_at'];
 
         $newId = (int) Db::name('products')->insertGetId($row);
+        try {
+            ProductSpecService::cloneForProduct($id, $newId);
+        } catch (\Throwable $e) {
+            \think\facade\Log::error('[product.clone] specs copy failed: ' . $e->getMessage());
+        }
         \app\service\AuditLog::write($request, 'product.clone', '克隆产品', [
             'source_id' => $id,
             'source_title' => $originalTitle,
@@ -593,6 +623,9 @@ class Product extends BaseController
     public function sortRule(Request $request)
     {
         $rule = trim((string) $request->post('rule', ''));
+        if ($rule === 'commission' && !FieldPermission::canProductCommission((int) $request->adminId)) {
+            return json_fail(403, '没有查看商品佣金的权限');
+        }
         $query = Db::name('products')->field('id');
         switch ($rule) {
             case 'sales':
@@ -646,9 +679,12 @@ class Product extends BaseController
         $query = Db::name('products');
         $keyword = trim((string) $request->get('keyword', ''));
         if ($keyword !== '') {
-            $query->where(function ($q) use ($keyword) {
-                $q->whereLike('title', '%' . $keyword . '%')
-                    ->whereOr('channel_product_code', 'like', '%' . $keyword . '%');
+            $canUpstream = FieldPermission::canUpstreamInfo((int) $request->adminId);
+            $query->where(function ($q) use ($keyword, $canUpstream) {
+                $q->whereLike('title', '%' . $keyword . '%');
+                if ($canUpstream) {
+                    $q->whereOr('channel_product_code', 'like', '%' . $keyword . '%');
+                }
             });
         }
         $status = $request->get('status', '');
@@ -682,6 +718,7 @@ class Product extends BaseController
             $r['sort'] = (int) $r['sort'];
             $r['channelName'] = (int) ($r['channel_id'] ?? 0) > 0
                 ? (string) ($channelMap[(int) $r['channel_id']] ?? '') : '';
+            FieldPermission::sanitizeProductPayload($r, (int) $request->adminId);
         }
         unset($r);
         return json_ok(['list' => $rows, 'total' => $total, 'limit' => $limit]);
@@ -717,11 +754,56 @@ class Product extends BaseController
         $data = $request->post();
         $id   = (int) ($data['id'] ?? 0);
         $isNew = $id <= 0;
+        $adminId = (int) $request->adminId;
+        $canCommission = FieldPermission::canProductCommission($adminId);
+        $canApiPricing = FieldPermission::canApiPricing($adminId);
+        $canUpstream = FieldPermission::canUpstreamInfo($adminId);
+
+        // 无字段权限时忽略对应字段更新；前端不发送，伪造请求也无法改值
+        if (!$canCommission) {
+            unset($data['upstream_commission'], $data['rebate_type'], $data['settlement_note']);
+        }
+        if (!$canApiPricing) {
+            unset($data['openapi_price'], $data['openapi_commission']);
+        }
+        if (!$canUpstream) {
+            unset($data['channel_id'], $data['channel_product_code'], $data['channel_note'], $data['select_number_code']);
+        }
+
+        $hasSpecs = array_key_exists('specs', $data);
+        if ($hasSpecs && is_array($data['specs'])) {
+            $existingSpecs = [];
+            if ($id > 0) {
+                foreach (Db::name('product_specs')->where('product_id', $id)
+                    ->field('id,commission,upstream_code')->select() as $ex) {
+                    $existingSpecs[(int) $ex['id']] = $ex;
+                }
+            }
+            foreach ($data['specs'] as &$sp) {
+                if (!is_array($sp)) continue;
+                $sid = (int) ($sp['id'] ?? 0);
+                $oldSpec = $sid > 0 ? ($existingSpecs[$sid] ?? null) : null;
+                if (!$canCommission) {
+                    $sp['commission'] = $oldSpec ? $oldSpec['commission'] : null;
+                }
+                if (!$canUpstream) {
+                    $sp['upstream_code'] = $oldSpec ? $oldSpec['upstream_code'] : null;
+                }
+            }
+            unset($sp);
+        }
+        if ($hasSpecs) {
+            try {
+                ProductSpecService::normalizeInput($data['specs'], $id);
+            } catch (RuntimeException $e) {
+                return json_fail(422, $e->getMessage());
+            }
+        }
 
         // 字段名 → 转换类型：str 文本截断 / nstr 空转NULL / int / int01 布尔转0/1 / jsonArr / jsonObj / dec
         $fieldMap = [
             'product_type' => 'str100', 'title' => 'str100', 'subtitle' => 'str200',
-            'operator' => 'nstr', 'supported_operators' => 'jsonStrArr', 'cover_img' => 'nstr',
+            'operator' => 'nstr', 'supported_operators' => 'jsonStrArr', 'cover_img' => 'nstr1000',
             'selling_points' => 'jsonStrArr', 'sort' => 'int',
             'monthly_fee' => 'dec', 'data_general' => 'nstr50', 'data_directional' => 'nstr50',
             'location_desc' => 'nstr100',
@@ -738,7 +820,7 @@ class Product extends BaseController
             'need_idcard_photos' => 'int01', 'need_photo4' => 'int01',
             'photo4_title' => 'nstr100', 'photo4_prompt' => 'nstr255',
             // 自定义照片示例图（三照示例图是系统级统一配置，不进产品表）
-            'photo4_demo' => 'nstr255',
+            'photo4_demo' => 'nstr1000',
             'service_regions' => 'jsonObj',
             'region_mode' => 'int',
             'activation_desc' => 'textNull', 'first_charge_desc' => 'textNull', 'delivery_desc' => 'textNull', 'detail_content' => 'textNull',
@@ -749,6 +831,8 @@ class Product extends BaseController
             'take_down_time' => 'nstr',
             // 上游关联（留空 = 纯本地产品）
             'channel_id' => 'intNull', 'channel_product_code' => 'nstr50',
+            // 办理方式：0系统下单 1直接跳转外链 2下单后跳转外链
+            'service_mode' => 'int', 'redirect_url' => 'nstr1000',
             'follow_flow_id' => 'intNull',
             'openapi_enabled' => 'int01', 'openapi_price' => 'dec', 'openapi_commission' => 'dec',
         ];
@@ -780,12 +864,12 @@ class Product extends BaseController
         }
         // 资费说明改为 JSON 存储：原套餐 / 资费说明 / 综上所述 / 温馨提示补充
         if (array_key_exists('tariff_desc', $row)) {
-            $row['tariff_desc'] = $this->normalizeTariffDesc($row['tariff_desc']);
+            $row['tariff_desc'] = ProductImportService::normalizeTariffDesc($row['tariff_desc']);
         }
         if (array_key_exists('first_charge_desc', $row)) {
-            $row['first_charge_desc'] = $this->normalizePlainText($row['first_charge_desc'], 500);
+            $row['first_charge_desc'] = ProductImportService::normalizePlainText($row['first_charge_desc'], 500);
         }
-        if ($row === []) {
+        if ($row === [] && !$hasSpecs) {
             return json_fail(422, '没有可保存的字段');
         }
         if (isset($row['region_mode']) && !in_array((int) $row['region_mode'], [1, 2], true)) {
@@ -862,6 +946,27 @@ class Product extends BaseController
         }
 
         // 选号能力校验：纯本地产品不具备选号能力；渠道不支持选号时也不允许开启
+        // 办理方式与跳转链接校验
+        if (array_key_exists('service_mode', $row) && !in_array((int) $row['service_mode'], [0, 1, 2], true)) {
+            return json_fail(422, '办理方式仅支持：系统内下单 / 直接跳转外链 / 下单后跳转外链');
+        }
+        $oldProduct = $id > 0 ? Db::name('products')->where('id', $id)->find() : null;
+        $effMode = array_key_exists('service_mode', $row)
+            ? (int) $row['service_mode']
+            : (int) ($oldProduct['service_mode'] ?? 0);
+        $effRedirectRaw = array_key_exists('redirect_url', $row)
+            ? (string) ($row['redirect_url'] ?? '')
+            : (string) ($oldProduct['redirect_url'] ?? '');
+        try {
+            $effRedirect = RedirectUrl::normalize($effRedirectRaw);
+            RedirectUrl::validateForMode($effMode, $effRedirect);
+        } catch (RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+        if (array_key_exists('redirect_url', $row)) {
+            $row['redirect_url'] = $effRedirect;
+        }
+
         $effChannelId = array_key_exists('channel_id', $row)
             ? (int) ($row['channel_id'] ?? 0)
             : ($id > 0 ? (int) (Db::name('products')->where('id', $id)->value('channel_id') ?? 0) : 0);
@@ -884,7 +989,9 @@ class Product extends BaseController
                 return json_fail(404, '产品不存在');
             }
             $wasOpenApi = (int) ($oldProduct['openapi_enabled'] ?? 0) === 1;
-            Db::name('products')->where('id', $id)->update($row);
+            if ($row !== []) {
+                Db::name('products')->where('id', $id)->update($row);
+            }
 
             /**
              * 换图后清理不再被引用的旧文件，避免存储里堆孤儿文件。
@@ -892,7 +999,9 @@ class Product extends BaseController
              * 注意：必须在 update 之后调用 —— ImageGc::referenced() 会查 products 表，
              * 更新前的数据还在库里时会命中自己，导致永远删不掉。
              */
-            \app\service\ImageGc::gcProductImages($oldProduct, $row);
+            if ($row !== []) {
+                \app\service\ImageGc::gcProductImages($oldProduct, $row);
+            }
         } else {
             // 新建必填项
             if (!isset($row['product_type']) || !in_array($row['product_type'], [ProductType::SIM, ProductType::BROADBAND, ProductType::DEVICE], true)) {
@@ -901,6 +1010,14 @@ class Product extends BaseController
             $row['source_type'] = $row['source_type'] ?? 1;
             $row['status']      = $row['status'] ?? 0;
             $id = (int) Db::name('products')->insertGetId($row);
+        }
+
+        if ($hasSpecs) {
+            try {
+                ProductSpecService::sync($id, $data['specs']);
+            } catch (RuntimeException $e) {
+                return json_fail(422, $e->getMessage());
+            }
         }
 
         $freshProduct = Db::name('products')->where('id', $id)->find();
@@ -943,6 +1060,7 @@ class Product extends BaseController
             try { \app\service\openapi\CallbackService::enqueueProduct($id, 'product.status_changed', true); } catch (\Throwable) {}
         }
         Db::name('products')->where('id', $id)->delete();
+        Db::name('product_specs')->where('product_id', $id)->delete();
 
         // 先删记录再清图（referenced 会查表，顺序反了会永远删不掉）
         if ($product) {
@@ -1025,6 +1143,7 @@ class Product extends BaseController
                 try { \app\service\openapi\CallbackService::enqueueProduct($id, 'product.status_changed', true); } catch (\Throwable) {}
             }
             Db::name('products')->where('id', $id)->delete();
+            Db::name('product_specs')->where('product_id', $id)->delete();
             // 先删记录再清图（referenced 会查表，顺序反了永远删不掉）
             \app\service\ImageGc::gcDeletedProduct($product);
             $deleted++;
@@ -1093,13 +1212,116 @@ class Product extends BaseController
             ->where('source_type', 2)
             ->where('channel_id', $channelId)
             ->column('channel_product_code');
-        $list = array_map(function ($raw) use ($channel, $importedCodes) {
-            $draft = $this->normalizeDraft($channel->normalizeProduct($raw));
+        $adminId = (int) $request->adminId;
+        $list = array_map(function ($raw) use ($channel, $importedCodes, $adminId) {
+            $draft = ProductImportService::normalizeDraft($channel->normalizeProduct($raw));
             $draft['imported'] = in_array($draft['channel_product_code'], $importedCodes, true);
+            FieldPermission::sanitizeProductPayload($draft, $adminId);
             return $draft;
         }, $res['list']);
 
         return json_ok(['list' => $list, 'total' => $res['total'], 'page' => $page]);
+    }
+
+    /**
+     * POST /admin/product/importAll 创建全量导入任务
+     *
+     * 按上游当前全部在售商品分页扫描导入（不受弹窗关键词/运营商筛选影响），
+     * 已导入的自动跳过；后台任务按限频与时间片续跑，避免长请求超时。
+     */
+    public function importAll(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'product.import')) {
+            return $deny;
+        }
+        $channelId = (int) $request->post('channel_id', 0);
+        $status = (int) $request->post('status', 1);
+        if (!in_array($status, [0, 1, 2], true)) {
+            $status = 1;
+        }
+        $transferImages = (bool) $request->post('transfer_images', false);
+        try {
+            ChannelManager::makeById($channelId);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+        if (!ChannelManager::capable($channelId, ChannelInterface::CAP_CATALOG)) {
+            return json_fail(422, '该渠道不支持产品拉取，请手工创建产品');
+        }
+        try {
+            $task = ProductImportService::createTask($channelId, (int) $request->adminId, $status, $transferImages);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        } catch (\Throwable $e) {
+            return json_fail(500, '创建全量导入任务失败：' . $e->getMessage());
+        }
+        AuditLog::write($request, 'product.import_all', '创建上游产品全量导入任务', [
+            'task_id'         => (int) $task['id'],
+            'channel_id'      => $channelId,
+            'import_status'   => $status,
+            'transfer_images' => $transferImages,
+        ], ['category' => 'product', 'target_type' => 'product_import_task', 'target_id' => (int) $task['id']]);
+
+        ProductImportService::dispatchAsync((int) $task['id'], 20);
+        return json_ok(['task' => ProductImportService::formatTask($task)], '全量导入任务已创建');
+    }
+
+    /** GET /admin/product/importTask?id= 或 ?channel_id= 查询导入任务进度 */
+    public function importTask(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'product.import')) {
+            return $deny;
+        }
+        $id = (int) $request->get('id', 0);
+        if ($id > 0) {
+            $task = ProductImportService::findTask($id);
+            if (!$task) {
+                return json_fail(404, '导入任务不存在');
+            }
+        } else {
+            $task = ProductImportService::findActiveTask((int) $request->get('channel_id', 0));
+        }
+        return json_ok(['task' => $task ? ProductImportService::formatTask($task) : null]);
+    }
+
+    /** POST /admin/product/importTaskCancel 取消全量导入任务 */
+    public function importTaskCancel(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'product.import')) {
+            return $deny;
+        }
+        $id = (int) $request->post('id', 0);
+        try {
+            $task = ProductImportService::cancelTask($id, (int) $request->adminId);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        } catch (\Throwable $e) {
+            return json_fail(500, '取消导入任务失败：' . $e->getMessage());
+        }
+        AuditLog::write($request, 'product.import_cancel', '取消上游产品全量导入任务', [
+            'task_id' => $id,
+        ], ['category' => 'product', 'target_type' => 'product_import_task', 'target_id' => $id]);
+        return json_ok(['task' => ProductImportService::formatTask($task)], '已取消全量导入任务');
+    }
+
+    /** POST /admin/product/importTaskRetry 继续失败或已取消的全量导入任务 */
+    public function importTaskRetry(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'product.import')) {
+            return $deny;
+        }
+        $id = (int) $request->post('id', 0);
+        try {
+            $task = ProductImportService::retryTask($id, (int) $request->adminId);
+        } catch (\InvalidArgumentException $e) {
+            return json_fail(422, $e->getMessage());
+        } catch (\Throwable $e) {
+            return json_fail(500, '重试导入任务失败：' . $e->getMessage());
+        }
+        AuditLog::write($request, 'product.import_retry', '继续上游产品全量导入任务', [
+            'task_id' => $id,
+        ], ['category' => 'product', 'target_type' => 'product_import_task', 'target_id' => $id]);
+        return json_ok(['task' => ProductImportService::formatTask($task)], '已重新开始全量导入');
     }
 
     /**
@@ -1109,10 +1331,10 @@ class Product extends BaseController
     public function import(Request $request)
     {
         $channelId = (int) $request->post('channel_id', 0);
-        $status    = (int) $request->post('status', 0);
-        $transferImages = (bool) $request->post('transfer_images', true);
+        $status    = (int) $request->post('status', 1);
+        $transferImages = (bool) $request->post('transfer_images', false);
         if (!in_array($status, [0, 1, 2], true)) {
-            $status = 0;
+            $status = 1;
         }
 
         // 兼容单条（product_code）与批量（product_codes[]）
@@ -1172,7 +1394,7 @@ class Product extends BaseController
                 continue;
             }
 
-            $draft = $this->normalizeDraft($channel->normalizeProduct($res['list'][0]));
+            $draft = ProductImportService::normalizeDraft($channel->normalizeProduct($res['list'][0]));
             if (!empty($draft['is_sku'])) {
                 $skipped[] = ['code' => $code, 'reason' => '多规格产品暂不支持，已跳过'];
                 continue;
@@ -1183,7 +1405,7 @@ class Product extends BaseController
             }
 
             try {
-                $id = $this->insertImportedDraft($draft, $channelId, $status, $transferImages);
+                $id = ProductImportService::insertImportedDraft($draft, $channelId, $status, $transferImages);
             } catch (\Throwable $e) {
                 $skipped[] = ['code' => $code, 'reason' => '写入失败: ' . $e->getMessage()];
                 continue;
@@ -1206,254 +1428,6 @@ class Product extends BaseController
             'id'       => $imported[0]['id'] ?? null,
             'title'    => $imported[0]['title'] ?? null,
         ]);
-    }
-
-    /** 根据白名单规模推断后台配置方式：覆盖大部分省份 → 禁发模式 */
-    private function inferRegionMode(mixed $regions): int
-    {
-        if (is_string($regions)) {
-            $regions = json_decode($regions, true) ?: [];
-        }
-        if (!is_array($regions) || $regions === []) {
-            return 2;
-        }
-        return count($regions) >= 15 ? 2 : 1;
-    }
-
-    /** 把标准化草稿写入 products（可选图片转存与富文本拼装） */
-    private function insertImportedDraft(array $draft, int $channelId, int $status, bool $transferImages = true): int
-    {
-        // 图片转存（仅开启时；失败回退使用原始 URL，不阻塞导入）
-        if ($transferImages) {
-            foreach (['cover_img', 'photo4_demo', 'detail_img', 'activation_img'] as $imgKey) {
-                if (empty($draft[$imgKey])) {
-                    continue;
-                }
-                try {
-                    $draft[$imgKey] = ImageStore::saveFromUrl($draft[$imgKey]);
-                } catch (\Throwable $e) {
-                    // 单张失败保留原 URL
-                }
-            }
-        }
-        // 详情图 → 详情图文（上游没有富文本，只有一张详情图）
-        if (empty($draft['detail_content']) && !empty($draft['detail_img'])) {
-            $draft['detail_content'] = '<p><img src="'
-                . htmlspecialchars((string) $draft['detail_img'], ENT_QUOTES, 'UTF-8')
-                . '" style="max-width:100%"></p>';
-        }
-        // 激活说明图 → 追加到激活说明
-        if (!empty($draft['activation_img'])) {
-            $draft['activation_desc'] = (string) ($draft['activation_desc'] ?? '')
-                . '<p><img src="' . htmlspecialchars((string) $draft['activation_img'], ENT_QUOTES, 'UTF-8')
-                . '" style="max-width:100%"></p>';
-        }
-        // 富文本内联图片转存（号易等上游的详情图文本身是 <img> HTML）
-        if ($transferImages) {
-            $draft['detail_content']  = $this->transferRichImages($draft['detail_content'] ?? null);
-            $draft['activation_desc'] = $this->transferRichImages($draft['activation_desc'] ?? null);
-        }
-        // 上游富文本同样不可信：入库前统一白名单净化
-        foreach (['activation_desc', 'first_charge_desc', 'delivery_desc', 'detail_content', 'popup_content'] as $richField) {
-            if (array_key_exists($richField, $draft) && $draft[$richField] !== null) {
-                $draft[$richField] = \app\service\HtmlSanitizer::clean((string) $draft[$richField]);
-            }
-        }
-        // 首充说明是纯文本，模板角标会从中提取金额
-        $draft['first_charge_desc'] = $this->normalizePlainText($draft['first_charge_desc'] ?? null, 500);
-
-        $now = date('Y-m-d H:i:s');
-        return (int) Db::name('products')->insertGetId([
-            'product_type'        => $draft['product_type'],
-            'title'               => $draft['title'],
-            'subtitle'            => $draft['subtitle'],
-            'operator'            => $draft['operator'],
-            'supported_operators' => ($draft['product_type'] === ProductType::DEVICE && !empty($draft['supported_operators']))
-                ? json_encode(ProductType::normalizeOperators($draft['supported_operators']), JSON_UNESCAPED_UNICODE) : null,
-            'cover_img'           => $draft['cover_img'],
-            'selling_points'      => json_encode($draft['selling_points'], JSON_UNESCAPED_UNICODE),
-            'monthly_fee'         => $draft['monthly_fee'] !== null && $draft['monthly_fee'] !== '' ? (float) $draft['monthly_fee'] : null,
-            'data_general'        => $draft['data_general'],
-            'data_directional'    => $draft['data_directional'],
-            'broadband_rate'      => $draft['broadband_rate'] ?? null,
-            'broadband_up_rate'   => $draft['broadband_up_rate'] ?? null,
-            'broadband_extra'     => $draft['broadband_extra'] ?? null,
-            'broadband_install_cost' => ($draft['broadband_install_cost'] ?? null) !== null && $draft['broadband_install_cost'] !== ''
-                ? (float) $draft['broadband_install_cost'] : null,
-            'broadband_payment_model' => (int) ($draft['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
-            'is_converged'        => (int) ($draft['is_converged'] ?? 0),
-            'voice_minutes'       => $draft['voice_minutes'],
-            'contract_period'     => $draft['contract_period'],
-            'age_min'             => $draft['age_min'],
-            'age_max'             => $draft['age_max'],
-            'rebate_type'         => $draft['rebate_type'],
-            'settlement_note'     => $draft['settlement_note'],
-            'channel_note'        => $draft['channel_note'] ?? null,
-            'upstream_commission' => $draft['upstream_commission'],
-            'source_type'         => 2,
-            'channel_id'          => $channelId,
-            'channel_product_code' => $draft['channel_product_code'],
-            'upstream_raw'        => json_encode($draft['upstream_raw'], JSON_UNESCAPED_UNICODE),
-            'location_desc'       => $draft['location_desc'],
-            'forbidden_regions'   => $draft['forbidden_regions'],
-            'delivery_method'     => $draft['delivery_method'],
-            'service_regions'     => !empty($draft['service_regions'])
-                ? json_encode($draft['service_regions'], JSON_UNESCAPED_UNICODE) : null,
-            'region_mode'         => $this->inferRegionMode($draft['service_regions'] ?? null),
-            'need_select_number'  => $draft['need_select_number'],
-            'select_number_code'  => $draft['select_number_code'],
-            // 上游要求短信验证 → 自动开启 C 端短信验证（verify_mode=1）；设备无实名/验证
-            'verify_mode'         => $draft['product_type'] === ProductType::DEVICE ? 0 : (!empty($draft['need_sms_code']) ? 1 : 0),
-            'need_idcard_photos'  => $draft['need_idcard_photos'],
-            'need_photo4'         => $draft['need_photo4'],
-            'photo4_title'        => $draft['photo4_title'],
-            'photo4_prompt'       => $draft['photo4_prompt'],
-            'photo4_demo'         => $draft['photo4_demo'],
-            'activation_desc'     => $draft['activation_desc'],
-            'first_charge_desc'   => $draft['first_charge_desc'],
-            'delivery_desc'       => $draft['delivery_desc'],
-            'detail_content'      => $draft['detail_content'],
-            'tariff_desc'         => $this->normalizeTariffDesc($draft['tariff_desc'] ?? null),
-            'popup_content'       => $draft['popup_content'] ?? null,
-            'take_down_time'      => $draft['take_down_time'],
-            'status'              => $status,
-            'created_at'          => $now,
-            'updated_at'          => $now,
-        ]);
-    }
-
-    // ---------- 内部工具 ----------
-
-    /**
-     * 富文本内联图片转存
-     *
-     * 上游详情图文常是 <img src="上游CDN">，直接入库会在上游换图/防盗链后破图。
-     * 逐张下载到当前存储驱动；单张失败保留原 URL，不阻塞导入。最多处理 12 张。
-     */
-    private function transferRichImages(?string $html): ?string
-    {
-        if ($html === null || $html === '' || !str_contains($html, '<img')) {
-            return $html;
-        }
-        $count = 0;
-        $seen  = [];
-        $out = preg_replace_callback(
-            '/<img\b[^>]*\bsrc=(["\'])([^"\']+)\1[^>]*>/i',
-            function (array $m) use (&$count, &$seen): string {
-                if ($count >= 12) {
-                    return $m[0];
-                }
-                $src = html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                if (!preg_match('#^https?://#i', $src)) {
-                    return $m[0];
-                }
-                if (isset($seen[$src])) {
-                    return str_replace($m[2], $seen[$src], $m[0]);
-                }
-                try {
-                    $new = ImageStore::saveFromUrl($src);
-                } catch (\Throwable) {
-                    return $m[0];
-                }
-                if ($new === '' || $new === $src) {
-                    return $m[0];
-                }
-                $seen[$src] = htmlspecialchars($new, ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                $count++;
-                return str_replace($m[2], $seen[$src], $m[0]);
-            },
-            $html
-        );
-        return $out ?? $html;
-    }
-
-    /**
-     * 上游草稿补默认值
-     *
-     * 不同适配器 normalizeProduct() 返回的键并不完全一致（有的没有 age/settlement/
-     * location/delivery/photo4 等）。导入前统一补齐，避免「未定义数组键」导致 500。
-     */
-    private function normalizeDraft(array $draft): array
-    {
-        $defaults = [
-            'product_type'         => 'sim',
-            'title'                => '',
-            'subtitle'             => '',
-            'operator'             => null,
-            'supported_operators'  => [],
-            'cover_img'            => '',
-            'selling_points'       => [],
-            'monthly_fee'          => null,
-            'data_general'         => null,
-            'data_directional'     => null,
-            'broadband_rate'       => null,
-            'broadband_up_rate'    => null,
-            'broadband_extra'      => null,
-            'broadband_install_cost' => null,
-            'broadband_payment_model' => 0,
-            'is_converged'         => 0,
-            'voice_minutes'        => null,
-            'contract_period'      => null,
-            'age_min'              => null,
-            'age_max'              => null,
-            'rebate_type'          => null,
-            'settlement_note'      => null,
-            'channel_note'         => null,
-            'upstream_commission'  => null,
-            'channel_product_code' => '',
-            'is_sku'               => false,
-            'upstream_raw'         => [],
-            'location_desc'        => null,
-            'forbidden_regions'    => null,
-            'delivery_method'      => null,
-            'service_regions'      => null,
-            'need_select_number'   => 0,
-            'need_sms_code'        => 0,
-            'need_idcard_photos'   => 0,
-            'need_photo4'          => 0,
-            'photo4_title'         => null,
-            'photo4_prompt'        => null,
-            'photo4_demo'          => null,
-            'select_number_code'   => null,
-            'activation_desc'      => null,
-            'first_charge_desc'    => null,
-            'delivery_desc'        => null,
-            'detail_content'       => null,
-            'tariff_desc'          => null,
-            'popup_content'        => null,
-            'detail_img'           => null,
-            'activation_img'       => null,
-            'take_down_time'       => null,
-        ];
-        $merged = array_replace($defaults, array_intersect_key($draft, $defaults));
-        // 上游宽带草稿兼容：历史适配器把速率放在 data_general、附加说明放在 data_directional
-        if ((string) $merged['product_type'] === 'broadband') {
-            $merged['need_select_number'] = 0;
-            $merged['broadband_payment_model'] = (int) ($merged['broadband_payment_model'] ?? 0) === 1 ? 1 : 0;
-            if (trim((string) ($merged['broadband_rate'] ?? '')) === '' && trim((string) ($merged['data_general'] ?? '')) !== '') {
-                $merged['broadband_rate'] = $merged['data_general'];
-                $merged['data_general'] = null;
-            }
-            if (trim((string) ($merged['broadband_extra'] ?? '')) === '' && trim((string) ($merged['data_directional'] ?? '')) !== '') {
-                $merged['broadband_extra'] = $merged['data_directional'];
-                $merged['data_directional'] = null;
-            }
-        }
-        if (!is_array($merged['selling_points'])) {
-            $merged['selling_points'] = [];
-        }
-        if (!is_array($merged['upstream_raw'])) {
-            $merged['upstream_raw'] = [];
-        }
-        if ((string) $merged['product_type'] === ProductType::DEVICE) {
-            $merged['operator'] = null;
-            $merged['supported_operators'] = ProductType::normalizeOperators($merged['supported_operators'] ?? []);
-            $merged['need_select_number'] = 0;
-            $merged['need_idcard_photos'] = 0;
-            $merged['need_photo4'] = 0;
-            $merged['need_sms_code'] = 0;
-        }
-        return $merged;
     }
 
     /**
@@ -1537,7 +1511,7 @@ class Product extends BaseController
             sort, is_top, sold_count, monthly_fee, data_general, data_directional, voice_minutes, contract_period,
             is_converged, broadband_rate, broadband_up_rate, broadband_extra, broadband_install_cost, broadband_payment_model,
             age_min, age_max, rebate_type, settlement_note, channel_note, sale_price, verify_mode, upstream_commission,
-            source_type, channel_id, channel_product_code, follow_flow_id, location_desc,
+            source_type, channel_id, channel_product_code, service_mode, redirect_url, follow_flow_id, location_desc,
             need_select_number, select_number_code, need_idcard_photos, need_photo4,
             photo4_title, photo4_prompt, photo4_demo,
             service_regions, region_mode, delivery_method,
@@ -1552,69 +1526,6 @@ class Product extends BaseController
     }
 
     /** 按字段类型规整值 */
-    /** 详情模板资费 JSON：兼容历史纯文本，统一清洗后存 JSON */
-    private function normalizeTariffDesc(mixed $value): ?string
-    {
-        if (is_array($value)) {
-            $value = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        }
-        $raw = trim((string) ($value ?? ''));
-        if ($raw === '') {
-            return null;
-        }
-        $decoded = null;
-        if (str_starts_with($raw, '{')) {
-            $decoded = json_decode($raw, true);
-        }
-        if (!is_array($decoded)) {
-            $decoded = ['lines' => $raw];
-        }
-        $clean = static function (mixed $v, int $max): string {
-            $text = html_entity_decode(strip_tags((string) $v), ENT_QUOTES | ENT_HTML5, 'UTF-8');
-            $text = str_replace(["\r\n", "\r"], "\n", $text);
-            $text = trim(preg_replace('/[ \t]+/u', ' ', $text) ?? '');
-            return mb_substr($text, 0, $max);
-        };
-        $lines = static function (mixed $v, int $max) use ($clean): array {
-            $items = is_array($v) ? $v : (preg_split('/\r?\n/u', (string) $v) ?: []);
-            $out = [];
-            foreach ($items as $item) {
-                $text = $clean($item, 500);
-                if ($text !== '') {
-                    $out[] = $text;
-                }
-                if (count($out) >= $max) {
-                    break;
-                }
-            }
-            return $out;
-        };
-        $out = [
-            'original_plan' => $clean($decoded['original_plan'] ?? '', 200),
-            'lines'         => $lines($decoded['lines'] ?? '', 20),
-            'summary'       => $clean($decoded['summary'] ?? '', 1000),
-            'extra_tips'    => $lines($decoded['extra_tips'] ?? '', 10),
-        ];
-        if ($out['original_plan'] === '' && $out['lines'] === [] && $out['summary'] === '' && $out['extra_tips'] === []) {
-            return null;
-        }
-        return json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: null;
-    }
-
-    /** 模板资费说明：纯文本、保留换行、去 HTML、最多 3000 字 */
-    private function normalizePlainText(mixed $value, int $max = 3000): ?string
-    {
-        $text = strip_tags((string) ($value ?? ''));
-        $text = str_replace(["\r\n", "\r"], "\n", $text);
-        $lines = array_map(
-            static fn (string $line): string => trim($line),
-            explode("\n", $text)
-        );
-        $lines = array_values(array_filter($lines, static fn (string $line): bool => $line !== ''));
-        $text = trim(implode("\n", $lines));
-        return $text === '' ? null : mb_substr($text, 0, $max);
-    }
-
     private function cast(mixed $value, string $type): mixed
     {
         return match ($type) {
@@ -1624,6 +1535,7 @@ class Product extends BaseController
             'nstr50'  => trim((string) $value) === '' ? null : mb_substr(trim((string) $value), 0, 50),
             'nstr100' => trim((string) $value) === '' ? null : mb_substr(trim((string) $value), 0, 100),
             'nstr255' => trim((string) $value) === '' ? null : mb_substr(trim((string) $value), 0, 255),
+            'nstr1000' => trim((string) $value) === '' ? null : mb_substr(trim((string) $value), 0, 1000),
             'textNull' => trim((string) $value) === '' ? null : (string) $value,
             'int'     => (int) $value,
             'intNull' => $value === null || $value === '' ? null : (int) $value,

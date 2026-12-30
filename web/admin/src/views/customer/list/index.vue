@@ -115,7 +115,7 @@
           <a-table-column title="订单" :width="110">
             <template #cell="{ record }">
               <div class="cell-title">{{ record.order_count }} 单</div>
-              <div class="cell-sub">¥{{ money(record.order_amount) }}</div>
+              <div v-if="perm.has('order.finance_view')" class="cell-sub">¥{{ money(record.order_amount) }}</div>
             </template>
           </a-table-column>
 
@@ -210,7 +210,7 @@
             <a-descriptions-item label="服务人">{{ detail.service_admin?.name || '—' }}</a-descriptions-item>
             <a-descriptions-item label="推广人">{{ detail.promo_admin?.name || '—' }}</a-descriptions-item>
             <a-descriptions-item label="订单数">{{ detail.customer.order_count }}</a-descriptions-item>
-            <a-descriptions-item label="累计收款">¥{{ money(detail.customer.order_amount) }}</a-descriptions-item>
+            <a-descriptions-item v-if="perm.has('order.finance_view')" label="累计收款">¥{{ money(detail.customer.order_amount) }}</a-descriptions-item>
             <a-descriptions-item label="外部联系人 ID" :span="2">
               <span class="cell-mono">{{ detail.customer.external_userid || '—' }}</span>
             </a-descriptions-item>
@@ -310,7 +310,7 @@
                 <a-table-column title="订单号" data-index="order_no" :width="120" />
                 <a-table-column title="客户" data-index="receiver_name" :width="90" />
                 <a-table-column title="手机号" data-index="receiver_phone" :width="120" />
-                <a-table-column title="金额" :width="90">
+                <a-table-column v-if="perm.has('order.finance_view')" title="金额" :width="90">
                   <template #cell="{ record }">¥{{ money(record.pay_amount) }}</template>
                 </a-table-column>
                 <a-table-column title="状态" :width="90">
@@ -416,7 +416,7 @@
             <a-table-column title="订单号" data-index="order_no" :width="130" />
             <a-table-column title="客户" data-index="receiver_name" :width="100" />
             <a-table-column title="手机号" data-index="receiver_phone" :width="120" />
-            <a-table-column title="金额" :width="90">
+            <a-table-column v-if="perm.has('order.finance_view')" title="金额" :width="90">
               <template #cell="{ record }">¥{{ money(record.pay_amount) }}</template>
             </a-table-column>
             <a-table-column title="状态" :width="90">
@@ -500,10 +500,10 @@
           </a-table-column>
           <a-table-column title="客户数" data-index="customers" :width="100" />
           <a-table-column title="订单数" data-index="orders" :width="100" />
-          <a-table-column title="累计收款" :width="130">
+          <a-table-column v-if="perm.has('order.finance_view')" title="累计收款" :width="130">
             <template #cell="{ record }">¥{{ money(record.amount) }}</template>
           </a-table-column>
-          <a-table-column title="预估佣金" :width="130">
+          <a-table-column v-if="perm.has('order.commission_view')" title="预估佣金" :width="130">
             <template #cell="{ record }">¥{{ money(record.commission) }}</template>
           </a-table-column>
         </template>

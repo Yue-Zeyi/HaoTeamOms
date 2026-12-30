@@ -40,6 +40,7 @@ export interface PermGroupItem {
   code: string;
   label: string;
   high: boolean;
+  field?: boolean;
 }
 
 export type PermGroups = Record<string, PermGroupItem[]>;

@@ -105,15 +105,22 @@ class HaomazhijiaChannel extends AbstractChannel
         return '宽带直连：app_id + app_secret + 渠道编码；支持宽带商品、下单、订单回调与商品上下架回调，无查单/选号/照片接口';
     }
 
-    /** detailsAtlas 里的背景图（beijingtu）是页面底色，不是详情内容，导入时跳过 */
+    /** detailsAtlas 里的背景图（beijingtu / 中文「背景」）是页面底色，不是详情内容，导入时跳过 */
     public static function isBackgroundImageUrl(string $url): bool
     {
         $url = trim($url);
         if ($url === '') {
             return false;
         }
-        $path = rawurldecode((string) (parse_url($url, PHP_URL_PATH) ?? $url));
-        return stripos($path, 'beijingtu') !== false;
+        $clean = (string) (preg_split('/[?#]/', $url, 2)[0] ?? $url);
+        // 不用 parse_url：含未编码中文的 URL 会被它截断成乱码，导致无法识别「背景」
+        if (preg_match('#^[a-z][a-z0-9+.-]*://[^/]*(/.*)?$#i', $clean, $m)) {
+            $path = $m[1] ?? '';
+        } else {
+            $path = $clean;
+        }
+        $path = rawurldecode($path);
+        return stripos($path, 'beijingtu') !== false || str_contains($path, '背景');
     }
 
     protected static function defaultBaseUrl(): string
@@ -504,7 +511,7 @@ class HaomazhijiaChannel extends AbstractChannel
             'settlement_note'      => $commissionDesc !== '' ? mb_substr($commissionDesc, 0, 255) : null,
             'location_desc'        => null,
             'delivery_method'      => $delivery !== '' ? $delivery : '上门安装',
-            'service_regions'      => $this->mapServiceRegions($raw),
+            'service_regions'      => self::mapServiceRegions($raw),
             'need_select_number'   => 0,
             'need_sms_code'        => 0,
             'need_idcard_photos'   => 0,
@@ -542,10 +549,12 @@ class HaomazhijiaChannel extends AbstractChannel
     /**
      * 号码之家 cityCodes → 本地 service_regions
      *
-     * cityCodes 可能是省码 + 市码混合（样例 8610000,7100000），000000 表示全国。
-     * 返回 null 表示全国可发。
+     * cityCodes 可能是省码 + 市码混合（样例 8440000,5180000 = 广东省 + 深圳市）。
+     * 上游常同时返回父级省码和实际限制的市码，此时以**更细的市码**为准；
+     * 只有该省没有出现任何市码时，省码才表示整省可发。
+     * 000000 表示全国可发，返回 null。
      */
-    private function mapServiceRegions(array $raw): ?array
+    public static function mapServiceRegions(array $raw): ?array
     {
         $codesRaw = trim((string) ($raw['cityCodes'] ?? ''));
         if ($codesRaw === '') {
@@ -559,26 +568,31 @@ class HaomazhijiaChannel extends AbstractChannel
         $map = self::regionMap();
         $provinceCodes = $map['province_codes'] ?? [];
         $cityCodes = $map['city_codes'] ?? [];
-        $out = [];
+
+        $explicitCities = [];  // 省码 => [市码 => true]
+        $wholeProvinces = [];  // 省码 => true
 
         foreach ($codes as $code) {
-            if (isset($provinceCodes[$code])) {
-                $out[(string) $provinceCodes[$code]] = [];
-                continue;
-            }
             if (isset($cityCodes[$code])) {
                 [$provCode, $cityCode] = $cityCodes[$code];
                 $provCode = (string) $provCode;
                 $cityCode = (string) $cityCode;
-                if (isset($out[$provCode]) && $out[$provCode] === []) {
-                    continue; // 已整省可发
-                }
-                if (!isset($out[$provCode])) {
-                    $out[$provCode] = [];
-                }
-                if (!in_array($cityCode, $out[$provCode], true)) {
-                    $out[$provCode][] = $cityCode;
-                }
+                $explicitCities[$provCode][$cityCode] = true;
+                continue;
+            }
+            if (isset($provinceCodes[$code])) {
+                $wholeProvinces[(string) $provinceCodes[$code]] = true;
+            }
+        }
+
+        $out = [];
+        // 先落市码：同一省份只要出现市码，就不能再扩成整省
+        foreach ($explicitCities as $provCode => $cities) {
+            $out[(string) $provCode] = array_map('strval', array_keys($cities));
+        }
+        foreach (array_keys($wholeProvinces) as $provCode) {
+            if (!isset($out[$provCode])) {
+                $out[(string) $provCode] = [];
             }
         }
 

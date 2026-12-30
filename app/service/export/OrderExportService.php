@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\service\export;
 
 use app\service\Crypto;
+use app\service\FieldPermission;
 use app\service\OrderService;
 use app\service\ProductType;
 use app\service\Rbac;
@@ -89,6 +90,7 @@ class OrderExportService
 
         'product_id'          => ['label' => '产品 ID', 'group' => '产品与渠道', 'default' => false],
         'product_title'       => ['label' => '产品名称', 'group' => '产品与渠道', 'default' => true],
+        'spec_name'           => ['label' => '套餐规格', 'group' => '产品与渠道', 'default' => true],
         'product_type'        => ['label' => '产品类型', 'group' => '产品与渠道', 'default' => true],
         'operator'            => ['label' => '运营商', 'group' => '产品与渠道', 'default' => true],
         'channel_id'          => ['label' => '上游渠道 ID', 'group' => '产品与渠道', 'default' => false],
@@ -133,11 +135,48 @@ class OrderExportService
         'receiver_address' => true,
     ];
 
+    /** 列 → 敏感字段权限点；无权限时该列不返回、不可导出 */
+    private const COLUMN_PERMISSIONS = [
+        'commission' => 'order.commission_view',
+        'rebate_type_text' => 'order.commission_view',
+        'pay_time' => 'order.finance_view',
+        'financial_status_text' => 'order.finance_view',
+        'financial_reason' => 'order.finance_view',
+        'recharge_amount' => 'order.finance_view',
+        'pay_amount' => 'order.finance_view',
+        'pay_method_text' => 'order.finance_view',
+        'pay_transaction_id' => 'order.finance_view',
+        'refund_state_text' => 'order.finance_view',
+        'channel_order_no' => 'product.upstream_info_view',
+        'channel_id' => 'product.upstream_info_view',
+        'channel_name' => 'product.upstream_info_view',
+        'channel_product_code' => 'product.upstream_info_view',
+    ];
+
+    public static function canUseColumn(int $adminId, string $column): bool
+    {
+        $perm = self::COLUMN_PERMISSIONS[$column] ?? null;
+        return $perm === null || Rbac::can($adminId, $perm);
+    }
+
+    public static function allowedColumnKeys(int $adminId): array
+    {
+        $keys = [];
+        foreach (self::COLUMNS as $key => $_) {
+            if (self::canUseColumn($adminId, $key)) {
+                $keys[] = $key;
+            }
+        }
+        return $keys;
+    }
+
     /** GET /admin/export/meta 的元数据 */
     public static function meta(int $adminId): array
     {
         $columns = [];
+        $allowedKeys = self::allowedColumnKeys($adminId);
         foreach (self::COLUMNS as $key => $def) {
+            if (!in_array($key, $allowedKeys, true)) continue;
             $columns[] = [
                 'key'     => $key,
                 'label'   => $def['label'],
@@ -162,6 +201,9 @@ class OrderExportService
             $formats[] = ['value' => $key, 'label' => $label];
         }
         $options = self::filterOptions();
+        if (!FieldPermission::canOrderFinance($adminId)) {
+            unset($options['payKinds'], $options['payMethods'], $options['financialStatuses']);
+        }
         $canViewOpenApi = Rbac::can($adminId, 'openapi.view');
         $options['openApiClients'] = $canViewOpenApi
             ? array_map(static fn(array $r): array => [
@@ -175,10 +217,10 @@ class OrderExportService
             'presets'       => $presets,
             'formats'       => $formats,
             'summary_dims'  => $summaryDims,
-            'default_columns' => array_values(array_keys(array_filter(
-                self::COLUMNS,
-                static fn(array $d): bool => (bool) $d['default']
-            ))),
+            'default_columns' => array_values(array_filter(
+                array_keys(array_filter(self::COLUMNS, static fn(array $d): bool => (bool) $d['default'])),
+                static fn(string $k): bool => in_array($k, $allowedKeys, true)
+            )),
             'can_pii_full'  => Rbac::can($adminId, 'export.pii_full'),
             'can_reveal_idcard' => Rbac::can($adminId, 'order.idcard.reveal'),
             'can_order_all' => Rbac::can($adminId, 'order.view.all'),
@@ -314,6 +356,11 @@ class OrderExportService
             array_map(static fn($c): string => trim((string) $c), $columns),
             static fn(string $c): bool => isset(self::COLUMNS[$c])
         )));
+        foreach ($columns as $col) {
+            if (!self::canUseColumn($adminId, $col)) {
+                throw new InvalidArgumentException('当前账号没有导出该字段的权限：' . (self::COLUMNS[$col]['label'] ?? $col));
+            }
+        }
         if ($columns === []) {
             throw new InvalidArgumentException('请至少选择一列导出字段');
         }
@@ -486,6 +533,14 @@ class OrderExportService
                 throw new InvalidArgumentException('当前账号只能导出自己推广的订单');
             }
             $out['promoUserId'] = $adminId;
+        }
+        if (!FieldPermission::canOrderFinance($adminId)
+            && array_intersect(['payKind', 'payMethod', 'payTxnId', 'financialStatus'], array_keys($out)) !== []) {
+            throw new InvalidArgumentException('当前账号没有使用订单财务筛选的权限');
+        }
+        if (!FieldPermission::canUpstreamInfo($adminId)
+            && array_intersect(['channelId', 'channelOrderNo', 'channelProductCode', 'channelNote'], array_keys($out)) !== []) {
+            throw new InvalidArgumentException('当前账号没有使用上游渠道筛选的权限');
         }
 
         return $out;
@@ -867,10 +922,15 @@ class OrderExportService
             if (!is_array($columns)) {
                 $columns = [];
             }
-            $columns = array_values(array_filter($columns, static fn($c): bool => is_string($c) && isset(self::COLUMNS[$c])));
+            $columns = array_values(array_filter($columns, static fn($c): bool => is_string($c) && isset(self::COLUMNS[$c]) && self::canUseColumn($adminId, $c)));
             if ($columns === []) {
-                $columns = array_keys(array_filter(self::COLUMNS, static fn($d): bool => (bool) $d['default']));
+                $columns = array_values(array_filter(
+                    array_keys(array_filter(self::COLUMNS, static fn($d): bool => (bool) $d['default'])),
+                    static fn(string $c): bool => self::canUseColumn($adminId, $c)
+                ));
             }
+            $canExportCommission = FieldPermission::canOrderCommission($adminId);
+            $canExportFinance = FieldPermission::canOrderFinance($adminId);
             $summaryDim = (string) ($task['summary_dim'] ?? 'none');
             if (!isset(self::SUMMARY_DIMS[$summaryDim])) {
                 $summaryDim = 'none';
@@ -973,24 +1033,21 @@ class OrderExportService
                     $sfp = fopen($summaryAbs, 'wb');
                     if ($sfp !== false) {
                         fwrite($sfp, "\xEF\xBB\xBF");
-                        fwrite($sfp, self::csvLine([
-                            self::SUMMARY_DIMS[$summaryDim],
-                            '订单数',
-                            '已支付订单数',
-                            '已完成订单数',
-                            '支付金额合计',
-                            '预估佣金',
-                        ]));
+                        $sumHeader = [self::SUMMARY_DIMS[$summaryDim], '订单数', '已支付订单数', '已完成订单数'];
+                        if ($canExportFinance) $sumHeader[] = '支付金额合计';
+                        if ($canExportCommission) $sumHeader[] = '预估佣金';
+                        fwrite($sfp, self::csvLine($sumHeader));
                         $sorted = self::sortSummary($summary, $summaryDim);
                         foreach ($sorted as $g) {
-                            fwrite($sfp, self::csvLine([
+                            $line = [
                                 $g['label'],
                                 (string) $g['orders'],
                                 (string) $g['paid'],
                                 (string) $g['completed'],
-                                number_format((float) $g['pay_amount'], 2, '.', ''),
-                                number_format((float) $g['commission'], 2, '.', ''),
-                            ]));
+                            ];
+                            if ($canExportFinance) $line[] = number_format((float) $g['pay_amount'], 2, '.', '');
+                            if ($canExportCommission) $line[] = number_format((float) $g['commission'], 2, '.', '');
+                            fwrite($sfp, self::csvLine($line));
                         }
                         fclose($sfp);
                         clearstatcache(true, $summaryAbs);
@@ -1068,28 +1125,20 @@ class OrderExportService
                         $tmpFiles[] = $summaryTmp;
                         $s2 = fopen($summaryTmp, 'wb');
                         if ($s2 !== false) {
-                            $sumHeader = [
-                                self::SUMMARY_DIMS[$summaryDim],
-                                '订单数',
-                                '已支付订单数',
-                                '已完成订单数',
-                                '支付金额合计',
-                                '预估佣金',
-                            ];
-                            fwrite($s2, self::xlsxSheetHeaderXml($sumHeader, [26, 12, 16, 16, 16, 16]));
+                            $sumHeader = [self::SUMMARY_DIMS[$summaryDim], '订单数', '已支付订单数', '已完成订单数'];
+                            $sumWidths = [26, 12, 16, 16];
+                            $sumTypes = ['s', 'n', 'n', 'n'];
+                            if ($canExportFinance) { $sumHeader[] = '支付金额合计'; $sumWidths[] = 16; $sumTypes[] = 'money'; }
+                            if ($canExportCommission) { $sumHeader[] = '预估佣金'; $sumWidths[] = 16; $sumTypes[] = 'money'; }
+                            fwrite($s2, self::xlsxSheetHeaderXml($sumHeader, $sumWidths));
                             fwrite($s2, self::xlsxRowXml(1, $sumHeader, [], true));
-                            $sumTypes = ['s', 'n', 'n', 'n', 'money', 'money'];
                             $sr = 1;
                             foreach (self::sortSummary($summary, $summaryDim) as $g) {
                                 $sr++;
-                                fwrite($s2, self::xlsxRowXml($sr, [
-                                    $g['label'],
-                                    (string) $g['orders'],
-                                    (string) $g['paid'],
-                                    (string) $g['completed'],
-                                    number_format((float) $g['pay_amount'], 2, '.', ''),
-                                    number_format((float) $g['commission'], 2, '.', ''),
-                                ], $sumTypes, false));
+                                $line = [$g['label'], (string) $g['orders'], (string) $g['paid'], (string) $g['completed']];
+                                if ($canExportFinance) $line[] = number_format((float) $g['pay_amount'], 2, '.', '');
+                                if ($canExportCommission) $line[] = number_format((float) $g['commission'], 2, '.', '');
+                                fwrite($s2, self::xlsxRowXml($sr, $line, $sumTypes, false));
                             }
                             fwrite($s2, '</sheetData></worksheet>');
                             fclose($s2);
@@ -1166,7 +1215,7 @@ class OrderExportService
             'created_at' => 20, 'pay_time' => 20, 'submitted_at' => 20, 'completed_at' => 20,
             'updated_at' => 20, 'activation_time' => 20, 'create_ip' => 16,
             'receiver_name' => 14, 'receiver_phone' => 16, 'receiver_idcard' => 22,
-            'receiver_region' => 24, 'receiver_address' => 34, 'product_title' => 30,
+            'receiver_region' => 24, 'receiver_address' => 34, 'product_title' => 30, 'spec_name' => 20,
             'product_type' => 10, 'operator' => 12, 'channel_name' => 20, 'channel_product_code' => 18,
             'promo_user_name' => 16, 'promo_channel_name' => 18, 'service_admin_name' => 14,
             'select_number' => 14, 'express_company' => 16, 'express_no' => 20, 'iccid' => 24,
@@ -1535,6 +1584,8 @@ class OrderExportService
                 return (string) ($r['product_id'] ?? '');
             case 'product_title':
                 return (string) ($snapshot['title'] ?? $product['title'] ?? '');
+            case 'spec_name':
+                return (string) ($snapshot['spec_name'] ?? $r['spec_name'] ?? '');
             case 'product_type':
                 $type = (string) ($product['product_type'] ?? $snapshot['product_type'] ?? '');
                 return $type !== '' ? ProductType::label($type) : '';

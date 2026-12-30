@@ -113,6 +113,32 @@ export async function fetchSiteConfig(shopCode?: string): Promise<SiteConfig | n
   }
 }
 
+export interface IpLocationResult {
+  province: string;
+  city: string;
+}
+
+/** 按网络 IP 推荐收货地（失败返回空省/市，前端保持全国） */
+export async function fetchIpLocation(): Promise<IpLocationResult | null> {
+  try {
+    const res = await http.get<never, HttpResponse<IpLocationResult>>('/h5/config/ipLocation');
+    const data = res.data;
+    return data && data.province ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface ProductSpec {
+  id: number;
+  spec_name: string;
+  spec_desc: string | null;
+  status: number;
+  sort: number;
+  /** 规格跳转链接（办理方式为跳转时优先使用，留空沿用商品链接） */
+  redirect_url?: string | null;
+}
+
 export interface ProductCard {
   id: number;
   /** 1=上架 2=下架（下架仅可查看详情，不能下单） */
@@ -146,9 +172,17 @@ export interface ProductCard {
   need_idcard_photos: number;
   need_photo4: number;
   verify_mode: number;
+  /** 启用中的套餐规格数（>0 表示多规格商品） */
+  spec_count?: number;
+  /** 办理方式：0 系统内下单 / 1 直接跳转外链 / 2 下单后跳转外链 */
+  service_mode?: number;
+  /** 跳转链接（办理方式为 1/2 时使用） */
+  redirect_url?: string | null;
 }
 
 export interface ProductDetail extends ProductCard {
+  /** 可选套餐规格（商品配置了规格时下单必须携带 spec_id） */
+  specs?: ProductSpec[];
   activation_desc: string | null;
   first_charge_desc: string | null;
   delivery_desc: string | null;
@@ -191,7 +225,18 @@ export interface ProductListQuery {
   dataMax?: string;
   /** 适用年龄（岁） */
   age?: string;
-  /** 综合 default / 最新 new / 月租 price / 流量 data */
+  /** 宽带付费方式：0 包月 / 1 包年 */
+  broadbandPaymentModel?: string;
+  /** 宽带类型：0 单宽 / 1 融合 */
+  isConverged?: string;
+  /** 宽带速率下限（M） */
+  broadbandRateMin?: string;
+  /** 宽带安装费：free 免安装费 / paid 有安装费 */
+  installFee?: string;
+  /** 售价范围（设备等，元） */
+  priceMin?: string;
+  priceMax?: string;
+  /** 综合 default / 最新 new / 资费 price / 流量 data / 速率 rate */
   sort?: string;
   province?: string;
   city?: string;
@@ -353,6 +398,8 @@ export function submitOrderPhotos(token: string, photos: Record<string, string>)
 
 export interface OrderSubmitInput {
   product_id: number;
+  /** 所选套餐规格（多规格商品必填） */
+  spec_id?: number;
   receiver_name: string;
   receiver_phone: string;
   receiver_idcard: string;
@@ -370,6 +417,8 @@ export interface OrderSubmitInput {
 
 export interface SubmitResult {
   order_no: string;
+  order_id?: number;
+  spec_id?: number | null;
   status: number;
   statusText: string;
   need_pay: boolean;
@@ -377,6 +426,9 @@ export interface SubmitResult {
   /** 单订单访问令牌：支付接口凭它访问 */
   order_token?: string;
   order_token_expires_at?: string;
+  /** 办理方式与快照跳转链接（下单后跳转模式使用） */
+  service_mode?: number;
+  redirect_url?: string | null;
   /** 查单凭证：开启查单验证时返回，前端存 localStorage */
   query_token?: string;
   query_token_expires_at?: string;

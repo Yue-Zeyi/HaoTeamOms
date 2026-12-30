@@ -12,6 +12,7 @@ use app\service\openapi\OpenApiAnalytics;
 use app\service\openapi\OpenApiHelper;
 use app\service\openapi\ProductService;
 use app\service\Rbac;
+use app\service\FieldPermission;
 use app\service\SettingService;
 use think\facade\Db;
 use think\Request;
@@ -260,6 +261,7 @@ class OpenApi extends BaseController
                 'effective_commission' => $eff['api_commission'],
             ];
         }
+        FieldPermission::sanitizeApiPricingPayload($list, (int) $request->adminId);
         return json_ok(['list' => $list, 'client' => ['id' => (int) $client['id'], 'name' => $client['name']]]);
     }
 
@@ -267,6 +269,7 @@ class OpenApi extends BaseController
     public function clientPricing(Request $request)
     {
         if ($deny = Rbac::guard($request, 'openapi.manage')) return $deny;
+        if ($deny = Rbac::guard($request, 'product.api_pricing_view')) return $deny;
         $clientId = (int) $request->post('client_id', 0);
         $client = Db::name('open_api_clients')->where('id', $clientId)->find();
         if (!$client) return json_fail(404, '开放 API 应用不存在');
@@ -396,6 +399,7 @@ class OpenApi extends BaseController
         } catch (\RuntimeException $e) {
             return json_fail(422, $e->getMessage());
         }
+        FieldPermission::sanitizeOrderPayload($data, (int) $request->adminId);
         return json_ok($data);
     }
 

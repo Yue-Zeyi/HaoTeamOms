@@ -62,7 +62,7 @@ class WecomSidebar extends BaseController
             \app\service\wecom\TagSync::pullCustomer((int) $customer['id']);
         } catch (\Throwable) {
         }
-        if (!$caps['commission']) {
+        if (!$caps['order_commission']) {
             unset($customer['order_commission']);
         }
 
@@ -77,8 +77,11 @@ class WecomSidebar extends BaseController
             $snap = is_string($o['product_snapshot']) ? (json_decode($o['product_snapshot'], true) ?: []) : [];
             $o['product_title'] = (string) ($snap['title'] ?? '');
             $o['status_text'] = OrderService::STATUS_LABELS[(int) $o['status']] ?? '';
-            if (!$caps['commission']) {
+            if (!$caps['order_commission']) {
                 unset($o['commission']);
+            }
+            if (!$caps['finance']) {
+                unset($o['pay_amount']);
             }
             unset($o['product_snapshot']);
         }
@@ -371,7 +374,8 @@ class WecomSidebar extends BaseController
         if ($deny = $this->accessGuard($customer, $request)) {
             return $deny;
         }
-        $commissionView = Rbac::can((int) $request->adminId, 'product.commission_view');
+        $orderCommissionView = Rbac::can((int) $request->adminId, 'order.commission_view');
+        $financeView = Rbac::can((int) $request->adminId, 'order.finance_view');
         $page = max(1, (int) $request->get('page', 1));
         $pageSize = min(50, max(1, (int) $request->get('pageSize', 10)));
         $q = Db::name('orders')->where('customer_id', (int) $customer['id']);
@@ -386,8 +390,11 @@ class WecomSidebar extends BaseController
             $snap = is_string($o['product_snapshot']) ? (json_decode($o['product_snapshot'], true) ?: []) : [];
             $o['product_title'] = (string) ($snap['title'] ?? '');
             $o['status_text'] = OrderService::STATUS_LABELS[(int) $o['status']] ?? '';
-            if (!$commissionView) {
+            if (!$orderCommissionView) {
                 unset($o['commission']);
+            }
+            if (!$financeView) {
+                unset($o['pay_amount']);
             }
             unset($o['product_snapshot']);
         }
@@ -917,6 +924,8 @@ class WecomSidebar extends BaseController
             'link'       => Rbac::can($id, 'customer.link'),
             'follow'     => Rbac::can($id, 'follow.handle'),
             'commission' => Rbac::can($id, 'product.commission_view'),
+            'order_commission' => Rbac::can($id, 'order.commission_view'),
+            'finance'    => Rbac::can($id, 'order.finance_view'),
         ];
     }
 

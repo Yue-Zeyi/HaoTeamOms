@@ -24,6 +24,7 @@ export const routes: RouteRecordRaw[] = [
 
   // 独立业务通道：查单 / 支付 / 结果 / 客户照片
   { path: '/query', name: 'query', component: () => import('./views/OrderQuery.vue') },
+  { path: '/service', name: 'service', component: () => import('./views/Service.vue') },
   { path: '/pay/:orderNo', name: 'pay', component: () => import('./views/OrderPay.vue') },
   { path: '/result/:orderNo', name: 'result', component: () => import('./views/OrderResult.vue') },
   { path: '/photo/:token', name: 'orderPhoto', component: () => import('./views/OrderPhoto.vue') },

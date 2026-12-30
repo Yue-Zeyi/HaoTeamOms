@@ -6,6 +6,7 @@ namespace app\admin\controller;
 use app\BaseController;
 use app\service\AuditLog;
 use app\service\OrderService;
+use app\service\FieldPermission;
 use app\service\Rbac;
 use app\service\DataScope;
 use think\facade\Db;
@@ -164,6 +165,8 @@ class Sales extends BaseController
                 ->sum('commission'), 2),
         ];
 
+        FieldPermission::sanitizeOrderPayload($rows, (int) $request->adminId);
+        FieldPermission::sanitizeOrderPayload($stats, (int) $request->adminId);
         return json_ok([
             'list'      => $rows,
             'total'     => $total,
@@ -221,6 +224,7 @@ class Sales extends BaseController
         } catch (\RuntimeException $e) {
             return json_fail(422, $e->getMessage());
         }
+        FieldPermission::sanitizeOrderPayload($data, (int) $request->adminId);
         return json_ok($data);
     }
 

@@ -17,7 +17,7 @@
       <div class="sort-tools">
         <a-input-search
           v-model="keyword"
-          placeholder="搜索产品名称 / 上游编码"
+          :placeholder="perm.has('product.upstream_info_view') ? '搜索产品名称 / 上游编码' : '搜索产品名称'"
           allow-clear
           style="width: 260px"
           @search="load"
@@ -36,7 +36,7 @@
           </a-button>
           <template #content>
             <a-doption value="sales">按销量</a-doption>
-            <a-doption value="commission">按佣金</a-doption>
+            <a-doption v-if="perm.has('product.commission_view')" value="commission">按佣金</a-doption>
             <a-doption value="monthly_fee">按月租从低到高</a-doption>
             <a-doption value="newest">按上新时间</a-doption>
           </template>
@@ -71,7 +71,7 @@
                 <div class="sort-main">
                   <div class="sort-title">{{ p.title }}</div>
                   <div class="sort-sub">
-                    #{{ p.id }} · {{ p.channelName || '本地' }} · 排序值 {{ p.sort }}
+                    #{{ p.id }}<template v-if="perm.has('product.upstream_info_view')"> · {{ p.channelName || '本地' }}</template> · 排序值 {{ p.sort }}
                   </div>
                 </div>
                 <a-tag v-if="p.is_top" color="orange" size="small">置顶</a-tag>
@@ -108,12 +108,14 @@
   import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
   import Sortable from 'sortablejs';
+  import usePermission from '@/hooks/permission';
   import {
     applyProductSortRule,
     getProductSortList,
     saveProductSort,
   } from '@/api/channel';
 
+  const perm = usePermission();
   const props = defineProps<{ visible: boolean }>();
   const emit = defineEmits<{
     (e: 'update:visible', value: boolean): void;

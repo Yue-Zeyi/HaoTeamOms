@@ -8,6 +8,8 @@ use app\service\ImageGc;
 use app\service\ImageStore;
 use app\service\OrderPhotoService;
 use app\service\OrderService;
+use app\service\FieldPermission;
+use app\service\product\ProductSpecService;
 use app\service\ProductType;
 use app\service\Rbac;
 use app\service\DataScope;
@@ -31,6 +33,13 @@ class Order extends BaseController
     {
         if ($deny = Rbac::guard($request, 'order.view')) {
             return $deny;
+        }
+        $adminId = (int) $request->adminId;
+        if (!FieldPermission::canOrderFinance($adminId)
+            && (trim((string) $request->get('financialStatus', '')) !== ''
+                || trim((string) $request->get('payMethod', '')) !== ''
+                || trim((string) $request->get('payKind', '')) !== '')) {
+            return json_fail(403, '没有查看订单财务信息的权限');
         }
 
         $query = Db::name('orders');
@@ -277,7 +286,7 @@ class Order extends BaseController
 
         $total = (clone $query)->count();
         $rows  = $query->order('id', 'desc')->page($page, $pageSize)
-            ->field('id, order_no, product_id, channel_id, channel_order_no, product_snapshot,
+            ->field('id, order_no, product_id, spec_id, spec_name, spec_desc, channel_id, channel_order_no, product_snapshot,
                 receiver_name, receiver_phone,
                 receiver_idcard_cipher, receiver_idcard_hash,
                 receiver_province, receiver_city, receiver_district, receiver_address,
@@ -386,6 +395,12 @@ class Order extends BaseController
         $list = $rows->each(function (&$row) use ($phoneCounts, $hashCounts, $logisticsMap, $productMap, $channelMap, $promoChannelMap, $promoUserMap, $customerMap) {
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title']   = (string) ($snapshot['title'] ?? '');
+                if (($row['spec_name'] ?? '') === '') {
+                    $row['spec_name'] = (string) ($snapshot['spec_name'] ?? '');
+                }
+                if (($row['spec_desc'] ?? '') === '') {
+                    $row['spec_desc'] = (string) ($snapshot['spec_desc'] ?? '');
+                }
                 // 产品类型：快照优先（历史订单可能没有，回查产品表）
                 $prod = $productMap[(int) $row['product_id']] ?? [];
                 $row['productType']     = (string) ($snapshot['product_type'] ?? '');
@@ -402,7 +417,10 @@ class Order extends BaseController
                 $row['idcardAge']       = $this->calcAge($row);
                 // 产品渠道信息（整页已批量加载）
                 $channelId = (int) ($prod['channel_id'] ?? 0);
-                $row['channelProductCode'] = (string) ($prod['channel_product_code'] ?? '');
+                $specCode = trim((string) ($snapshot['spec_upstream_code'] ?? ''));
+                $row['channelProductCode'] = $specCode !== ''
+                    ? $specCode
+                    : (string) ($prod['channel_product_code'] ?? '');
                 $row['channelNote']        = (string) ($prod['channel_note'] ?? '');
                 $row['channelName']        = $channelId > 0 ? (string) ($channelMap[$channelId] ?? '') : '';
                 $row['rebateText']      = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
@@ -460,6 +478,11 @@ class Order extends BaseController
                 unset($row['product_snapshot']);
                 return $row;
             });
+        $adminId = (int) $request->adminId;
+        $list = $list->each(function (&$row) use ($adminId) {
+            FieldPermission::sanitizeOrderPayload($row, $adminId);
+            return $row;
+        });
 
         return json_ok([
             'list'     => $list,
@@ -616,6 +639,13 @@ class Order extends BaseController
             $row['photos'] = \app\service\MediaGate::mapPhotos($row['photos']);
         }
         $row['product_snapshot'] = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: (object) []) : (object) [];
+        $detailSnapshot = is_array($row['product_snapshot']) ? $row['product_snapshot'] : [];
+        if (($row['spec_name'] ?? '') === '') {
+            $row['spec_name'] = (string) ($detailSnapshot['spec_name'] ?? '');
+        }
+        if (($row['spec_desc'] ?? '') === '') {
+            $row['spec_desc'] = (string) ($detailSnapshot['spec_desc'] ?? '');
+        }
         $row['statusText']    = OrderService::STATUS_LABELS[(int) $row['status']] ?? '';
         $row['numberText']    = $row['number_status'] !== null ? (OrderService::NUMBER_STATUS_LABELS[(int) $row['number_status']] ?? '') : '';
         $row['activeText']    = [1 => '未激活', 2 => '已激活'][(int) ($row['active_status'] ?? 0)] ?? '';
@@ -633,7 +663,10 @@ class Order extends BaseController
         $row['channelName'] = !empty($row['channel_id'])
             ? (string) (Db::name('channels')->where('id', $row['channel_id'])->value('name') ?? '')
             : '';
-        $row['channelProductCode'] = (string) ($prod['channel_product_code'] ?? '');
+        $detailSpecCode = trim((string) ($detailSnapshot['spec_upstream_code'] ?? ''));
+        $row['channelProductCode'] = $detailSpecCode !== ''
+            ? $detailSpecCode
+            : (string) ($prod['channel_product_code'] ?? '');
         $row['channelNote'] = (string) ($prod['channel_note'] ?? '');
         $row['rebateText'] = [1 => '月返', 2 => '秒返'][(int) ($row['rebate_type'] ?? 0)] ?? '';
         $row['channelCapabilities'] = (int) ($row['channel_id'] ?? 0) > 0
@@ -685,9 +718,28 @@ class Order extends BaseController
             $logistics = $map[$expressNo] ?? [];
         }
 
+        $adminId = (int) $request->adminId;
+        FieldPermission::sanitizeOrderPayload($row, $adminId);
+        $eventsArr = is_array($events) ? $events : $events->toArray();
+        $eventsArr = $this->sanitizeOrderEvents($eventsArr, $adminId);
+        FieldPermission::sanitizeOrderPayload($eventsArr, $adminId);
+        $pushes = $pushes->each(function (&$p) use ($adminId) {
+            if (is_string($p['payload'] ?? null)) {
+                $dec = json_decode($p['payload'], true);
+                if (is_array($dec)) {
+                    FieldPermission::sanitizeOrderPayload($dec, $adminId);
+                    FieldPermission::sanitizeUpstreamPayload($dec, $adminId);
+                    $p['payload'] = json_encode($dec, JSON_UNESCAPED_UNICODE);
+                }
+            }
+            return $p;
+        });
+        if (!FieldPermission::canUpstreamInfo($adminId)) {
+            $callbackLogs = [];
+        }
         return json_ok([
             'order' => $row,
-            'events' => $events,
+            'events' => $eventsArr,
             'pushes' => $pushes,
             'callbackLogs' => $callbackLogs,
             'logistics' => $logistics,
@@ -751,6 +803,10 @@ class Order extends BaseController
                 unset($row['product_snapshot']);
                 return $row;
             });
+        $list = $list->each(function (&$row) use ($request) {
+            FieldPermission::sanitizeOrderPayload($row, (int) $request->adminId);
+            return $row;
+        });
 
         return json_ok([
             'list'     => $list,
@@ -779,6 +835,9 @@ class Order extends BaseController
 
         $newProductId = (int) $request->post('productId', 0);
         $product = null;
+        $newSpecId = (int) $request->post('specId', 0);
+        $newSpec = [];
+        $switchProduct = $newProductId > 0 && $newProductId !== (int) ($order['product_id'] ?? 0);
         if ($newProductId > 0) {
             $product = Db::name('products')->where('id', $newProductId)->where('status', 1)->find();
             if (!$product) {
@@ -786,6 +845,15 @@ class Order extends BaseController
             }
             if (empty($product['channel_product_code'])) {
                 return json_fail(422, '该产品为纯本地产品，无法推送到上游');
+            }
+            // 同产品重提：未传新规格时保留订单原有规格，不做规格必填校验
+            $specChanged = $newSpecId > 0 && $newSpecId !== (int) ($order['spec_id'] ?? 0);
+            if ($switchProduct || $specChanged) {
+                try {
+                    $newSpec = ProductSpecService::findForOrder($newProductId, $newSpecId);
+                } catch (RuntimeException $e) {
+                    return json_fail(422, $e->getMessage());
+                }
             }
         }
 
@@ -815,14 +883,22 @@ class Order extends BaseController
             OrderService::addEvent($id, 'manual', '重提修改收件信息：' . implode('、', $receiver['changed']), null, (string) $request->adminName);
         }
 
-        // 重提时若指定了新产品，切换订单关联产品（推送失败只回滚产品，不回滚收件信息/照片）
+        // 重提时若切换了产品或规格，更新订单关联产品/规格（推送失败只回滚，不回滚收件信息/照片）
         $rollback = null;
-        if ($product !== null) {
+        if ($product !== null && ($switchProduct || $newSpec !== [])) {
             $rollback = $order;
+            $specCommission = ($newSpec !== [] && ($newSpec['commission'] ?? null) !== null)
+                ? $newSpec['commission']
+                : $product['upstream_commission'];
+            $specUpstreamCode = $newSpec !== [] ? trim((string) ($newSpec['upstream_code'] ?? '')) : '';
             Db::name('orders')->where('id', $id)->update([
                 'product_id'      => $newProductId,
+                'spec_id'         => $newSpec !== [] ? (int) $newSpec['id'] : null,
+                'spec_name'       => $newSpec !== [] ? (string) $newSpec['spec_name'] : null,
+                'spec_desc'       => $newSpec !== [] && ($newSpec['spec_desc'] ?? null) !== null
+                    ? (string) $newSpec['spec_desc'] : null,
                 'channel_id'      => (int) $product['channel_id'],
-                'commission'      => $product['upstream_commission'],
+                'commission'      => $specCommission,
                 'rebate_type'     => $product['rebate_type'],
                 'product_snapshot' => json_encode([
                     'product_type' => (string) ($product['product_type'] ?? 'sim'),
@@ -832,8 +908,13 @@ class Order extends BaseController
                     'data_directional' => $product['data_directional'], 'voice_minutes' => $product['voice_minutes'],
                     'contract_period' => $product['contract_period'], 'delivery_method' => $product['delivery_method'],
                     'sale_price' => (float) ($product['sale_price'] ?? 0),
-                    'commission' => $product['upstream_commission'],
+                    'commission' => $specCommission,
                     'rebate_type' => $product['rebate_type'],
+                    'spec_id' => $newSpec !== [] ? (int) $newSpec['id'] : null,
+                    'spec_name' => $newSpec !== [] ? (string) $newSpec['spec_name'] : null,
+                    'spec_desc' => $newSpec !== [] && ($newSpec['spec_desc'] ?? null) !== null
+                        ? (string) $newSpec['spec_desc'] : null,
+                    'spec_upstream_code' => $specUpstreamCode !== '' ? $specUpstreamCode : null,
                     'need_idcard_photos' => (int) ($product['need_idcard_photos'] ?? 0),
                     'need_photo4' => (int) ($product['need_photo4'] ?? 0),
                     'photo4_title' => (string) ($product['photo4_title'] ?? ''),
@@ -871,6 +952,9 @@ class Order extends BaseController
             // 重提失败：回滚产品切换，避免订单被改到失败的产品上
             Db::name('orders')->where('id', $id)->update([
                 'product_id'       => $rollback['product_id'],
+                'spec_id'          => $rollback['spec_id'] ?? null,
+                'spec_name'        => $rollback['spec_name'] ?? null,
+                'spec_desc'        => $rollback['spec_desc'] ?? null,
                 'channel_id'       => $rollback['channel_id'],
                 'commission'       => $rollback['commission'],
                 'rebate_type'      => $rollback['rebate_type'],
@@ -1085,6 +1169,19 @@ class Order extends BaseController
         }
 
         $fields  = $this->buildQueryFields($order, $normalized);
+        $adminId = (int) $request->adminId;
+        $fields = array_values(array_filter($fields, static function (array $f) use ($adminId): bool {
+            $key = (string) ($f['key'] ?? '');
+            if (!$key) return true;
+            if (in_array($key, ['financial_status', 'recharge_amount'], true) && !FieldPermission::canOrderFinance($adminId)) return false;
+            if ($key === 'commission' && !FieldPermission::canOrderCommission($adminId)) return false;
+            if ($key === 'channel_order_no' && !FieldPermission::canUpstreamInfo($adminId)) return false;
+            return true;
+        }));
+        if (!FieldPermission::canUpstreamInfo($adminId)) {
+            $rawRequest = '';
+            $rawResponse = '';
+        }
         $changes = array_values(array_filter($fields, fn ($f) => $f['changed']));
         $token   = bin2hex(random_bytes(16));
 
@@ -1163,6 +1260,56 @@ class Order extends BaseController
         ]);
 
         return json_ok(['changed' => $cached['changed'] ?? []]);
+    }
+
+    /** 订单时间线按字段权限裁剪：编辑记录里的佣金/财务/上游变更不可见 */
+    private function sanitizeOrderEvents(array $events, int $adminId): array
+    {
+        $canCommission = FieldPermission::canOrderCommission($adminId);
+        $canFinance = FieldPermission::canOrderFinance($adminId);
+        $canUpstream = FieldPermission::canUpstreamInfo($adminId);
+        if ($canCommission && $canFinance && $canUpstream) {
+            return $events;
+        }
+        $out = [];
+        foreach ($events as $ev) {
+            $title = (string) ($ev['title'] ?? '');
+            $raw = $ev['content'] ?? null;
+            $content = is_string($raw) ? json_decode($raw, true) : (is_array($raw) ? $raw : null);
+            $changed = false;
+            $onlySensitiveChanges = false;
+            if (is_array($content)) {
+                if (isset($content['changes']) && is_array($content['changes'])) {
+                    $beforeCount = count($content['changes']);
+                    $content['changes'] = array_values(array_filter($content['changes'], static function ($c) use ($canCommission, $canFinance, $canUpstream): bool {
+                        $f = is_array($c) ? (string) ($c['field'] ?? '') : '';
+                        if (!$canCommission && ($f !== '' && (str_contains($f, '佣金') || str_contains($f, '结算')))) return false;
+                        if (!$canFinance && in_array($f, ['首充金额', '财务状态', '支付金额', '支付方式', '支付单号', '财务原因', '退款金额'], true)) return false;
+                        if (!$canUpstream && ($f !== '' && (str_contains($f, '上游') || str_contains($f, '渠道')))) return false;
+                        return true;
+                    }));
+                    if (count($content['changes']) !== $beforeCount) {
+                        $changed = true;
+                        $onlySensitiveChanges = $beforeCount > 0 && $content['changes'] === [];
+                    }
+                }
+                $before = json_encode($content, JSON_UNESCAPED_UNICODE);
+                FieldPermission::sanitizeOrderPayload($content, $adminId);
+                FieldPermission::sanitizeUpstreamPayload($content, $adminId);
+                if (json_encode($content, JSON_UNESCAPED_UNICODE) !== $before) {
+                    $changed = true;
+                }
+            }
+            if ($onlySensitiveChanges) continue;
+            if (!$canCommission && ($title !== '' && (str_contains($title, '佣金') || str_contains($title, '结算')))) continue;
+            if (!$canFinance && ($title !== '' && (str_contains($title, '首充') || str_contains($title, '财务') || str_contains($title, '支付金额')))) continue;
+            if (!$canUpstream && ($title !== '' && (str_contains($title, '上游') || str_contains($title, '渠道')))) continue;
+            if ($changed && is_array($content)) {
+                $ev['content'] = json_encode($content, JSON_UNESCAPED_UNICODE);
+            }
+            $out[] = $ev;
+        }
+        return $out;
     }
 
     private function queryCacheKey(int $orderId, int $adminId, string $token): string
@@ -1447,6 +1594,9 @@ class Order extends BaseController
                 return json_fail(422, $rule['label'] . '取值不正确');
             }
             $label = $rule['label'];
+            if ($f === 'financial_status' && !FieldPermission::canOrderFinance((int) $request->adminId)) {
+                return json_fail(403, '没有查看或修改订单财务信息的权限');
+            }
             if ($f === 'financial_status' && $v === 2
                 && !Rbac::can((int) $request->adminId, 'order.settle')) {
                 return json_fail(403, '没有结算权限');
@@ -1519,6 +1669,9 @@ class Order extends BaseController
             $old = ($order['recharge_amount'] === null || $order['recharge_amount'] === '')
                 ? null : round((float) $order['recharge_amount'], 2);
             if ($old === null ? $v !== null : ($v === null || abs($old - $v) > 0.001)) {
+                if (!FieldPermission::canOrderFinance((int) $request->adminId)) {
+                    return json_fail(403, '没有查看或修改订单财务信息的权限');
+                }
                 $update['recharge_amount'] = $v;
                 $changed[] = '首充金额';
             }

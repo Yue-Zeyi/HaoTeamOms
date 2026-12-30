@@ -46,6 +46,9 @@ class AdminRbac
         'product/del'           => 'product.del',
         'product/batchdel'      => 'product.del',
         'product/import'        => 'product.import',
+        'product/importall'     => 'product.import',
+        'product/importtaskcancel' => 'product.import',
+        'product/importtaskretry' => 'product.import',
 
         // 订单
         'order/update'          => 'order.edit',

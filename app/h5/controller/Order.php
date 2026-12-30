@@ -73,7 +73,7 @@ class Order extends BaseController
         }
 
         $data = $request->only([
-            'product_id', 'receiver_name', 'receiver_phone', 'receiver_idcard',
+            'product_id', 'spec_id', 'receiver_name', 'receiver_phone', 'receiver_idcard',
             'receiver_province', 'receiver_city', 'receiver_district', 'receiver_address',
             // 行政区划编码（可选：老版本 H5 不传也能下单）
             'receiver_province_code', 'receiver_city_code', 'receiver_district_code',
@@ -147,10 +147,14 @@ class Order extends BaseController
 
         return json_ok([
             'order_no'   => $order['order_no'],
+            'order_id'   => (int) ($order['id'] ?? 0),
+            'spec_id'    => $order['spec_id'] ?? null,
             'status'     => $order['status'],
             'statusText' => OrderService::STATUS_LABELS[$order['status']],
             'need_pay'   => $order['need_pay'],
             'pay_amount' => $order['pay_amount'],
+            'service_mode' => (int) ($order['service_mode'] ?? 0),
+            'redirect_url' => $order['redirect_url'] ?? null,
             'order_token' => $orderToken['token'],
             'order_token_expires_at' => $orderToken['expires_at'],
             'query_token' => $queryToken['token'] ?? '',
@@ -309,6 +313,11 @@ class Order extends BaseController
                 $snapshot = is_string($row['product_snapshot']) ? (json_decode($row['product_snapshot'], true) ?: []) : [];
                 $row['product_title'] = (string) ($snapshot['title'] ?? '');
                 $row['product_type']  = (string) ($snapshot['product_type'] ?? 'sim');
+                $row['spec_id']       = (int) ($snapshot['spec_id'] ?? 0) ?: null;
+                $row['spec_name']     = (string) ($snapshot['spec_name'] ?? '');
+                $row['spec_desc']     = (string) ($snapshot['spec_desc'] ?? '');
+                $row['service_mode']  = (int) ($snapshot['service_mode'] ?? 0);
+                $row['redirect_url']  = (string) ($snapshot['redirect_url'] ?? '');
                 // 卡片展示用的产品快照字段（历史单不受产品改价/换图影响）
                 $row['cover_img']        = (string) ($snapshot['cover_img'] ?? '');
                 $row['monthly_fee']      = $snapshot['monthly_fee'] ?? null;
@@ -392,6 +401,11 @@ class Order extends BaseController
         unset($order['product_snapshot']);
         $order['product_title'] = (string) ($snapshot['title'] ?? '');
         $order['product_type']  = (string) ($snapshot['product_type'] ?? 'sim');
+        $order['spec_id']       = (int) ($snapshot['spec_id'] ?? 0) ?: null;
+        $order['spec_name']     = (string) ($snapshot['spec_name'] ?? '');
+        $order['spec_desc']     = (string) ($snapshot['spec_desc'] ?? '');
+        $order['service_mode']  = (int) ($snapshot['service_mode'] ?? 0);
+        $order['redirect_url']  = (string) ($snapshot['redirect_url'] ?? '');
         $order['cover_img']     = (string) ($snapshot['cover_img'] ?? '');
         $order['monthly_fee']   = $snapshot['monthly_fee'] ?? null;
         $order['data_general']  = (string) ($snapshot['data_general'] ?? '');

@@ -5,6 +5,7 @@ namespace app\h5\controller;
 
 use app\BaseController;
 use app\service\ProductType;
+use app\service\product\ProductSpecService;
 use think\facade\Db;
 use think\Request;
 
@@ -18,6 +19,7 @@ class Product extends BaseController
         . 'monthly_fee, data_general, data_directional, voice_minutes, contract_period, delivery_method, '
         . 'is_converged, broadband_rate, broadband_up_rate, broadband_extra, broadband_install_cost, broadband_payment_model, '
         . 'age_min, age_max, sale_price, sold_count, location_desc, '
+        . 'service_mode, redirect_url, '
         . 'need_select_number, need_idcard_photos, need_photo4, verify_mode';
 
     /** GET /h5/product/list 卡片流列表 */
@@ -120,6 +122,39 @@ class Product extends BaseController
             }
         }
 
+        // 宽带专属筛选：付费周期 / 单宽或融合 / 速率下限 / 是否免安装费
+        $broadbandPaymentModel = (string) $request->get('broadbandPaymentModel', '');
+        if ($broadbandPaymentModel === '0' || $broadbandPaymentModel === '1') {
+            $query->where('broadband_payment_model', (int) $broadbandPaymentModel);
+        }
+        $isConverged = (string) $request->get('isConverged', '');
+        if ($isConverged === '0' || $isConverged === '1') {
+            $query->where('is_converged', (int) $isConverged);
+        }
+        $rateExpr = "CAST(NULLIF(REGEXP_REPLACE(COALESCE(NULLIF(broadband_rate, ''), IF(is_converged = 0, data_general, '')), '[^0-9.]', ''), '') AS DECIMAL(10,2))";
+        $broadbandRateMin = trim((string) $request->get('broadbandRateMin', ''));
+        if ($broadbandRateMin !== '' && is_numeric($broadbandRateMin) && (float) $broadbandRateMin > 0) {
+            $query->whereRaw("({$rateExpr}) >= ?", [(float) $broadbandRateMin]);
+        }
+        $installFee = (string) $request->get('installFee', '');
+        if ($installFee === 'free') {
+            $query->where(function ($q) {
+                $q->whereNull('broadband_install_cost')->whereOr('broadband_install_cost', '<=', 0);
+            });
+        } elseif ($installFee === 'paid') {
+            $query->where('broadband_install_cost', '>', 0);
+        }
+
+        // 设备售价范围（元），基于 sale_price
+        $priceMin = trim((string) $request->get('priceMin', ''));
+        $priceMax = trim((string) $request->get('priceMax', ''));
+        if ($priceMin !== '' && is_numeric($priceMin)) {
+            $query->where('sale_price', '>=', max(0, (float) $priceMin));
+        }
+        if ($priceMax !== '' && is_numeric($priceMax)) {
+            $query->where('sale_price', '<=', max(0, (float) $priceMax));
+        }
+
         // 可发地区筛选（国标 6 位码，省码做 key）
         //
         // service_regions 唯一格式：
@@ -169,11 +204,23 @@ class Product extends BaseController
         $sort = (string) $request->get('sort', 'default');
         if ($sort === 'new') {
             $query->order('is_top', 'desc')->order('id', 'desc');
-        } elseif ($sort === 'price') {
+        } elseif ($sort === 'rate') {
             $query->order('is_top', 'desc')
-                ->orderRaw('monthly_fee IS NULL ASC')
-                ->order('monthly_fee', 'asc')
+                ->orderRaw("({$rateExpr}) IS NULL ASC")
+                ->orderRaw("({$rateExpr}) DESC")
                 ->order('sort', 'desc');
+        } elseif ($sort === 'price') {
+            if ($type === 'device') {
+                $query->order('is_top', 'desc')
+                    ->orderRaw('sale_price IS NULL ASC')
+                    ->order('sale_price', 'asc')
+                    ->order('sort', 'desc');
+            } else {
+                $query->order('is_top', 'desc')
+                    ->orderRaw('monthly_fee IS NULL ASC')
+                    ->order('monthly_fee', 'asc')
+                    ->order('sort', 'desc');
+            }
         } elseif ($sort === 'data') {
             $query->order('is_top', 'desc')
                 ->orderRaw("CAST(REPLACE(REPLACE(COALESCE(data_general,'0'), 'G', ''), ' ', '') AS UNSIGNED) DESC")
@@ -211,6 +258,16 @@ class Product extends BaseController
                     ? (float) $row['broadband_install_cost'] : null;
                 return $row;
             });
+
+        $listProductIds = $list->column('id');
+        $specCounts = $listProductIds
+            ? Db::name('product_specs')->whereIn('product_id', $listProductIds)->where('status', 1)
+                ->group('product_id')->column('COUNT(*) AS n', 'product_id')
+            : [];
+        $list->each(function (&$row) use ($specCounts) {
+            $row['spec_count'] = (int) ($specCounts[(int) $row['id']] ?? 0);
+            return $row;
+        });
 
         // 各类型在售数量（Tab 角标，不受当前筛选影响）
         $typeCounts = [
@@ -297,6 +354,8 @@ class Product extends BaseController
             'broadband_install_cost' => ($row['broadband_install_cost'] ?? null) !== null
                 ? (float) $row['broadband_install_cost'] : null,
             'broadband_payment_model' => (int) ($row['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
+            'service_mode'     => (int) ($row['service_mode'] ?? 0),
+            'redirect_url'     => trim((string) ($row['redirect_url'] ?? '')) ?: null,
             'data_general'     => $row['data_general'],
             'data_directional' => $row['data_directional'],
             'voice_minutes'    => $row['voice_minutes'],
@@ -340,6 +399,18 @@ class Product extends BaseController
             'popup_content'        => \app\service\HtmlSanitizer::cleanCached((string) ($row['popup_content'] ?? '')),
             // 可发地区（C 端地址选择联动）
             'service_regions'      => is_string($row['service_regions']) ? (json_decode($row['service_regions'], true) ?: []) : [],
+            // 套餐规格：C 端只返回展示字段，绝不透出上游编码/佣金
+            'specs'                => array_map(
+                static fn (array $spec): array => [
+                    'id' => (int) $spec['id'],
+                    'spec_name' => (string) $spec['spec_name'],
+                    'spec_desc' => $spec['spec_desc'],
+                    'redirect_url' => $spec['redirect_url'] ?? null,
+                    'status' => (int) $spec['status'],
+                    'sort' => (int) $spec['sort'],
+                ],
+                ProductSpecService::listByProduct((int) $row['id'])
+            ),
         ];
         return json_ok($public);
     }

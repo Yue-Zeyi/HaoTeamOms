@@ -134,8 +134,8 @@
                 <div class="oa-card-title">累计数据（不限时间）</div>
                 <div class="oa-lifetime-grid">
                   <div><span>累计下单</span><b>{{ report.lifetime.orders }}</b></div>
-                  <div><span>累计订单金额</span><b class="price">¥{{ money(report.lifetime.pay_amount) }}</b></div>
-                  <div><span>累计预计佣金</span><b class="price">¥{{ money(report.lifetime.commission) }}</b></div>
+                  <div v-if="canFinance"><span>累计订单金额</span><b class="price">¥{{ money(report.lifetime.pay_amount) }}</b></div>
+                  <div v-if="canCommission"><span>累计预计佣金</span><b class="price">¥{{ money(report.lifetime.commission) }}</b></div>
                   <div><span>累计客户数</span><b>{{ report.lifetime.customers }}</b></div>
                   <div><span>累计调用</span><b>{{ report.lifetime.calls }}</b></div>
                   <div><span>调用失败</span><b :class="{ danger: report.lifetime.call_failed > 0 }">{{ report.lifetime.call_failed }}</b></div>
@@ -170,10 +170,10 @@
                   </a-table-column>
                   <a-table-column title="订单量" data-index="orders" :width="90" align="right" />
                   <a-table-column title="已支付" data-index="paid" :width="90" align="right" />
-                  <a-table-column title="订单金额" :width="130" align="right">
+                  <a-table-column v-if="canFinance" title="订单金额" :width="130" align="right">
                     <template #cell="{ record }"><span class="price">¥{{ money(record.pay_amount) }}</span></template>
                   </a-table-column>
-                  <a-table-column title="预计佣金" :width="130" align="right">
+                  <a-table-column v-if="canCommission" title="预计佣金" :width="130" align="right">
                     <template #cell="{ record }"><span class="price">¥{{ money(record.commission) }}</span></template>
                   </a-table-column>
                 </template>
@@ -206,10 +206,10 @@
                       <a-tag :color="orderStatusColor(record.status)" size="small">{{ record.status_text }}</a-tag>
                     </template>
                   </a-table-column>
-                  <a-table-column title="订单金额" :width="110" align="right">
+                  <a-table-column v-if="canFinance" title="订单金额" :width="110" align="right">
                     <template #cell="{ record }"><span class="price">¥{{ money(record.pay_amount) }}</span></template>
                   </a-table-column>
-                  <a-table-column title="预计佣金" :width="110" align="right">
+                  <a-table-column v-if="canCommission" title="预计佣金" :width="110" align="right">
                     <template #cell="{ record }"><span class="price">¥{{ money(record.commission) }}</span></template>
                   </a-table-column>
                   <a-table-column title="下单时间" :width="150">
@@ -283,6 +283,7 @@
   import { IconRefresh } from '@arco-design/web-vue/es/icon';
   import { getOpenApiAnalytics } from '@/api/openapi';
   import { moneyShort } from '@/utils';
+  import usePermission from '@/hooks/permission';
 
   const props = withDefaults(defineProps<{
     visible: boolean;
@@ -290,6 +291,9 @@
     clientName?: string;
   }>(), { clientName: '' });
   const emit = defineEmits<{ (e: 'update:visible', v: boolean): void }>();
+  const perm = usePermission();
+  const canCommission = computed(() => perm.has('order.commission_view'));
+  const canFinance = computed(() => perm.has('order.finance_view'));
 
   const loading = ref(false);
   const report = ref<any>(null);
@@ -425,7 +429,11 @@
         label: '已完成', value: s.completed, tone: 'green',
         sub: `完成率 ${completeRate}% · 失败 ${s.failed} / 异常 ${s.critical}`,
       },
-    ];
+    ].filter((it) => {
+      if (it.label === '订单金额' && !canFinance.value) return false;
+      if (it.label === '预计佣金' && !canCommission.value) return false;
+      return true;
+    });
   });
 
   function growthText(v: number): string {
@@ -450,7 +458,7 @@
     const rows = report.value?.trend ?? [];
     return {
       tooltip: { trigger: 'axis' },
-      legend: { data: ['订单量', '订单金额', '预计佣金'], left: 'center', top: 0 },
+      legend: { data: ['订单量', ...(canFinance.value ? ['订单金额'] : []), ...(canCommission.value ? ['预计佣金'] : [])], left: 'center', top: 0 },
       grid: { left: 44, right: 60, top: 38, bottom: 28 },
       xAxis: { type: 'category', data: rows.map((r: any) => r.period), axisLabel: { fontSize: 11 } },
       yAxis: [
@@ -463,16 +471,16 @@
           data: rows.map((r: any) => r.orders),
           itemStyle: { color: 'rgb(22,93,255)', borderRadius: [3, 3, 0, 0] },
         },
-        {
+        ...(canFinance.value ? [{
           name: '订单金额', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 5,
           data: rows.map((r: any) => r.pay_amount),
           itemStyle: { color: 'rgb(0,180,42)' }, lineStyle: { width: 2 },
-        },
-        {
+        }] : []),
+        ...(canCommission.value ? [{
           name: '预计佣金', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 5,
           data: rows.map((r: any) => r.commission),
           itemStyle: { color: 'rgb(245,63,63)' }, lineStyle: { width: 2 },
-        },
+        }] : []),
       ],
     };
   });

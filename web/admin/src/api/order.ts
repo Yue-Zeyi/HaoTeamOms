@@ -219,10 +219,11 @@ export function getRelatedOrders(
   );
 }
 
-export function pushOrder(id: number, productId?: number, receiver?: Record<string, any>) {
+export function pushOrder(id: number, productId?: number, receiver?: Record<string, any>, specId?: number) {
   return axios.post('/admin/order/push', {
     id,
     ...(productId ? { productId } : {}),
+    ...(specId ? { specId } : {}),
     ...(receiver ?? {}),
   });
 }

@@ -8,6 +8,7 @@ use app\service\channel\ChannelManager;
 use app\service\HtmlSanitizer;
 use app\service\ImageStore;
 use app\service\ProductType;
+use app\service\product\ProductSpecService;
 use RuntimeException;
 use think\facade\Db;
 
@@ -59,6 +60,14 @@ final class ProductService
         $points = self::decode($p['selling_points'] ?? null, []);
         $supported = ProductType::normalizeOperators($p['supported_operators'] ?? null);
         $operator = (string) ($p['operator'] ?? '');
+        $specs = array_map(
+            static fn (array $spec): array => [
+                'spec_id' => (int) $spec['id'],
+                'spec_name' => (string) $spec['spec_name'],
+                'spec_desc' => $spec['spec_desc'],
+            ],
+            ProductSpecService::listByProduct((int) $p['id'], true)
+        );
         return [
             'product_id'          => (int) $p['id'],
             'title'               => (string) $p['title'],
@@ -102,6 +111,8 @@ final class ProductService
             'tariff_desc'         => $p['tariff_desc'] ?? null,
             'rebate_type'         => $p['rebate_type'] !== null ? (int) $p['rebate_type'] : null,
             'rebate_type_text'    => [1 => '月返', 2 => '秒返'][(int) ($p['rebate_type'] ?? 0)] ?? '',
+            'specs'               => $specs,
+            'spec_count'          => count($specs),
             'api_price'           => $pricing['api_price'],
             'api_commission'      => $pricing['api_commission'],
             'is_on_sale'          => (int) $p['status'] === 1 ? 1 : 0,

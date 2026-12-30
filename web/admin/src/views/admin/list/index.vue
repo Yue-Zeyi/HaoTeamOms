@@ -120,12 +120,12 @@
                 <div class="ops-line">
                   <span class="ops-label">累计</span>
                   <b class="ops-num">{{ record.order_count }}</b><span class="ops-unit">单</span>
-                  <span class="ops-price">¥{{ numText(record.commission_total) }}</span>
+                  <span v-if="perm.has('order.commission_view')" class="ops-price">¥{{ numText(record.commission_total) }}</span>
                 </div>
                 <div class="ops-line">
                   <span class="ops-label">本月</span>
                   <b class="ops-num">{{ record.month_orders }}</b><span class="ops-unit">单</span>
-                  <span class="ops-price">¥{{ numText(record.month_commission) }}</span>
+                  <span v-if="perm.has('order.commission_view')" class="ops-price">¥{{ numText(record.month_commission) }}</span>
                 </div>
                 <div class="ops-sub">客户 {{ record.customer_count }} · 渠道 {{ record.channel_count }}</div>
               </div>
@@ -196,11 +196,12 @@
     </a-card>
 
     <!-- ============ 新建/编辑抽屉 ============ -->
-    <a-drawer v-model:visible="drawerVisible" :width="680" :title="form.id ? '编辑账户' : '新增账户'" :mask-closable="false" :esc-to-close="false" unmount-on-close @cancel="drawerVisible = false">
+    <a-drawer v-model:visible="drawerVisible" :width="1040" :title="form.id ? '编辑账户' : '新增账户'" :mask-closable="false" :esc-to-close="false" unmount-on-close @cancel="drawerVisible = false">
       <a-spin :loading="detailLoading" style="width: 100%">
+        <a-tabs v-model:active-key="formTab" type="line" size="large" class="account-tabs">
+        <a-tab-pane key="basic" title="账号信息">
         <a-form :model="form" layout="vertical">
           <section class="form-section">
-            <h3 class="section-title">账号信息</h3>
             <a-row :gutter="16">
               <a-col :span="12">
                 <a-form-item label="登录名" field="username" :extra="form.id ? '登录名不可修改' : '字母开头，3-30 位字母/数字/下划线'">
@@ -256,13 +257,14 @@
               </template>
             </a-form-item>
           </section>
+        </a-form>
+        </a-tab-pane>
 
+        <a-tab-pane key="shop" title="店铺装修">
+        <a-form :model="form" layout="vertical">
           <!-- 店铺装修：C 端展示信息，按 /site/s/{店铺标识码} 生效 -->
           <section class="form-section">
-            <header class="perm-head">
-              <h3 class="section-title">店铺装修</h3>
-              <span class="perm-count">留空则使用主系统配置</span>
-            </header>
+            <div class="tab-hint">店铺装修留空则使用主系统配置</div>
             <a-row :gutter="16">
               <a-col :span="12">
                 <a-form-item label="店铺名称" field="shop_site_name">
@@ -354,27 +356,29 @@
               />
             </a-form-item>
           </section>
+        </a-form>
+        </a-tab-pane>
 
-          <section v-if="!form.is_super" class="form-section">
-            <header class="perm-head">
-              <h3 class="section-title">功能权限</h3>
+        <a-tab-pane v-if="!form.is_super" key="permissions" title="功能权限">
+          <section class="form-section">
+            <header class="perm-head perm-toolbar">
               <div class="perm-actions">
-                <span class="perm-count">已选 {{ form.permissions.length }} / {{ permTotal }} 项</span>
-                <a-link @click="selectAll">全选</a-link>
-                <a-link @click="form.permissions = []">清空</a-link>
+                <span class="perm-count">已选 {{ functionSelectedCount }} / {{ functionTotal }} 项</span>
+                <a-link @click="selectGroupSection(functionalGroups, true)">全选</a-link>
+                <a-link @click="clearGroupSection(functionalGroups)">清空</a-link>
               </div>
             </header>
 
-            <div v-for="(items, group) in groups" :key="group" class="perm-group">
+            <div v-for="(items, group) in functionalGroups" :key="group" class="perm-group">
               <div class="perm-group-head">
                 <a-checkbox
-                  :model-value="groupChecked(group)"
-                  :indeterminate="groupIndeterminate(group)"
-                  @change="(v: any) => toggleGroup(group, Boolean(v))"
+                  :model-value="itemsChecked(items)"
+                  :indeterminate="itemsIndeterminate(items)"
+                  @change="(v: any) => toggleItems(items, Boolean(v))"
                 >
                   {{ group }}
                 </a-checkbox>
-                <span class="perm-group-count">{{ groupSelected(group) }}/{{ items.length }}</span>
+                <span class="perm-group-count">{{ itemsSelected(items) }}/{{ items.length }}</span>
               </div>
               <div class="perm-items">
                 <a-checkbox
@@ -389,11 +393,47 @@
               </div>
             </div>
           </section>
+        </a-tab-pane>
 
-          <a-alert v-else type="info" class="mt16">
-            超级管理员默认拥有全部权限，新增功能模块时自动获得，无需勾选。
-          </a-alert>
-        </a-form>
+        <a-tab-pane v-if="!form.is_super && fieldTotal > 0" key="fields" title="敏感字段可见权限">
+          <section class="form-section">
+            <header class="perm-head perm-toolbar">
+              <div class="perm-actions">
+                <span class="perm-count">已选 {{ fieldSelectedCount }} / {{ fieldTotal }} 项</span>
+                <a-link @click="selectGroupSection(fieldGroups, true)">全选</a-link>
+                <a-link @click="clearGroupSection(fieldGroups)">清空</a-link>
+              </div>
+            </header>
+            <a-alert class="mb12" type="info">
+              控制佣金、财务金额、开放 API 定价与上游对接信息的可见性；取消勾选后界面隐藏，同时接口不返回、不允许筛选/排序/导出。新账户默认不勾选。
+            </a-alert>
+
+            <div v-for="(items, group) in fieldGroups" :key="group" class="perm-group">
+              <div class="perm-group-head">
+                <a-checkbox
+                  :model-value="itemsChecked(items)"
+                  :indeterminate="itemsIndeterminate(items)"
+                  @change="(v: any) => toggleItems(items, Boolean(v))"
+                >
+                  {{ group }}
+                </a-checkbox>
+                <span class="perm-group-count">{{ itemsSelected(items) }}/{{ items.length }}</span>
+              </div>
+              <div class="perm-items">
+                <a-checkbox
+                  v-for="it in items"
+                  :key="it.code"
+                  :model-value="form.permissions.includes(it.code)"
+                  @change="(v: any) => togglePerm(it.code, Boolean(v))"
+                >
+                  {{ it.label }}
+                  <a-tag v-if="it.high" color="red" size="small" class="high-tag">敏感</a-tag>
+                </a-checkbox>
+              </div>
+            </div>
+          </section>
+        </a-tab-pane>
+        </a-tabs>
       </a-spin>
 
       <template #footer>
@@ -468,7 +508,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, reactive, ref } from 'vue';
+  import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { Message, Modal } from '@arco-design/web-vue';
   import axios from 'axios';
   import QRCode from 'qrcode';
@@ -509,7 +549,9 @@
     { label: '账户总数', value: stats.value.users, icon: IconUserGroup, bg: 'rgba(var(--arcoblue-6), .1)', color: 'rgb(var(--arcoblue-6))', valueColor: '' },
     { label: '已启用', value: stats.value.enabled, icon: IconThunderbolt, bg: 'rgba(var(--green-6), .1)', color: 'rgb(var(--green-6))', valueColor: '' },
     { label: '本月推广订单', value: stats.value.month_orders, icon: IconShareAlt, bg: 'rgba(var(--purple-6), .1)', color: 'rgb(var(--purple-6))', valueColor: '' },
-    { label: '本月推广佣金', value: `¥${money(stats.value.month_commission)}`, icon: IconBarChart, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
+    ...(perm.has('order.commission_view') ? [
+      { label: '本月推广佣金', value: `¥${money(stats.value.month_commission)}`, icon: IconBarChart, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
+    ] : []),
   ]);
 
   /** 主系统基线（作为占位提示，告诉运营不填会用什么） */
@@ -553,6 +595,22 @@
   /* ---------------- 权限字典 ---------------- */
   const groups = ref<PermGroups>({});
   const permTotal = computed(() => Object.values(groups.value).reduce((s, g) => s + g.length, 0));
+  const splitGroups = (wantField: boolean): Record<string, PermGroups[string]> => {
+    const out: Record<string, PermGroups[string]> = {};
+    Object.entries(groups.value).forEach(([group, items]) => {
+      const filtered = items.filter((it) => Boolean(it.field) === wantField);
+      if (filtered.length) out[group] = filtered;
+    });
+    return out;
+  };
+  const functionalGroups = computed(() => splitGroups(false));
+  const fieldGroups = computed(() => splitGroups(true));
+  const functionTotal = computed(() => Object.values(functionalGroups.value).reduce((s, g) => s + g.length, 0));
+  const fieldTotal = computed(() => Object.values(fieldGroups.value).reduce((s, g) => s + g.length, 0));
+  const functionSelectedCount = computed(() =>
+    Object.values(functionalGroups.value).flat().filter((it) => form.permissions.includes(it.code)).length);
+  const fieldSelectedCount = computed(() =>
+    Object.values(fieldGroups.value).flat().filter((it) => form.permissions.includes(it.code)).length);
   const codeMeta = computed(() => {
     const map: Record<string, { label: string; high: boolean; group: string }> = {};
     Object.entries(groups.value).forEach(([g, items]) => {
@@ -617,6 +675,7 @@
 
   /* ---------------- 新建/编辑 ---------------- */
   const drawerVisible = ref(false);
+  const formTab = ref('basic');
   const detailLoading = ref(false);
   const saving = ref(false);
   interface AdminForm {
@@ -655,6 +714,11 @@
   const wecomBindQr = ref('');
 
   const isEditingSelf = computed(() => form.id > 0 && form.id === myId.value);
+  watch(() => form.is_super, (superFlag) => {
+    if (superFlag && ['permissions', 'fields'].includes(formTab.value)) {
+      formTab.value = 'basic';
+    }
+  });
 
   const resetForm = () => {
     form.id = 0;
@@ -673,12 +737,14 @@
 
   const openCreate = () => {
     resetForm();
+    formTab.value = 'basic';
     drawerVisible.value = true;
   };
 
   let shopLoadSeq = 0;
   const openEdit = async (row: AdminUser) => {
     resetForm();
+    formTab.value = 'basic';
     detailLoading.value = true;
     drawerVisible.value = true;
     // 列表已有全部字段，直接回填避免多一次请求
@@ -785,24 +851,28 @@
     else set.delete(code);
     form.permissions = Array.from(set);
   };
-  const groupSelected = (group: string) =>
-    (groups.value[group] ?? []).filter((it) => form.permissions.includes(it.code)).length;
-  const groupChecked = (group: string) => {
-    const items = groups.value[group] ?? [];
-    return items.length > 0 && items.every((it) => form.permissions.includes(it.code));
+  const itemsSelected = (items: PermGroups[string]) =>
+    items.filter((it) => form.permissions.includes(it.code)).length;
+  const itemsChecked = (items: PermGroups[string]) =>
+    items.length > 0 && items.every((it) => form.permissions.includes(it.code));
+  const itemsIndeterminate = (items: PermGroups[string]) => {
+    const n = itemsSelected(items);
+    return n > 0 && n < items.length;
   };
-  const groupIndeterminate = (group: string) => {
-    const n = groupSelected(group);
-    return n > 0 && n < (groups.value[group] ?? []).length;
+  const toggleItems = (items: PermGroups[string], checked: boolean) => {
+    const set = new Set(form.permissions);
+    items.forEach((it) => (checked ? set.add(it.code) : set.delete(it.code)));
+    form.permissions = Array.from(set);
   };
-  const toggleGroup = (group: string, checked: boolean) => {
-    const codes = (groups.value[group] ?? []).map((it) => it.code);
+  const selectGroupSection = (section: Record<string, PermGroups[string]>, checked: boolean) => {
+    const codes = Object.values(section).flat().map((it) => it.code);
     const set = new Set(form.permissions);
     codes.forEach((c) => (checked ? set.add(c) : set.delete(c)));
     form.permissions = Array.from(set);
   };
-  const selectAll = () => {
-    form.permissions = Object.values(groups.value).flat().map((it) => it.code);
+  const clearGroupSection = (section: Record<string, PermGroups[string]>) => {
+    const codes = new Set(Object.values(section).flat().map((it) => it.code));
+    form.permissions = form.permissions.filter((c) => !codes.has(c));
   };
 
   /* ---------------- 提交 ---------------- */
@@ -1349,14 +1419,34 @@
   }
 
   // 抽屉内分区
-  .form-section {
-    padding-bottom: 4px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid var(--color-border-1);
+  .account-tabs :deep(.arco-tabs-nav-tab-list > .arco-tabs-tab:first-of-type),
+  .account-tabs :deep(.arco-tabs-nav-type-line.arco-tabs-nav-horizontal > .arco-tabs-tab:first-of-type) {
+    margin-left: 0;
+  }
 
-    &:last-of-type {
-      border-bottom: none;
-    }
+  .account-tabs :deep(.arco-tabs-nav-type-line .arco-tabs-tab) {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .account-tabs :deep(.arco-tabs-content) {
+    padding-top: 16px;
+  }
+
+  .account-tabs .form-section {
+    padding-bottom: 4px;
+    margin-bottom: 0;
+    border-bottom: none;
+  }
+
+  .tab-hint {
+    margin-bottom: 16px;
+    color: var(--color-text-3);
+    font-size: 12px;
+  }
+
+  .perm-toolbar {
+    justify-content: flex-end;
   }
 
   .section-title {

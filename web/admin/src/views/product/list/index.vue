@@ -149,6 +149,9 @@
                     {{ p.operatorText }}
                   </a-tag>
                   <span class="card-title" :title="p.title">{{ p.title }}</span>
+                  <a-tag v-if="Number(p.spec_count) > 0" color="purple" size="small" class="head-tag">多规格 {{ p.spec_count }}</a-tag>
+                  <a-tag v-if="Number(p.service_mode) === 1" color="orange" size="small" class="head-tag">直接跳转</a-tag>
+                  <a-tag v-else-if="Number(p.service_mode) === 2" color="orange" size="small" class="head-tag">下单后跳转</a-tag>
                   <a-tag v-if="Number(p.openapi_enabled) === 1" color="purple" size="small" class="head-tag">API</a-tag>
                   <a-tag v-if="p.status !== 1" color="gray" size="small" class="head-tag">{{ p.statusText }}</a-tag>
                 </div>
@@ -174,7 +177,7 @@
                 对接信息：对接：渠道 编码 [备注]
                 编码可点击复制（运营经常要把编码贴到上游后台查单）
               -->
-              <div v-if="!isDeviceRow(p)" class="mid-row">
+              <div v-if="!isDeviceRow(p) && perm.has('product.upstream_info_view')" class="mid-row">
                 <span class="mid-origin">
                   <span class="mid-dim">对接渠道：</span>
                   <span class="mid-channel" :title="p.channelName || '本地'">{{ p.channelName || '本地' }}</span>
@@ -269,7 +272,7 @@
                 支付信息已在要求行显示，此处不再重复售价。
               -->
               <div class="foot-money">
-                <span v-if="Number(p.upstream_commission ?? 0) > 0" class="money-commission" title="推广佣金">
+                <span v-if="perm.has('product.commission_view') && Number(p.upstream_commission ?? 0) > 0" class="money-commission" title="推广佣金">
                   <span
                     v-if="p.rebateText"
                     class="commission-type"
@@ -304,12 +307,9 @@
           :total="pagination.total"
           :current="pagination.current"
           :page-size="pagination.pageSize"
-          :page-size-options="[12, 24, 48]"
           show-total
           show-jumper
-          show-page-size
           @change="onPage"
-          @page-size-change="onPageSizeChange"
         />
       </div>
     </a-card>
@@ -396,6 +396,28 @@
               </a-col>
             </a-row>
 
+            <a-divider orientation="left">办理方式</a-divider>
+            <a-form-item
+              label="办理方式"
+              field="service_mode"
+              extra="系统内下单：正常走订单流程；直接跳转外链：点击办理直接打开链接、不创建订单；下单后跳转外链：先创建订单，免费单下单后 / 付费单支付成功后自动跳转"
+            >
+              <a-radio-group v-model="form.service_mode" type="button">
+                <a-radio :value="0">系统内下单</a-radio>
+                <a-radio :value="1">直接跳转外链</a-radio>
+                <a-radio :value="2">下单后跳转外链</a-radio>
+              </a-radio-group>
+            </a-form-item>
+            <a-form-item
+              v-if="Number(form.service_mode) !== 0"
+              label="跳转链接"
+              required
+              field="redirect_url"
+              extra="仅支持 http/https；可使用占位符 {order_no} 订单号、{order_id} 订单ID、{spec_id} 规格ID（下单后跳转模式可用）"
+            >
+              <a-input v-model="form.redirect_url" :max-length="1000" show-word-limit placeholder="https://example.com/apply?order={order_no}" />
+            </a-form-item>
+
             <!--
               定时下架
               由 product:offline 命令每分钟扫描，到期自动把 status 改为 2（下架）。
@@ -439,7 +461,7 @@
                     <a-input v-model="form.delivery_method" placeholder="如：快递包邮 / 顺丰到付 / 上门自提" />
                   </a-form-item>
                 </a-col>
-                <a-col :span="8">
+                <a-col v-if="perm.has('product.commission_view')" :span="8">
                   <a-form-item label="推广佣金（元）" field="upstream_commission">
                     <a-input-number v-model="form.upstream_commission" :min="0" :precision="2" style="width: 100%" />
                   </a-form-item>
@@ -482,7 +504,7 @@
               </a-form-item>
             </template>
 
-            <template v-if="!isDeviceForm">
+            <template v-if="!isDeviceForm && perm.has('product.upstream_info_view')">
             <a-divider orientation="left">来源与上游</a-divider>
             <a-alert v-if="!channelOptions.length" class="mb16" type="warning">
               还没有可用的上游渠道账户，请先到「对接渠道」新增并启用
@@ -604,6 +626,54 @@
         <!-- ========== Tab2 套餐与价格 ========== -->
         <a-tab-pane v-if="!isDeviceForm" key="package" title="套餐与价格">
           <a-form :model="form" layout="vertical" class="form-block">
+            <a-divider orientation="left">套餐规格（可选）</a-divider>
+            <a-alert class="mb12" type="info">
+              不添加规格时按当前单规格商品下单；添加后 C 端详情页会展示「选择套餐」，用户必须选中一个规格才能下单。
+              规格描述可填写资费说明；上游编码留空则沿用商品编码，佣金留空则沿用商品佣金；规格跳转链接留空则沿用商品跳转链接。
+            </a-alert>
+            <div v-if="(form.specs || []).length" class="spec-editor-wrap" :class="{ 'has-redirect': Number(form.service_mode) !== 0 }">
+              <div class="spec-row spec-head-row" :style="{ gridTemplateColumns: specGridColumns }">
+                <span>规格名称 *</span>
+                <span>规格描述</span>
+                <span v-if="perm.has('product.upstream_info_view')">上游编码</span>
+                <span v-if="Number(form.service_mode) !== 0">跳转链接（可选）</span>
+                <span v-if="perm.has('product.commission_view')">佣金（元）</span>
+                <span>排序</span>
+                <span>启用</span>
+                <span>操作</span>
+              </div>
+              <div
+                v-for="(sp, idx) in form.specs"
+                :key="sp._key || sp.id || idx"
+                class="spec-row"
+                :style="{ gridTemplateColumns: specGridColumns }"
+              >
+                <a-input v-model="sp.spec_name" :max-length="100" placeholder="如 300M" />
+                <a-input v-model="sp.spec_desc" :max-length="255" placeholder="如 480元/年 · 300M宽带" />
+                <a-input v-if="perm.has('product.upstream_info_view')" v-model="sp.upstream_code" :max-length="100" placeholder="留空沿用商品编码" />
+                <a-input v-if="Number(form.service_mode) !== 0" v-model="sp.redirect_url" :max-length="1000" placeholder="留空沿用商品链接" />
+                <a-input-number
+                  v-if="perm.has('product.commission_view')"
+                  v-model="sp.commission"
+                  :min="0"
+                  :precision="2"
+                  placeholder="沿用"
+                  style="width: 100%"
+                />
+                <a-input-number
+                  v-model="sp.sort"
+                  :min="0"
+                  placeholder="默认 10"
+                  style="width: 100%"
+                />
+                <a-switch v-model="sp.status" :checked-value="1" :unchecked-value="0" />
+                <a-button size="mini" status="danger" @click="removeSpec(idx)">删除</a-button>
+              </div>
+            </div>
+            <a-button class="mt8 spec-add-btn" @click="addSpec">
+              <template #icon><icon-plus /></template>
+              添加规格
+            </a-button>
             <a-divider orientation="left">套餐参数</a-divider>
             <!-- 套餐参数统一三栏；宽带按单宽/融合切换关联字段 -->
             <a-form-item v-if="isBbForm" label="宽带类型" field="is_converged">
@@ -734,6 +804,7 @@
               </a-col>
             </a-row>
 
+            <template v-if="perm.has('product.commission_view')">
             <a-divider orientation="left">佣金结算</a-divider>
             <a-row :gutter="16">
               <a-col :span="12">
@@ -753,6 +824,7 @@
             <a-form-item label="结算规则说明" field="settlement_note">
               <a-input v-model="form.settlement_note" :max-length="255" show-word-limit />
             </a-form-item>
+            </template>
 
           </a-form>
         </a-tab-pane>
@@ -771,12 +843,12 @@
                   <span class="switch-hint">{{ form.openapi_enabled === 1 ? '已开放' : '未开放' }}</span>
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+              <a-col v-if="perm.has('product.api_pricing_view')" :span="8">
                 <a-form-item label="API 价格（元）" field="openapi_price" extra="平台向同行渠道扣款的结算价；留空回退商品价格">
                   <a-input-number v-model="form.openapi_price" :min="0" :precision="2" style="width: 100%" placeholder="留空回退商品价格" />
                 </a-form-item>
               </a-col>
-              <a-col :span="8">
+              <a-col v-if="perm.has('product.api_pricing_view')" :span="8">
                 <a-form-item label="API 佣金（元）" field="openapi_commission" extra="同行渠道佣金的默认值；可按开放 API 应用单独覆盖">
                   <a-input-number v-model="form.openapi_commission" :min="0" :precision="2" style="width: 100%" placeholder="留空回退佣金" />
                 </a-form-item>
@@ -1133,6 +1205,47 @@
         正在拉取上游在售商品，卡业联盟首次拉全量可能需要几秒，请稍候…
       </a-alert>
 
+      <div v-if="importTask" class="import-task" :class="`is-${importTask.status}`">
+        <div class="import-task-main">
+          <div class="import-task-title">
+            <b>全量导入</b>
+            <a-tag :color="importTaskTagColor" size="small">{{ importTask.status_text }}</a-tag>
+            <span class="hint">
+              已扫描 {{ importTask.scanned }}<template v-if="importTask.total_upstream"> / {{ importTask.total_upstream }}</template>
+              · 成功 {{ importTask.imported }}
+              · 跳过 {{ importTask.skipped }}
+              · 失败 {{ importTask.failed }}
+            </span>
+          </div>
+          <a-progress
+            v-if="importTaskActive || importTask.status === 2"
+            :percent="importTask.progress"
+            :show-text="false"
+            :color="importTaskProgressColor"
+            class="import-task-progress"
+          />
+          <div v-if="importTask.message" class="import-task-msg">{{ importTask.message }}</div>
+          <div v-if="importTask.last_error" class="import-task-error">{{ importTask.last_error }}</div>
+        </div>
+        <a-space class="import-task-actions" :size="6">
+          <a-button
+            v-if="importTaskActive"
+            size="mini"
+            status="danger"
+            :loading="importTaskActing"
+            @click="cancelFullImport"
+          >取消任务</a-button>
+          <a-button
+            v-if="importTask.status === 3 || importTask.status === 4"
+            size="mini"
+            type="primary"
+            :loading="importTaskActing"
+            @click="retryFullImport"
+          >继续导入</a-button>
+          <a-button v-if="!importTaskActive" size="mini" type="text" @click="hideImportTask">隐藏</a-button>
+        </a-space>
+      </div>
+
       <a-row class="import-bar" align="center">
         <a-col :span="15">
           <a-space wrap :size="12">
@@ -1148,9 +1261,25 @@
           </a-space>
         </a-col>
         <a-col :span="9" class="toolbar-right">
-          <a-space>
+          <a-space wrap>
             <a-button v-if="importSelected.length" size="small" @click="clearImportSelection">清空选择</a-button>
-            <a-button type="primary" :disabled="!importSelected.length" :loading="batchImporting" @click="doBatchImport">
+            <a-tooltip content="导入该渠道全部在售产品，已导入的会自动跳过">
+              <a-button
+                size="small"
+                :disabled="!importChannelId || importTaskActive"
+                :loading="importTaskCreating"
+                @click="confirmFullImport"
+              >
+                全量导入
+              </a-button>
+            </a-tooltip>
+            <a-button
+              type="primary"
+              size="small"
+              :disabled="!importSelected.length || importTaskActive"
+              :loading="batchImporting"
+              @click="doBatchImport"
+            >
               批量导入
             </a-button>
           </a-space>
@@ -1209,10 +1338,10 @@
               </div>
             </template>
           </a-table-column>
-          <a-table-column title="佣金" :width="80">
+          <a-table-column v-if="perm.has('product.commission_view')" title="佣金" :width="80">
             <template #cell="{ record }">{{ record.upstream_commission == null ? '-' : '¥' + moneyText(record.upstream_commission) }}</template>
           </a-table-column>
-          <a-table-column title="结算" :width="70">
+          <a-table-column v-if="perm.has('product.commission_view')" title="结算" :width="70">
             <template #cell="{ record }">{{ rebateLabel(record.rebate_type) }}</template>
           </a-table-column>
           <a-table-column title="材料" :width="110">
@@ -1237,6 +1366,7 @@
                 v-else
                 size="mini"
                 type="primary"
+                :disabled="importTaskActive"
                 :loading="importingCode === record.channel_product_code"
                 @click="doImport(record)"
               >导入</a-button>
@@ -1308,7 +1438,8 @@
   import {
     getProductList, getProductDetail, saveProduct, deleteProduct, setProductStatus, cloneProduct, setProductTop,
     moveProductSort, batchProductStatus, batchProductSort, batchDeleteProducts,
-    getImportList, importProducts, getChannels, ChannelRow, ProductRow, ImportDraft,
+    getImportList, importProducts, startImportAll, getImportTask, cancelImportTask, retryImportTask,
+    getChannels, ChannelRow, ProductRow, ProductSpecRow, ImportDraft, ImportTask,
   } from '@/api/channel';
   import RegionTreeSelect from './RegionTreeSelect.vue';
   import ProductSortDrawer from './ProductSortDrawer.vue';
@@ -1524,11 +1655,30 @@
       field: 'hasTakeDown', label: '定时下架', type: 'select' as const,
       options: [{ label: '已设置', value: '1' }, { label: '未设置', value: '0' }],
     },
-  ]);
+  ].filter((it) => {
+    if (!perm.has('product.commission_view') && (it.field.startsWith('commission') || it.field === 'rebateType')) return false;
+    if (!perm.has('product.upstream_info_view') && ['productCode', 'channelId', 'sourceType'].includes(it.field)) return false;
+    return true;
+  }));
+  /**
+   * 卡片网格列数：必须与下方 `.product-grid` 的媒体查询断点保持一致
+   * 每页固定显示 3 行，pageSize = 列数 × 3（4 列 12 个 / 6 列 18 个）
+   */
+  const gridColumnsForWidth = (width: number): number => {
+    if (width >= 2100) return 6;
+    if (width >= 1500) return 4;
+    if (width >= 1100) return 3;
+    if (width >= 760) return 2;
+    return 1;
+  };
+  const gridColumns = ref(gridColumnsForWidth(typeof window === 'undefined' ? 1500 : window.innerWidth));
   const pagination = reactive({
-    total: 0, current: 1, pageSize: 12,
-    showTotal: true, showJumper: true, showPageSize: true,
-    pageSizeOptions: [12, 24, 48],
+    total: 0,
+    current: 1,
+    pageSize: gridColumns.value * 3,
+    showTotal: true,
+    showJumper: true,
+    showPageSize: false,
   });
 
   const editVisible = ref(false);
@@ -1547,6 +1697,14 @@
   /** 当前编辑的是否为宽带（决定套餐参数/办理材料的字段语义） */
   const isBbForm = computed(() => form.value.product_type === 'broadband');
   const isDeviceForm = computed(() => form.value.product_type === 'device');
+  const specGridColumns = computed(() => {
+    const cols = ['150px', '1.6fr'];
+    if (perm.has('product.upstream_info_view')) cols.push('1.1fr');
+    if (Number(form.value.service_mode) !== 0) cols.push('1.4fr');
+    if (perm.has('product.commission_view')) cols.push('110px');
+    cols.push('100px', '54px', '62px');
+    return cols.join(' ');
+  });
 
   // 详情模板的四个输入统一序列化到 tariff_desc(JSON)，预览实时更新
   watch(
@@ -1570,10 +1728,15 @@
   const importOperator = ref('');
   const importingCode = ref('');
   const batchImporting = ref(false);
-  const importStatus = ref(0);
-  const importTransferImages = ref(true);
+  const importStatus = ref(1);
+  const importTransferImages = ref(false);
   const importSelected = ref<string[]>([]);
+  const importTask = ref<ImportTask | null>(null);
+  const importTaskCreating = ref(false);
+  const importTaskActing = ref(false);
   const importPagination = reactive({ total: 0, current: 1, pageSize: 10, showTotal: true });
+  let importTaskTimer: ReturnType<typeof setTimeout> | null = null;
+  let importTaskPollingToken = 0;
 
   /** 当前页可勾选（已导入的禁用） */
   const importSelectable = computed(() => importList.value.filter((r) => !r.imported));
@@ -1604,11 +1767,178 @@
   const clearImportSelection = () => { importSelected.value = []; };
   const importStatusLabel = (v: number) => ({ 0: '草稿', 1: '上架', 2: '下架' } as Record<number, string>)[v] ?? '草稿';
 
+  const importTaskActive = computed(() =>
+    !!importTask.value && [0, 1].includes(Number(importTask.value.status))
+  );
+  const importTaskTagColor = computed(() => {
+    const map: Record<number, string> = { 0: 'orange', 1: 'blue', 2: 'green', 3: 'red', 4: 'gray' };
+    return map[Number(importTask.value?.status ?? 0)] ?? 'gray';
+  });
+  const importTaskProgressColor = computed(() => {
+    const status = Number(importTask.value?.status ?? 0);
+    if (status === 2) return 'rgb(var(--green-6))';
+    if (status === 3) return 'rgb(var(--red-6))';
+    return 'rgb(var(--arcoblue-6))';
+  });
+
+  const stopImportTaskPolling = () => {
+    importTaskPollingToken += 1;
+    if (importTaskTimer !== null) {
+      clearTimeout(importTaskTimer);
+      importTaskTimer = null;
+    }
+  };
+
+  const refreshAfterImportTask = () => {
+    if (importVisible.value) loadImport(importPagination.current);
+    load();
+  };
+
+  const onImportTaskSettled = (task: ImportTask) => {
+    const status = Number(task.status);
+    if (status === 2) {
+      const failText = Number(task.failed) > 0 ? `，失败 ${task.failed} 个` : '';
+      Message.success(`全量导入完成：成功 ${task.imported} 个，跳过 ${task.skipped} 个${failText}`);
+      refreshAfterImportTask();
+    } else if (status === 3) {
+      Message.error(task.message || '全量导入失败');
+      refreshAfterImportTask();
+    } else if (status === 4) {
+      refreshAfterImportTask();
+    }
+  };
+
+  const startImportTaskPolling = () => {
+    stopImportTaskPolling();
+    if (!importTask.value || !importTaskActive.value) return;
+    const taskId = Number(importTask.value.id);
+    const token = importTaskPollingToken;
+    const tick = async () => {
+      if (token !== importTaskPollingToken) return;
+      try {
+        const res = await getImportTask({ id: taskId });
+        if (token !== importTaskPollingToken) return;
+        const t = res.data.task;
+        if (t) {
+          const wasActive = importTaskActive.value;
+          importTask.value = t;
+          if (importTaskActive.value) {
+            importTaskTimer = setTimeout(tick, 2000);
+            return;
+          }
+          if (wasActive) onImportTaskSettled(t);
+          return;
+        }
+      } catch {
+        /* 网络抖动继续轮询 */
+      }
+      if (token === importTaskPollingToken) {
+        importTaskTimer = setTimeout(tick, 3000);
+      }
+    };
+    importTaskTimer = setTimeout(tick, 1500);
+  };
+
+  const loadActiveImportTask = async () => {
+    stopImportTaskPolling();
+    importTask.value = null;
+    const channelId = importChannelId.value;
+    if (!channelId) return;
+    try {
+      const res = await getImportTask({ channelId });
+      if (channelId !== importChannelId.value) return;
+      const task = res.data.task;
+      if (!task) return;
+      importTask.value = task;
+      if (importTaskActive.value) startImportTaskPolling();
+    } catch {
+      /* 静默 */
+    }
+  };
+
+  const hideImportTask = () => {
+    stopImportTaskPolling();
+    importTask.value = null;
+  };
+
+  const startFullImport = async () => {
+    if (!importChannelId.value) return;
+    importTaskCreating.value = true;
+    try {
+      const res = await startImportAll({
+        channelId: importChannelId.value,
+        status: importStatus.value,
+        transferImages: importTransferImages.value,
+      });
+      importTask.value = res.data.task;
+      Message.success('全量导入任务已开始');
+      startImportTaskPolling();
+    } catch {
+      /* interceptor 提示 */
+    } finally {
+      importTaskCreating.value = false;
+    }
+  };
+
+  const confirmFullImport = () => {
+    if (!importChannelId.value || importTaskActive.value) return;
+    const channel = importChannels.value.find((c) => c.id === importChannelId.value);
+    Modal.confirm({
+      title: '确认全量导入',
+      content: `将导入「${channel?.name || '当前渠道'}」的全部在售产品，不受当前搜索和运营商筛选影响；已导入的产品会自动跳过。任务在后台执行，可关闭弹窗稍后查看进度。`,
+      okText: '开始导入',
+      cancelText: '取消',
+      onOk: () => startFullImport(),
+    });
+  };
+
+  const cancelFullImport = () => {
+    if (!importTask.value || !importTaskActive.value) return;
+    const taskId = importTask.value.id;
+    Modal.confirm({
+      title: '取消全量导入',
+      content: '已导入的产品会保留，剩余未处理的产品不会继续导入。',
+      okText: '确定取消',
+      cancelText: '再想想',
+      onOk: async () => {
+        importTaskActing.value = true;
+        try {
+          const res = await cancelImportTask(taskId);
+          stopImportTaskPolling();
+          importTask.value = res.data.task;
+          Message.success('已取消全量导入');
+          refreshAfterImportTask();
+        } catch {
+          /* interceptor 提示 */
+        } finally {
+          importTaskActing.value = false;
+        }
+      },
+    });
+  };
+
+  const retryFullImport = async () => {
+    if (!importTask.value || ![3, 4].includes(Number(importTask.value.status))) return;
+    importTaskActing.value = true;
+    try {
+      const res = await retryImportTask(importTask.value.id);
+      importTask.value = res.data.task;
+      Message.success('已重新开始全量导入');
+      startImportTaskPolling();
+    } catch {
+      /* interceptor 提示 */
+    } finally {
+      importTaskActing.value = false;
+    }
+  };
+
   watch(importChannelId, () => {
     clearImportSelection();
     // 不同上游的产品范围不同，切渠道时重置筛选，避免带着上一次条件看起来像“没有商品”
     importKeyword.value = '';
     importOperator.value = '';
+    hideImportTask();
+    if (importVisible.value) loadActiveImportTask();
   });
 
   /**
@@ -1671,20 +2001,20 @@
         page: pagination.current,
         pageSize: pagination.pageSize,
         keyword: queryForm.keyword || undefined,
-        productCode: queryForm.productCode || undefined,
+        productCode: perm.has('product.upstream_info_view') ? (queryForm.productCode || undefined) : undefined,
         status: queryForm.status,
         product_type: queryForm.productType,
         operator: queryForm.operator,
-        rebateType: queryForm.rebateType,
+        rebateType: perm.has('product.commission_view') ? queryForm.rebateType : undefined,
         needPhoto: queryForm.needPhoto,
         needSelect: queryForm.needSelect,
-        sourceType: queryForm.sourceType,
+        sourceType: perm.has('product.upstream_info_view') ? queryForm.sourceType : undefined,
         feeMin: queryForm.feeMin || undefined,
         feeMax: queryForm.feeMax || undefined,
-        commissionMin: queryForm.commissionMin || undefined,
-        commissionMax: queryForm.commissionMax || undefined,
+        commissionMin: perm.has('product.commission_view') ? (queryForm.commissionMin || undefined) : undefined,
+        commissionMax: perm.has('product.commission_view') ? (queryForm.commissionMax || undefined) : undefined,
         // ---- 本轮新增 ----
-        channel_id: queryForm.channelId ?? undefined,
+        channel_id: perm.has('product.upstream_info_view') ? (queryForm.channelId ?? undefined) : undefined,
         verifyMode: queryForm.verifyMode,
         needPhoto4: queryForm.needPhoto4,
         location: queryForm.location || undefined,
@@ -1710,11 +2040,6 @@
 
   const onPage = (page: number) => {
     pagination.current = page;
-    load();
-  };
-  const onPageSizeChange = (size: number) => {
-    pagination.pageSize = size;
-    pagination.current = 1;
     load();
   };
   const onSearch = () => {
@@ -1757,6 +2082,7 @@
     rebate_type: null, settlement_note: '', channel_note: '',
     need_select_number: 0, select_number_code: '', need_idcard_photos: 0, need_photo4: 0,
     channel_id: null, channel_product_code: '', follow_flow_id: null,
+    service_mode: 0, redirect_url: '',
     photo4_title: '', photo4_prompt: '', photo4_demo: '',
     service_regions: null as Record<string, string[]> | null,
     region_mode: 2,
@@ -1767,6 +2093,7 @@
     openapi_price: null as number | null,
     openapi_commission: null as number | null,
     take_down_time: '',
+    specs: [] as Array<ProductSpecRow & { _key?: string }>,
   });
 
   /**
@@ -1802,6 +2129,48 @@
     if (v === null || v === undefined || v === '') return null;
     const n = Number(v);
     return Number.isFinite(n) ? n : null;
+  };
+
+  let specKeySeed = 0;
+  const nextSpecKey = () => `sp_${Date.now()}_${++specKeySeed}`;
+  type SpecFormRow = ProductSpecRow & { _key?: string };
+
+  const normalizeSpecRows = (raw: unknown): SpecFormRow[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw.map((item) => {
+      const s = (item || {}) as Record<string, unknown>;
+      return {
+        id: formNum(s.id) ?? undefined,
+        spec_name: String(s.spec_name ?? ''),
+        spec_desc: String(s.spec_desc ?? ''),
+        upstream_code: String(s.upstream_code ?? ''),
+        redirect_url: String(s.redirect_url ?? ''),
+        commission: formNum(s.commission),
+        status: formNum(s.status) === 0 ? 0 : 1,
+        sort: formNum(s.sort) ?? 0,
+        _key: nextSpecKey(),
+      };
+    });
+  };
+
+  const addSpec = () => {
+    if (!Array.isArray(form.value.specs)) form.value.specs = [];
+    const nextSort = (form.value.specs.length + 1) * 10;
+    form.value.specs.push({
+      spec_name: '',
+      spec_desc: '',
+      upstream_code: '',
+      redirect_url: '',
+      commission: null,
+      status: 1,
+      sort: nextSort,
+      _key: nextSpecKey(),
+    });
+  };
+
+  const removeSpec = (index: number) => {
+    if (!Array.isArray(form.value.specs)) return;
+    form.value.specs.splice(index, 1);
   };
 
   const splitLines = (value: unknown): string[] =>
@@ -1861,6 +2230,7 @@
         selling_points: Array.isArray(d.selling_points) ? d.selling_points : [],
         supported_operators: Array.isArray(d.supported_operators) ? d.supported_operators : [],
         service_regions: d.service_regions && typeof d.service_regions === 'object' ? d.service_regions : null,
+        specs: normalizeSpecRows(d.specs),
         region_mode: formNum(d.region_mode) === 1 ? 1 : 2,
         // 所有数字字段统一归一化；只给 InputNumber 传 number
         sort: formNum(d.sort) ?? 0,
@@ -1883,6 +2253,8 @@
         openapi_commission: formNum(d.openapi_commission),
         channel_id: channelId && channelId > 0 ? channelId : null,
         follow_flow_id: formNum(d.follow_flow_id),
+        service_mode: [0, 1, 2].includes(Number(formNum(d.service_mode) ?? 0)) ? Number(formNum(d.service_mode) ?? 0) : 0,
+        redirect_url: String(d.redirect_url ?? ''),
         need_select_number: formNum(d.need_select_number) === 1 ? 1 : 0,
         need_idcard_photos: formNum(d.need_idcard_photos) === 1 ? 1 : 0,
         need_photo4: formNum(d.need_photo4) === 1 ? 1 : 0,
@@ -1918,6 +2290,62 @@
       Message.error('设备商品至少选择一个支持运营商');
       formTab.value = 'basic';
       return;
+    }
+    const serviceMode = Number(form.value.service_mode ?? 0);
+    if (![0, 1, 2].includes(serviceMode)) {
+      Message.error('请选择正确的办理方式');
+      formTab.value = 'basic';
+      return;
+    }
+    const redirectUrl = String(form.value.redirect_url ?? '').trim();
+    if (serviceMode !== 0 && !redirectUrl) {
+      Message.error('跳转办理必须填写跳转链接');
+      formTab.value = 'basic';
+      return;
+    }
+    if (redirectUrl) {
+      let valid = false;
+      try {
+        const parsed = new URL(redirectUrl.replace(/\{(order_no|order_id|spec_id)\}/g, '1'));
+        valid = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        valid = false;
+      }
+      if (!valid) {
+        Message.error('跳转链接必须是 http:// 或 https:// 开头的有效地址');
+        formTab.value = 'basic';
+        return;
+      }
+    }
+
+    if (!isDeviceForm.value) {
+      const specs = (Array.isArray(form.value.specs) ? form.value.specs : []).map((sp: SpecFormRow, idx: number) => ({
+        ...sp,
+        spec_name: String(sp.spec_name ?? '').trim(),
+        spec_desc: String(sp.spec_desc ?? '').trim(),
+        upstream_code: String(sp.upstream_code ?? '').trim(),
+        redirect_url: serviceMode === 0 ? '' : String(sp.redirect_url ?? '').trim(),
+        commission: formNum(sp.commission),
+        status: Number(sp.status) === 0 ? 0 : 1,
+        sort: formNum(sp.sort) ?? (idx + 1) * 10,
+      }));
+      const seen = new Set<string>();
+      for (const sp of specs) {
+        if (!sp.spec_name) {
+          Message.error('请填写规格名称');
+          formTab.value = 'package';
+          return;
+        }
+        if (seen.has(sp.spec_name)) {
+          Message.error(`规格名称不能重复：${sp.spec_name}`);
+          formTab.value = 'package';
+          return;
+        }
+        seen.add(sp.spec_name);
+      }
+      form.value.specs = specs;
+    } else {
+      form.value.specs = [];
     }
 
     saving.value = true;
@@ -2299,11 +2727,13 @@
     importSelected.value = [];
     importKeyword.value = '';
     importOperator.value = '';
-    importStatus.value = 0;
+    importStatus.value = 1;
+    importTransferImages.value = false;
     await loadChannels();
     if (importChannels.value.length === 1) {
       importChannelId.value = importChannels.value[0].id;
     }
+    await loadActiveImportTask();
   };
 
   const searchImport = () => {
@@ -2482,10 +2912,29 @@
     }
   };
 
+  let resizeRaf = 0;
+  /** 屏幕宽度变化导致网格列数变化时，同步每页数量为「列数 × 3」，保证始终满 3 行 */
+  const syncGridPageSize = () => {
+    const nextCols = gridColumnsForWidth(window.innerWidth);
+    if (nextCols === gridColumns.value) return;
+    gridColumns.value = nextCols;
+    const nextPageSize = nextCols * 3;
+    if (pagination.pageSize === nextPageSize) return;
+    pagination.pageSize = nextPageSize;
+    pagination.current = 1;
+    load();
+  };
+  const onWindowResize = () => {
+    calcEditorHeight();
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    resizeRaf = requestAnimationFrame(syncGridPageSize);
+  };
+
   onMounted(async () => {
     // 富文本高度按视口算一次，并在窗口缩放时重算
     calcEditorHeight();
-    window.addEventListener('resize', calcEditorHeight);
+    syncGridPageSize();
+    window.addEventListener('resize', onWindowResize);
 
     // 全局搜索深链：/products/list?keyword=...
     if (route.query.keyword) queryForm.keyword = String(route.query.keyword);
@@ -2512,7 +2961,9 @@
   );
 
   onBeforeUnmount(() => {
-    window.removeEventListener('resize', calcEditorHeight);
+    window.removeEventListener('resize', onWindowResize);
+    if (resizeRaf) cancelAnimationFrame(resizeRaf);
+    stopImportTaskPolling();
   });
 </script>
 
@@ -2686,6 +3137,56 @@
   .prod-sub { font-size: 12px; color: var(--color-text-3); }
 
   /* ===== 上游导入弹窗 ===== */
+  .import-task {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    background: var(--color-fill-1);
+
+    &.is-2 { border-color: #b7ebc9; }
+    &.is-3 { border-color: #fdcdc5; }
+  }
+
+  .import-task-main {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .import-task-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    color: var(--color-text-1);
+    font-size: 13px;
+  }
+
+  .import-task-progress {
+    margin: 8px 0 2px;
+  }
+
+  .import-task-msg,
+  .import-task-error {
+    margin-top: 4px;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .import-task-msg { color: var(--color-text-2); }
+  .import-task-error { color: rgb(var(--red-6)); }
+
+  .import-task-actions {
+    flex: 0 0 auto;
+  }
+
   .import-bar {
     margin: 12px 0;
     padding: 10px 12px;
@@ -3549,4 +4050,64 @@
   }
 
   .switch-hint { margin-left: 8px; font-size: 12px; color: var(--color-text-3); }
+
+  /* 套餐规格编辑 */
+  .spec-add-btn {
+    width: auto;
+  }
+
+  .spec-editor-wrap {
+    overflow-x: auto;
+    margin-bottom: 8px;
+    border: 1px solid var(--color-border-2);
+    border-radius: 8px;
+  }
+
+  .spec-row {
+    display: grid;
+    grid-template-columns: 150px 1.6fr 1.1fr 110px 100px 54px 62px;
+    gap: 8px;
+    align-items: center;
+    min-width: 820px;
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--color-border-1);
+  }
+
+  .spec-editor-wrap.has-redirect .spec-row {
+    min-width: 1080px;
+  }
+
+  .spec-row:last-child {
+    border-bottom: 0;
+  }
+
+  .spec-head-row {
+    padding-top: 7px;
+    padding-bottom: 7px;
+    background: var(--color-fill-1);
+    color: var(--color-text-2);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .spec-row :deep(.arco-input-wrapper),
+  .spec-row :deep(.arco-input-number) {
+    width: 100%;
+  }
+
+  /* 固定尺寸控件不能被 Grid 拉伸（否则开关会变成超宽胶囊） */
+  .spec-row :deep(.arco-switch) {
+    justify-self: center;
+    width: 40px;
+    min-width: 40px;
+  }
+
+  .spec-row :deep(.arco-btn) {
+    justify-self: center;
+    width: auto;
+  }
+
+  .spec-head-row > span:nth-last-child(-n + 2) {
+    text-align: center;
+  }
 </style>

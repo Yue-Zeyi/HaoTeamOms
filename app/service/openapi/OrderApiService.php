@@ -8,6 +8,7 @@ use app\service\OrderPhotoService;
 use app\service\OrderService;
 use app\service\pay\PayService;
 use app\service\ProductType;
+use app\service\product\ProductSpecService;
 use app\service\Region;
 use app\service\risk\RuleEngine;
 use app\service\RiskService;
@@ -45,6 +46,16 @@ final class OrderApiService
         if ((int) $product['status'] !== 1) {
             throw new RuntimeException('该产品已下架');
         }
+        if ((int) ($product['service_mode'] ?? 0) === 1) {
+            throw new RuntimeException('该产品为外链办理产品，不支持通过开放 API 下单');
+        }
+
+        // 多规格商品：商品配置了规格时必须传有效的 spec_id
+        $selectedSpec = ProductSpecService::findForOrder((int) $product['id'], (int) ($input['spec_id'] ?? 0));
+        $specId = (int) ($selectedSpec['id'] ?? 0);
+        $specName = $specId > 0 ? (string) ($selectedSpec['spec_name'] ?? '') : '';
+        $specDesc = $specId > 0 ? (string) ($selectedSpec['spec_desc'] ?? '') : '';
+        $specUpstreamCode = $specId > 0 ? trim((string) ($selectedSpec['upstream_code'] ?? '')) : '';
 
         $isDevice = ProductType::isDevice((string) $product['product_type']);
         $name = trim((string) ($input['receiver_name'] ?? ''));
@@ -163,6 +174,10 @@ final class OrderApiService
             'sale_price' => $price,
             'commission' => $commission,
             'rebate_type' => $product['rebate_type'],
+            'spec_id' => $specId > 0 ? $specId : null,
+            'spec_name' => $specName !== '' ? $specName : null,
+            'spec_desc' => $specDesc !== '' ? $specDesc : null,
+            'spec_upstream_code' => $specUpstreamCode !== '' ? $specUpstreamCode : null,
             'need_idcard_photos' => (int) ($product['need_idcard_photos'] ?? 0),
             'need_photo4' => (int) ($product['need_photo4'] ?? 0),
             'photo4_title' => (string) ($product['photo4_title'] ?? ''),
@@ -171,6 +186,9 @@ final class OrderApiService
 
         $order = [
             'product_id' => (int) $product['id'],
+            'spec_id' => $specId > 0 ? $specId : null,
+            'spec_name' => $specName !== '' ? $specName : null,
+            'spec_desc' => $specDesc !== '' ? $specDesc : null,
             'channel_id' => $upstreamChannelId,
             'product_snapshot' => json_encode($snapshot, JSON_UNESCAPED_UNICODE),
             'commission' => $commission,
@@ -289,6 +307,7 @@ final class OrderApiService
             OrderService::addEvent($orderId, 'api_create', 'API 下单：' . $apiOrderId, [
                 'api_order_id' => $apiOrderId,
                 'product' => $product['title'],
+                'spec' => $specName ?: null,
                 'api_price' => $price,
                 'api_commission' => $commission,
             ], 'openapi');
@@ -507,6 +526,8 @@ final class OrderApiService
         }
         $productId = (int) ($input['product_id'] ?? 0);
         if ($productId > 0) $query->where('product_id', $productId);
+        $specIdFilter = (int) ($input['spec_id'] ?? 0);
+        if ($specIdFilter > 0) $query->where('spec_id', $specIdFilter);
 
         $hasReject = $input['has_reject'] ?? '';
         if ($hasReject !== '' && $hasReject !== null) {

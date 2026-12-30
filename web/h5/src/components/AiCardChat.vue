@@ -1,6 +1,6 @@
 <template>
   <div v-if="status.enabled" class="ai-entry">
-    <button type="button" class="ai-fab" :class="{ 'is-detail': mode === 'detail' }" @click="openChat">
+    <button type="button" class="ai-fab" :class="{ 'is-detail': mode === 'detail', 'has-tabbar': withTabbar }" @click="openChat">
       <span class="ai-fab-icon"><AiAvatar :size="24" /></span>
       <span>{{ mode === 'detail' ? '问 AI' : 'AI 选卡' }}</span>
     </button>
@@ -219,6 +219,8 @@
     mode?: 'list' | 'detail';
     currentProductId?: number;
     currentProductTitle?: string;
+    /** 页面底部有固定导航时，把悬浮按钮抬高，避免遮挡 */
+    withTabbar?: boolean;
   }>();
 
   const route = useRoute();
@@ -651,6 +653,10 @@
 
   .ai-fab.is-detail {
     bottom: calc(86px + env(safe-area-inset-bottom));
+  }
+
+  .ai-fab.has-tabbar {
+    bottom: calc(72px + env(safe-area-inset-bottom));
   }
 
   @media (min-width: 561px) {

@@ -101,10 +101,10 @@
               <a-table-column title="商品" data-index="title" :width="380" ellipsis tooltip />
               <a-table-column title="订单量" data-index="orders" :width="100" align="right" />
               <a-table-column title="已支付" data-index="paid" :width="100" align="right" />
-              <a-table-column title="收款金额" :width="130" align="right">
+              <a-table-column v-if="canFinance" title="收款金额" :width="130" align="right">
                 <template #cell="{ record }"><span class="sa-price">{{ money(record.pay_amount) }}</span></template>
               </a-table-column>
-              <a-table-column title="预计佣金" :width="130" align="right">
+              <a-table-column v-if="canCommission" title="预计佣金" :width="130" align="right">
                 <template #cell="{ record }"><span class="sa-price">{{ money(record.commission) }}</span></template>
               </a-table-column>
             </template>
@@ -123,6 +123,7 @@
   import { IconRefresh } from '@arco-design/web-vue/es/icon';
   import { getSalesAnalytics, SalesAnalytics } from '@/api/admin';
   import { moneyShort } from '@/utils';
+  import usePermission from '@/hooks/permission';
 
   const props = withDefaults(defineProps<{
     visible: boolean;
@@ -130,6 +131,9 @@
     channelName?: string;
   }>(), { channelName: '' });
   const emit = defineEmits<{ (e: 'update:visible', v: boolean): void }>();
+  const perm = usePermission();
+  const canCommission = computed(() => perm.has('order.commission_view'));
+  const canFinance = computed(() => perm.has('order.finance_view'));
 
   const loading = ref(false);
   const report = ref<SalesAnalytics | null>(null);
@@ -218,7 +222,11 @@
       { label: '已支付', value: o.paid, sub: `支付率 ${r.conversion.order_pay_rate}%` },
       { label: '收款金额', value: money(o.pay_amount), sub: `客单价 ${money(o.paid > 0 ? o.pay_amount / o.paid : 0)}`, tone: 'price' },
       { label: '预计佣金', value: money(o.commission), sub: '预计佣金口径', tone: 'price' },
-    ];
+    ].filter((it) => {
+      if (it.label === '收款金额' && !canFinance.value) return false;
+      if (it.label === '预计佣金' && !canCommission.value) return false;
+      return true;
+    });
   });
 
   const funnel = computed(() => {
@@ -238,7 +246,7 @@
     const rows = report.value?.trend ?? [];
     return {
       tooltip: { trigger: 'axis' },
-      legend: { data: ['商品访问', '订单量', '预计佣金'], left: 'center', top: 0 },
+      legend: { data: canCommission.value ? ['商品访问', '订单量', '预计佣金'] : ['商品访问', '订单量'], left: 'center', top: 0 },
       grid: { left: 44, right: 58, top: 38, bottom: 28 },
       xAxis: { type: 'category', data: rows.map((r) => r.date), axisLabel: { fontSize: 11 } },
       yAxis: [
@@ -248,7 +256,7 @@
       series: [
         { name: '商品访问', type: 'bar', barMaxWidth: 18, data: rows.map((r) => r.product_pv), itemStyle: { color: 'rgb(22,93,255)', borderRadius: [3, 3, 0, 0] } },
         { name: '订单量', type: 'line', smooth: true, symbolSize: 4, data: rows.map((r) => r.orders), itemStyle: { color: 'rgb(0,180,42)' } },
-        { name: '预计佣金', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 4, data: rows.map((r) => r.commission), itemStyle: { color: 'rgb(245,63,63)' } },
+        ...(canCommission.value ? [{ name: '预计佣金', type: 'line', yAxisIndex: 1, smooth: true, symbolSize: 4, data: rows.map((r) => r.commission), itemStyle: { color: 'rgb(245,63,63)' } }] : []),
       ],
     };
   });

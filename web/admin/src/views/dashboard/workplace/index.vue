@@ -59,7 +59,7 @@
 
           <!-- 趋势图 -->
           <div class="chart-head">
-            <h3 class="block-title">订单与收款趋势</h3>
+            <h3 class="block-title">{{ canOrderFinance ? '订单与收款趋势' : '订单趋势' }}</h3>
             <a-radio-group v-model="trendRange" type="button" size="small">
               <a-radio value="daily">近 30 天</a-radio>
               <a-radio value="monthly">近 12 个月</a-radio>
@@ -416,10 +416,10 @@
                 <div class="rt-sub">{{ record.active }}/{{ record.shipped }}</div>
               </template>
             </a-table-column>
-            <a-table-column title="收款" :width="96" align="right">
+            <a-table-column v-if="canOrderFinance" title="收款" :width="96" align="right">
               <template #cell="{ record }"><span class="c-money">¥{{ money(record.amount) }}</span></template>
             </a-table-column>
-            <a-table-column title="佣金" :width="102" align="right">
+            <a-table-column v-if="canOrderCommission" title="佣金" :width="102" align="right">
               <template #cell="{ record }"><span class="c-comm">¥{{ money(record.commission) }}</span></template>
             </a-table-column>
           </template>
@@ -509,10 +509,10 @@
                 <div class="c-share">发货 {{ record.shipped }}</div>
               </template>
             </a-table-column>
-            <a-table-column title="收款" :width="96" align="right">
+            <a-table-column v-if="canOrderFinance" title="收款" :width="96" align="right">
               <template #cell="{ record }"><span class="c-money">¥{{ money(record.amount) }}</span></template>
             </a-table-column>
-            <a-table-column title="佣金" :width="98" align="right">
+            <a-table-column v-if="canOrderCommission" title="佣金" :width="98" align="right">
               <template #cell="{ record }"><span class="c-comm">¥{{ money(record.commission) }}</span></template>
             </a-table-column>
             <a-table-column title="接口调用" :width="84" align="right">
@@ -596,6 +596,8 @@
 
   const userStore = useUserStore();
   const perm = usePermission();
+  const canOrderCommission = computed(() => perm.has('order.commission_view'));
+  const canOrderFinance = computed(() => perm.has('order.finance_view'));
   const loading = ref(true);
   const visitVisible = ref(false);
   const canVisitStats = computed(() => perm.hasAny(['visit.view', 'visit.view.all']));
@@ -690,7 +692,7 @@
   /** 顶部四格：今日速览（订单/已提交/收款/佣金） */
   const heroStats = computed(() => {
     const t = data.value.todayRate;
-    return [
+    const items = [
       {
         label: '今日订单',
         value: data.value.today,
@@ -742,6 +744,11 @@
         color: 'rgb(var(--red-6))',
       },
     ];
+    return items.filter((it) => {
+      if (it.label === '今日收款' && !canOrderFinance.value) return false;
+      if (it.label === '今日预估佣金' && !canOrderCommission.value) return false;
+      return true;
+    });
   });
 
   /** 经营数据指标（随维度变化） */
@@ -751,7 +758,7 @@
       : period.value === 'year' ? data.value.compare.year : null;
     const cmpLabel = period.value === 'month' ? '较上月' : '较去年';
 
-    return [
+    const items = [
       { label: '订单量', value: p.orders, cls: '', growth: cmp?.orders, growthLabel: cmpLabel, sub: '累计下单数' },
       { label: '已支付', value: p.paid, cls: '', sub: `支付率 ${p.pay_rate}%` },
       {
@@ -772,6 +779,11 @@
         sub: `待跟进 ${p.critical} 单 · 失败 ${p.failed} 单`,
       },
     ];
+    return items.filter((it) => {
+      if (it.label === '收款金额' && !canOrderFinance.value) return false;
+      if (it.label === '预估佣金' && !canOrderCommission.value) return false;
+      return true;
+    });
   });
 
   /**
@@ -896,7 +908,8 @@
     const labels = isDaily ? data.value.daily.map((d) => d.date) : data.value.monthly.map((m) => m.label);
     const orders = isDaily ? data.value.daily.map((d) => d.orders) : data.value.monthly.map((m) => m.orders);
     const shipped = isDaily ? data.value.daily.map((d) => d.shipped) : data.value.monthly.map((m) => m.shipped);
-    const amount = isDaily ? [] : data.value.monthly.map((m) => m.amount);
+    const showAmount = !isDaily && canOrderFinance.value;
+    const amount = showAmount ? data.value.monthly.map((m) => m.amount) : [];
 
     const series: any[] = [{
       name: '订单量', type: 'line', smooth: true,
@@ -922,7 +935,7 @@
       itemStyle: { color: '#00B42A' },
       lineStyle: { width: 2.5, color: '#00B42A' },
     }];
-    if (!isDaily) {
+    if (showAmount) {
       series.push({
         name: '收款额', type: 'bar', yAxisIndex: 1, barMaxWidth: 20, data: amount,
         itemStyle: { color: 'rgba(255,159,64,.45)', borderRadius: [3, 3, 0, 0] },
@@ -933,12 +946,12 @@
       tooltip: { trigger: 'axis' },
       // 图例靠左，避免与右侧 Y 轴单位「元」重叠
       legend: {
-        data: isDaily ? ['订单量', '发货订单'] : ['订单量', '发货订单', '收款额'],
+        data: showAmount ? ['订单量', '发货订单', '收款额'] : ['订单量', '发货订单'],
         top: 4, left: 46, icon: 'circle', itemWidth: 8, itemHeight: 8,
         itemGap: 18,
         textStyle: { color: '#4E5969', fontSize: 12 },
       },
-      grid: { left: 46, right: isDaily ? 40 : 62, top: 48, bottom: 28 },
+      grid: { left: 46, right: showAmount ? 62 : 40, top: 48, bottom: 28 },
       xAxis: {
         type: 'category', data: labels, boundaryGap: false,
         axisLine: { show: false },
@@ -946,7 +959,7 @@
         axisLabel: { color: '#86909C', fontSize: 11 },
       },
       // 左轴单位「单」由图例说明，不重复标注；右轴「元」贴右边缘，避免与图例打架
-      yAxis: isDaily
+      yAxis: !showAmount
         ? [{
             type: 'value', minInterval: 1,
             axisLine: { show: false }, axisTick: { show: false },
@@ -1224,7 +1237,11 @@
       { label: '已发货', value: s.shipped, cls: '', sub: '含已激活' },
       { label: '收款金额', value: `¥${money(s.amount)}`, cls: 'is-money', sub: '付费单实收' },
       { label: '预估佣金', value: `¥${money(s.commission)}`, cls: 'is-comm', sub: '已支付，排除失败/异常' },
-    ];
+    ].filter((it) => {
+      if (it.label === '收款金额' && !canOrderFinance.value) return false;
+      if (it.label === '预估佣金' && !canOrderCommission.value) return false;
+      return true;
+    });
   });
 
   const loadRank = async () => {
@@ -1266,7 +1283,7 @@
       { label: '已提交', value: s.submitted, cls: '', sub: `失败 ${s.failed} 单` },
       { label: '收款金额', value: `¥${money(s.amount)}`, cls: 'is-money', sub: '付费单实收' },
       { label: '接口调用', value: s.calls, cls: '', sub: '出站 + 回调次数' },
-    ];
+    ].filter((it) => it.label !== '收款金额' || canOrderFinance.value);
   });
 
   const loadChannel = async () => {

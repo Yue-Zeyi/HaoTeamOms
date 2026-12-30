@@ -6,6 +6,7 @@ namespace app\admin\controller;
 use app\BaseController;
 use app\service\DataScope;
 use app\service\OrderService;
+use app\service\FieldPermission;
 use app\service\Rbac;
 use think\facade\Cache;
 use think\facade\Db;
@@ -90,6 +91,7 @@ class Stats extends BaseController
             'pay_pending' => $this->orders()->where('pay_status', 0)->count(),
             'paid_count'  => $this->orders()->where('pay_status', 1)->count(),
         ];
+        FieldPermission::sanitizeOrderPayload($summary, (int) $request->adminId);
         return json_ok($summary);
     }
 
@@ -199,6 +201,7 @@ class Stats extends BaseController
         $cacheKey = 'stats_overview:' . (DataScope::dashboardAll($request) ? 'all' : 'own:' . (int) $request->adminId);
         $cached = Cache::get($cacheKey);
         if (is_array($cached)) {
+            FieldPermission::sanitizeOrderPayload($cached, (int) $request->adminId);
             return json_ok($cached);
         }
         $now = time();
@@ -405,6 +408,7 @@ class Stats extends BaseController
         ];
         // 概览约 30 条聚合 SQL，60 秒缓存足够；订单变化可接受最多 1 分钟延迟
         Cache::set($cacheKey, $data, 60);
+        FieldPermission::sanitizeOrderPayload($data, (int) $request->adminId);
         return json_ok($data);
     }
 
@@ -527,6 +531,8 @@ class Stats extends BaseController
             'commission' => round(array_sum(array_column($list, 'commission')), 2),
         ];
 
+        FieldPermission::sanitizeOrderPayload($list, (int) $request->adminId);
+        FieldPermission::sanitizeOrderPayload($sum, (int) $request->adminId);
         return json_ok([
             'period'    => $key,
             'periodLabel' => $label,
@@ -642,6 +648,15 @@ class Stats extends BaseController
         $sum['ship_rate']   = $sum['submitted'] > 0 ? round($sum['shipped'] / $sum['submitted'] * 100, 1) : 0;
         $sum['active_rate'] = $sum['shipped'] > 0 ? round($sum['active'] / $sum['shipped'] * 100, 1) : 0;
 
+        FieldPermission::sanitizeOrderPayload($list, (int) $request->adminId);
+        FieldPermission::sanitizeOrderPayload($sum, (int) $request->adminId);
+        if (!FieldPermission::canUpstreamInfo((int) $request->adminId)) {
+            foreach ($list as &$row) {
+                $row['name'] = '渠道 #' . (int) ($row['id'] ?? 0);
+                $row['code'] = '';
+            }
+            unset($row);
+        }
         return json_ok([
             'period'      => $key,
             'periodLabel' => $label,

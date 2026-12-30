@@ -63,7 +63,7 @@
                   <a-tag v-else-if="data.operatorText || data.operator" size="small" :color="opColor(data.operator || '')">
                     {{ data.operatorText || opName(data.operator) }}
                   </a-tag>
-                  <a-tag v-if="!isDevice(data) && rebateName(data)" size="small" color="orange">{{ rebateName(data) }}</a-tag>
+                  <a-tag v-if="!isDevice(data) && perm.has('product.commission_view') && rebateName(data)" size="small" color="orange">{{ rebateName(data) }}</a-tag>
                 </div>
                 <div class="pd-sub">{{ data.subtitle || '—' }}</div>
                 <div class="pd-head-meta">
@@ -78,7 +78,7 @@
               </div>
 
               <div class="pd-money">
-                <div class="pd-money-block">
+                <div v-if="perm.has('product.commission_view')" class="pd-money-block">
                   <span class="pd-money-label">佣金</span>
                   <span class="pd-money-commission">¥{{ moneyText(data.upstream_commission ?? 0) }}</span>
                 </div>
@@ -126,8 +126,23 @@
                 <div class="pd-cell"><span class="pd-cell-label">上行速率</span><span class="pd-cell-value">{{ data.broadband_up_rate || '—' }}</span></div>
                 <div class="pd-cell"><span class="pd-cell-label">安装费</span><span class="pd-cell-value">{{ installCostText(data) }}</span></div>
               </template>
-              <div class="pd-cell is-wide"><span class="pd-cell-label">结算规则说明</span><span class="pd-cell-value is-wrap">{{ data.settlement_note || '—' }}</span></div>
+              <div v-if="perm.has('product.commission_view')" class="pd-cell is-wide"><span class="pd-cell-label">结算规则说明</span><span class="pd-cell-value is-wrap">{{ data.settlement_note || '—' }}</span></div>
             </div>
+
+            <template v-if="(data.specs || []).length">
+              <div class="pd-block-title mt">套餐规格（{{ data.specs.length }}）</div>
+              <div class="pd-tags">
+                <a-tag
+                  v-for="spec in data.specs"
+                  :key="spec.id"
+                  size="small"
+                  :color="Number(spec.status) === 1 ? 'arcoblue' : 'gray'"
+                >
+                  {{ spec.spec_name }}<template v-if="spec.spec_desc"> · {{ spec.spec_desc }}</template>
+                  <template v-if="spec.redirect_url"> · 独立跳转链接</template>
+                </a-tag>
+              </div>
+            </template>
             </template>
 
             <!-- 开放 API：仅已开放产品展示 -->
@@ -135,6 +150,7 @@
               <div class="pd-block-title mt">开放 API</div>
               <div class="pd-grid">
                 <div class="pd-cell"><span class="pd-cell-label">开放状态</span><span class="pd-cell-value">已开放</span></div>
+                <template v-if="perm.has('product.api_pricing_view')">
                 <div class="pd-cell">
                   <span class="pd-cell-label">API 价格</span>
                   <span class="pd-cell-value">{{ data.openapi_price !== null && data.openapi_price !== undefined ? `¥${moneyText(data.openapi_price)}` : '回退商品价格' }}</span>
@@ -143,12 +159,15 @@
                   <span class="pd-cell-label">API 佣金</span>
                   <span class="pd-cell-value">{{ data.openapi_commission !== null && data.openapi_commission !== undefined ? `¥${moneyText(data.openapi_commission)}` : '回退佣金' }}</span>
                 </div>
+                </template>
               </div>
             </template>
 
             <!-- 基本信息：只列头部没有的运营字段 -->
             <div class="pd-block-title mt">基本信息</div>
             <div class="pd-grid is-2">
+              <div class="pd-cell"><span class="pd-cell-label">办理方式</span><span class="pd-cell-value">{{ serviceModeText(data.service_mode) }}</span></div>
+              <div v-if="Number(data.service_mode) !== 0" class="pd-cell"><span class="pd-cell-label">跳转链接</span><span class="pd-cell-value is-wrap pd-mono">{{ data.redirect_url || '—' }}</span></div>
               <div class="pd-cell"><span class="pd-cell-label">定时下架</span><span class="pd-cell-value">{{ data.take_down_time || '未设置' }}</span></div>
               <div v-if="!isDevice(data)" class="pd-cell"><span class="pd-cell-label">归属地说明</span><span class="pd-cell-value">{{ data.location_desc || '—' }}</span></div>
               <div class="pd-cell is-wide">
@@ -211,6 +230,7 @@
               <img class="pd-thumb" :src="data.photo4_demo" alt="" @click="openPreview(data.photo4_demo)" />
             </div>
 
+            <template v-if="perm.has('product.upstream_info_view')">
             <div class="pd-block-title mt">对接信息</div>
             <div class="pd-grid">
               <div class="pd-cell"><span class="pd-cell-label">来源</span><span class="pd-cell-value">{{ data.sourceText || (Number(data.source_type) === 2 ? '上游导入' : '本地创建') }}</span></div>
@@ -228,6 +248,7 @@
                 </a-collapse-item>
               </a-collapse>
             </div>
+            </template>
           </div>
         </a-tab-pane>
 
@@ -259,6 +280,7 @@
   import { moneyShort } from '@/utils';
   import { getShareProduct } from '@/api/share';
   import { writeClipboard } from '@/utils/clipboard';
+  import usePermission from '@/hooks/permission';
 
   /**
    * 产品只读详情弹窗
@@ -280,6 +302,7 @@
     set: (v: boolean) => emit('update:visible', v),
   });
 
+  const perm = usePermission();
   const data = computed(() => props.product);
 
   /** 当前 Tab（弹窗每次重新挂载，默认回「基础」） */
@@ -455,6 +478,9 @@
 
   const opColor = (v: string) =>
     ({ mobile: 'blue', unicom: 'red', telecom: 'green', broadcast: 'purple' } as Record<string, string>)[v] ?? 'gray';
+
+  const serviceModeText = (v: number | string) =>
+    ({ 1: '直接跳转外链', 2: '下单后跳转外链' } as Record<number, string>)[Number(v)] ?? '系统内下单';
 
   const verifyModeText = (v: number | string) =>
     ({

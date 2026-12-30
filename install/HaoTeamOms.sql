@@ -156,7 +156,7 @@ CREATE TABLE `products` (
   `selling_points`       JSON            NULL                   COMMENT '卖点数组',
   `operator`             VARCHAR(10)     NULL                   COMMENT 'mobile/unicom/telecom/broadcast',
   `supported_operators`  JSON            NULL                   COMMENT '设备支持运营商数组；号卡/宽带仍用 operator',
-  `cover_img`            VARCHAR(255)    NULL                   COMMENT '封面图',
+  `cover_img`            VARCHAR(1000)   NULL                   COMMENT '封面图（兼容较长的上游图片 URL）',
   `sort`                 INT             NOT NULL DEFAULT 0     COMMENT '排序权重',
   `is_top`               TINYINT         NOT NULL DEFAULT 0     COMMENT 'C端置顶：1是 0否',
   `sold_count`           INT             NOT NULL DEFAULT 0     COMMENT '销量冗余（下单即累加，含后续失败/退款单，仅作展示排序参考）',
@@ -182,6 +182,8 @@ CREATE TABLE `products` (
   `source_type`          TINYINT         NOT NULL DEFAULT 1     COMMENT '1纯本地 2上游导入',
   `channel_id`           INT UNSIGNED    NULL                   COMMENT '来源渠道',
   `channel_product_code` VARCHAR(50)     NULL                   COMMENT '上游产品编码',
+  `service_mode`         TINYINT         NOT NULL DEFAULT 0     COMMENT '办理方式：0系统内下单 1直接跳转外链 2下单后跳转外链',
+  `redirect_url`         VARCHAR(1000)   NULL                   COMMENT '跳转链接（service_mode=1/2 使用）',
   `upstream_raw`         JSON            NULL                   COMMENT '上游原始返回快照',
   `location_desc`        VARCHAR(100)    NULL                   COMMENT '归属地说明快照',
   `forbidden_regions`    VARCHAR(255)    NULL                   COMMENT '禁发区域原始文本（仅后台内部参考；C 端展示与下单校验一律使用 service_regions）',
@@ -191,7 +193,7 @@ CREATE TABLE `products` (
   `need_photo4`          TINYINT         NOT NULL DEFAULT 0     COMMENT '是否第四照',
   `photo4_title`         VARCHAR(100)    NULL                   COMMENT '自定义照片标题',
   `photo4_prompt`        VARCHAR(255)    NULL                   COMMENT '自定义照片提示',
-  `photo4_demo`          VARCHAR(255)    NULL                   COMMENT '自定义照片示例图 URL（留空用系统默认）',
+  `photo4_demo`          VARCHAR(1000)   NULL                   COMMENT '自定义照片示例图 URL（留空用系统默认）',
   `service_regions`      JSON            NULL                   COMMENT '可发地区 {省6位码:[市6位码...]}，空数组=全省，NULL=全国',
   `region_mode`          TINYINT         NOT NULL DEFAULT 2     COMMENT '配送范围配置方式：1按可发地区 2按禁发地区（底层仍存 service_regions）',
   `activation_desc`      TEXT            NULL                   COMMENT '激活说明',
@@ -217,12 +219,64 @@ CREATE TABLE `products` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '产品';
 
 -- ------------------------------------------------------------------
+-- 2.4 product_specs 产品套餐规格
+-- ------------------------------------------------------------------
+CREATE TABLE `product_specs` (
+  `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `product_id`    INT UNSIGNED    NOT NULL               COMMENT '所属产品',
+  `spec_name`     VARCHAR(100)    NOT NULL               COMMENT '规格名称（如 300M/500M/1000M）',
+  `spec_desc`     VARCHAR(255)    NULL                   COMMENT '规格描述（展示说明）',
+  `upstream_code` VARCHAR(100)    NULL                   COMMENT '规格对应的上游编码（留空沿用商品上游编码）',
+  `redirect_url`  VARCHAR(1000)   NULL                   COMMENT '规格跳转链接（留空沿用商品跳转链接）',
+  `commission`    DECIMAL(10,2)   NULL                   COMMENT '规格佣金（留空沿用商品佣金）',
+  `status`        TINYINT         NOT NULL DEFAULT 1     COMMENT '1启用 0停用',
+  `sort`          INT             NOT NULL DEFAULT 0     COMMENT '排序（越小越靠前）',
+  `created_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`    DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_product_spec_name` (`product_id`, `spec_name`),
+  KEY `idx_product_sort` (`product_id`, `status`, `sort`, `id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '产品套餐规格';
+
+-- ------------------------------------------------------------------
+-- 2.5 product_import_tasks 上游产品全量导入任务
+-- ------------------------------------------------------------------
+CREATE TABLE `product_import_tasks` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `channel_id`      INT UNSIGNED    NOT NULL                COMMENT '渠道账户 ID',
+  `admin_id`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '创建人 admin_id',
+  `status`          TINYINT         NOT NULL DEFAULT 0      COMMENT '0排队 1处理中 2已完成 3失败 4已取消',
+  `import_status`   TINYINT         NOT NULL DEFAULT 0      COMMENT '导入后本地状态：0草稿 1上架 2下架',
+  `transfer_images` TINYINT         NOT NULL DEFAULT 1      COMMENT '是否转存图片：1是 0否',
+  `page_cursor`     INT UNSIGNED    NOT NULL DEFAULT 1      COMMENT '下一页待拉取页码',
+  `total_pages`     INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '上游总页数',
+  `total_upstream`  INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '上游在售产品总数',
+  `scanned`         INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '已扫描产品数',
+  `imported`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '成功导入数',
+  `skipped`         INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '跳过数（已导入/多规格等）',
+  `failed`          INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '失败数',
+  `last_error`      VARCHAR(500)    NULL                    COMMENT '最近一次错误或跳过原因',
+  `message`         VARCHAR(500)    NULL                    COMMENT '当前状态说明',
+  `started_at`      DATETIME        NULL,
+  `finished_at`     DATETIME        NULL,
+  `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_channel_status` (`channel_id`, `status`),
+  KEY `idx_status_id` (`status`, `id`),
+  KEY `idx_admin_id` (`admin_id`, `id`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '上游产品全量导入任务';
+
+-- ------------------------------------------------------------------
 -- 3. orders 订单
 -- ------------------------------------------------------------------
 CREATE TABLE `orders` (
   `id`                     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `order_no`               VARCHAR(32)     NOT NULL               COMMENT '订单号 YYMMDD+当日序号',
   `product_id`             INT UNSIGNED    NOT NULL,
+  `spec_id`                BIGINT UNSIGNED NULL                   COMMENT '所选规格 ID',
+  `spec_name`              VARCHAR(100)    NULL                   COMMENT '所选规格名称快照',
+  `spec_desc`              VARCHAR(255)    NULL                   COMMENT '所选规格描述快照',
   `channel_id`             INT UNSIGNED    NULL                   COMMENT '纯本地单 NULL',
   `channel_order_no`       VARCHAR(50)     NULL                   COMMENT '上游单号',
   `product_snapshot`       JSON            NULL                   COMMENT '下单时产品快照',
@@ -297,6 +351,7 @@ CREATE TABLE `orders` (
   `created_at`             DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`             DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  KEY `idx_spec_id` (`spec_id`),
   UNIQUE KEY `uk_order_no` (`order_no`),
   UNIQUE KEY `uk_photo_link_token` (`photo_link_token`),
   KEY `idx_status_created` (`status`, `created_at`),

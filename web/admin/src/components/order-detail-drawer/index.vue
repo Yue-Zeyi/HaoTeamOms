@@ -54,7 +54,7 @@
                 {{ detail.payText || '待支付' }}
               </a-tag>
             </div>
-            <div class="od-status-item">
+            <div v-if="perm.has('order.finance_view')" class="od-status-item">
               <span class="od-label">财务</span>
               <a-tag size="small" :color="detail.financial_status === 2 ? 'green' : detail.financial_status === 4 ? 'red' : 'gray'">
                 {{ detail.financialText || '未结算' }}
@@ -246,6 +246,9 @@
                 <div class="od-product">
                   <div class="od-product-main">
                     <div class="od-product-title copyable" title="点击复制产品名称" @click="copyText(detail.product_snapshot?.title, '产品名称')">{{ detail.product_snapshot?.title || '—' }}</div>
+                    <div v-if="detail.spec_name" class="od-product-spec">
+                      已选规格：{{ detail.spec_name }}<span v-if="detail.spec_desc"> · {{ detail.spec_desc }}</span>
+                    </div>
                     <div class="od-product-tags">
                       <a-tag v-if="detailIsDevice" size="small" color="orange">
                         支持 {{ supportedOperatorsText(detail.product_snapshot) || '—' }}
@@ -256,10 +259,10 @@
                       <a-tag size="small" :color="detailIsDevice ? 'orange' : detailIsBroadband ? 'purple' : 'arcoblue'">
                         {{ detailIsDevice ? '设备' : detailIsBroadband ? '宽带' : '号卡' }}
                       </a-tag>
-                      <a-tag v-if="!detailIsDevice" size="small" color="orange">{{ rebateLabel(detail.rebate_type) }}</a-tag>
+                      <a-tag v-if="!detailIsDevice && perm.has('order.commission_view')" size="small" color="orange">{{ rebateLabel(detail.rebate_type) }}</a-tag>
                     </div>
                   </div>
-                  <div class="od-product-price">
+                  <div v-if="perm.has('order.finance_view')" class="od-product-price">
                     <span class="od-label">下单时售价</span>
                     <span v-if="Number(detail.product_snapshot?.sale_price) > 0" class="price">
                       ¥{{ moneyText(detail.product_snapshot.sale_price) }}
@@ -270,7 +273,7 @@
 
                 <template v-if="detailIsDevice">
                   <div class="od-grid is-4">
-                    <div class="od-cell">
+                    <div v-if="perm.has('order.finance_view')" class="od-cell">
                       <span class="od-label">售价</span>
                       <span class="od-value">{{ Number(detail.product_snapshot?.sale_price) > 0 ? `¥${moneyText(detail.product_snapshot.sale_price)}` : '免费' }}</span>
                     </div>
@@ -325,11 +328,11 @@
 
                 <div v-if="!detailIsDevice" class="od-section-title">上游推送</div>
                 <div v-if="!detailIsDevice" class="od-grid is-4">
-                  <div class="od-cell">
+                  <div v-if="perm.has('product.upstream_info_view')" class="od-cell">
                     <span class="od-label">上游渠道</span>
                     <span class="od-value">{{ detail.channelName || '本地产品' }}</span>
                   </div>
-                  <div class="od-cell">
+                  <div v-if="perm.has('product.upstream_info_view')" class="od-cell">
                     <span class="od-label">上游产品编码</span>
                     <span class="od-value mono">{{ detail.channelProductCode || '—' }}</span>
                   </div>
@@ -474,26 +477,28 @@
                     <span class="od-label">激活时间</span>
                     <span class="od-value">{{ detail.activation_time || '—' }}</span>
                   </div>
-                  <div v-if="!detailIsDevice" class="od-cell">
+                  <div v-if="!detailIsDevice && perm.has('order.finance_view')" class="od-cell">
                     <span class="od-label">首充金额</span>
                     <span v-if="detail.recharge_amount" class="od-value price">¥{{ moneyText(detail.recharge_amount) }}</span>
                     <span v-else class="od-value">—</span>
                   </div>
-                  <div v-if="detail.financial_reason" class="od-cell is-wide">
+                  <div v-if="detail.financial_reason && perm.has('order.finance_view')" class="od-cell is-wide">
                     <span class="od-label">财务原因</span>
                     <span class="od-value is-wrap">{{ detail.financial_reason }}</span>
                   </div>
                 </div>
 
+                <template v-if="perm.has('order.commission_view') || perm.has('order.finance_view')">
                 <div class="od-section-title">结算与支付</div>
                 <div class="od-grid">
-                  <div class="od-cell">
+                  <div v-if="perm.has('order.commission_view')" class="od-cell">
                     <span class="od-label">佣金</span>
                     <span class="od-value">
                       <span class="price">¥{{ moneyText(detail.commission) }}</span>
                       <span class="od-hint">{{ rebateLabel(detail.rebate_type) }}</span>
                     </span>
                   </div>
+                  <template v-if="perm.has('order.finance_view')">
                   <div class="od-cell">
                     <span class="od-label">支付金额</span>
                     <span class="od-value price">¥{{ moneyText(detail.pay_amount) }}</span>
@@ -514,14 +519,16 @@
                       @click="detail.pay_transaction_id && copyText(detail.pay_transaction_id, '支付单号')"
                     >{{ detail.pay_transaction_id || '—' }}</span>
                   </div>
+                  </template>
                 </div>
+                </template>
 
-                <div v-if="canQueryPay" class="od-pay-query">
+                <div v-if="canQueryPay && perm.has('order.finance_view')" class="od-pay-query">
                   <a-button size="mini" :loading="payQuerying" @click="queryPayStatus">查询支付状态</a-button>
                   <span class="od-hint">回调丢失或延迟时，向支付平台主动确认</span>
                 </div>
 
-                <div v-if="detail.pay_status === 1 && Number(detail.pay_amount) > 0" class="od-refund">
+                <div v-if="perm.has('order.finance_view') && detail.pay_status === 1 && Number(detail.pay_amount) > 0" class="od-refund">
                   <a-button v-if="operable && perm.has('order.refund')" status="danger" size="small" @click="openRefund(detail)">发起退款</a-button>
                   <span class="od-hint">{{ detail.pay_method === 'balance' ? '退回开放 API 应用余额' : '原路退回客户支付账户' }}；全额退款后支付状态变为「已退款」</span>
                 </div>
@@ -1517,6 +1524,13 @@
     line-height: 22px;
     white-space: nowrap;
     text-overflow: ellipsis;
+  }
+
+  .od-product-spec {
+    margin-top: 3px;
+    color: rgb(var(--orange-6));
+    font-size: 12px;
+    line-height: 18px;
   }
 
   .od-product-tags {

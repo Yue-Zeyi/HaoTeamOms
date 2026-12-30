@@ -25,7 +25,7 @@ class ScheduleRun extends Command
     {
         $this->setName('schedule:run')
             ->addOption('task', null, Option::VALUE_OPTIONAL, '只执行指定任务（排障用），如 product:offline', '')
-            ->setDescription('统一调度：定时下架/关单/通知/清理/商品同步/经营日报');
+            ->setDescription('统一调度：定时下架/关单/通知/清理/商品同步/全量导入/经营日报');
     }
 
     protected function execute(Input $input, Output $output): void
@@ -87,6 +87,7 @@ class ScheduleRun extends Command
             'notify:dispatch' => [],
             'follow:tick' => [],
             'export:run' => [],
+            'product:import-run' => [],
             'openapi:push' => [],
             'openapi:dispatch' => [],
         ];

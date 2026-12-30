@@ -27,6 +27,9 @@
       <div class="recap-main">
         <h1 class="recap-title">{{ p.title }}</h1>
         <p v-if="p.subtitle" class="recap-sub">{{ p.subtitle }}</p>
+        <p v-if="selectedSpec" class="recap-spec">
+          套餐规格：{{ selectedSpec.spec_name }}<span v-if="selectedSpec.spec_desc"> · {{ selectedSpec.spec_desc }}</span>
+        </p>
       </div>
     </section>
 
@@ -277,6 +280,10 @@
         <h2 class="card-title">费用确认</h2>
         <span class="card-hint">提交前请核对</span>
       </header>
+      <div v-if="selectedSpec" class="fee-row">
+        <span>套餐规格</span>
+        <b class="small">{{ selectedSpec.spec_name }}<template v-if="selectedSpec.spec_desc"> · {{ selectedSpec.spec_desc }}</template></b>
+      </div>
       <div class="fee-row">
         <span>{{ needsPay ? '本次需支付' : '商品金额' }}</span>
         <b :class="{ free: !needsPay, pay: needsPay }">{{ needsPay ? `¥${Number(p.sale_price).toFixed(2)}` : '免费' }}</b>
@@ -430,12 +437,13 @@
   import { showConfirmDialog, showToast, showImagePreview } from 'vant';
   import {
     getProductDetail, getNumbers, submitOrder, sendSmsCode, checkThree, fetchSiteConfig, parseAddress,
-    ProductDetail as Detail, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
+    ProductDetail as Detail, ProductSpec, SiteConfig, OPERATOR_LABEL, OPERATOR_COLOR,
   } from '../api';
   import MyUploader from './components/MyUploader.vue';
   import { promoOf, canShowBack, goBackOrShop, shopRoute } from '../utils/promo';
   import { getCaptchaToken } from '../utils/captcha';
   import { saveQueryAuth, saveOrderToken } from '../utils/orderAuth';
+  import { buildRedirectUrl } from '../utils/redirect';
   import { copyServiceContact } from '../utils/service';
   import { loadRegions, summarizeServiceRegions, type RegionNode } from '../utils/region';
   import { setPageSeo } from '../utils/seo';
@@ -455,6 +463,7 @@
   const showBack = canShowBack();
   const p = ref<Detail | null>(null);
   const submitting = ref(false);
+  const selectedSpec = ref<ProductSpec | null>(null);
   const agreed = ref(false);
   const showPrivacy = ref(false);
   const showService = ref(false);
@@ -936,7 +945,33 @@
    */
   const submitPromo = computed(() => promoOf(route.params));
 
+  /** 多规格商品：校验并带出路由中的 spec_id；无效则退回详情页重新选择 */
+  const initSelectedSpec = (): boolean => {
+    const specs = p.value?.specs ?? [];
+    if (!specs.length) {
+      selectedSpec.value = null;
+      return true;
+    }
+    const sid = Number(route.query.spec_id || 0);
+    const found = specs.find((s) => Number(s.id) === sid && Number(s.status) === 1) ?? null;
+    if (!found) {
+      showToast('请先选择套餐规格');
+      if (submitPromo.value.user) {
+        router.replace(shopRoute('detail', { id: p.value?.id }, submitPromo.value));
+      } else {
+        router.replace(`/product/${p.value?.id ?? route.params.id}`);
+      }
+      return false;
+    }
+    selectedSpec.value = found;
+    return true;
+  };
+
   const submit = async () => {
+    if ((p.value?.specs ?? []).length && !selectedSpec.value) {
+      showToast('请选择套餐规格');
+      return;
+    }
     const err = validate();
     if (err) {
       focusFirstError();
@@ -956,6 +991,7 @@
       }
       const payload = {
         product_id: (p.value as Detail).id,
+        ...(selectedSpec.value ? { spec_id: selectedSpec.value.id } : {}),
         ...form.value,
         receiver_idcard: form.value.receiver_idcard.toUpperCase(),
         photos,
@@ -996,6 +1032,22 @@
       }
       if (res.data.need_pay) {
         router.replace({ name: 'pay', params: { orderNo: res.data.order_no } });
+      } else if (Number(res.data.service_mode) === 2) {
+        const target = buildRedirectUrl(res.data.redirect_url, {
+          order_no: res.data.order_no,
+          order_id: res.data.order_id,
+          spec_id: selectedSpec.value?.id ?? res.data.spec_id ?? undefined,
+        });
+        if (target) {
+          try {
+            sessionStorage.setItem(`hz_redirect_done_${res.data.order_no}`, '1');
+          } catch {
+            /* 隐私模式忽略 */
+          }
+          window.location.href = target;
+          return;
+        }
+        router.replace({ name: 'result', params: { orderNo: res.data.order_no } });
       } else {
         router.replace({ name: 'result', params: { orderNo: res.data.order_no } });
       }
@@ -1027,6 +1079,7 @@
         }
         return;
       }
+      if (!initSelectedSpec()) return;
       setPageSeo({ title: `办理 ${p.value.title}`, noindex: true });
       // 上次手机号只作为可点击提示，不自动填入（避免帮别人下单时误用）
       lastPhone.value = sessionStorage.getItem('lastOrderPhone') ?? '';
@@ -1112,6 +1165,12 @@
 .recap-title {
   margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; color: #1a1a1a;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.recap-spec {
+  margin: 4px 0 0;
+  color: #e8542a;
+  font-size: 11.5px;
+  line-height: 17px;
 }
 .recap-sub {
   margin: 3px 0 0; font-size: 12.5px; color: #969799;

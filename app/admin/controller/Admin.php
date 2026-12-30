@@ -7,6 +7,7 @@ use app\BaseController;
 use app\service\AuditLog;
 use app\service\LoginGuard;
 use app\service\OrderService;
+use app\service\FieldPermission;
 use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
@@ -180,6 +181,8 @@ class Admin extends BaseController
                 ->sum('commission'), 2),
         ];
 
+        FieldPermission::sanitizeOrderPayload($rows, (int) $request->adminId);
+        FieldPermission::sanitizeOrderPayload($stats, (int) $request->adminId);
         return json_ok([
             'list'  => $rows,
             'total' => $total,
@@ -235,6 +238,7 @@ class Admin extends BaseController
         } catch (\RuntimeException $e) {
             return json_fail(422, $e->getMessage());
         }
+        FieldPermission::sanitizeOrderPayload($data, (int) $request->adminId);
         return json_ok($data);
     }
 

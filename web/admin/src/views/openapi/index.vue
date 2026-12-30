@@ -104,7 +104,7 @@
                       <a-button size="small">更多<icon-down style="margin-left: 2px" /></a-button>
                       <template #content>
                         <a-doption v-if="perm.has('openapi.balance')" value="balance">余额充值 / 调整</a-doption>
-                        <a-doption v-if="perm.has('openapi.manage')" value="pricing">产品定价</a-doption>
+                        <a-doption v-if="perm.has('openapi.manage') && perm.has('product.api_pricing_view')" value="pricing">产品定价</a-doption>
                         <a-doption value="logs">余额流水</a-doption>
                         <a-doption v-if="perm.has('openapi.manage')" value="delete" divided>删除应用</a-doption>
                       </template>

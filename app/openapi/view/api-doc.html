@@ -276,7 +276,7 @@
     <ol class="steps">
       <li><b>获取接入信息：</b>接入开通后，平台对接人会提供 API 基础地址、<code>AppKey</code>、<code>AppSecret</code>，以及当前应用已开通的接口范围、IP 白名单、回调地址与照片处理模式。<code>AppSecret</code> 仅用于服务端签名，切勿写入前端或客户端代码。</li>
       <li><b>了解请求规范：</b>业务接口统一为 <code>POST</code> + JSON，请求头需携带 <code>X-App-Key</code>、<code>X-Timestamp</code>、<code>X-Nonce</code>、<code>X-Signature</code>，签名算法见「鉴权与签名」。</li>
-      <li><b>获取产品：</b>调用 <code>POST /openapi/v1/products</code> 获取当前可售产品。以返回的 <code>product_id</code> 作为产品唯一标识，同时读取 <code>api_price</code>、<code>api_commission</code> 与办理要求（是否选号、材料照片、配送范围等）。</li>
+      <li><b>获取产品：</b>调用 <code>POST /openapi/v1/products</code> 获取当前可售产品。以返回的 <code>product_id</code> 作为产品唯一标识，同时读取 <code>api_price</code>、<code>api_commission</code> 与办理要求（是否选号、材料照片、配送范围等）。若返回的 <code>specs</code> 非空，下单时还必须回传其中一个规格的 <code>spec_id</code>。</li>
       <li><b>选号（可选）：</b>当产品 <code>need_select_number=1</code> 时，调用 <code>POST /openapi/v1/products/numbers</code> 获取号码，提交订单时回传 <code>select_number</code>。</li>
       <li><b>提交订单：</b>调用 <code>POST /openapi/v1/orders/create</code>。<code>api_order_id</code> 是接入方唯一订单号与幂等键；收件信息、选号和材料照片 URL 在同一请求中提交。创建成功立即返回 <code>order_no</code>，后续状态通过回调或查询接口获取。</li>
       <li><b>跟踪与补传：</b>接收订单回调 <code>order.updated</code> 或调用 <code>/openapi/v1/orders/query</code> 获取最新状态；需要补传材料时调用 <code>/openapi/v1/orders/photos</code>。</li>
@@ -399,7 +399,9 @@ rawBody      = 实际发送的请求体原文</code></pre>
         <tr><td><code>detail_content</code></td><td>产品详情正文（已清洗的 HTML 字符串）</td></tr>
         <tr><td><code>tariff_desc</code></td><td>资费说明（JSON 字符串或 null）</td></tr>
         <tr><td><code>rebate_type</code> / <code>rebate_type_text</code></td><td>结算模式：1 月返 / 2 秒返（可为 null）；及对应中文文本</td></tr>
-        <tr><td><code>api_price</code> / <code>api_commission</code></td><td>当前应用实际结算价（元）与佣金（元），以此为准进行扣款与对账</td></tr>
+        <tr><td><code>specs</code></td><td>可选套餐规格数组，元素结构为 <code>{spec_id, spec_name, spec_desc}</code>，仅返回启用中的规格；数组为空表示普通单规格商品</td></tr>
+        <tr><td><code>spec_count</code></td><td>启用中的套餐规格数量</td></tr>
+        <tr><td><code>api_price</code> / <code>api_commission</code></td><td>当前应用实际结算价（元）与佣金（元），以此为准进行扣款与对账；多规格商品仍按产品级价格/佣金结算</td></tr>
         <tr><td><code>is_on_sale</code></td><td>是否在售：1 可售 / 0 不可售</td></tr>
         <tr><td><code>status</code></td><td>产品状态：0 草稿 / 1 上架 / 2 下架</td></tr>
         <tr><td><code>take_down_time</code></td><td>定时下架时间（YYYY-MM-DD HH:mm:ss 或 null）</td></tr>
@@ -455,6 +457,8 @@ rawBody      = 实际发送的请求体原文</code></pre>
         "tariff_desc": null,
         "rebate_type": 1,
         "rebate_type_text": "月返",
+        "specs": [],
+        "spec_count": 0,
         "api_price": 0.00,
         "api_commission": 100.00,
         "is_on_sale": 1,
@@ -502,6 +506,7 @@ rawBody      = 实际发送的请求体原文</code></pre>
       <tbody>
         <tr><td><code>api_order_id</code></td><td>string</td><td>是</td><td>接入方订单号，最多 64 字符；同一应用下唯一，用作幂等键</td></tr>
         <tr><td><code>product_id</code></td><td>int</td><td>是</td><td>产品 ID（先调产品接口获取）</td></tr>
+        <tr><td><code>spec_id</code></td><td>int</td><td>多规格商品必填</td><td>所选套餐规格 ID；产品返回的 <code>specs</code> 非空时必填，单规格商品不传</td></tr>
         <tr><td><code>receiver_name</code></td><td>string</td><td>是</td><td>收件人姓名，最多 50 字</td></tr>
         <tr><td><code>receiver_phone</code></td><td>string</td><td>是</td><td>11 位手机号</td></tr>
         <tr><td><code>receiver_idcard</code></td><td>string</td><td>号卡 / 宽带必填</td><td>18 位身份证号；设备订单可空</td></tr>
@@ -552,6 +557,8 @@ rawBody      = 实际发送的请求体原文</code></pre>
       <tbody>
         <tr><td><code>order_no</code></td><td>string</td><td>平台系统订单号（唯一）</td></tr>
         <tr><td><code>api_order_id</code></td><td>string</td><td>接入方订单号</td></tr>
+        <tr><td><code>spec_id</code></td><td>int|null</td><td>所选套餐规格 ID，单规格商品为 null</td></tr>
+        <tr><td><code>spec_name</code></td><td>string</td><td>所选套餐规格名称，未选择时为空字符串</td></tr>
         <tr><td><code>status</code> / <code>status_text</code></td><td>int / string</td><td>订单主状态及中文名（新单为 1 待处理）</td></tr>
         <tr><td><code>pay_amount</code></td><td>string</td><td>本单扣减的 API 结算价（两位小数字符串）</td></tr>
         <tr><td><code>created_at</code></td><td>string</td><td>下单时间</td></tr>
@@ -579,6 +586,7 @@ rawBody      = 实际发送的请求体原文</code></pre>
         <tr><td><code>iccid</code></td><td>string</td><td>ICCID，完整走精确匹配，片段模糊匹配</td></tr>
         <tr><td><code>express_no</code></td><td>string</td><td>物流单号（模糊）</td></tr>
         <tr><td><code>product_id</code></td><td>int</td><td>按下单产品 ID 筛选</td></tr>
+        <tr><td><code>spec_id</code></td><td>int</td><td>按所选套餐规格 ID 筛选</td></tr>
         <tr><td><code>status</code></td><td>int</td><td>主状态 1-5</td></tr>
         <tr><td><code>push_status</code></td><td>int</td><td>订单受理状态 0-2（0 待受理 / 1 已受理 / 2 受理失败）</td></tr>
         <tr><td><code>pay_status</code></td><td>int</td><td>支付状态 0-3</td></tr>
@@ -646,6 +654,8 @@ rawBody      = 实际发送的请求体原文</code></pre>
       <tbody>
         <tr><td><code>api_order_id</code></td><td>string</td><td>接入方订单号（幂等键）</td></tr>
         <tr><td><code>order_no</code></td><td>string</td><td>平台系统订单号</td></tr>
+        <tr><td><code>spec_id</code></td><td>int|null</td><td>所选套餐规格 ID，单规格商品为 null</td></tr>
+        <tr><td><code>spec_name</code></td><td>string</td><td>所选套餐规格名称，未选择时为空字符串</td></tr>
         <tr><td><code>status</code> / <code>status_text</code></td><td>int / string</td><td>主状态及中文名，取值见「状态字典」</td></tr>
         <tr><td><code>upstream_status_text</code></td><td>string</td><td>更细的上游状态文字（如「待上传照片」），无则为空字符串</td></tr>
         <tr><td><code>push_status</code></td><td>int</td><td>订单受理状态：0 待受理 / 1 已受理 / 2 受理失败</td></tr>

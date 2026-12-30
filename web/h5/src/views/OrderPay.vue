@@ -148,12 +148,13 @@
 <script lang="ts" setup>
   import { homeRoute, canShowBack, goBackOrShop } from '../utils/promo';
   import { setPageSeo } from '../utils/seo';
-  import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
   import { showToast, showLoadingToast, closeToast } from 'vant';
   import QRCode from 'qrcode';
-  import { payMethods, payCreate, payStatus, getOrderAccess, PayMethod, wechatOauthStart, wechatOauthStatus } from '../api';
+  import { payMethods, payCreate, payStatus, getOrderAccess, orderProgress, PayMethod, wechatOauthStart, wechatOauthStatus } from '../api';
   import { getOrderToken, saveOrderToken, readQueryAuth } from '../utils/orderAuth';
+  import { buildRedirectUrl } from '../utils/redirect';
 
   const route = useRoute();
   const router = useRouter();
@@ -205,6 +206,39 @@
       pollTimer = undefined;
     }
   };
+
+  /** 支付成功后，若订单为「下单后跳转外链」模式，直接跳转目标链接 */
+  let redirectChecked = false;
+  let redirecting = false;
+  const autoRedirectAfterPaid = async () => {
+    if (redirecting || redirectChecked || !token.value) return;
+    redirectChecked = true;
+    try {
+      const res = await orderProgress(orderNo, '', token.value);
+      const o = res.data?.order;
+      if (!o || Number(o.service_mode) !== 2 || !o.redirect_url) return;
+      if ([4, 5].includes(Number(o.status)) || [2, 3].includes(Number(o.pay_status))) return;
+      if (Number(o.pay_status) !== 1) return;
+      const target = buildRedirectUrl(o.redirect_url, {
+        order_no: o.order_no,
+        order_id: o.id,
+        spec_id: o.spec_id ?? undefined,
+      });
+      if (!target) return;
+      redirecting = true;
+      try {
+        sessionStorage.setItem(`hz_redirect_done_${orderNo}`, '1');
+      } catch {
+        /* 隐私模式忽略 */
+      }
+      window.location.href = target;
+    } catch {
+      /* 拉取失败不打扰支付结果页，用户仍可手动进入订单结果页 */
+    }
+  };
+  watch(paid, (v) => {
+    if (v) void autoRedirectAfterPaid();
+  });
 
   const startPoll = () => {
     stopPoll();

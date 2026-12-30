@@ -8,6 +8,7 @@ use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
 use app\service\http\ChannelHttpException;
 use app\service\risk\RiskBlockedException;
+use app\service\product\ProductSpecService;
 use app\service\risk\RuleEngine;
 use app\service\storage\PhotoAsset;
 use RuntimeException;
@@ -84,6 +85,25 @@ class OrderService
         }
         $isDevice = ProductType::isDevice((string) ($product['product_type'] ?? ''));
         $isBroadband = ($product['product_type'] ?? '') === 'broadband';
+        // 商品配置了套餐规格时必须选择规格；单规格商品保持原逻辑
+        $selectedSpec = ProductSpecService::findForOrder((int) $product['id'], (int) ($in['spec_id'] ?? 0));
+        $specId = (int) ($selectedSpec['id'] ?? 0);
+        $specName = $specId > 0 ? (string) ($selectedSpec['spec_name'] ?? '') : '';
+        $specDesc = $specId > 0 ? (string) ($selectedSpec['spec_desc'] ?? '') : '';
+        $specUpstreamCode = $specId > 0 ? trim((string) ($selectedSpec['upstream_code'] ?? '')) : '';
+        $serviceMode = (int) ($product['service_mode'] ?? 0);
+        if ($serviceMode === 1) {
+            throw new RuntimeException('该产品为跳转办理产品，请直接点击办理链接');
+        }
+        $specRedirect = $specId > 0 ? trim((string) ($selectedSpec['redirect_url'] ?? '')) : '';
+        $productRedirect = trim((string) ($product['redirect_url'] ?? ''));
+        $orderRedirectUrl = $serviceMode === 2
+            ? ($specRedirect !== '' ? $specRedirect : $productRedirect)
+            : '';
+        $effectiveCommission = $product['upstream_commission'];
+        if ($specId > 0 && ($selectedSpec['commission'] ?? null) !== null) {
+            $effectiveCommission = $selectedSpec['commission'];
+        }
         if (trim((string) ($in['receiver_district'] ?? '')) === '') {
             throw new RuntimeException('请选择收货区县');
         }
@@ -203,8 +223,15 @@ class OrderService
             'broadband_payment_model' => (int) ($product['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
             // 下单时点价格与佣金快照（产品后续改价不影响历史订单对账）
             'sale_price' => $salePrice,
-            'commission' => $product['upstream_commission'],
+            'commission' => $effectiveCommission,
             'rebate_type' => $product['rebate_type'],
+            // 套餐规格快照：列表/详情展示 + 推上游按规格编码（为空沿用商品编码）
+            'spec_id' => $specId > 0 ? $specId : null,
+            'spec_name' => $specName !== '' ? $specName : null,
+            'spec_desc' => $specDesc !== '' ? $specDesc : null,
+            'spec_upstream_code' => $specUpstreamCode !== '' ? $specUpstreamCode : null,
+            'service_mode' => $serviceMode,
+            'redirect_url' => $orderRedirectUrl !== '' ? $orderRedirectUrl : null,
             // 材料照片要求快照（产品后续改配置不影响历史订单的补传要求）
             'need_idcard_photos' => (int) ($product['need_idcard_photos'] ?? 0),
             'need_photo4' => (int) ($product['need_photo4'] ?? 0),
@@ -261,9 +288,12 @@ class OrderService
         $order = [
             'order_no'              => self::genOrderNo(),
             'product_id'            => (int) $product['id'],
+            'spec_id'               => $specId > 0 ? $specId : null,
+            'spec_name'             => $specName !== '' ? $specName : null,
+            'spec_desc'             => $specDesc !== '' ? $specDesc : null,
             'channel_id'            => $channelId,
             'product_snapshot'      => json_encode($snapshot, JSON_UNESCAPED_UNICODE),
-            'commission'            => $product['upstream_commission'],
+            'commission'            => $effectiveCommission,
             'rebate_type'           => $product['rebate_type'],
             'receiver_name'         => mb_substr(trim((string) $in['receiver_name']), 0, 50),
             'receiver_phone'        => preg_replace('/\D/', '', (string) $in['receiver_phone']),
@@ -335,7 +365,8 @@ class OrderService
                 throw new RuntimeException('订单号生成失败，请重试');
             }
             self::addEvent($orderId, 'h5_create', '客户下单', [
-                'product' => $snapshot['title'], 'select_number' => $selectNumber ?: null,
+                'product' => $snapshot['title'], 'spec' => $specName ?: null,
+                'select_number' => $selectNumber ?: null,
                 'sale_price' => $salePrice,
             ], 'h5');
             // 销量冗余
@@ -374,9 +405,12 @@ class OrderService
         return [
             'id' => $orderId,
             'order_no' => $order['order_no'],
+            'spec_id' => $specId > 0 ? $specId : null,
             'status' => 1,
             'need_pay' => $needPay,
             'pay_amount' => $salePrice,
+            'service_mode' => $serviceMode,
+            'redirect_url' => $orderRedirectUrl !== '' ? $orderRedirectUrl : null,
         ];
     }
 
@@ -602,11 +636,19 @@ class OrderService
 
         $photos = self::decode($order['photos'] ?? null) ?? [];
         $photoUrls = self::preparePhotos($photos, $photoBaseUrl, $masked);
+        $orderSnapshot = self::decode($order['product_snapshot'] ?? null) ?? [];
+        $specUpstreamCode = trim((string) ($orderSnapshot['spec_upstream_code'] ?? ''));
+        $productCode = $specUpstreamCode !== ''
+            ? $specUpstreamCode
+            : (string) ($product['channel_product_code'] ?? '');
 
         return [
             'api_order_id'     => $apiOrderId,
-            'product_code'     => (string) ($product['channel_product_code'] ?? ''),
+            'product_code'     => $productCode,
             'product_name'     => (string) ($product['title'] ?? ''),
+            'spec_id'          => $orderSnapshot['spec_id'] ?? null,
+            'spec_name'        => (string) ($orderSnapshot['spec_name'] ?? ''),
+            'spec_desc'        => (string) ($orderSnapshot['spec_desc'] ?? ''),
             'receiver_name'    => $order['receiver_name'],
             'receiver_phone'   => $order['receiver_phone'],
             'receiver_idcard'  => $idcard,

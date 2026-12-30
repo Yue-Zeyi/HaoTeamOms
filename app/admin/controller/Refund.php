@@ -7,6 +7,7 @@ use app\BaseController;
 use app\service\AuditLog;
 use app\service\DataScope;
 use app\service\OrderService;
+use app\service\FieldPermission;
 use app\service\pay\PayService;
 use app\service\Rbac;
 use app\service\refund\RefundRequestService;
@@ -72,6 +73,7 @@ class Refund extends BaseController
             $row['payMethodText'] = PayService::methodLabel((string) ($row['pay_method'] ?? ''));
             $list[] = $row;
         }
+        FieldPermission::sanitizeOrderPayload($list, (int) $request->adminId);
 
         $stats = [];
         foreach (RefundRequestService::STATUS_LABELS as $k => $label) {
@@ -114,7 +116,7 @@ class Refund extends BaseController
         $snapshot = is_string($order['product_snapshot'] ?? null)
             ? (json_decode((string) $order['product_snapshot'], true) ?: [])
             : [];
-        return json_ok([
+        $out = [
             'request' => $row,
             'order' => [
                 'id' => (int) $order['id'],
@@ -134,7 +136,9 @@ class Refund extends BaseController
                 'express_no' => (string) ($order['express_no'] ?? ''),
                 'created_at' => (string) $order['created_at'],
             ],
-        ]);
+        ];
+        FieldPermission::sanitizeOrderPayload($out, (int) $request->adminId);
+        return json_ok($out);
     }
 
     /** POST /admin/refund/approve {id} */

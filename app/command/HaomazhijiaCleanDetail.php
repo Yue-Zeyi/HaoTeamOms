@@ -15,6 +15,7 @@ use think\facade\Db;
  *  - 从详情 HTML 中移除 detailsAtlas 的背景图（beijingtu）
  *  - 从 upstream_raw 补齐上行速率 / 安装费 / 安装方式
  *  - 清理旧版写入 broadband_extra 的“上行/安装费”拼接文本
+ *  - 按 cityCodes 重算可发地区（修正旧逻辑把「省码+市码」误扩成整省）
  *
  * 用法：
  *   php think haomazhijia:clean-detail [--dry-run]
@@ -25,7 +26,7 @@ class HaomazhijiaCleanDetail extends Command
     {
         $this->setName('haomazhijia:clean-detail')
             ->addOption('dry-run', null, Option::VALUE_NONE, '只预览，不写入数据库')
-            ->setDescription('修复号码之家已导入产品：清理背景图并补齐宽带上行/安装费字段');
+            ->setDescription('修复号码之家已导入产品：清理背景图、补齐带宽字段并重算可发地区');
     }
 
     protected function execute(Input $input, Output $output): int
@@ -39,7 +40,7 @@ class HaomazhijiaCleanDetail extends Command
 
         $rows = Db::name('products')
             ->whereIn('channel_id', $channelIds)
-            ->field('id,title,detail_content,upstream_raw,broadband_up_rate,broadband_extra,broadband_install_cost,delivery_method')
+            ->field('id,title,detail_content,upstream_raw,service_regions,region_mode,broadband_up_rate,broadband_extra,broadband_install_cost,delivery_method')
             ->select()
             ->toArray();
 
@@ -98,6 +99,16 @@ class HaomazhijiaCleanDetail extends Command
                 if ($currentExtra !== '' && $currentExtra === $legacyExtra) {
                     $updates['broadband_extra'] = $typeLabel !== '' ? $typeLabel : null;
                 }
+
+                // 重算可发地区：旧逻辑遇到「省码 + 市码」会把整省覆盖进来
+                $newRegions = HaomazhijiaChannel::mapServiceRegions($raw);
+                $oldRegions = json_decode((string) ($row['service_regions'] ?? ''), true);
+                $oldRegions = is_array($oldRegions) ? $oldRegions : null;
+                if (self::canonicalRegions($newRegions) !== self::canonicalRegions($oldRegions)) {
+                    $updates['service_regions'] = $newRegions !== null
+                        ? json_encode($newRegions, JSON_UNESCAPED_UNICODE) : null;
+                    $updates['region_mode'] = is_array($newRegions) && count($newRegions) >= 15 ? 2 : 1;
+                }
             }
 
             if ($updates === []) {
@@ -113,6 +124,25 @@ class HaomazhijiaCleanDetail extends Command
 
         $output->writeln("扫描 " . count($rows) . " 个产品，" . ($dryRun ? "待修复 " : "已修复 ") . $changed . " 个");
         return 0;
+    }
+
+    /** 地区配置规范化后比较，避免键顺序/重复值导致无意义更新 */
+    private static function canonicalRegions(?array $regions): ?array
+    {
+        if ($regions === null) {
+            return null;
+        }
+        ksort($regions);
+        foreach ($regions as $prov => $cities) {
+            if (!is_array($cities)) {
+                $regions[$prov] = [];
+                continue;
+            }
+            $cities = array_values(array_unique(array_map('strval', $cities)));
+            sort($cities);
+            $regions[$prov] = $cities;
+        }
+        return $regions;
     }
 
     /**
@@ -136,10 +166,17 @@ class HaomazhijiaCleanDetail extends Command
             }
         }
         if ($remove === []) {
-            // 兜底：原始 HTML 里 URL 仍包含 beijingtu
+            // 兜底：原始 HTML 里的 URL 含 beijingtu，或中文「背景」（可能是 URL 编码形式）
             foreach ($imgs as $i => $tag) {
                 if (stripos($tag, 'beijingtu') !== false) {
                     $remove[$i] = true;
+                    continue;
+                }
+                if (preg_match("/\\bsrc=([\"'])([^\"']+)\\1/i", $tag, $m)) {
+                    $src = html_entity_decode($m[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                    if (HaomazhijiaChannel::isBackgroundImageUrl($src)) {
+                        $remove[$i] = true;
+                    }
                 }
             }
         }

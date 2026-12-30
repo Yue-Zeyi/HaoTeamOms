@@ -96,13 +96,13 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="本月佣金" :width="120" align="right">
+          <a-table-column v-if="perm.has('order.commission_view')" title="本月佣金" :width="120" align="right">
             <template #cell="{ record }">
               <span class="price">¥{{ moneyText(record.month_commission) }}</span>
             </template>
           </a-table-column>
 
-          <a-table-column title="累计佣金" :width="120" align="right">
+          <a-table-column v-if="perm.has('order.commission_view')" title="累计佣金" :width="120" align="right">
             <template #cell="{ record }">
               <span class="price">¥{{ moneyText(record.total_commission) }}</span>
             </template>
@@ -305,7 +305,9 @@
     { label: '渠道总数', value: stats.value.total, icon: IconApps, bg: 'rgba(var(--arcoblue-6), .1)', color: 'rgb(var(--arcoblue-6))', valueColor: '' },
     { label: '启用中', value: stats.value.enabled, icon: IconThunderbolt, bg: 'rgba(var(--green-6), .1)', color: 'rgb(var(--green-6))', valueColor: '' },
     { label: '本月归因订单', value: stats.value.month_orders, icon: IconShareAlt, bg: 'rgba(var(--purple-6), .1)', color: 'rgb(var(--purple-6))', valueColor: '' },
-    { label: '本月归因佣金', value: `¥${moneyText(stats.value.month_commission)}`, icon: IconUserGroup, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
+    ...(perm.has('order.commission_view') ? [
+      { label: '本月归因佣金', value: `¥${moneyText(stats.value.month_commission)}`, icon: IconUserGroup, bg: 'rgba(var(--red-6), .1)', color: 'rgb(var(--red-6))', valueColor: 'rgb(var(--red-6))' },
+    ] : []),
   ]);
 
 

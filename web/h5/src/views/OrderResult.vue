@@ -41,6 +41,10 @@
         <span>办理产品</span>
         <b>{{ detail.order.product_title }}</b>
       </div>
+      <div v-if="detail.order.spec_name" class="info-row">
+        <span>套餐规格</span>
+        <b>{{ detail.order.spec_name }}</b>
+      </div>
       <div class="info-row">
         <span>下单手机号</span>
         <b>{{ detail.order.receiver_phone_masked || maskedPhone }}</b>
@@ -97,6 +101,9 @@
       <van-button v-else-if="payFailed" type="danger" round block class="act-main" @click="$router.push(homeRoute())">
         重新挑选产品
       </van-button>
+      <van-button v-else-if="redirectTarget" type="danger" round block class="act-main" @click="goRedirect">
+        继续前往办理
+      </van-button>
       <van-button v-else type="danger" round block class="act-main" @click="$router.push({ name: 'query', query: phone ? { phone } : {} })">
         查看办理进度
       </van-button>
@@ -124,6 +131,7 @@
   import { copyServiceContact } from '../utils/service';
   import { setPageSeo } from '../utils/seo';
   import { writeClipboard } from '../utils/clipboard';
+  import { buildRedirectUrl } from '../utils/redirect';
 
   const route = useRoute();
   const router = useRouter();
@@ -143,6 +151,46 @@
   const isDevice = computed(() => detail.value?.order?.product_type === 'device');
   const isBroadband = computed(() => detail.value?.order?.product_type === 'broadband');
   const payFailed = computed(() => Number(detail.value?.order?.pay_status) === 3);
+
+  /** 下单后跳转外链：支付成功（或免费单）才可跳转，失败/退款订单不跳 */
+  const redirectTarget = computed(() => {
+    const o = detail.value?.order;
+    if (!o || missingAuth.value) return '';
+    if (Number(o.service_mode) !== 2 || !o.redirect_url) return '';
+    if ([4, 5].includes(Number(o.status)) || [2, 3].includes(Number(o.pay_status))) return '';
+    if (Number(o.pay_status) !== 1) return '';
+    return buildRedirectUrl(o.redirect_url, {
+      order_no: o.order_no,
+      order_id: o.id,
+      spec_id: o.spec_id ?? undefined,
+    });
+  });
+
+  const redirectDoneKey = () => `hz_redirect_done_${orderNo}`;
+  const autoRedirectOnce = () => {
+    const target = redirectTarget.value;
+    if (!target) return;
+    try {
+      if (sessionStorage.getItem(redirectDoneKey()) === '1') return;
+      sessionStorage.setItem(redirectDoneKey(), '1');
+    } catch {
+      /* 隐私模式忽略 */
+    }
+    window.location.href = target;
+  };
+  const goRedirect = () => {
+    const target = redirectTarget.value;
+    if (!target) {
+      showToast('跳转链接无效，请联系店铺客服');
+      return;
+    }
+    try {
+      sessionStorage.setItem(redirectDoneKey(), '1');
+    } catch {
+      /* 隐私模式忽略 */
+    }
+    window.location.href = target;
+  };
 
   const alertState = computed(() => {
     const o = detail.value?.order;
@@ -201,6 +249,7 @@
         detail.value = res.data;
         if (Number(res.data?.order?.pay_status) !== 0 || Number(res.data?.order?.status) === 4) {
           stopPayPoll();
+          autoRedirectOnce();
         }
       } catch (e: any) {
         if (e?.code === 401) stopPayPoll();
@@ -342,6 +391,7 @@
       /* 隐私模式忽略 */
     }
     if (unpaid.value && fromPay) startPayPoll();
+    if (!unpaid.value) autoRedirectOnce();
     try {
       const cfg = await fetchSiteConfig(savedShopNav().user || undefined);
       if (cfg) siteCfg.value = cfg;
