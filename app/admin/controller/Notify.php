@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\FieldPermission;
 use app\service\notify\Dispatch;
 use app\service\notify\Event;
 use app\service\notify\Manager;
@@ -576,6 +577,7 @@ class Notify extends BaseController
             unset($d);
         }
         unset($r);
+        FieldPermission::sanitizeOrderPayload($rows, (int) $request->adminId);
 
         return json_ok([
             'list'  => $rows,

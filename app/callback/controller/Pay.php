@@ -144,13 +144,14 @@ class Pay extends BaseController
     private function log(string $method, array $params): void
     {
         try {
-            Db::name('channel_logs')->insert([
+            $logId = (int) Db::name('channel_logs')->insertGetId([
                 'channel_id' => null,
                 'direction'  => 2,
                 'api_path'   => "callback/pay/{$method}",
                 'request'    => json_encode($params, JSON_UNESCAPED_UNICODE),
                 'source_ip'  => request()->ip(),
             ]);
+            \app\service\ChannelLogDebug::capture($logId, null, "callback/pay/{$method}", $params, null);
         } catch (\Throwable) {
             // 日志失败不影响回调
         }

@@ -190,9 +190,10 @@
     }
   }
 
+  // 打开时 visible 与 salesId 同时变化，合并为一个 watch 避免重复请求
   watch(
-    () => props.visible,
-    (v) => {
+    [() => props.visible, () => props.salesId],
+    ([v]) => {
       if (!v) return;
       if (!report.value || report.value.channel.id !== props.salesId) {
         preset.value = 'month';
@@ -200,11 +201,6 @@
       }
       void load();
     },
-  );
-
-  watch(
-    () => props.salesId,
-    () => { if (props.visible) void load(); },
   );
 
   function closeDrawer(): void { emit('update:visible', false); }

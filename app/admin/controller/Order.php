@@ -38,6 +38,8 @@ class Order extends BaseController
         if (!FieldPermission::canOrderFinance($adminId)
             && (trim((string) $request->get('financialStatus', '')) !== ''
                 || trim((string) $request->get('payMethod', '')) !== ''
+                || trim((string) $request->get('payStatus', '')) !== ''
+                || trim((string) $request->get('payTxnId', '')) !== ''
                 || trim((string) $request->get('payKind', '')) !== '')) {
             return json_fail(403, '没有查看订单财务信息的权限');
         }
@@ -727,6 +729,7 @@ class Order extends BaseController
             if (is_string($p['payload'] ?? null)) {
                 $dec = json_decode($p['payload'], true);
                 if (is_array($dec)) {
+                    unset($dec['callback_url']);
                     FieldPermission::sanitizeOrderPayload($dec, $adminId);
                     FieldPermission::sanitizeUpstreamPayload($dec, $adminId);
                     $p['payload'] = json_encode($dec, JSON_UNESCAPED_UNICODE);
@@ -838,6 +841,7 @@ class Order extends BaseController
         $newSpecId = (int) $request->post('specId', 0);
         $newSpec = [];
         $switchProduct = $newProductId > 0 && $newProductId !== (int) ($order['product_id'] ?? 0);
+        $specChanged = false;
         if ($newProductId > 0) {
             $product = Db::name('products')->where('id', $newProductId)->where('status', 1)->find();
             if (!$product) {
@@ -845,6 +849,16 @@ class Order extends BaseController
             }
             if (empty($product['channel_product_code'])) {
                 return json_fail(422, '该产品为纯本地产品，无法推送到上游');
+            }
+            if ((int) ($product['service_mode'] ?? 0) !== 0) {
+                return json_fail(422, '跳转办理产品不能重提上游');
+            }
+            if ((int) ($product['source_type'] ?? 0) !== 2 || (int) ($product['channel_id'] ?? 0) <= 0) {
+                return json_fail(422, '目标产品未关联上游渠道，无法重提');
+            }
+            $targetChannel = Db::name('channels')->where('id', (int) $product['channel_id'])->field('id,status')->find();
+            if (!$targetChannel || (int) $targetChannel['status'] !== 1) {
+                return json_fail(422, '目标产品所属上游渠道不存在或已停用');
             }
             // 同产品重提：未传新规格时保留订单原有规格，不做规格必填校验
             $specChanged = $newSpecId > 0 && $newSpecId !== (int) ($order['spec_id'] ?? 0);
@@ -856,6 +870,10 @@ class Order extends BaseController
                 }
             }
         }
+        // 切换产品/规格属于订单编辑能力，不能仅凭 order.push 权限修改订单产品归属
+        if (($switchProduct || $specChanged) && !Rbac::can((int) $request->adminId, 'order.edit')) {
+            return json_fail(403, '修改产品/规格需要订单编辑权限');
+        }
 
         // 重提时允许修改收件信息：先校验并落本地，再提交上游。
         // 推送失败也不回滚这些资料修改（客户资料修正应保留，方便下次重试）。
@@ -864,8 +882,30 @@ class Order extends BaseController
         } catch (RuntimeException $e) {
             return json_fail(422, $e->getMessage());
         }
+        if ($receiver['update'] !== [] && !Rbac::can((int) $request->adminId, 'order.edit')) {
+            return json_fail(403, '修改收件信息需要订单编辑权限');
+        }
+        $photoInput = (array) $request->post('photos', []);
+        if ($photoInput !== [] && !Rbac::can((int) $request->adminId, 'order.resend_photo')) {
+            return json_fail(403, '修改材料照片需要补传照片权限');
+        }
         // 按本次目标产品校验/更新材料照片（无新 token 时只校验现有照片是否齐全）
         $targetProduct = $product ?: (Db::name('products')->where('id', (int) $order['product_id'])->find() ?: []);
+        if ($targetProduct !== []) {
+            $effProvince = (string) ($receiver['update']['receiver_province'] ?? $order['receiver_province'] ?? '');
+            $effCity = (string) ($receiver['update']['receiver_city'] ?? $order['receiver_city'] ?? '');
+            try {
+                OrderService::checkRegion($targetProduct, $effProvince, $effCity);
+                if (!ProductType::isDevice((string) ($targetProduct['product_type'] ?? ''))) {
+                    $cipher = (string) ($receiver['update']['receiver_idcard_cipher'] ?? $order['receiver_idcard_cipher'] ?? '');
+                    if ($cipher !== '') {
+                        OrderService::checkAge($targetProduct, Crypto::decryptIdcard($cipher));
+                    }
+                }
+            } catch (RuntimeException $e) {
+                return json_fail(422, $e->getMessage());
+            }
+        }
         try {
             $photoResult = OrderPhotoService::saveForProduct(
                 $order,
@@ -902,11 +942,20 @@ class Order extends BaseController
                 'rebate_type'     => $product['rebate_type'],
                 'product_snapshot' => json_encode([
                     'product_type' => (string) ($product['product_type'] ?? 'sim'),
+                    'channel_id' => (int) ($product['channel_id'] ?? 0),
+                    'channel_product_code' => (string) ($product['channel_product_code'] ?? ''),
                     'title' => $product['title'], 'subtitle' => $product['subtitle'],
                     'cover_img' => $product['cover_img'], 'operator' => $product['operator'],
+                    'supported_operators' => \app\service\ProductType::normalizeOperators($product['supported_operators'] ?? null),
                     'monthly_fee' => $product['monthly_fee'], 'data_general' => $product['data_general'],
                     'data_directional' => $product['data_directional'], 'voice_minutes' => $product['voice_minutes'],
                     'contract_period' => $product['contract_period'], 'delivery_method' => $product['delivery_method'],
+                    'is_converged' => (int) ($product['is_converged'] ?? 0),
+                    'broadband_rate' => $product['broadband_rate'] ?? null,
+                    'broadband_up_rate' => $product['broadband_up_rate'] ?? null,
+                    'broadband_extra' => $product['broadband_extra'] ?? null,
+                    'broadband_install_cost' => $product['broadband_install_cost'] ?? null,
+                    'broadband_payment_model' => (int) ($product['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
                     'sale_price' => (float) ($product['sale_price'] ?? 0),
                     'commission' => $specCommission,
                     'rebate_type' => $product['rebate_type'],
@@ -915,6 +964,8 @@ class Order extends BaseController
                     'spec_desc' => $newSpec !== [] && ($newSpec['spec_desc'] ?? null) !== null
                         ? (string) $newSpec['spec_desc'] : null,
                     'spec_upstream_code' => $specUpstreamCode !== '' ? $specUpstreamCode : null,
+                    'service_mode' => (int) ($product['service_mode'] ?? 0),
+                    'redirect_url' => trim((string) ($product['redirect_url'] ?? '')) ?: null,
                     'need_idcard_photos' => (int) ($product['need_idcard_photos'] ?? 0),
                     'need_photo4' => (int) ($product['need_photo4'] ?? 0),
                     'photo4_title' => (string) ($product['photo4_title'] ?? ''),
@@ -924,6 +975,24 @@ class Order extends BaseController
             ]);
             OrderService::addEvent($id, 'manual', '重提切换产品为：' . $product['title'], null, (string) $request->adminName);
         }
+
+        $rollbackProduct = function () use ($id, $rollback, $request): void {
+            if ($rollback === null) {
+                return;
+            }
+            Db::name('orders')->where('id', $id)->update([
+                'product_id'       => $rollback['product_id'],
+                'spec_id'          => $rollback['spec_id'] ?? null,
+                'spec_name'        => $rollback['spec_name'] ?? null,
+                'spec_desc'        => $rollback['spec_desc'] ?? null,
+                'channel_id'       => $rollback['channel_id'],
+                'commission'       => $rollback['commission'],
+                'rebate_type'      => $rollback['rebate_type'],
+                'product_snapshot' => $rollback['product_snapshot'],
+                'updated_at'       => date('Y-m-d H:i:s'),
+            ]);
+            OrderService::addEvent($id, 'manual', '重提失败，产品已回滚为 ' . ($rollback['product_id']), null, (string) $request->adminName);
+        };
 
         try {
             $baseUrl = $this->photoBaseUrl($request);
@@ -943,25 +1012,16 @@ class Order extends BaseController
                 'level'       => $result['ok'] ? 1 : 2,
             ]);
         } catch (\Throwable $e) {
+            // 即使推送过程抛异常，也必须回滚产品/规格切换，避免订单停留在半更新状态
+            $rollbackProduct();
             return json_fail(500, '推送异常: ' . $e->getMessage(), [
                 'receiver_changed' => $receiver['changed'],
                 'photos_changed'   => $photoResult['changed'],
             ]);
         }
-        if (!$result['ok'] && $rollback !== null) {
-            // 重提失败：回滚产品切换，避免订单被改到失败的产品上
-            Db::name('orders')->where('id', $id)->update([
-                'product_id'       => $rollback['product_id'],
-                'spec_id'          => $rollback['spec_id'] ?? null,
-                'spec_name'        => $rollback['spec_name'] ?? null,
-                'spec_desc'        => $rollback['spec_desc'] ?? null,
-                'channel_id'       => $rollback['channel_id'],
-                'commission'       => $rollback['commission'],
-                'rebate_type'      => $rollback['rebate_type'],
-                'product_snapshot' => $rollback['product_snapshot'],
-                'updated_at'       => date('Y-m-d H:i:s'),
-            ]);
-            OrderService::addEvent($id, 'manual', '重提失败，产品已回滚为 ' . ($rollback['product_id']), null, (string) $request->adminName);
+        if (!$result['ok']) {
+            // 重提失败：回滚产品切换，避免订单被改到失败的产品上（收件信息/照片按既有规则不回滚）
+            $rollbackProduct();
         }
 
         return $result['ok']
@@ -1104,6 +1164,26 @@ class Order extends BaseController
         $queryKey   = $channel->queryKey();
         $apiOrderId = (string) ($push['api_order_id'] ?: $order['order_no']);
         $upstreamNo = (string) ($order['channel_order_no'] ?? '');
+        // 兼容历史异常单：上次推送实际成功但本地状态回写异常时，上游单号可能只存在于推送响应中
+        if ($upstreamNo === '' && !empty($push['response'])) {
+            $pushRaw = json_decode((string) $push['response'], true);
+            if (is_array($pushRaw)) {
+                foreach (['apiorder', 'channel_order_no', 'order_id', 'order_no', 'order_sn'] as $k) {
+                    if (!empty($pushRaw[$k]) && is_scalar($pushRaw[$k])) {
+                        $upstreamNo = trim((string) $pushRaw[$k]);
+                        break;
+                    }
+                }
+                if ($upstreamNo === '' && is_array($pushRaw['data'] ?? null)) {
+                    foreach (['apiorder', 'channel_order_no', 'order_id', 'order_no', 'order_sn'] as $k) {
+                        if (!empty($pushRaw['data'][$k]) && is_scalar($pushRaw['data'][$k])) {
+                            $upstreamNo = trim((string) $pushRaw['data'][$k]);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         // 记录查询前的渠道日志最大 ID，用于事后取本次查单的原始请求/响应
         $logFromId = (int) Db::name('channel_logs')->max('id');
 

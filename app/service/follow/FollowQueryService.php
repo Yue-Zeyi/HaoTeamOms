@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace app\service\follow;
 
 use app\service\DataScope;
+use app\service\FieldPermission;
 use app\service\OrderService;
 use app\service\pay\PayService;
 use app\service\Rbac;
@@ -94,6 +95,8 @@ final class FollowQueryService
                 : [];
             unset($row['product_snapshot']);
             $row['product_title'] = (string) ($snapshot['title'] ?? '');
+            $row['spec_name'] = (string) ($snapshot['spec_name'] ?? '');
+            $row['spec_desc'] = (string) ($snapshot['spec_desc'] ?? '');
             $row['receiver_phone_masked'] = mask_phone((string) ($row['receiver_phone'] ?? ''));
             $row['orderStatusText'] = OrderService::STATUS_LABELS[(int) $row['order_status']] ?? '';
             $row['payMethodText'] = PayService::methodLabel((string) ($row['pay_method'] ?? ''));
@@ -106,12 +109,14 @@ final class FollowQueryService
             $list[] = $row;
         }
 
+        FieldPermission::sanitizeOrderPayload($list, (int) $request->adminId);
         return ['list' => $list, 'total' => $total, 'page' => $page, 'pageSize' => $pageSize];
     }
 
     public static function detail(int $orderId, Request $request): array
     {
-        if (!DataScope::canAccessOrder($orderId, $request)) {
+        if (!DataScope::canAccessOrder($orderId, $request)
+            && !self::canAccessFollowOrder($orderId, $request)) {
             throw new \RuntimeException('无权查看该订单');
         }
         $order = Db::name('orders')->where('id', $orderId)->find();
@@ -141,8 +146,11 @@ final class FollowQueryService
             'admin_note' => (string) ($order['admin_note'] ?? ''),
             'product_id' => (int) $order['product_id'],
             'product_title' => (string) ($snapshot['title'] ?? ''),
+            'spec_name' => (string) ($order['spec_name'] ?? $snapshot['spec_name'] ?? ''),
+            'spec_desc' => (string) ($order['spec_desc'] ?? $snapshot['spec_desc'] ?? ''),
             'created_at' => (string) $order['created_at'],
         ];
+        FieldPermission::sanitizeOrderPayload($orderOut, (int) $request->adminId);
 
         $instances = Db::name('order_follow_instances')->where('order_id', $orderId)->order('id', 'asc')->select()->toArray();
         $flows = [];
@@ -235,7 +243,31 @@ final class FollowQueryService
         }
         unset($log);
 
-        return ['order' => $orderOut, 'flows' => $flows, 'logs' => $logs];
+        $result = ['order' => $orderOut, 'flows' => $flows, 'logs' => $logs];
+        FieldPermission::sanitizeOrderPayload($result, (int) $request->adminId);
+        return $result;
+    }
+
+    /**
+     * 仅跟进查看权限（follow.view / follow.view.all）的用户也能打开任务详情：
+     * 只要该订单存在分配给当前用户或公共池的跟进任务即可。
+     */
+    private static function canAccessFollowOrder(int $orderId, Request $request): bool
+    {
+        if ($orderId <= 0) {
+            return false;
+        }
+        if (self::canAll($request)) {
+            return true;
+        }
+        $adminId = (int) $request->adminId;
+        return (bool) Db::name('order_follow_runs')->alias('r')
+            ->join('order_follow_instances i', 'i.id = r.instance_id')
+            ->where('r.order_id', $orderId)
+            ->where(function ($q) use ($adminId) {
+                $q->where('r.assignee_id', $adminId)->whereOr('r.assignee_id', null);
+            })
+            ->count();
     }
 
     public static function unconfigured(Request $request): array

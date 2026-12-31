@@ -129,7 +129,8 @@
               <div class="og-item"><span>下单时间</span><b>{{ detail.order.created_at }}</b></div>
               <div class="og-item"><span>生产号码</span><b class="copyable" title="点击复制生产号码" @click="copyText(detail.order.select_number || '', '生产号码')">{{ detail.order.select_number || '—' }}</b></div>
               <div class="og-item"><span>物流</span><b class="copyable" title="点击复制物流单号" @click="copyText(detail.order.express_no || '', '物流单号')">{{ detail.order.express_company || '—' }} {{ detail.order.express_no || '' }}</b></div>
-              <div class="og-item"><span>支付</span><b>{{ detail.order.payMethodText || '—' }} ¥{{ Number(detail.order.pay_amount || 0).toFixed(2) }}</b></div>
+              <div v-if="detail.order.spec_name" class="og-item"><span>套餐规格</span><b>{{ detail.order.spec_name }}<template v-if="detail.order.spec_desc"> · {{ detail.order.spec_desc }}</template></b></div>
+              <div v-if="perm.has('order.finance_view')" class="og-item"><span>支付</span><b>{{ detail.order.payMethodText || '—' }} ¥{{ Number(detail.order.pay_amount || 0).toFixed(2) }}</b></div>
               <div class="og-item span2"><span>地址</span><b class="copyable" title="点击复制收货地址" @click="copyText(`${detail.order.region || ''} ${detail.order.receiver_address || ''}`, '收货地址')">{{ detail.order.region }} {{ detail.order.receiver_address }}</b></div>
               <div v-if="detail.order.admin_note" class="og-item span2"><span>备注</span><b>{{ detail.order.admin_note }}</b></div>
             </div>
@@ -425,6 +426,11 @@
       Message.warning('产品不存在或已删除');
       return;
     }
+    // 有些账号只有跟进权限、没有产品权限，避免点击产品名触发 403
+    if (!perm.has('product.view')) {
+      Message.warning('没有查看产品详情的权限');
+      return;
+    }
     productVisible.value = true;
     productLoading.value = true;
     productDetail.value = null;
@@ -571,18 +577,30 @@
     await Promise.all([loadStats(), loadTasks(true)]);
   };
 
+  let selectSeq = 0;
   const selectOrder = async (orderId: number) => {
+    const seq = ++selectSeq;
+    const prevId = selectedOrderId.value;
     selectedOrderId.value = orderId;
     detailLoading.value = true;
     try {
       const res = await getFollowDetail(orderId);
+      // 快速连续点击时丢弃过期响应，避免先返回的旧任务覆盖新任务详情
+      if (seq !== selectSeq) return;
       detail.value = res.data;
       const flows = res.data.flows || [];
       const running = flows.find((f) => Number(f.status) === 1) || flows[0];
       activeFlowId.value = running ? String(running.id) : '';
       resetActionForm();
+    } catch (e) {
+      // 失败时回滚选中项，保证「查看订单」等操作与当前详情一致
+      if (seq === selectSeq) {
+        selectedOrderId.value = prevId;
+        if (!prevId) detail.value = null;
+      }
+      throw e;
     } finally {
-      detailLoading.value = false;
+      if (seq === selectSeq) detailLoading.value = false;
     }
   };
 

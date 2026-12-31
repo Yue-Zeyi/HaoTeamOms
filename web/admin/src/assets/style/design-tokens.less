@@ -150,6 +150,15 @@
   }
 }
 
+// ===== Tabs 首项左对齐（全局统一） =====
+// Arco line 型 Tabs 默认给首个标签 16px 左外边距，
+// 会让标签文字比下方的筛选区、按钮、表单内容整体右缩进 16px。
+// 所有页面（含抽屉/弹窗内 Tabs）统一贴齐内容左边界。
+.arco-tabs .arco-tabs-nav-type-line.arco-tabs-nav-horizontal > .arco-tabs-tab:first-of-type,
+.arco-tabs .arco-tabs-nav-tab-list > .arco-tabs-tab:first-of-type {
+  margin-left: 0;
+}
+
 // ===== 统计卡 =====
 .stat-card {
   .arco-card-body {

@@ -470,7 +470,7 @@ class ExpressSubscribeService
     private static function log(string $api, string $no, array $params, mixed $response, int $httpCode, int $costMs): void
     {
         try {
-            Db::name('channel_logs')->insert([
+            $logId = (int) Db::name('channel_logs')->insertGetId([
                 'channel_id' => null,
                 'direction'  => 1,
                 'api_path'   => '/express/logistics/subscribe',
@@ -479,6 +479,7 @@ class ExpressSubscribeService
                 'cost_ms'    => $costMs,
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
+            \app\service\ChannelLogDebug::capture($logId, null, '/express/logistics/subscribe', $params, $response);
         } catch (\Throwable) {
             // 日志失败不影响订阅
         }

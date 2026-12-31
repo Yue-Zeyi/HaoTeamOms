@@ -48,7 +48,12 @@ final class ProductService
     public static function findExposed(int $productId): ?array
     {
         if ($productId <= 0) return null;
-        $row = Db::name('products')->where('openapi_enabled', 1)->where('id', $productId)->find();
+        $row = Db::name('products')
+            ->where('openapi_enabled', 1)
+            ->where('status', 1)
+            ->where('service_mode', 0)
+            ->where('id', $productId)
+            ->find();
         return $row ?: null;
     }
 
@@ -138,7 +143,10 @@ final class ProductService
 
         $page = max(1, (int) ($input['page'] ?? 1));
         $pageSize = min(100, max(1, (int) ($input['page_size'] ?? 20)));
-        $query = Db::name('products')->where('openapi_enabled', 1)->where('status', 1);
+        $query = Db::name('products')
+            ->where('openapi_enabled', 1)
+            ->where('status', 1)
+            ->where('service_mode', 0);
 
         $type = trim((string) ($input['product_type'] ?? ''));
         if ($type !== '') {

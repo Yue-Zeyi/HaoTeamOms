@@ -29,7 +29,8 @@ export async function loadRegions(): Promise<RegionNode[]> {
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       cache = (await res.json()) as RegionNode[];
     } catch {
-      cache = [];
+      // 加载失败不写入空缓存，避免一次网络抖动导致本 SPA 会话永久没有区划数据
+      cache = null;
     } finally {
       loading = null;
     }

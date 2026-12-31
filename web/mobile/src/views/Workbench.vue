@@ -132,11 +132,19 @@ const todayText = computed(() => {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日 · 星期${week}`;
 });
 
-const todos = computed(() => [
-  { label: '待处理', count: counts.pending, color: '#165DFF', to: { path: '/orders', query: { status: 1 } } },
-  { label: '异常', count: counts.abnormal, color: '#F53F3F', to: { path: '/orders', query: { status: 5 } } },
-  { label: '待跟进', count: counts.follow, color: '#FF7D00', to: '/follow' },
-]);
+const todos = computed(() => {
+  const list: Array<{ label: string; count: number; color: string; to: any }> = [];
+  if (user.has('order.view')) {
+    list.push(
+      { label: '待处理', count: counts.pending, color: '#165DFF', to: { path: '/orders', query: { status: 1 } } },
+      { label: '异常', count: counts.abnormal, color: '#F53F3F', to: { path: '/orders', query: { status: 5 } } },
+    );
+  }
+  if (user.has('follow.view')) {
+    list.push({ label: '待跟进', count: counts.follow, color: '#FF7D00', to: '/follow' });
+  }
+  return list;
+});
 
 function barHeight(n: number) {
   return `${Math.max(3, Math.round((n / trendMax.value) * 100))}%`;
@@ -164,12 +172,15 @@ async function load() {
   if (loading.value) return;
   loading.value = true;
   try {
+    const canDash = user.has('dashboard.view');
+    const canOrder = user.has('order.view');
+    const canFollow = user.has('follow.view');
     const [ov, badges, fs, daily, list] = await Promise.all([
-      get('/admin/stats/overview').catch(() => null as any),
-      get('/admin/order/list', { page: 1, pageSize: 1 }).catch(() => null as any),
-      get('/admin/follow/stats').catch(() => null as any),
-      get('/admin/stats/daily', { days: 7 }).catch(() => null as any),
-      get('/admin/order/list', { page: 1, pageSize: 3 }).catch(() => null as any),
+      canDash ? get('/admin/stats/overview').catch(() => null as any) : Promise.resolve(null),
+      canOrder ? get('/admin/order/list', { page: 1, pageSize: 1 }).catch(() => null as any) : Promise.resolve(null),
+      canFollow ? get('/admin/follow/stats').catch(() => null as any) : Promise.resolve(null),
+      canDash ? get('/admin/stats/daily', { days: 7 }).catch(() => null as any) : Promise.resolve(null),
+      canOrder ? get('/admin/order/list', { page: 1, pageSize: 3 }).catch(() => null as any) : Promise.resolve(null),
     ]);
 
     const b = badges?.badges || {};
@@ -180,11 +191,10 @@ async function load() {
     trend.value = Array.isArray(daily) ? daily : [];
     recent.value = Array.isArray(list?.list) ? list.list : [];
 
-    const t = ov?.today || {};
     const m = ov?.periods?.month || {};
-    const g = ov?.growth?.month?.orders;
-    today.orders = Number(t.orders ?? t.orders_today ?? 0);
-    today.amount = Number(t.pay_amount ?? 0).toFixed(0);
+    const g = ov?.compare?.month?.orders;
+    today.orders = Number(ov?.today ?? 0);
+    today.amount = Number(ov?.todayPay ?? 0).toFixed(0);
     month.orders = Number(m.orders ?? 0);
     month.commission = Number(m.commission ?? 0).toFixed(0);
     monthGrowth.value = g?.rate != null ? Number(g.rate) : null;

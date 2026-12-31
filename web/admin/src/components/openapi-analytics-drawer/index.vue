@@ -375,9 +375,10 @@
     }
   }
 
+  // 打开时 visible 与 clientId 同时变化，合并为一个 watch 避免重复请求
   watch(
-    () => props.visible,
-    (v) => {
+    [() => props.visible, () => props.clientId],
+    ([v]) => {
       if (!v) return;
       tab.value = 'overview';
       if (!report.value || report.value.client?.id !== props.clientId) {
@@ -388,11 +389,6 @@
       }
       void load();
     },
-  );
-
-  watch(
-    () => props.clientId,
-    () => { if (props.visible) void load(); },
   );
 
   function closeDrawer(): void {

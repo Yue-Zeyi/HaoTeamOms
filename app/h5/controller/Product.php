@@ -261,12 +261,24 @@ class Product extends BaseController
             });
 
         $listProductIds = $list->column('id');
-        $specCounts = $listProductIds
+        $specRows = $listProductIds
             ? Db::name('product_specs')->whereIn('product_id', $listProductIds)->where('status', 1)
-                ->group('product_id')->column('COUNT(*) AS n', 'product_id')
+                ->field('id, product_id, spec_name, spec_desc, sort')
+                ->order('sort', 'asc')->order('id', 'asc')
+                ->select()->toArray()
             : [];
-        $list->each(function (&$row) use ($specCounts) {
-            $row['spec_count'] = (int) ($specCounts[(int) $row['id']] ?? 0);
+        $specMap = [];
+        foreach ($specRows as $spec) {
+            $specMap[(int) $spec['product_id']][] = [
+                'id'        => (int) $spec['id'],
+                'spec_name' => (string) $spec['spec_name'],
+                'spec_desc' => $spec['spec_desc'],
+            ];
+        }
+        $list->each(function (&$row) use ($specMap) {
+            $specs = $specMap[(int) $row['id']] ?? [];
+            $row['specs'] = $specs;
+            $row['spec_count'] = count($specs);
             return $row;
         });
 
@@ -340,6 +352,7 @@ class Product extends BaseController
         $public = [
             'id'               => (int) $row['id'],
             'status'           => (int) $row['status'],
+            'hide_in_shop'     => (int) ($row['hide_in_shop'] ?? 0),
             'product_type'     => $row['product_type'],
             'title'            => $row['title'],
             'subtitle'         => $row['subtitle'],

@@ -40,12 +40,13 @@ export function installShopGuard(router: any): void {
     const promo = promoOf(to.params);
     if (!promo.user) return { name: 'gate' };
     const wct = typeof to.query?.wct === 'string' ? to.query.wct : '';
-    const key = `${promo.user}|${promo.channel}|${wct}`;
-    if (verifiedKey === key) return true;
+    const key = `${promo.user}|${promo.channel}`;
+    // 不带 wct 的二次导航直接复用已验证状态；带 wct 的专属链接必须重新验证以绑定客户
+    if (!wct && verifiedKey === key) return true;
     try {
       const res = await verifyEntry(promo.user, promo.channel, wct);
       const confirmed = promoOf({ shop: res.data?.shop, channel: res.data?.channel });
-      verifiedKey = `${confirmed.user}|${confirmed.channel}|${wct}`;
+      verifiedKey = `${confirmed.user}|${confirmed.channel}`;
       saveShopNav(confirmed);
       // 渠道无效/已停用：后端会忽略它，前端同步回到无渠道路径，避免假渠道继续被转发
       if (promo.channel !== confirmed.channel) {

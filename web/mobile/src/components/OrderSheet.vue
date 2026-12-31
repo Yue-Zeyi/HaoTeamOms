@@ -242,7 +242,7 @@
                 >{{ s.label }}</button>
               </div>
             </div>
-            <div class="chip-group">
+            <div v-if="user.has('order.express')" class="chip-group">
               <p class="cg-label">发货状态</p>
               <div class="chips">
                 <button
@@ -255,7 +255,7 @@
                 >{{ s.label }}</button>
               </div>
             </div>
-            <div class="chip-group">
+            <div v-if="user.has('order.finance_view')" class="chip-group">
               <p class="cg-label">财务状态</p>
               <div class="chips">
                 <button
@@ -272,12 +272,12 @@
 
           <div class="card">
             <div class="card-title"><span>物流与备注</span></div>
-            <van-field v-model="form.express_company" label="物流公司" placeholder="如 顺丰速运" />
-            <van-field v-model="form.express_no" label="物流单号" placeholder="运单号" />
+            <van-field v-if="user.has('order.express')" v-model="form.express_company" label="物流公司" placeholder="如 顺丰速运" />
+            <van-field v-if="user.has('order.express')" v-model="form.express_no" label="物流单号" placeholder="运单号" />
             <van-field v-model="form.iccid" label="ICCID" placeholder="选填" />
-            <van-field v-model="form.commission" label="佣金" type="number" placeholder="预计佣金" />
+            <van-field v-if="user.has('order.commission')" v-model="form.commission" label="佣金" type="number" placeholder="预计佣金" />
             <van-field v-model="form.reject_reason" label="异常原因" placeholder="选填" />
-            <van-field v-model="form.admin_note" label="内部备注" type="textarea" rows="2" autosize maxlength="500" show-word-limit />
+            <van-field v-if="user.has('order.note')" v-model="form.admin_note" label="内部备注" type="textarea" rows="2" autosize maxlength="500" show-word-limit />
           </div>
 
           <div class="edit-actions">
@@ -358,7 +358,7 @@ const STATUS_OPTS = [
   { label: '异常', value: 5 },
 ];
 const SHIP_OPTS = [
-  { label: '未发货', value: 0 },
+  { label: '未发货', value: 1 },
   { label: '已发货', value: 2 },
   { label: '已签收', value: 3 },
 ];
@@ -370,7 +370,7 @@ const FIN_OPTS = [
 
 const form = reactive<any>({
   receiver_name: '', receiver_phone: '', receiver_province: '', receiver_city: '', receiver_district: '',
-  receiver_address: '', receiver_idcard: '', status: 1, ship_status: 0, financial_status: 1,
+  receiver_address: '', receiver_idcard: '', status: 1, ship_status: 1, financial_status: 1,
   express_company: '', express_no: '', iccid: '', commission: '', reject_reason: '', admin_note: '',
 });
 
@@ -498,11 +498,20 @@ const regionText = computed(() => {
   return p ? `${p}${c || ''}${d || ''}` : '';
 });
 
+function mapRegionNodes(nodes: any): any[] {
+  if (!Array.isArray(nodes)) return [];
+  return nodes.map((n: any) => ({
+    text: String(n?.name ?? n?.text ?? ''),
+    value: String(n?.code ?? n?.value ?? ''),
+    ...(Array.isArray(n?.children) && n.children.length ? { children: mapRegionNodes(n.children) } : {}),
+  }));
+}
+
 async function loadRegions() {
   if (regionOptions.value.length) return;
   try {
     const data: any = await fetch('/storage/regions.json').then((r) => r.json());
-    regionOptions.value = data;
+    regionOptions.value = mapRegionNodes(data);
   } catch {
     showToast('地址数据加载失败');
   }
@@ -570,7 +579,7 @@ function startEdit() {
     receiver_address: o.receiver_address || '',
     receiver_idcard: '',
     status: Number(o.status) || 1,
-    ship_status: Number(o.ship_status) || 0,
+    ship_status: Number(o.ship_status) || 1,
     financial_status: Number(o.financial_status) || 1,
     express_company: o.express_company || '',
     express_no: o.express_no || '',
@@ -587,6 +596,7 @@ async function saveEdit() {
   if (saving.value) return;
   saving.value = true;
   try {
+    const orig = order.value || {};
     const payload: Record<string, any> = {
       id: props.orderId,
       receiver_name: form.receiver_name,
@@ -595,15 +605,19 @@ async function saveEdit() {
       receiver_city: form.receiver_city,
       receiver_district: form.receiver_district,
       receiver_address: form.receiver_address,
-      status: form.status,
-      ship_status: form.ship_status,
-      financial_status: form.financial_status,
       express_company: form.express_company,
       express_no: form.express_no,
       iccid: form.iccid,
       reject_reason: form.reject_reason,
       admin_note: form.admin_note,
     };
+    // 状态字段只在确实变化时提交，避免无权限账号因回传未变字段被后端 403
+    if (Number(form.status) !== Number(orig.status)) payload.status = form.status;
+    if (Number(form.ship_status) !== Number(orig.ship_status ?? 1)) payload.ship_status = form.ship_status;
+    if (user.has('order.finance_view')
+      && Number(form.financial_status) !== Number(orig.financial_status)) {
+      payload.financial_status = form.financial_status;
+    }
     if (form.receiver_idcard) payload.receiver_idcard = form.receiver_idcard;
     if (form.commission !== '' && form.commission !== null) payload.commission = form.commission;
     await post('/admin/order/update', payload);
@@ -736,7 +750,7 @@ function statusClass(s: number) {
   if (s === 4) return 'tag-red';
   return 'tag-gray';
 }
-function shipLabel(s: any) { return { 1: '已推送', 2: '已发货', 3: '已签收' }[Number(s)] || '未发货'; }
+function shipLabel(s: any) { return { 1: '未发货', 2: '已发货', 3: '已签收' }[Number(s)] || '未发货'; }
 function pushLabel(s: any) { return { 1: '已推送', 2: '推送失败' }[Number(s)] || '待推送'; }
 function payLabel(s: any) { return { 0: '待支付', 1: '已支付', 2: '已退款', 3: '支付失败' }[Number(s)] || '未知'; }
 

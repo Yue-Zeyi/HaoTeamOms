@@ -168,7 +168,10 @@ class Channel extends BaseController
      */
     private function collectParams(Request $request): array
     {
-        $params = $request->param();
+        // 只合并 GET/POST 参数，不能使用 $request->param()：
+        // 后者会把路由参数 token（回调地址里的账户令牌）混进载荷，
+        // 导致按全量参数验签的适配器（如号易）签名永远对不上。
+        $params = array_merge($request->get(), $request->post());
 
         $rawBody = (string) $request->getContent();
         $body = trim($rawBody);
@@ -225,13 +228,24 @@ class Channel extends BaseController
                 : "callback/invalid/{$scene}";
             $logParams = $params;
             unset($logParams['_raw_body']); // 原始 body 不重复落日志（避免绕过字段脱敏）
-            Db::name('channel_logs')->insert([
+            $requestJson = json_encode(\app\service\channel\AbstractChannel::maskSensitive($logParams), JSON_UNESCAPED_UNICODE);
+            if (is_string($requestJson) && strlen($requestJson) > 16384) {
+                $requestJson = substr($requestJson, 0, 16384) . '...[truncated]';
+            }
+            $logId = (int) Db::name('channel_logs')->insertGetId([
                 'channel_id' => $channelId > 0 ? $channelId : null,
                 'direction'  => 2,
                 'api_path'   => $apiPath,
-                'request'    => json_encode(\app\service\channel\AbstractChannel::maskSensitive($logParams), JSON_UNESCAPED_UNICODE),
+                'request'    => $requestJson,
                 'source_ip'  => $request->ip(),
             ]);
+            \app\service\ChannelLogDebug::capture(
+                $logId,
+                $channelId > 0 ? $channelId : null,
+                $apiPath,
+                $params,
+                null
+            );
         } catch (\Throwable) {
             // 日志失败不阻塞回调应答
         }

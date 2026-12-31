@@ -766,6 +766,7 @@ class Customer extends BaseController
         $rows = $q
             ->field('id,order_no,receiver_name,receiver_phone,status,pay_amount,created_at')
             ->order('id', 'desc')->limit(100)->select()->toArray();
+        \app\service\FieldPermission::sanitizeOrderPayload($rows, (int) $request->adminId);
         return json_ok(['list' => $rows, 'total' => count($rows)]);
     }
 

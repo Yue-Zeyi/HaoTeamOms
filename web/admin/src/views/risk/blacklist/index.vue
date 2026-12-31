@@ -342,7 +342,7 @@
 
   .stat-card {
     :deep(.arco-card-body) {
-      padding: 16px;
+      padding: 16px !important;
     }
   }
 

@@ -179,6 +179,9 @@ class Sales extends BaseController
     /** GET /admin/sales/all 下拉选项（订单筛选/编辑用） */
     public function all(Request $request)
     {
+        if ($deny = Rbac::guard($request, 'sales.view')) {
+            return $deny;
+        }
         $query = Db::name('sales_channels')
             ->where('status', 1)
             ->field('id, code, name, platform, owner_id');

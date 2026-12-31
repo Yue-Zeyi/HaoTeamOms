@@ -73,19 +73,25 @@ class PhotoCleanup
         $limit = max(1, (int) $policy['batch_limit']);
         $cutoff = date('Y-m-d H:i:s', strtotime("-{$retainDays} days"));
 
-        // 只查终态订单，且完结时间早于 cutoff
+        // 只查终态订单（完成/失败）或已退款订单，且完结/退款时间早于 cutoff
         $q = Db::name('orders')
-            ->whereIn('status', [3, 4])
             ->whereNotNull('photos')
             ->where('photos', '<>', '')
             ->where(function ($w) use ($cutoff) {
-                // 优先用完结时间，缺失时退回创建时间
-                $w->where('completed_at', '<=', $cutoff)
-                  ->whereOr(function ($w2) use ($cutoff) {
-                      $w2->whereNull('completed_at')->where('created_at', '<=', $cutoff);
-                  });
+                $w->where(function ($done) use ($cutoff) {
+                    $done->whereIn('status', [3, 4])
+                        ->where(function ($t) use ($cutoff) {
+                            // 优先用完结时间，缺失时退回创建时间
+                            $t->where('completed_at', '<=', $cutoff)
+                              ->whereOr(function ($t2) use ($cutoff) {
+                                  $t2->whereNull('completed_at')->where('created_at', '<=', $cutoff);
+                              });
+                        });
+                })->whereOr(function ($refunded) use ($cutoff) {
+                    $refunded->where('pay_status', 2)->where('updated_at', '<=', $cutoff);
+                });
             })
-            ->field('id, order_no, status, photos, completed_at, created_at, push_status')
+            ->field('id, order_no, status, pay_status, photos, completed_at, created_at, push_status')
             ->order('id', 'asc');
 
         // 推送失败过的订单：照片保留（上游可能还要重推）

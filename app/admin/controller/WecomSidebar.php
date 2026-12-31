@@ -7,6 +7,7 @@ use app\BaseController;
 use app\service\AuditLog;
 use app\service\customer\CustomerService;
 use app\service\DataScope;
+use app\service\FieldPermission;
 use app\service\follow\FollowEngine;
 use app\service\ImageStore;
 use app\service\OrderService;
@@ -86,6 +87,9 @@ class WecomSidebar extends BaseController
             unset($o['product_snapshot']);
         }
         unset($o);
+        // 统一按字段权限裁剪客户/订单中的财务、佣金等敏感字段
+        FieldPermission::sanitizeOrderPayload($customer, (int) $request->adminId);
+        FieldPermission::sanitizeOrderPayload($orders, (int) $request->adminId);
 
         $follow = Db::name('order_follow_runs')->alias('r')
             ->join('order_follow_instances i', 'i.id = r.instance_id')

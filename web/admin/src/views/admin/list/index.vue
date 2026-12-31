@@ -513,6 +513,7 @@
   import axios from 'axios';
   import QRCode from 'qrcode';
   import usePermission from '@/hooks/permission';
+  import { writeClipboard } from '@/utils/clipboard';
   import {
     IconPlus, IconRefresh, IconCopy,
     IconUserGroup, IconThunderbolt, IconShareAlt, IconBarChart,
@@ -677,6 +678,7 @@
   const drawerVisible = ref(false);
   const formTab = ref('basic');
   const detailLoading = ref(false);
+  const shopConfigFailed = ref(false);
   const saving = ref(false);
   interface AdminForm {
     id: number;
@@ -756,6 +758,7 @@
     form.status = row.status;
     form.shop_code = row.shop_code ?? '';
     form.shop_config = {};
+    shopConfigFailed.value = false;
     form.permissions = [...row.permissions];
     form.wecom_userid = row.wecom_userid ?? '';
     form.wecom_name = row.wecom_name ?? '';
@@ -794,6 +797,7 @@
       shopPosterLink.value = cfg.shop_link;
     } catch (e: any) {
       Message.error(e?.message || '海报配置加载失败');
+      shopPosterVisible.value = false;
     }
   };
 
@@ -805,8 +809,12 @@
       const d = res.data as any;
       form.shop_config = { ...(d.shop_config ?? {}) };
       baseline.value = d.shop_baseline ?? {};
+      shopConfigFailed.value = false;
     } catch {
-      /* 忽略，保持空配置 */
+      // 加载失败时禁止保存，避免把空 shop_config 写回覆盖原有店铺装修
+      if (!seq || (seq === shopLoadSeq && form.id === id)) {
+        shopConfigFailed.value = true;
+      }
     }
   };
 
@@ -881,6 +889,10 @@
       Message.warning('配置加载中，请稍候再保存');
       return;
     }
+    if (form.id && shopConfigFailed.value) {
+      Message.warning('店铺配置加载失败，请关闭后重试，避免覆盖原有配置');
+      return;
+    }
     if (!form.name.trim()) {
       Message.warning('请填写显示名');
       return;
@@ -934,18 +946,8 @@
 
   const copyShopLink = async (record: AdminUser) => {
     const url = shopUrl(record);
-    try {
-      await navigator.clipboard.writeText(url);
-      Message.success(`已复制：${url}`);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = url;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      Message.success('已复制店铺链接');
-    }
+    if (await writeClipboard(url)) Message.success(`已复制：${url}`);
+    else Message.warning('复制失败，请手动复制');
   };
 
   const openWecomBind = async () => {
@@ -967,12 +969,8 @@
 
   const copyWecomBindUrl = async () => {
     if (!wecomBindUrl.value) return;
-    try {
-      await navigator.clipboard.writeText(wecomBindUrl.value);
-      Message.success('已复制绑定链接');
-    } catch {
-      Message.warning('复制失败，请手动选择链接');
-    }
+    if (await writeClipboard(wecomBindUrl.value)) Message.success('已复制绑定链接');
+    else Message.warning('复制失败，请手动选择链接');
   };
 
   /* ---------------- 状态 / 重置密码 / 删除 ---------------- */
@@ -1111,7 +1109,7 @@
 
   .stat-card {
     :deep(.arco-card-body) {
-      padding: 16px;
+      padding: 16px !important;
     }
   }
 

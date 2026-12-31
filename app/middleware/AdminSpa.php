@@ -155,6 +155,7 @@ class AdminSpa
                 ->column('shop_code');
             $products = Db::name('products')
                 ->where('status', 1)
+                ->where('hide_in_shop', 0)
                 ->field('id, updated_at')
                 ->order('id', 'desc')
                 ->limit(2000)

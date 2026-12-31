@@ -110,6 +110,7 @@ class Rbac
         'channel.del'           => ['group' => '渠道管理', 'label' => '删除上游渠道', 'high' => true],
         'channel.test'          => ['group' => '渠道管理', 'label' => '连通测试', 'high' => false],
         'channel.log'           => ['group' => '渠道管理', 'label' => '查看上游请求日志', 'high' => false],
+        'channel.log_sensitive' => ['group' => '渠道管理', 'label' => '查看上游日志原始报文（开启调试模式）', 'high' => true],
 
         // 系统日志
         'log.view'              => ['group' => '系统日志', 'label' => '查看全部系统日志', 'high' => false],

@@ -193,7 +193,7 @@ class PayService
         if ((int) $order['pay_status'] === 1) {
             return ['ok' => true, 'msg' => '已处理', 'pushed' => false];
         }
-        if (abs((float) $order['pay_amount'] - $amount) > 0.01) {
+        if ((int) round((float) $order['pay_amount'] * 100) !== (int) round($amount * 100)) {
             return ['ok' => false, 'msg' => '支付金额与订单不一致', 'pushed' => false];
         }
 
@@ -432,7 +432,7 @@ class PayService
         if ($paid <= 0) {
             return ['ok' => false, 'msg' => '免费订单无需退款'];
         }
-        if ($amount <= 0 || abs($amount - $paid) > 0.01) {
+        if ($amount <= 0 || (int) round($amount * 100) !== (int) round($paid * 100)) {
             return ['ok' => false, 'msg' => '仅支持全额退款，退款金额必须等于实付金额 ' . number_format($paid, 2)];
         }
 
@@ -461,8 +461,19 @@ class PayService
         }
 
         $payMethod = (string) $order['pay_method'];
-        // 开放 API 预充值余额订单：退款直接退回销售渠道余额（不经过第三方支付通道）
+        // 开放 API 预充值余额订单：先同步退回销售渠道余额，成功后再标记订单已退款
         if ($payMethod === 'balance') {
+            try {
+                $refunded = \app\service\openapi\BalanceService::refundOrder($orderId, '订单退款退回');
+                $flag = (int) Db::name('orders')->where('id', $orderId)->value('balance_refunded');
+                if (!$refunded && $flag !== 1) {
+                    self::releaseRefundClaim($orderId);
+                    return ['ok' => false, 'msg' => '余额退回失败，请稍后重试', 'refund_no' => $refundNo ?: 'R' . $order['order_no'], 'provider' => 'balance'];
+                }
+            } catch (\Throwable $e) {
+                self::releaseRefundClaim($orderId);
+                return ['ok' => false, 'msg' => '余额退回失败：' . $e->getMessage(), 'refund_no' => $refundNo ?: 'R' . $order['order_no'], 'provider' => 'balance'];
+            }
             Db::name('orders')->where('id', $orderId)->update([
                 'updated_at'   => date('Y-m-d H:i:s'),
                 'refund_state' => 2,
@@ -518,6 +529,20 @@ class PayService
         }
 
         if (!$res['ok']) {
+            if (($res['status'] ?? '') === 'processing') {
+                // 通道已受理但结果未定：保留退款锁，等待人工/定时查询确认，不能释放后重复发起
+                Db::name('orders')->where('id', $orderId)->update(['updated_at' => date('Y-m-d H:i:s')]);
+                \app\service\OrderService::addEvent($orderId, 'refund_processing', '退款处理中', [
+                    'amount' => $amount, 'reason' => $reason, 'msg' => $res['msg'] ?? '', 'refund_no' => $refundNo,
+                ], $operator);
+                return [
+                    'ok' => false,
+                    'retryable' => true,
+                    'msg' => (string) ($res['msg'] ?? '退款处理中，请稍后查询结果'),
+                    'refund_no' => $refundNo,
+                    'provider' => $route['provider'],
+                ];
+            }
             self::releaseRefundClaim($orderId);
             \app\service\OrderService::addEvent($orderId, 'refund_fail', '退款失败', [
                 'amount' => $amount, 'reason' => $reason, 'msg' => $res['msg'] ?? '', 'raw' => $res['raw'] ?? [],
@@ -531,7 +556,7 @@ class PayService
         }
 
         // 全额退款 → 标记已退款；部分退款保持已支付
-        $isFull = abs($amount - $paid) < 0.01;
+        $isFull = (int) round($amount * 100) === (int) round($paid * 100);
         $update = ['updated_at' => date('Y-m-d H:i:s'), 'refund_state' => 2];
         if ($isFull) {
             $update['pay_status'] = 2;

@@ -523,10 +523,11 @@ class WxpayClient implements PayInterface
         $status = (string) ($resp['status'] ?? '');
         return [
             // SUCCESS=退款成功 PROCESSING=处理中 CLOSED=已关闭 ABNORMAL=异常
-            'ok'        => in_array($status, ['SUCCESS', 'PROCESSING'], true),
+            // PROCESSING 不能视为退款成功，否则本地已退款但资金可能退回失败
+            'ok'        => $status === 'SUCCESS',
             'refund_id' => (string) ($resp['refund_id'] ?? ''),
-            'status'    => $status === 'SUCCESS' ? 'refunded' : 'processing',
-            'msg'       => $status === 'SUCCESS' ? '退款成功' : ($status === 'PROCESSING' ? '退款处理中' : '退款异常：' . $status),
+            'status'    => $status === 'SUCCESS' ? 'refunded' : ($status === 'PROCESSING' ? 'processing' : 'failed'),
+            'msg'       => $status === 'SUCCESS' ? '退款成功' : ($status === 'PROCESSING' ? '退款处理中，请稍后查询退款结果' : '退款异常：' . $status),
             'raw'       => $resp,
         ];
     }
@@ -666,6 +667,10 @@ class WxpayClient implements PayInterface
         $nonce  = (string) ($params['_header_nonce'] ?? '');
         $body   = (string) ($params['_raw_body'] ?? '');
         if ($sig === '' || $ts === '') {
+            return $fail;
+        }
+        // 回调时间戳新鲜度校验，避免旧报文被无限重放
+        if (!ctype_digit($ts) || abs(time() - (int) $ts) > 300) {
             return $fail;
         }
         $message = $ts . "\n" . $nonce . "\n" . $body . "\n";

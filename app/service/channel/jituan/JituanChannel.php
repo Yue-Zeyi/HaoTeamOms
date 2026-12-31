@@ -7,6 +7,7 @@ use app\service\channel\AbstractChannel;
 use app\service\http\ChannelHttpException;
 use app\service\http\HttpClient;
 use app\service\storage\PhotoAsset;
+use think\facade\Cache;
 
 /**
  * 极团（号卡极团系统开放接口）适配器
@@ -18,10 +19,11 @@ use app\service\storage\PhotoAsset;
  *  2. 认证：父级 Basic Auth + 业务参数里再带 apiuser / apipwd
  *  3. 密钥：apipwd 必须传 md5(真实密钥)，不是明文
  *  4. 提单：api_xid 为我方订单号，**必须全局唯一**，重复只接收一条
- *  5. 照片：随提单一起以文件字段上传（face/back/hand），≤2MB；另有 getimg 接口单独补传
- *  6. 回调：JSON POST，携带 ApiKey = 我方密钥 MD5 后大写，需比对验签
- *  7. 响应：code=200 成功，其他一律视为拒绝，reason 给原因
+ *  5. 照片：随提单以文件字段上传 face/back/hand，第四照字段为 custom（≤2MB）；另有 getimg 接口补传
+ *  6. 回调：JSON POST，携带 ApiKey = 我方密钥 MD5 后大写，需比对验签；成功必须返回小写 success
+ *  7. 响应：code=200 成功（成功无 msg/error 字段）；其他状态一律拒绝，失败原因在 reason 字段
  *  8. 状态：中文状态串（待处理/已提交/待发货/已发货/已激活/待传照片/审核失败/订单终止）
+ *  9. 选号：部分产品 gethao 返回「号码=>checkCode 密文」对象，提单时必须带回 checkCode
  */
 class JituanChannel extends AbstractChannel
 {
@@ -32,15 +34,18 @@ class JituanChannel extends AbstractChannel
             self::CAP_CATALOG             => true,
             self::CAP_PRODUCT_SYNC        => true,
             self::CAP_NUMBERS             => true,
+            self::CAP_NUMBERS_META        => true,
             self::CAP_SUBMIT              => true,
             self::CAP_SUBMIT_CALLBACK_URL => true,
+            self::CAP_SUBMIT_NUMBER_META  => true,
             self::CAP_CALLBACK_ORDER      => true,
             self::CAP_QUERY               => true,
             self::CAP_PHOTOS_RESEND       => true,
             self::CAP_PHOTOS_UPLOAD       => true,
             self::CAP_PHOTOS_INLINE       => true,
             'query_batch'  => 1,
-            'callback_ack' => 'UNKNOWN',
+            // 文档核实：订单回调需立即返回小写 success，否则 10 分钟后重推、再失败停止
+            'callback_ack' => 'success',
             'photos_mode'  => 'multipart',
         ]);
     }
@@ -120,6 +125,12 @@ class JituanChannel extends AbstractChannel
     private function md5Pwd(): string
     {
         return md5((string) $this->cred('apipwd'));
+    }
+
+    /** 选号密文缓存键：部分产品选号返回 checkCode，提单时需带回 */
+    private static function checkCodeCacheKey(int $channelId, string $productCode, string $number): string
+    {
+        return 'jituan_checkcode:' . $channelId . ':' . md5($productCode . '|' . $number);
     }
 
     /** 公共业务参数 */
@@ -355,15 +366,41 @@ class JituanChannel extends AbstractChannel
             throw new ChannelHttpException('选号接口返回异常');
         }
 
-        // 统一契约：返回号码字符串数组（上游已无 checkCode）
+        // 统一契约：返回号码字符串数组。
+        // 文档：普通返回 ["号码", ...]；部分产品返回 {"号码": "checkCode 密文", ...}，提单时必须带 checkCode
         $numbers = [];
-        foreach ($rows as $item) {
-            $number = is_string($item)
-                ? $item
-                : (string) (is_array($item) ? ($item['number'] ?? $item['haoma'] ?? '') : '');
-            $number = trim($number);
-            if ($number !== '') {
+        $checkCodes = [];
+        if (!array_is_list($rows)) {
+            foreach ($rows as $number => $checkCode) {
+                $number = trim((string) $number);
+                if ($number === '') {
+                    continue;
+                }
                 $numbers[] = $number;
+                if (is_scalar($checkCode) && trim((string) $checkCode) !== '') {
+                    $checkCodes[$number] = trim((string) $checkCode);
+                }
+            }
+        } else {
+            foreach ($rows as $item) {
+                $number = is_string($item)
+                    ? $item
+                    : (string) (is_array($item) ? ($item['number'] ?? $item['haoma'] ?? '') : '');
+                $number = trim($number);
+                if ($number === '') {
+                    continue;
+                }
+                $numbers[] = $number;
+                $code = is_array($item) ? trim((string) ($item['checkCode'] ?? '')) : '';
+                if ($code !== '') {
+                    $checkCodes[$number] = $code;
+                }
+            }
+        }
+        if ($checkCodes !== []) {
+            $cache = Cache::store('file');
+            foreach ($checkCodes as $number => $code) {
+                $cache->set(self::checkCodeCacheKey($this->channelId, $productCode, $number), $code, 604800);
             }
         }
 
@@ -407,14 +444,23 @@ class JituanChannel extends AbstractChannel
         }
 
         if (!empty($order['select_number'])) {
-            $multipart[] = ['name' => 'haoma', 'contents' => (string) $order['select_number']];
+            $number = (string) $order['select_number'];
+            $multipart[] = ['name' => 'haoma', 'contents' => $number];
+            // 选号接口返回过 checkCode 的产品，提单必须带回对应密文
+            $checkCode = (string) Cache::store('file')->get(
+                self::checkCodeCacheKey($this->channelId, (string) ($order['product_code'] ?? ''), $number),
+                ''
+            );
+            if ($checkCode !== '') {
+                $multipart[] = ['name' => 'checkCode', 'contents' => $checkCode];
+            }
         }
         if (!empty($order['callback_url'])) {
             $multipart[] = ['name' => 'callbackurl', 'contents' => (string) $order['callback_url']];
         }
 
-        // 三照文件：字段名 face/back/hand
-        foreach (['face' => 'idcard_front', 'back' => 'idcard_back', 'hand' => 'idcard_hand'] as $field => $key) {
+        // 照片文件：三照 face/back/hand，第四照字段 custom
+        foreach (['face' => 'idcard_front', 'back' => 'idcard_back', 'hand' => 'idcard_hand', 'custom' => 'photo4'] as $field => $key) {
             $asset = $photos[$key] ?? null;
             if ($asset instanceof PhotoAsset) {
                 $multipart[] = [
@@ -430,13 +476,24 @@ class JituanChannel extends AbstractChannel
 
         // code=200 才算成功
         if ((string) ($res['code'] ?? '') !== '200') {
-            $reason = (string) ($res['reason'] ?? $res['msg'] ?? '提交失败');
+            // 文档：除成功 code=200 外均为拒绝，失败原因在 reason 字段（兼容旧 msg）
+            $rawReason = $res['reason'] ?? $res['msg'] ?? '';
+            $reason = is_scalar($rawReason) ? trim((string) $rawReason) : '';
+            if ($reason === '') {
+                $reason = '提交失败（code=' . (string) ($res['code'] ?? '未知') . '）';
+            }
             return ['ok' => false, 'upstream_order_no' => null, 'error' => $reason, 'raw' => $res];
         }
 
+        // 文档成功响应为 code=200 + apiorder；同时兼容个别网关包装为 data 的情况
+        $upstreamNo = trim((string) ($res['apiorder'] ?? $res['order_id'] ?? $res['order_no'] ?? ''));
+        if ($upstreamNo === '' && is_array($res['data'] ?? null)) {
+            $upstreamNo = trim((string) ($res['data']['apiorder'] ?? $res['data']['order_id'] ?? $res['data']['order_no'] ?? ''));
+        }
         return [
             'ok'                => true,
-            'upstream_order_no' => (string) ($res['apiorder'] ?? ''),
+            'upstream_order_no' => $upstreamNo,
+            'error'             => null,
             'raw'               => $res,
         ];
     }
@@ -473,6 +530,9 @@ class JituanChannel extends AbstractChannel
             // 物流：「顺丰快递 SF1613919984815」
             [$company, $no] = self::splitExpress((string) ($res['order_Express'] ?? ''));
 
+            $isActive = (string) ($res['is_active'] ?? '') === '1' || $status === '已激活';
+            $isRecharge = (string) ($res['is_recharge'] ?? '') === '1';
+            $rechargeAmount = trim((string) ($res['recharge_amount'] ?? ''));
             $out[$key] = array_filter([
                 'api_order_id'          => (string) $key,
                 'upstream_status_name'  => $status,
@@ -480,11 +540,14 @@ class JituanChannel extends AbstractChannel
                 'status'                => $mapped['local'],
                 'upstream_order_status' => $status,
                 'ship_status'           => $mapped['ship'],
+                'active_status'         => ($isActive || $isRecharge) ? 2 : null,
+                'charge_status'         => $isRecharge ? 2 : null,
+                'number_status'         => $isRecharge ? 3 : ($isActive ? 2 : null),
                 'express'               => $company,
                 'express_no'            => $no,
                 'select_number'         => (string) ($res['plan_mobile'] ?? '') ?: null,
                 'remark'                => (string) ($res['api_reason'] ?? '') ?: null,
-                'recharge_amount'       => (string) ($res['recharge_amount'] ?? '') ?: null,
+                'recharge_amount'       => $rechargeAmount !== '' ? $rechargeAmount : null,
             ], fn($v) => $v !== null && $v !== '');
         }
         return $out;
@@ -540,10 +603,11 @@ class JituanChannel extends AbstractChannel
     }
 
     /**
-     * 重传三照
+     * 重传照片（三照 + 可选第四照）
      *
-     * 上游要求一次传 face/back/hand 三张，所以这里不逐个调用 uploadPhoto，
+     * 上游要求一次传 face/back/hand，所以这里不逐个调用 uploadPhoto，
      * 而是按 getimg 接口契约一次性提交。
+     * 第四照字段文档未列出，实际字段名为 custom（与提单一致）。
      */
     public function resendPhotos(string $orderNumber, array $photos): bool
     {
@@ -553,7 +617,12 @@ class JituanChannel extends AbstractChannel
             ['name' => 'apipwd', 'contents' => $this->md5Pwd()],
         ];
 
-        $map = ['face' => 'idcard_front', 'back' => 'idcard_back', 'hand' => 'idcard_hand'];
+        $map = [
+            'face'  => 'idcard_front',
+            'back'  => 'idcard_back',
+            'hand'  => 'idcard_hand',
+            'custom' => 'photo4',
+        ];
         $attached = 0;
         foreach ($map as $field => $key) {
             $asset = $photos[$key] ?? null;
@@ -617,6 +686,9 @@ class JituanChannel extends AbstractChannel
         $status = (string) ($params['order_status'] ?? '');
         $mapped = self::STATUS_MAP[$status] ?? ['local' => null, 'ship' => null];
         [$company, $no] = self::splitExpress((string) ($params['order_Express'] ?? ''));
+        $isActive = (string) ($params['is_active'] ?? '') === '1' || $status === '已激活';
+        $isRecharge = (string) ($params['is_recharge'] ?? '') === '1';
+        $rechargeAmount = trim((string) ($params['recharge_amount'] ?? ''));
 
         return [
             'api_order_id'          => $apiOrderId,
@@ -625,11 +697,14 @@ class JituanChannel extends AbstractChannel
             'upstream_order_status' => $status,
             'upstream_status_name'  => $status,
             'ship_status'           => $mapped['ship'],
+            'active_status'         => ($isActive || $isRecharge) ? 2 : null,
+            'charge_status'         => $isRecharge ? 2 : null,
+            'number_status'         => $isRecharge ? 3 : ($isActive ? 2 : null),
             'express'               => $company,
             'express_no'            => $no,
             'select_number'         => (string) ($params['plan_mobile'] ?? ''),
             'remark'                => (string) ($params['api_reason'] ?? ''),
-            'recharge_amount'       => (string) ($params['recharge_amount'] ?? ''),
+            'recharge_amount'       => $rechargeAmount !== '' ? $rechargeAmount : null,
         ];
     }
 

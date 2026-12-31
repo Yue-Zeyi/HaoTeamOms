@@ -284,6 +284,12 @@ class HaokeyunChannel extends AbstractChannel
         }
 
         $ext = $res['ext'] ?? null;
+        if (isset($data['list']) && is_array($data['list'])) {
+            if ($ext === null && array_key_exists('ext', $data)) {
+                $ext = $data['ext'];
+            }
+            $data = $data['list'];
+        }
         $numbers = [];
         foreach ($data as $row) {
             $number = is_array($row) ? (string) ($row['number'] ?? '') : (string) $row;

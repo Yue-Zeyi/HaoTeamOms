@@ -209,6 +209,8 @@ class OrderService
         $snapshot = [
             // 产品类型决定展示形态（号卡看流量通话，宽带看带宽/时长）
             'product_type' => (string) ($product['product_type'] ?? 'sim'),
+            'channel_id' => $channelId,
+            'channel_product_code' => (string) ($product['channel_product_code'] ?? ''),
             'title' => $product['title'], 'subtitle' => $product['subtitle'],
             'cover_img' => $product['cover_img'], 'operator' => $product['operator'],
             'supported_operators' => $isDevice ? ProductType::normalizeOperators($product['supported_operators'] ?? null) : [],
@@ -528,15 +530,23 @@ class OrderService
 
         // 推送记录先行落库（含打码 payload）
         $payloadForLog = self::buildPushPayload($order, $product, $apiOrderId, $photoBaseUrl, true, $callbackUrl);
-        $pushId = (int) Db::name('order_pushes')->insertGetId([
-            'order_id'     => $orderId,
-            'push_no'      => $pushNo,
-            'api_order_id' => $apiOrderId,
-            'payload'      => json_encode($payloadForLog, JSON_UNESCAPED_UNICODE),
-            'status'       => 0,
-            'created_at'   => $nowStart,
-            'updated_at'   => $nowStart,
-        ]);
+        try {
+            $pushId = (int) Db::name('order_pushes')->insertGetId([
+                'order_id'     => $orderId,
+                'push_no'      => $pushNo,
+                'api_order_id' => $apiOrderId,
+                'payload'      => json_encode($payloadForLog, JSON_UNESCAPED_UNICODE),
+                'status'       => 0,
+                'created_at'   => $nowStart,
+                'updated_at'   => $nowStart,
+            ]);
+        } catch (\Throwable $e) {
+            // 并发重推抢到同一个 push_no 时会撞唯一键，友好返回而不是 500
+            if (str_contains($e->getMessage(), 'Duplicate entry') || str_contains($e->getMessage(), '1062')) {
+                return ['ok' => false, 'msg' => '该订单正在推送中，请稍后再试'];
+            }
+            throw $e;
+        }
 
         // 真实提单（密文解出明文身份证）
         $idcardPlain = Crypto::decryptIdcard((string) $order['receiver_idcard_cipher']);
@@ -547,47 +557,78 @@ class OrderService
             $result = $channel->submitOrder($payloadReal);
         } catch (ChannelHttpException $e) {
             $result = ['ok' => false, 'upstream_order_no' => null, 'error' => $e->getMessage(), 'raw' => null];
+        } catch (\Throwable $e) {
+            // 适配器内部异常也统一成失败结果，避免绕过推送记录落库
+            $result = ['ok' => false, 'upstream_order_no' => null, 'error' => $e->getMessage(), 'raw' => null];
+        }
+        if (!is_array($result)) {
+            $result = ['ok' => false, 'upstream_order_no' => null, 'error' => '上游返回结果格式异常', 'raw' => $result];
+        }
+        // 各适配器返回结构不完全一致：统一补齐字段，避免成功返回缺少 error 键时在日志/状态更新处抛异常
+        $result = array_merge([
+            'ok'                => false,
+            'upstream_order_no' => null,
+            'error'             => null,
+            'raw'               => null,
+            'http_code'         => null,
+            'photo_error'       => null,
+        ], $result);
+        $result['ok'] = !empty($result['ok']);
+        $upstreamOrderNo = (string) ($result['upstream_order_no'] ?? '');
+        $result['upstream_order_no'] = $upstreamOrderNo;
+        $errorText = trim((string) ($result['error'] ?? $result['msg'] ?? ''));
+        if (!$result['ok'] && $errorText === '') {
+            $errorText = '上游返回失败';
         }
 
         $now = date('Y-m-d H:i:s');
         Db::name('order_pushes')->where('id', $pushId)->update([
-            'response'  => json_encode($result['raw'], JSON_UNESCAPED_UNICODE),
+            'response'  => json_encode($result['raw'] ?? null, JSON_UNESCAPED_UNICODE),
             'status'    => $result['ok'] ? 1 : 2,
-            'error_msg' => $result['error'],
+            'error_msg' => $result['ok'] ? null : $errorText,
             'pushed_at' => $now,
         ]);
 
         if ($result['ok']) {
-            Db::name('orders')->where('id', $orderId)->update([
+            // 只允许待处理/异常订单推进到已提交；若推送期间已被取消/完成，不能覆盖终态
+            $affected = Db::name('orders')->where('id', $orderId)->whereIn('status', [1, 5])->update([
                 'status'           => 2,
                 'push_status'      => 1,
                 'push_count'       => $pushNo,
-                'channel_order_no' => $result['upstream_order_no'] ?: ($order['channel_order_no'] ?? null),
+                'channel_order_no' => $upstreamOrderNo !== '' ? $upstreamOrderNo : ($order['channel_order_no'] ?? null),
                 'reject_reason'    => null,
                 'submitted_at'     => $now,
                 'updated_at'       => $now,
             ]);
-            self::addEvent($orderId, 'push', "推送上游成功（第{$pushNo}次，上游单号 {$result['upstream_order_no']}）", null, $operator);
+            if ($affected === 0) {
+                self::addEvent($orderId, 'push', "推送上游成功（第{$pushNo}次，上游单号 {$upstreamOrderNo}），但订单状态已变更，未覆盖当前状态", null, $operator);
+                return ['ok' => true, 'msg' => '推送成功，上游单号 ' . $upstreamOrderNo];
+            }
+            self::addEvent($orderId, 'push', "推送上游成功（第{$pushNo}次，上游单号 {$upstreamOrderNo}）", null, $operator);
             // 下单与照片同属一个动作：照片自动上传失败时订单仍算推送成功，但必须留痕
             if (!empty($result['photo_error'])) {
                 self::addEvent($orderId, 'photo_resend', '下单成功，但照片自动上传失败：' . $result['photo_error'], null, $operator);
             }
             // 渠道恢复：清零连续失败计数（不发通知，恢复是预期结果）
             self::healthSuccess((int) ($order['channel_id'] ?? 0));
-            return ['ok' => true, 'msg' => '推送成功，上游单号 ' . $result['upstream_order_no']];
+            return ['ok' => true, 'msg' => '推送成功，上游单号 ' . $upstreamOrderNo];
         }
 
-        Db::name('orders')->where('id', $orderId)->update([
+        $affected = Db::name('orders')->where('id', $orderId)->whereIn('status', [1, 5])->update([
             'push_status' => 2,
             'push_count'  => $pushNo,
             'status'      => 5, // 推送失败进异常，可修复后重推
-            'reject_reason' => mb_substr((string) $result['error'], 0, 255),
+            'reject_reason' => mb_substr($errorText, 0, 255),
             'updated_at'  => $now,
         ]);
-        self::addEvent($orderId, 'push', "推送上游失败（第{$pushNo}次）：" . $result['error'], null, $operator);
+        self::addEvent($orderId, 'push', "推送上游失败（第{$pushNo}次）：" . $errorText, null, $operator);
+        if ($affected === 0) {
+            // 推送期间订单已进入终态，仅留痕，不把终态改回异常
+            self::addEvent($orderId, 'push', "推送失败但订单状态已变更，未覆盖当前状态", null, $operator);
+        }
         // 渠道健康：连续基础设施故障达阈值时告警（业务失败不告警）
-        self::healthFailure((int) ($order['channel_id'] ?? 0), (string) $result['error'], $result['http_code'] ?? null);
-        return ['ok' => false, 'msg' => '推送失败: ' . $result['error']];
+        self::healthFailure((int) ($order['channel_id'] ?? 0), $errorText, $result['http_code'] ?? null);
+        return ['ok' => false, 'msg' => '推送失败: ' . $errorText];
     }
 
     /** 渠道推送成功：清零失败计数 */
@@ -638,9 +679,19 @@ class OrderService
         $photoUrls = self::preparePhotos($photos, $photoBaseUrl, $masked);
         $orderSnapshot = self::decode($order['product_snapshot'] ?? null) ?? [];
         $specUpstreamCode = trim((string) ($orderSnapshot['spec_upstream_code'] ?? ''));
+        $snapshotProductCode = trim((string) ($orderSnapshot['channel_product_code'] ?? ''));
         $productCode = $specUpstreamCode !== ''
             ? $specUpstreamCode
-            : (string) ($product['channel_product_code'] ?? '');
+            : ($snapshotProductCode !== '' ? $snapshotProductCode : (string) ($product['channel_product_code'] ?? ''));
+
+        $receiverName = (string) ($order['receiver_name'] ?? '');
+        $receiverPhone = (string) ($order['receiver_phone'] ?? '');
+        $receiverAddress = (string) ($order['receiver_address'] ?? '');
+        if ($masked) {
+            $receiverName = $receiverName !== '' ? mb_substr($receiverName, 0, 1) . '***' : '';
+            $receiverPhone = $receiverPhone !== '' ? mask_phone($receiverPhone) : '';
+            $receiverAddress = $receiverAddress !== '' ? mb_substr($receiverAddress, 0, 6) . '***' : '';
+        }
 
         return [
             'api_order_id'     => $apiOrderId,
@@ -649,8 +700,8 @@ class OrderService
             'spec_id'          => $orderSnapshot['spec_id'] ?? null,
             'spec_name'        => (string) ($orderSnapshot['spec_name'] ?? ''),
             'spec_desc'        => (string) ($orderSnapshot['spec_desc'] ?? ''),
-            'receiver_name'    => $order['receiver_name'],
-            'receiver_phone'   => $order['receiver_phone'],
+            'receiver_name'    => $receiverName,
+            'receiver_phone'   => $receiverPhone,
             'receiver_idcard'  => $idcard,
             'receiver_province' => $order['receiver_province'],
             'receiver_city'    => $order['receiver_city'],
@@ -658,10 +709,11 @@ class OrderService
             'receiver_province_code' => $order['receiver_province_code'] ?? '',
             'receiver_city_code'     => $order['receiver_city_code'] ?? '',
             'receiver_district_code' => $order['receiver_district_code'] ?? '',
-            'receiver_address' => $order['receiver_address'],
+            'receiver_address' => $receiverAddress,
             'select_number'    => $order['select_number'],
             'number_meta'      => self::decode($order['number_meta'] ?? null) ?? [],
-            'callback_url'     => $callbackUrl,
+            // 日志版不再保存回调地址（回调 token 属于渠道凭证）；真实提单仍带 callbackUrl
+            'callback_url'     => $masked ? '' : $callbackUrl,
             'photos'           => $photoUrls,
             '_masked'          => $masked,
         ];
@@ -738,6 +790,21 @@ class OrderService
      */
     public static function applyUpstreamState(array $normalized, string $source, string $operator = 'system'): bool
     {
+        // 回调与查单共用：整个状态应用放在事务内，并在读取订单时加行锁，
+        // 避免两条并发回调基于旧状态各自更新造成终态降级/字段覆盖
+        Db::startTrans();
+        try {
+            $result = self::doApplyUpstreamState($normalized, $source, $operator);
+            Db::commit();
+            return $result;
+        } catch (\Throwable $e) {
+            Db::rollback();
+            throw $e;
+        }
+    }
+
+    private static function doApplyUpstreamState(array $normalized, string $source, string $operator = 'system'): bool
+    {
         $apiOrderId = trim((string) ($normalized['api_order_id'] ?? ''));
         if ($apiOrderId === '') {
             return false;
@@ -764,6 +831,12 @@ class OrderService
         if (!$order) {
             return false;
         }
+        // 事务内加行锁重读，确保后续状态守卫基于最新订单状态
+        $lockedOrder = Db::name('orders')->where('id', (int) $order['id'])->lock(true)->find();
+        if (!$lockedOrder) {
+            return false;
+        }
+        $order = $lockedOrder;
 
         // 账户隔离：回调必须来自订单所属的渠道账户，防止 A 账户凭证篡改 B 账户订单
         $fromChannel = $normalized['_channel_id'] ?? null;

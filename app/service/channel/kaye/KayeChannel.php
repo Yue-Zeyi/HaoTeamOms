@@ -378,6 +378,7 @@ class KayeChannel extends AbstractChannel
                 'financial_reason'      => (string) ($row['financialReason'] ?? '') ?: null,
                 'express'               => (string) ($row['deliveryMethod'] ?? '') ?: null,
                 'express_no'            => (string) ($row['expressNumber'] ?? '') ?: null,
+                'select_number'         => (string) ($row['productionNumber'] ?? $row['selectNumber'] ?? '') ?: null,
                 'remark'                => (string) ($row['remark'] ?? '') ?: null,
                 'activation_time'       => $this->parseDatetime($row['activationTime'] ?? null),
                 'recharge_amount'       => isset($row['rechargeAmount']) && $row['rechargeAmount'] !== null ? (float) $row['rechargeAmount'] : null,

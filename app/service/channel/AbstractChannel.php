@@ -219,16 +219,42 @@ abstract class AbstractChannel implements ChannelInterface
                 continue;
             }
             $key = strtolower((string) $k);
-            if (preg_match('/api_?key|apipwd|secret|token|sign|password|app_?id/', $key)) {
+            // 字符串形式的 JSON 先把内部字段递归脱敏再序列化回去
+            $trim = ltrim($v);
+            if (($trim !== '' && ($trim[0] === '{' || $trim[0] === '[')) && strlen($v) <= 500000) {
+                $decoded = json_decode($v, true);
+                if (is_array($decoded)) {
+                    $data[$k] = json_encode(
+                        self::maskSensitive($decoded),
+                        JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+                    );
+                    continue;
+                }
+            }
+            // base64 图片 / 证件照相关字段：日志只保留占位符
+            if (str_starts_with(strtolower($v), 'data:image')
+                || (preg_match('/head_?image|back_?image|front_?image|yzt_?image|custom_?image|face_?url|back_?url|hand_?url|id_?back|zhenren|photo4|^photos?$|^img$|^pic$/i', $key)
+                    && (strlen($v) > 500 || preg_match('#^(https?://|/storage/)#i', $v)))
+            ) {
+                $data[$k] = '[image]';
+                continue;
+            }
+            if (preg_match('/api_?key|apipwd|secret|token|sign|password|app_?id|access_?key|authorization/i', $key)) {
                 $data[$k] = '***';
-            } elseif (preg_match('/id_?card|id_?num|certid|certno|^card$/', $key)) {
+            } elseif (preg_match('/id_?card|id_?num|certid|certno|cus_?idno|idno|^card$|identity/i', $key)
+                || preg_match('/^\d{17}[\dXx]$/', $v)
+            ) {
                 $data[$k] = strlen($v) >= 8 ? substr($v, 0, 4) . str_repeat('*', 10) . substr($v, -4) : '***';
-            } elseif (preg_match('/phone|mobile|moblie|^number$/', $key)) {
+            } elseif (preg_match('/phone|mobile|moblie|^number$|buyer/i', $key)
+                || preg_match('/^1[3-9]\d{9}$/', $v)
+            ) {
                 $data[$k] = strlen($v) >= 7 ? substr($v, 0, 3) . '****' . substr($v, -4) : '***';
-            } elseif (in_array($key, ['name', 'username', 'receivername', 'receiver_name', 'customername', 'customer_name', 'certname', 'realname', 'fullname', 'id_name', 'order_name'], true)) {
-                $data[$k] = mb_substr($v, 0, 1) . str_repeat('*', max(1, mb_strlen($v) - 1));
             } elseif (str_contains($key, 'address')) {
                 $data[$k] = mb_substr($v, 0, 6) . '***';
+            } elseif (preg_match('/name|consignee|contact/i', $key)
+                && !preg_match('/product|goods|shop|channel|template|file|image|scene|package|plan|company/i', $key)
+            ) {
+                $data[$k] = mb_substr($v, 0, 1) . str_repeat('*', max(1, mb_strlen($v) - 1));
             }
         }
         return $data;
@@ -239,6 +265,7 @@ abstract class AbstractChannel implements ChannelInterface
     {
         try {
             $body = (string) ($result['body'] ?? '');
+            $originalBody = $body;
             $bodyLen = strlen($body);
             // 商品目录等接口可能返回 200KB+；日志只保留前 16KB，避免 channel_logs 被撑爆
             if ($bodyLen > 16384) {
@@ -249,14 +276,19 @@ abstract class AbstractChannel implements ChannelInterface
             if (is_array($decoded)) {
                 $body = json_encode(self::maskSensitive($decoded), JSON_UNESCAPED_UNICODE) ?: $body;
             } else {
+                $body = preg_replace('/data:image\/[a-z+]+;base64,[A-Za-z0-9+\/=]+/i', '[image]', $body) ?? $body;
                 $body = preg_replace('/1[3-9]\d{9}/', '138****0000', $body) ?? $body;
                 $body = preg_replace('/\b\d{17}[\dXx]\b/u', '******************', $body) ?? $body;
             }
-            Db::name('channel_logs')->insert([
+            $requestJson = json_encode(self::maskSensitive($payload), JSON_UNESCAPED_UNICODE);
+            if (is_string($requestJson) && strlen($requestJson) > 16384) {
+                $requestJson = substr($requestJson, 0, 16384) . '...[truncated]';
+            }
+            $logId = (int) Db::name('channel_logs')->insertGetId([
                 'channel_id' => $this->channelId ?: null,
                 'direction'  => 1,
                 'api_path'   => $apiPath,
-                'request'    => json_encode(self::maskSensitive($payload), JSON_UNESCAPED_UNICODE),
+                'request'    => $requestJson,
                 'response'   => json_encode([
                     'http_code' => $result['http_code'],
                     'body'      => $body,
@@ -264,6 +296,13 @@ abstract class AbstractChannel implements ChannelInterface
                 ], JSON_UNESCAPED_UNICODE),
                 'cost_ms'    => $result['cost_ms'] ?: null,
             ]);
+            \app\service\ChannelLogDebug::capture(
+                $logId,
+                $this->channelId ?: null,
+                $apiPath,
+                $payload,
+                ['http_code' => $result['http_code'], 'body' => $originalBody, 'body_len' => $bodyLen]
+            );
         } catch (\Throwable) {
         }
     }
@@ -275,11 +314,18 @@ abstract class AbstractChannel implements ChannelInterface
      */
     protected function throttle(string $key, int $max, int $windowSeconds): void
     {
-        $bucket = 'rl:' . $this->code . ':' . $key . ':' . intdiv(time(), $windowSeconds);
-        $count  = (int) Cache::store('file')->get($bucket, 0);
-        if ($count >= $max) {
+        $bucket = 'rl:ch' . $this->channelId . ':' . $this->code . ':' . $key . ':' . intdiv(time(), $windowSeconds);
+        $cache = Cache::store('file');
+        // inc 为原子自增，避免先读后写在高并发下突破上游限频；首次创建时补上过期时间
+        $count = (int) $cache->inc($bucket, 1);
+        if ($count <= 0) {
+            $count = (int) $cache->get($bucket, 0) + 1;
+            $cache->set($bucket, $count, $windowSeconds);
+        } elseif ($count === 1) {
+            $cache->set($bucket, 1, $windowSeconds);
+        }
+        if ($count > $max) {
             throw new ChannelHttpException("上游限频：该接口每 {$windowSeconds} 秒最多 {$max} 次，请稍后重试");
         }
-        Cache::store('file')->set($bucket, $count + 1, $windowSeconds);
     }
 }

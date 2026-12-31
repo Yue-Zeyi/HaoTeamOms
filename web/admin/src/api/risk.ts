@@ -49,6 +49,7 @@ export interface LogRow {
   created_at: string;
   request_preview: string;
   response_preview: string;
+  hasDebug?: boolean;
 }
 
 export function getLogList(params: Record<string, any>) {
@@ -57,4 +58,24 @@ export function getLogList(params: Record<string, any>) {
 
 export function getLogDetail(id: number) {
   return axios.get<Record<string, any>>('/admin/log/detail', { params: { id } });
+}
+
+export function getChannelLogDebugStatus() {
+  return axios.get<Record<string, any>>('/admin/log/debugStatus');
+}
+
+export function startChannelLogDebug(data: {
+  channel_id: number;
+  minutes: number;
+  reason: string;
+}) {
+  return axios.post<Record<string, any>>('/admin/log/debugStart', data);
+}
+
+export function stopChannelLogDebug() {
+  return axios.post<Record<string, any>>('/admin/log/debugStop');
+}
+
+export function getChannelLogDebugPayload(id: number) {
+  return axios.get<Record<string, any>>('/admin/log/debugPayload', { params: { id } });
 }

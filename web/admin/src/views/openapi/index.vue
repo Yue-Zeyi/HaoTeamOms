@@ -26,7 +26,7 @@
     </div>
 
     <a-card class="general-card" :bordered="false">
-      <a-tabs v-model:active-key="activeTab" lazy-load>
+      <a-tabs v-model:active-key="activeTab" lazy-load class="openapi-tabs">
         <a-tab-pane key="channels" title="开放 API 应用">
           <QueryFilter :model="channelQuery" :items="channelItems" @search="loadChannels" @reset="resetChannelQuery" />
           <a-divider style="margin: 4px 0 12px 0" />
@@ -227,7 +227,8 @@
                 <a-button v-if="perm.has('openapi.manage')" type="primary" :loading="savingDoc" @click="submitDocPassword">保存密码</a-button>
                 <a-button v-if="perm.has('openapi.manage')" @click="copyText(docConfig.password, '访问密码')">复制当前密码</a-button>
               </div>
-              <div class="side-hint">当前密码：<code>{{ docConfig.password }}</code></div>
+              <div v-if="perm.has('openapi.manage')" class="side-hint">当前密码：<code>{{ docConfig.password }}</code></div>
+              <div v-else class="side-hint">文档访问密码仅开放 API 管理权限可查看</div>
             </div>
             <div class="doc-block">
               <div class="doc-title">对接要点</div>
@@ -912,6 +913,12 @@
 
 <style scoped lang="less">
   .container { padding: 0 20px 20px 20px; }
+
+  /* 第一个 Tab 与筛选区、操作按钮左边界对齐（Arco 默认给每个 Tab 左右 16px 外边距） */
+  .openapi-tabs :deep(.arco-tabs-nav-type-line.arco-tabs-nav-horizontal > .arco-tabs-tab:first-of-type),
+  .openapi-tabs :deep(.arco-tabs-nav-tab-list > .arco-tabs-tab:first-of-type) {
+    margin-left: 0;
+  }
 
   .stat-grid {
     display: grid;

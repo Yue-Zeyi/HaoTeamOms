@@ -103,7 +103,7 @@ function dueClass(task: any) {
   return 'tag-blue';
 }
 function canHandle(task: any) {
-  return activeBucket.value !== 'completed' && task.status !== 3 && task.status !== 4;
+  return user.has('follow.handle') && activeBucket.value !== 'completed' && task.status !== 3 && task.status !== 4;
 }
 
 async function fetchStats() {

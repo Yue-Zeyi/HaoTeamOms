@@ -125,7 +125,7 @@
                       <a-option v-for="o in salesOptions" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                     </a-select>
                   </div>
-                  <div v-if="meta.can_view_channel" class="field-item">
+                  <div v-if="meta.can_view_channel && meta.can_view_upstream" class="field-item">
                     <label class="field-label">上游渠道账户</label>
                     <a-select
                       v-model="filters.channelId"
@@ -191,19 +191,19 @@
                       <a-option v-for="o in meta.options.pushStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                     </a-select>
                   </div>
-                  <div class="field-item">
+                  <div v-if="meta.can_view_finance" class="field-item">
                     <label class="field-label">支付状态</label>
                     <a-select v-model="filters.payStatus" allow-clear placeholder="支付状态">
                       <a-option v-for="o in meta.options.payStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                     </a-select>
                   </div>
-                  <div class="field-item">
+                  <div v-if="meta.can_view_finance" class="field-item">
                     <label class="field-label">支付口径</label>
                     <a-select v-model="filters.payKind" allow-clear placeholder="支付口径">
                       <a-option v-for="o in meta.options.payKinds" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                     </a-select>
                   </div>
-                  <div class="field-item">
+                  <div v-if="meta.can_view_finance" class="field-item">
                     <label class="field-label">财务状态</label>
                     <a-select v-model="filters.financialStatus" allow-clear placeholder="财务状态">
                       <a-option v-for="o in meta.options.financialStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
@@ -221,7 +221,7 @@
                       <a-option v-for="o in meta.options.activeStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                     </a-select>
                   </div>
-                  <div class="field-item">
+                  <div v-if="meta.can_view_finance" class="field-item">
                     <label class="field-label">充值状态</label>
                     <a-select v-model="filters.chargeStatus" allow-clear placeholder="充值状态">
                       <a-option v-for="o in meta.options.chargeStatuses" :key="o.value" :value="o.value">{{ o.label }}</a-option>
@@ -284,7 +284,7 @@
                         <a-option v-for="o in productOptions" :key="o.value" :value="o.value">{{ o.label }}</a-option>
                       </a-select>
                     </div>
-                    <div class="field-item">
+                    <div v-if="meta.can_view_finance" class="field-item">
                       <label class="field-label">支付方式</label>
                       <a-select v-model="filters.payMethod" allow-clear placeholder="支付方式">
                         <a-option v-for="o in meta.options.payMethods" :key="o.value" :value="o.value">{{ o.label }}</a-option>
@@ -294,7 +294,7 @@
                       <label class="field-label">订单号</label>
                       <a-input v-model="filters.orderNo" allow-clear placeholder="完整订单号或片段" />
                     </div>
-                    <div class="field-item">
+                    <div v-if="meta.can_view_upstream" class="field-item">
                       <label class="field-label">上游单号</label>
                       <a-input v-model="filters.channelOrderNo" allow-clear placeholder="上游单号" />
                     </div>
@@ -326,11 +326,11 @@
                       <label class="field-label">收货地址关键词</label>
                       <a-input v-model="filters.addressKeyword" allow-clear placeholder="省 / 市 / 区 / 详址" />
                     </div>
-                    <div class="field-item">
+                    <div v-if="meta.can_view_upstream" class="field-item">
                       <label class="field-label">上游产品编码</label>
                       <a-input v-model="filters.channelProductCode" allow-clear placeholder="上游产品编码" />
                     </div>
-                    <div class="field-item">
+                    <div v-if="meta.can_view_upstream" class="field-item">
                       <label class="field-label">渠道备注</label>
                       <a-input v-model="filters.channelNote" allow-clear placeholder="渠道备注关键词" />
                     </div>
@@ -338,7 +338,7 @@
                       <label class="field-label">来源标识</label>
                       <a-input v-model="filters.source" allow-clear placeholder="来源标识" />
                     </div>
-                    <div class="field-item">
+                    <div v-if="meta.can_view_finance" class="field-item">
                       <label class="field-label">支付平台交易号</label>
                       <a-input v-model="filters.payTxnId" allow-clear placeholder="交易号" />
                     </div>
@@ -682,6 +682,7 @@
     createExportTask,
     deleteExportTask,
     getExportMeta,
+    getExportTaskDetail,
     getExportTasks,
     retryExportTask,
     ExportColumn,
@@ -1100,20 +1101,38 @@
         stats.value = res.data.stats;
       }
 
+      const handleTrackedStatus = (t: ExportTask) => {
+        if (t.status === 2) {
+          trackedIds.delete(t.id);
+          Message.success(`导出任务已完成（${formatNumber(t.total_rows)} 行），请到「导出记录」下载`);
+        } else if (t.status === 3) {
+          trackedIds.delete(t.id);
+          Message.error(`导出失败：${t.error_msg || '未知错误'}`);
+        }
+      };
+      const seenIds = new Set<number>();
       for (const t of list) {
+        seenIds.add(t.id);
         const prev = statusSnapshot.get(t.id);
         statusSnapshot.set(t.id, t.status);
         if (trackedIds.has(t.id)) {
-          if (t.status === 2) {
-            trackedIds.delete(t.id);
-            Message.success(`导出任务已完成（${formatNumber(t.total_rows)} 行），请到「导出记录」下载`);
-          } else if (t.status === 3) {
-            trackedIds.delete(t.id);
-            Message.error(`导出失败：${t.error_msg || '未知错误'}`);
-          }
+          handleTrackedStatus(t);
         } else if (t.status === 3 && prev !== undefined && prev !== 3) {
           Message.error(`导出失败：${t.error_msg || '未知错误'}`);
         }
+      }
+      // 跟踪中的任务可能不在当前分页（用户翻页/切换筛选），按 ID 单独查询状态
+      const trackedMissing = [...trackedIds].filter((id) => !seenIds.has(id));
+      if (trackedMissing.length) {
+        await Promise.allSettled(trackedMissing.map(async (id) => {
+          try {
+            const res = await getExportTaskDetail(id);
+            if (res.data) handleTrackedStatus(res.data);
+          } catch (e: any) {
+            // 任务已被删除或不属于当前账号，移出跟踪避免无限轮询
+            if (e?.code === 404 || e?.code === 403) trackedIds.delete(id);
+          }
+        }));
       }
       ensurePolling();
     } catch {
@@ -1344,12 +1363,10 @@
   }
 
   /* ---------- 主卡片与 Tab ---------- */
-  .main-card :deep(.arco-card-body) {
-    padding-top: 8px;
-  }
-
-  .export-tabs :deep(.arco-tabs-nav) {
-    margin-bottom: 12px;
+  /* 卡片内边距沿用全局 20px；Tabs 自带 16px 内容上边距，不再额外叠加 nav 下边距 */
+  .export-tabs :deep(.arco-tabs-nav-type-line.arco-tabs-nav-horizontal > .arco-tabs-tab:first-of-type),
+  .export-tabs :deep(.arco-tabs-nav-tab-list > .arco-tabs-tab:first-of-type) {
+    margin-left: 0;
   }
 
   /* ---------- 布局 ---------- */

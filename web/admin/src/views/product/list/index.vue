@@ -2720,7 +2720,7 @@
 
 
   const loadChannels = async () => {
-    if (!perm.has('channel.view')) return;
+    if (!perm.has('channel.view') && !perm.has('product.import')) return;
     if (channels.value.length) return;
     try {
       const res = await getChannels();
@@ -2922,6 +2922,7 @@
       if (!productTemplates.value.length) await loadProductTemplates();
     } catch (e: any) {
       Message.error(e?.message || '推广信息加载失败');
+      shareVisible.value = false;
     }
   };
 

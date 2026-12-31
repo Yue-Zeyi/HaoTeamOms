@@ -174,10 +174,15 @@
             </div>
           </div>
 
-          <div v-if="Number(p.spec_count) > 0" class="p-specs">
-            <div class="spec spec--multi">
-              <b>{{ p.spec_count }} 个规格可选</b>
-              <span>点击查看详情选择套餐</span>
+          <div v-if="Number(p.spec_count) > 0" class="p-specs p-specs--multi">
+            <div class="spec-summary">
+              <span class="spec-summary-text">
+                此产品包含 <b>{{ specCountOf(p) }}</b> 个套餐规格可选
+              </span>
+              <button type="button" class="spec-summary-btn" @click.stop="openSpecSheet(p)">
+                查看可选套餐
+                <van-icon name="arrow" size="11" />
+              </button>
             </div>
           </div>
           <div v-else-if="hasSpecs(p)" class="p-specs">
@@ -259,7 +264,16 @@
         <van-loading size="24" vertical>加载产品…</van-loading>
       </div>
 
-      <div v-if="finished && !list.length" class="empty">
+      <div v-if="loadMoreError && list.length" class="load-more-retry">
+        <button type="button" @click="retryLoadMore">加载失败，点击重试</button>
+      </div>
+
+      <div v-if="loadError && !list.length" class="empty">
+        <van-icon name="warning-o" size="32" />
+        <p>{{ loadError }}</p>
+        <button class="empty-btn" @click="reload">重新加载</button>
+      </div>
+      <div v-else-if="finished && !list.length" class="empty">
         <van-icon name="search" size="32" />
         <p>没有符合条件的产品</p>
         <button class="empty-btn" @click="resetAll">清空筛选</button>
@@ -277,6 +291,38 @@
         rel="noopener noreferrer"
       >{{ cfg.site_icp }}</a>
     </footer>
+
+    <!-- ==================== 可选套餐 ==================== -->
+    <van-popup v-model:show="specSheetVisible" position="bottom" round :style="{ maxHeight: '82%' }">
+      <div class="spec-sheet">
+        <div class="h5-sheet-head">
+          <span>可选套餐</span>
+          <van-icon name="cross" size="16" @click="specSheetVisible = false" />
+        </div>
+        <div v-if="specSheetProduct" class="spec-sheet-product">{{ specSheetProduct.title }}</div>
+        <div class="spec-sheet-body">
+          <p class="spec-sheet-hint">
+            该产品包含 <b>{{ specSheetList.length || specCountOf(specSheetProduct) }}</b> 个套餐规格，可在商品详情页选择具体套餐办理
+          </p>
+          <div v-if="specSheetList.length" class="spec-sheet-list">
+            <div v-for="(sp, idx) in specSheetList" :key="sp.id ?? idx" class="spec-sheet-item">
+              <div class="spec-sheet-item-top">
+                <span class="spec-sheet-name">{{ sp.spec_name }}</span>
+                <span class="spec-sheet-no">套餐 {{ idx + 1 }}</span>
+              </div>
+              <p v-if="sp.spec_desc" class="spec-sheet-desc">{{ sp.spec_desc }}</p>
+            </div>
+          </div>
+          <div v-else class="spec-sheet-empty">套餐信息更新中，请进入商品详情查看</div>
+        </div>
+        <div class="spec-sheet-foot">
+          <button type="button" class="spec-sheet-go" @click="goSpecDetail">
+            去商品详情选择套餐
+            <van-icon name="arrow" size="12" />
+          </button>
+        </div>
+      </div>
+    </van-popup>
 
     <!-- ==================== 选择收货地 ==================== -->
     <van-popup v-model:show="showRegion" position="bottom" round :style="{ height: '72%' }">
@@ -1131,6 +1177,8 @@
   const loading = ref(false);
   const finished = ref(false);
   const totalCount = ref(0);
+  const loadError = ref('');
+  const loadMoreError = ref(false);
   let reqId = 0;
 
   const onLoad = async () => {
@@ -1140,6 +1188,8 @@
     }
     const token = ++reqId;
     const next = page.value + 1;
+    loadMoreError.value = false;
+    if (next === 1) loadError.value = '';
     try {
       const res = await getProductList({
         page: next,
@@ -1172,11 +1222,13 @@
       finished.value = list.value.length >= totalCount.value || res.data.list.length === 0;
     } catch (e: any) {
       if (token === reqId) {
-        finished.value = true;
         if (next === 1) {
           list.value = [];
           totalCount.value = 0;
-          showToast(e.message || '加载失败');
+          loadError.value = e.message || '加载失败，请检查网络后重试';
+        } else {
+          // 翻页失败不能标记 finished，保留已加载列表并展示重试入口
+          loadMoreError.value = true;
         }
       }
     } finally {
@@ -1184,10 +1236,20 @@
     }
   };
 
+  const retryLoadMore = () => {
+    if (loading.value) return;
+    loadMoreError.value = false;
+    loading.value = true;
+    onLoad();
+  };
+
   const reload = () => {
+    // 不因 loading 提前 return：筛选/搜索/定位变更必须发出新请求，旧请求由 reqId 丢弃
     page.value = 0;
     list.value = [];
     finished.value = false;
+    loadError.value = '';
+    loadMoreError.value = false;
     loading.value = true;
     onLoad();
   };
@@ -1409,10 +1471,31 @@
     return true;
   };
 
-  /** 卡片展示全部产品卖点；设备同样展示运营配置的卖点 */
+  /** 卡片展示全部产品卖点；多规格不再额外拼接「多规格可选」标签，改由套餐列表展示 */
   const cardTags = (p: ProductCard): string[] => {
-    const tags = (p.selling_points ?? []).filter(Boolean);
-    return Number(p.spec_count) > 0 ? ['多规格可选', ...tags] : tags;
+    return (p.selling_points ?? []).filter(Boolean);
+  };
+
+  const specListOf = (p: ProductCard) =>
+    Array.isArray(p.specs) ? p.specs.filter((s) => !!s && !!s.spec_name) : [];
+
+  const specCountOf = (p: ProductCard | null): number =>
+    p ? (specListOf(p).length || Number(p.spec_count) || 0) : 0;
+
+  /** 卡片点击「查看可选套餐」弹出规格信息 */
+  const specSheetVisible = ref(false);
+  const specSheetProduct = ref<ProductCard | null>(null);
+  const specSheetList = computed(() =>
+    specSheetProduct.value ? specListOf(specSheetProduct.value) : []
+  );
+  const openSpecSheet = (p: ProductCard) => {
+    specSheetProduct.value = p;
+    specSheetVisible.value = true;
+  };
+  const goSpecDetail = () => {
+    const id = specSheetProduct.value?.id;
+    specSheetVisible.value = false;
+    if (id) goDetail(id);
   };
 
   /** 跳转办理显示「立即办理」，其余按付费/免费展示购买/领取 */
@@ -2300,6 +2383,161 @@
   justify-content: center;
 }
 
+.p-specs--multi {
+  display: block;
+  margin-top: 9px;
+  padding: 0;
+  border: 1px solid #eef0f4;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.spec-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 9px 8px 12px;
+}
+
+.spec-summary-text {
+  flex: 1;
+  min-width: 0;
+  color: #4e5969;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.spec-summary-text b {
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.spec-summary-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  height: 28px;
+  padding: 0 9px 0 11px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 28px;
+  white-space: nowrap;
+}
+
+.spec-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 80vh;
+}
+
+.spec-sheet-product {
+  flex: 0 0 auto;
+  padding: 12px 18px 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.spec-sheet-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 18px 12px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.spec-sheet-hint {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 17px;
+}
+
+.spec-sheet-hint b {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.spec-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.spec-sheet-item {
+  padding: 10px 12px;
+  border: 1px solid #eef0f4;
+  border-radius: 10px;
+  background: #fafbfc;
+}
+
+.spec-sheet-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.spec-sheet-name {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 19px;
+}
+
+.spec-sheet-no {
+  flex: 0 0 auto;
+  color: var(--faint);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.spec-sheet-desc {
+  margin: 5px 0 0;
+  color: #626a78;
+  font-size: 11.5px;
+  line-height: 17px;
+  word-break: break-word;
+}
+
+.spec-sheet-empty {
+  padding: 24px 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.spec-sheet-foot {
+  flex: 0 0 auto;
+  padding: 10px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+
+.spec-sheet-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  height: 40px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
 .spec span {
   margin-top: 1px;
   color: var(--muted);
@@ -2406,6 +2644,21 @@
   padding: 56px 0 40px;
   color: var(--muted);
   text-align: center;
+}
+
+.load-more-retry {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0 4px;
+}
+
+.load-more-retry button {
+  padding: 6px 14px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 11.5px;
 }
 
 .empty {

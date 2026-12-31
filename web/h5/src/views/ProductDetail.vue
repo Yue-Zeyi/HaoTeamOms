@@ -195,8 +195,9 @@
   </div>
   <div v-else-if="loadError" class="page-error">
     <van-icon name="warning-o" size="38" />
-    <b>产品不存在</b>
+    <b>加载失败</b>
     <p>{{ loadError }}</p>
+    <van-button size="small" round type="danger" @click="$router.go(0)">重新加载</van-button>
   </div>
   <van-loading v-else class="page-loading" vertical>加载中</van-loading>
 </template>
@@ -470,8 +471,7 @@
   const isDirectRedirect = computed(() => Number(p.value?.service_mode) === 1);
   const ctaText = computed(() => {
     if (isDirectRedirect.value) return '立即办理';
-    const base = isFreeProduct.value ? '立即领取' : `${salePriceText.value} 立即购买`;
-    return selectedSpec.value ? `${base} · ${selectedSpec.value.spec_name}` : base;
+    return isFreeProduct.value ? '立即领取' : `${salePriceText.value} 立即购买`;
   });
 
   const toQuery = () => router.push({ name: 'query' });
@@ -547,6 +547,7 @@
       });
     }
 
+    const noIndex = isOffline.value || Number(p.value?.hide_in_shop) === 1;
     setPageSeo({
       title,
       description,
@@ -554,8 +555,8 @@
       url: canonical,
       type: 'product',
       siteName,
-      noindex: isOffline.value,
-      jsonLd: isOffline.value ? null : { '@context': 'https://schema.org', '@graph': graph },
+      noindex: noIndex,
+      jsonLd: noIndex ? null : { '@context': 'https://schema.org', '@graph': graph },
     });
     preloadImage(image);
   };
@@ -578,7 +579,7 @@
     } catch (e: any) {
       loadError.value = e.message || '产品不存在';
       // 删除/无效商品：软 404 页面，禁止收录
-      setPageSeo({ title: '产品不存在', noindex: true });
+      setPageSeo({ title: '加载失败', noindex: true });
       return;
     }
     cfg.value = (await configPromise) ?? {};

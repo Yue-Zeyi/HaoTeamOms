@@ -514,7 +514,11 @@ final class OrderPhotoService
                 $payload[$key] = match ($mode) {
                     'base64'    => $asset->base64(),
                     'multipart' => $asset,
-                    default     => $asset->url(),
+                    // 本地照片必须走签名 URL（与 OrderService::preparePhotos 一致），
+                    // 否则 Nginx 禁止直读 /storage/photos 会导致上游拉图 403
+                    default     => \app\service\ImageStore::url(
+                        \app\service\MediaGate::url((string) ($p['file'] ?? ''), \app\service\MediaGate::TTL_UPSTREAM)
+                    ) ?: $asset->url(),
                 };
             }
             if ($payload === []) {

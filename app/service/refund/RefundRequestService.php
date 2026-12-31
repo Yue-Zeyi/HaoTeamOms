@@ -241,7 +241,10 @@ class RefundRequestService
                 throw new \RuntimeException('退款申请不存在');
             }
             $status = (int) $req['status'];
-            if (!in_array($status, [self::STATUS_PENDING, self::STATUS_FAILED], true)) {
+            // 进程中断或通道处理中留下的 PROCESSING 超过 10 分钟允许重新审核（固定退款单号，上游侧幂等）
+            $staleProcessing = $status === self::STATUS_PROCESSING
+                && strtotime((string) ($req['updated_at'] ?? '')) <= time() - 600;
+            if (!in_array($status, [self::STATUS_PENDING, self::STATUS_FAILED], true) && !$staleProcessing) {
                 throw new \RuntimeException('当前状态不可审核：' . (self::STATUS_LABELS[$status] ?? $status));
             }
 
@@ -324,9 +327,20 @@ class RefundRequestService
             return ['ok' => true, 'msg' => (string) ($res['msg'] ?? '退款成功')];
         }
 
-        // 并发抢占失败（另一处正在退款）：不改申请状态，保留「待审核」让管理员刷新后重试，
-        // 否则会把实际正在退的申请误标成失败
+        // 并发抢占/通道处理中：之前已把申请置为 PROCESSING，这里必须原子回退为待审核，
+        // 否则申请会永久卡在「退款中」且审核/拒绝接口都无法再操作
         if (!empty($res['retryable'])) {
+            try {
+                Db::name('refund_requests')->where('id', $requestId)
+                    ->where('status', self::STATUS_PROCESSING)
+                    ->update([
+                        'status'      => self::STATUS_PENDING,
+                        'gateway_msg' => mb_substr((string) ($res['msg'] ?? '该订单正在退款处理中，请刷新后核对'), 0, 500),
+                        'updated_at'  => date('Y-m-d H:i:s'),
+                    ]);
+            } catch (\Throwable $e) {
+                Log::error('[refund_approve] revert processing failed #' . $requestId . ': ' . $e->getMessage());
+            }
             return ['ok' => false, 'msg' => (string) ($res['msg'] ?? '该订单正在退款处理中，请刷新后核对')];
         }
 

@@ -20,42 +20,26 @@
     </a-row>
 
     <a-card class="general-card" :bordered="false">
-      <!-- 筛选 + 主操作：用 flex 而非固定栅格，窄屏自动换行不重叠 -->
-      <div class="toolbar">
-        <div class="toolbar-filters">
-          <a-input
-            v-model="keyword"
-            placeholder="搜索账户名 / 渠道编码"
-            allow-clear
-            class="tb-input"
-          >
-            <template #prefix><icon-search /></template>
-          </a-input>
-          <div class="tb-cell tb-select">
-            <a-select v-model="adapterFilter" placeholder="上游适配器" allow-clear>
-              <a-option v-for="a in adapters" :key="a.code" :value="a.code">{{ a.name }}</a-option>
-            </a-select>
-          </div>
-          <div class="tb-cell tb-status">
-            <a-select v-model="statusFilter" placeholder="状态" allow-clear>
-              <a-option :value="1">启用</a-option>
-              <a-option :value="0">停用</a-option>
-            </a-select>
-          </div>
-        </div>
-        <div class="toolbar-right">
+      <QueryFilter :model="query" :items="queryItems" @search="load" @reset="resetQuery" />
+      <a-divider style="margin: 4px 0 12px 0" />
+
+      <a-row class="toolbar" align="center">
+        <a-col :span="12">
+          <a-button v-if="perm.has('channel.write')" type="primary" @click="openEdit()">
+            <template #icon><icon-plus /></template>
+            新增渠道账户
+          </a-button>
+        </a-col>
+        <a-col :span="12" class="toolbar-right">
+          <span class="hint">共 {{ filteredList.length }} 个渠道账户</span>
           <a-tooltip content="接入说明">
             <div class="action-icon" @click="helpVisible = true"><icon-info-circle :size="18" /></div>
           </a-tooltip>
           <a-tooltip content="刷新">
             <div class="action-icon" @click="load"><icon-refresh :size="18" /></div>
           </a-tooltip>
-          <a-button v-if="perm.has('channel.write')" type="primary" class="ml12" @click="openEdit()">
-            <template #icon><icon-plus /></template>
-            新增渠道账户
-          </a-button>
-        </div>
-      </div>
+        </a-col>
+      </a-row>
 
       <a-alert v-if="loadError" type="error" class="mb12">
         {{ loadError }}
@@ -370,7 +354,7 @@
 </template>
 
 <script lang="ts" setup>
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, onMounted, reactive, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
   import { Message, Modal } from '@arco-design/web-vue';
   import usePermission from '@/hooks/permission';
@@ -396,18 +380,39 @@
   const editVisible = ref(false);
   const helpVisible = ref(false);
   const adapters = ref<ChannelAdapter[]>([]);
-  const domain = window.location.origin;
+  const siteBase = ref('');
+  const domain = () => siteBase.value || window.location.origin;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const form = ref<any>({ status: 1, code: undefined, credentials: {} });
 
   // 筛选
-  const keyword = ref('');
-  const adapterFilter = ref<string | undefined>(undefined);
-  const statusFilter = ref<number | undefined>(undefined);
+  const query = reactive<Record<string, any>>({
+    keyword: '',
+    adapter: undefined,
+    status: undefined,
+  });
 
   const adapterOptions = computed(() =>
     adapters.value.map((a) => ({ label: a.name, value: a.code }))
   );
+
+  const queryItems = computed(() => [
+    { field: 'keyword', label: '账户/编码', type: 'input' as const, placeholder: '账户名称 / 渠道编码' },
+    { field: 'adapter', label: '上游适配器', type: 'select' as const, options: adapterOptions.value },
+    {
+      field: 'status',
+      label: '状态',
+      type: 'select' as const,
+      options: [{ label: '启用', value: 1 }, { label: '停用', value: 0 }],
+    },
+  ]);
+
+  const resetQuery = () => {
+    query.keyword = '';
+    query.adapter = undefined;
+    query.status = undefined;
+    load();
+  };
 
   const currentAdapter = computed(() =>
     adapters.value.find((a) => a.code === form.value.code)
@@ -438,15 +443,15 @@
 
   /** 前端筛选（数据量小，无需走接口） */
   const filteredList = computed(() => {
-    const kw = keyword.value.trim().toLowerCase();
+    const kw = String(query.keyword || '').trim().toLowerCase();
     return list.value.filter((r) => {
       if (kw && !(r.name.toLowerCase().includes(kw) || r.code.toLowerCase().includes(kw))) {
         return false;
       }
-      if (adapterFilter.value && r.code !== adapterFilter.value) {
+      if (query.adapter && r.code !== query.adapter) {
         return false;
       }
-      if (statusFilter.value !== undefined && r.status !== statusFilter.value) {
+      if (query.status !== undefined && query.status !== null && query.status !== '' && r.status !== query.status) {
         return false;
       }
       return true;
@@ -474,6 +479,7 @@
     tianhaocheng: 'pinkpurple',
     haokeyun: 'red',
     haoteam: 'lime',
+    haomazhijia: 'blue',
   };
   const adapterColor = (code: string) => ADAPTER_COLORS[code] ?? 'gray';
 
@@ -485,7 +491,7 @@
   const capList = (record: ChannelRow): string[] =>
     CAP_LABELS.filter(([key]) => !!record.capabilities?.[key]).map(([, label]) => label);
 
-  const fullCallback = (url: string) => `${domain}${url}`;
+  const fullCallback = (url: string) => `${domain()}${url}`;
 
   /** 已填写的凭证项数 */
   const readyCount = (record: ChannelRow) => {
@@ -670,16 +676,26 @@
     }
   };
 
+  const loadSiteBase = async () => {
+    try {
+      const r = await fetch('/admin/setting/brand');
+      const j = await r.json();
+      if (j?.data?.site_url) siteBase.value = String(j.data.site_url).replace(/\/+$/, '');
+    } catch {
+      /* 忽略，回退当前域名 */
+    }
+  };
+
   onMounted(async () => {
     // 全局搜索深链：/channels/list?keyword=...
-    if (route.query.keyword) keyword.value = String(route.query.keyword);
-    await load();
+    if (route.query.keyword) query.keyword = String(route.query.keyword);
+    await Promise.all([load(), loadSiteBase()]);
   });
 
   watch(
     () => route.query.keyword,
     (v) => {
-      if (v) keyword.value = String(v);
+      query.keyword = v ? String(v) : '';
     }
   );
 </script>
@@ -696,7 +712,7 @@
 
   .stat-card {
     :deep(.arco-card-body) {
-      padding: 16px;
+      padding: 16px !important;
     }
   }
 
@@ -736,58 +752,20 @@
   }
 
   // ===== 工具栏 =====
-  // 工具栏：左侧筛选项弹性伸缩 + 右侧按钮固定，窄屏整体换行
   .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
     margin-bottom: 16px;
-  }
-
-  .toolbar-filters {
-    display: flex;
-    flex: 1 1 320px;      // 基准 320px：低于此宽度整块换到下一行
-    flex-wrap: wrap;
-    gap: 12px;
-    min-width: 0;
-  }
-
-  // 控件以 flex 基准宽度并排，空间不足才换行（不再用固定像素导致重叠）
-  .tb-input {
-    flex: 1 1 200px;
-    min-width: 150px;
-    max-width: 260px;
-  }
-
-  // a-select 不把 class 透传到根节点，用外层 div 承担 flex，内部占满
-  .tb-cell {
-    display: flex;
-    min-width: 0;
-
-    :deep(.arco-select) {
-      width: 100%;
-    }
-  }
-
-  .tb-select {
-    flex: 1 1 150px;
-    min-width: 130px;
-    max-width: 200px;
-  }
-
-  .tb-status {
-    flex: 1 1 110px;
-    min-width: 100px;
-    max-width: 140px;
   }
 
   .toolbar-right {
     display: flex;
-    flex: 0 0 auto;
     align-items: center;
-    justify-content: end;
-    margin-left: auto;
+    justify-content: flex-end;
+  }
+
+  .hint {
+    margin-right: 12px;
+    color: var(--color-text-3);
+    font-size: 12px;
   }
 
   .action-icon {

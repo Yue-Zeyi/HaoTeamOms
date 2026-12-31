@@ -46,13 +46,16 @@ class Search extends BaseController
             $q = Db::name('orders')->alias('o')
                 ->field('o.id,o.order_no,o.receiver_name,o.receiver_phone,o.status,o.product_snapshot,o.created_at');
             DataScope::applyOrder($q, $request);
-            $q->where(function ($w) use ($keyword) {
+            $canUpstream = $isSuper || \app\service\FieldPermission::canUpstreamInfo($adminId);
+            $q->where(function ($w) use ($keyword, $canUpstream) {
                 $w->where('o.order_no', $keyword)
                     ->whereOr('o.receiver_phone', $keyword)
-                    ->whereOr('o.channel_order_no', $keyword)
                     ->whereOr('o.iccid', $keyword)
                     ->whereOr('o.express_no', $keyword)
                     ->whereOr('o.receiver_name', 'like', '%' . $keyword . '%');
+                if ($canUpstream) {
+                    $w->whereOr('o.channel_order_no', $keyword);
+                }
             });
             $rows = $q->order('o.id', 'desc')->limit(5)->select()->toArray();
             $items = [];
@@ -105,11 +108,18 @@ class Search extends BaseController
 
         // ---- 产品 ----
         if ($isSuper || Rbac::can($adminId, 'product.view')) {
+            $canUpstream = $isSuper || \app\service\FieldPermission::canUpstreamInfo($adminId);
+            $fields = 'id,title,cover_img,status,operator,monthly_fee';
+            if ($canUpstream) {
+                $fields .= ',channel_product_code';
+            }
             $q = Db::name('products')
-                ->field('id,title,cover_img,status,operator,monthly_fee,channel_product_code')
-                ->where(function ($w) use ($keyword) {
-                    $w->whereLike('title', '%' . $keyword . '%')
-                        ->whereOr('channel_product_code', 'like', '%' . $keyword . '%');
+                ->field($fields)
+                ->where(function ($w) use ($keyword, $canUpstream) {
+                    $w->whereLike('title', '%' . $keyword . '%');
+                    if ($canUpstream) {
+                        $w->whereOr('channel_product_code', 'like', '%' . $keyword . '%');
+                    }
                 });
             $rows = $q->order('id', 'desc')->limit(5)->select()->toArray();
             $items = [];
@@ -118,7 +128,7 @@ class Search extends BaseController
                     'id' => (int) $row['id'],
                     'title' => (string) $row['title'],
                     'subtitle' => trim(implode(' · ', array_filter([
-                        (string) ($row['channel_product_code'] ?? ''),
+                        $canUpstream ? (string) ($row['channel_product_code'] ?? '') : '',
                         (string) ($row['monthly_fee'] ?? '') !== '' ? '月租 ' . $row['monthly_fee'] : '',
                         $row['status'] == 1 ? '上架中' : '未上架',
                     ]))),

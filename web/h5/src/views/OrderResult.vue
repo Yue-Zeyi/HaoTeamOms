@@ -22,6 +22,12 @@
       <van-button type="danger" round block @click="$router.push({ name: 'query' })">去验证手机号</van-button>
     </section>
 
+    <section v-else-if="orderLoadError" class="next-card auth-card">
+      <h2 class="next-title">订单状态查询失败</h2>
+      <p class="auth-text">{{ orderLoadError }}</p>
+      <van-button type="danger" round block @click="$router.go(0)">重新加载</van-button>
+    </section>
+
     <section v-if="showNext" class="next-card">
       <h2 class="next-title">接下来</h2>
       <div class="next-list">
@@ -84,7 +90,17 @@
 
     <div class="actions">
       <van-button
-        v-if="unpaid && !payExpired"
+        v-if="orderLoadError"
+        type="danger"
+        round
+        block
+        class="act-main"
+        @click="$router.go(0)"
+      >
+        重新加载订单
+      </van-button>
+      <van-button
+        v-else-if="unpaid && !payExpired && !payPollTimedOut"
         type="danger"
         round
         block
@@ -94,6 +110,9 @@
         @click="goPay"
       >
         {{ payConfirming ? '正在确认支付结果…' : `立即支付 ¥${Number(detail?.order?.pay_amount || 0).toFixed(2)}` }}
+      </van-button>
+      <van-button v-else-if="payPollTimedOut" type="danger" round block class="act-main" @click="retryPayConfirm">
+        重新确认支付结果
       </van-button>
       <van-button v-else-if="payExpired" type="danger" round block class="act-main" @click="$router.push(homeRoute())">
         重新挑选产品
@@ -140,7 +159,9 @@
   const detail = ref<any>(null);
   const phone = ref('');
   const missingAuth = ref(false);
+  const orderLoadError = ref('');
   const payConfirming = ref(false);
+  const payPollTimedOut = ref(false);
   const siteCfg = ref<SiteConfig>({ ...(window.__SITE_CONFIG__ ?? {}) });
 
   const unpaid = computed(() => {
@@ -227,6 +248,7 @@
       payPollTimer = undefined;
     }
     payConfirming.value = false;
+    payPollTimedOut.value = false;
     try {
       sessionStorage.removeItem(payReturnKey());
     } catch {
@@ -236,11 +258,15 @@
   const startPayPoll = () => {
     if (payPollTimer || !unpaid.value || payExpired.value) return;
     payPollTries = 0;
+    payPollTimedOut.value = false;
     payConfirming.value = true;
     payPollTimer = window.setInterval(async () => {
       payPollTries += 1;
       if (payPollTries > 20 || payExpired.value) {
+        const timedOut = payPollTries > 20 && !payExpired.value;
         stopPayPoll();
+        // 轮询超时不重新放开「立即支付」，避免支付回调延迟时重复扣款
+        if (timedOut) payPollTimedOut.value = true;
         return;
       }
       try {
@@ -257,8 +283,14 @@
     }, 2000);
   };
 
+  const retryPayConfirm = () => {
+    if (!unpaid.value || payExpired.value) return;
+    payPollTimedOut.value = false;
+    startPayPoll();
+  };
+
   const heroIcon = computed(() => {
-    if (missingAuth.value) return 'clock-o';
+    if (missingAuth.value || orderLoadError.value) return 'clock-o';
     const o = detail.value?.order;
     if (!o) return 'passed';
     if (Number(o.status) === 4) return 'close';
@@ -271,6 +303,7 @@
 
   const heroTitle = computed(() => {
     if (missingAuth.value) return '订单已创建';
+    if (orderLoadError.value) return '订单状态查询失败';
     const o = detail.value?.order;
     if (!o) return '订单已创建';
     if (Number(o.status) === 4) return '订单未通过';
@@ -284,7 +317,7 @@
   });
 
   const showNext = computed(() => {
-    if (missingAuth.value || unpaid.value || payFailed.value) return false;
+    if (missingAuth.value || orderLoadError.value || unpaid.value || payFailed.value) return false;
     const o = detail.value?.order;
     return !o || ![4, 5].includes(Number(o.status)) && Number(o.pay_status) !== 2;
   });
@@ -292,12 +325,13 @@
   const heroSub = computed(() => {
     const o = detail.value?.order;
     if (missingAuth.value) return '请验证下单手机号后查看完整订单信息';
+    if (orderLoadError.value) return orderLoadError.value;
     if (!o) return '订单已创建，请妥善保存订单号';
     if (Number(o.status) === 4) return '订单未通过审核，请联系店铺客服协助处理';
     if (Number(o.pay_status) === 2) return '支付款项已退回，如有疑问请联系店铺客服';
     if (payFailed.value) return '本次支付未成功，请重新下单或联系店铺客服';
     if (payExpired.value) return '订单已超过支付时限，请重新下单或联系店铺客服';
-    if (unpaid.value) return payConfirming.value ? '正在确认支付结果，请稍候…' : '订单尚未支付，请尽快完成支付';
+    if (unpaid.value) return (payConfirming.value || payPollTimedOut.value) ? '正在确认支付结果，请稍候…如已完成支付请稍后刷新或联系客服' : '订单尚未支付，请尽快完成支付';
     if (Number(o.status) === 5) return '订单处理出现异常，请联系店铺客服协助处理';
     if (Number(o.status) === 3) return '订单已完成，感谢您的信任';
     if (isDevice.value) {
@@ -382,6 +416,9 @@
     } catch (e: any) {
       if (e?.code === 401 || e?.data?.need_sms) {
         missingAuth.value = true;
+      } else {
+        // 网络/服务异常不能按「提交成功」渲染，避免误导用户
+        orderLoadError.value = e?.message || '网络异常，请稍后重试';
       }
     }
     let fromPay = false;

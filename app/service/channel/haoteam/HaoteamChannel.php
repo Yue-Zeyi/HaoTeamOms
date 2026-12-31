@@ -287,7 +287,11 @@ class HaoteamChannel extends AbstractChannel
             'data_general'         => $this->textOrNull($raw['data_general'] ?? null),
             'data_directional'     => $this->textOrNull($raw['data_directional'] ?? null),
             'broadband_rate'       => $this->textOrNull($raw['broadband_rate'] ?? null),
+            'broadband_up_rate'    => $this->textOrNull($raw['broadband_up_rate'] ?? null),
             'broadband_extra'      => $this->textOrNull($raw['broadband_extra'] ?? null),
+            'broadband_install_cost' => isset($raw['broadband_install_cost']) && $raw['broadband_install_cost'] !== '' && is_numeric($raw['broadband_install_cost'])
+                ? round((float) $raw['broadband_install_cost'], 2) : null,
+            'broadband_payment_model' => (int) ($raw['broadband_payment_model'] ?? 0) === 1 ? 1 : 0,
             'is_converged'         => (int) ($raw['is_converged'] ?? 0) === 1 ? 1 : 0,
             'voice_minutes'        => $this->textOrNull($raw['voice_minutes'] ?? null),
             'contract_period'      => $this->textOrNull($raw['contract_period'] ?? null),

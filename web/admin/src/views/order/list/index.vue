@@ -145,7 +145,7 @@
                     <a-tag color="gray" size="small">已归档</a-tag>
                   </a-tooltip>
                 </div>
-                <div class="cell-row">
+                <div v-if="perm.has('product.upstream_info_view')" class="cell-row">
                   <span class="cell-label">上游单号</span>
                   <span class="cell-mono copyable" @click="copyText(record.channel_order_no, '上游单号')">
                     {{ record.channel_order_no || '--' }}
@@ -378,7 +378,7 @@
                   <span class="cell-label">激活时间</span>
                   <span class="nowrap">{{ record.activation_time || '--' }}</span>
                 </div>
-                <div v-if="!isDeviceRecord(record)" class="cell-row">
+                <div v-if="!isDeviceRecord(record) && perm.has('order.finance_view')" class="cell-row">
                   <span class="cell-label">充值状态</span>
                   <span>
                     <a-tag :color="record.charge_status === 2 ? 'green' : 'gray'">{{ record.chargeText || '--' }}</a-tag>
@@ -395,7 +395,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="支付信息" :width="240" align="center">
+          <a-table-column v-if="perm.has('order.finance_view')" title="支付信息" :width="240" align="center">
             <template #cell="{ record }">
               <div class="cell-group">
                 <div class="cell-row">
@@ -688,7 +688,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="支付状态" :width="100">
+          <a-table-column v-if="perm.has('order.finance_view')" title="支付状态" :width="100">
             <template #cell="{ record }">
               <div class="c-cell">
                 <a-tag :color="record.pay_status === 1 ? 'green' : record.pay_status === 2 ? 'orange' : record.pay_status === 3 ? 'red' : 'gray'">{{ record.payText || '待支付' }}</a-tag>
@@ -696,7 +696,7 @@
             </template>
           </a-table-column>
 
-          <a-table-column title="支付金额" :width="120">
+          <a-table-column v-if="perm.has('order.finance_view')" title="支付金额" :width="120">
             <template #cell="{ record }">
               <div class="c-cell">
                 <span class="nowrap price">¥{{ moneyText(record.pay_amount) }}</span>
@@ -1160,6 +1160,7 @@
           <a-select
             v-model="repushForm.productId"
             :options="allProducts"
+            :disabled="!perm.has('order.edit')"
             placeholder="选择要提交的上游产品"
             allow-search
             @change="onRepushProductChange"
@@ -1171,6 +1172,7 @@
           <a-select
             v-model="repushForm.specId"
             :options="repushSpecOptions"
+            :disabled="!perm.has('order.edit')"
             placeholder="请选择套餐规格"
             allow-search
           />
@@ -1200,6 +1202,7 @@
                 />
                 <div v-else class="photo-edit-empty">未上传</div>
                 <a-upload
+                  v-if="perm.has('order.resend_photo')"
                   :custom-request="makeRepushPhotoUploader(slot.key)"
                   :show-file-list="false"
                   accept="image/*"
@@ -1219,6 +1222,7 @@
           </div>
         </template>
 
+        <template v-if="perm.has('order.edit')">
         <a-divider orientation="left">收件信息</a-divider>
         <a-row :gutter="16">
           <a-col :span="8">
@@ -1256,6 +1260,7 @@
         <a-form-item label="详细地址">
           <a-input v-model="repushForm.receiver_address" :max-length="255" />
         </a-form-item>
+        </template>
       </a-form>
       <template #footer>
         <a-space>
@@ -3070,16 +3075,6 @@
     }
   };
 
-  // 复制订单号
-  const copyOrderNo = async (record: OrderRow) => {
-    try {
-      await navigator.clipboard.writeText(record.order_no);
-      Message.success('已复制：' + record.order_no);
-    } catch {
-      Message.error('复制失败');
-    }
-  };
-
   // 编辑订单（打开编辑抽屉）
   /** 列表接口的金额字段是字符串，InputNumber 需要 number 才能回显 */
   const editNum = (v: unknown): number | undefined => {
@@ -3294,6 +3289,11 @@
   // 保存编辑
   // 打开产品详情弹窗（与产品管理页共用 components/product-detail）
   const openProduct = async (record: OrderRow) => {
+    // 产品详情接口需要 product.view；订单查看权限不含产品权限时避免触发 403
+    if (!perm.has('product.view')) {
+      Message.warning('没有查看产品详情的权限');
+      return;
+    }
     productVisible.value = true;
     productLoading.value = true;
     productDetail.value = null;

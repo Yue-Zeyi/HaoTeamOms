@@ -126,6 +126,8 @@ class AdminRbac
         'channel/test'          => 'channel.test',
         'channel/del'           => 'channel.del',
         'channel/rotatetoken'   => 'channel.write',
+        'log/debugstart'        => 'channel.log_sensitive',
+        'log/debugstop'         => 'channel.log_sensitive',
 
         // 风控
         'blacklist/add'         => 'risk.write',

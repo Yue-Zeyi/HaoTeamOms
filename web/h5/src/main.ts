@@ -14,6 +14,11 @@ const router = createRouter({
   // 产物在 /site/ 下托管，前端路由全部在其内
   history: createWebHistory('/site/'),
   routes,
+  // 新页面回到顶部；浏览器返回时恢复之前的滚动位置
+  scrollBehavior(_to, _from, savedPosition) {
+    if (savedPosition) return savedPosition;
+    return { top: 0 };
+  },
 });
 
 // 页面访问统计：必须在 app.use(router) 之前注册，才能捕获初始路由

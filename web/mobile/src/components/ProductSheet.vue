@@ -56,7 +56,7 @@
                 <span class="g-label">定向流量</span>
               </div>
               <div class="g-item">
-                <b class="g-val">{{ p.voice_minutes ? p.voice_minutes + '分钟' : '—' }}</b>
+                <b class="g-val">{{ voiceText }}</b>
                 <span class="g-label">通话</span>
               </div>
             </div>
@@ -165,6 +165,37 @@ const ageText = computed(() => {
   return `${a || 0} - ${b || '不限'} 岁`;
 });
 
+const voiceText = computed(() => {
+  const v = p.value?.voice_minutes;
+  if (v === null || v === undefined || v === '') return '—';
+  const s = String(v).trim();
+  return /分钟|min/i.test(s) ? s : `${s}分钟`;
+});
+
+const allRegions = ref<any[]>([]);
+
+async function ensureRegions() {
+  if (allRegions.value.length) return;
+  try {
+    const data = await fetch('/storage/regions.json').then((r) => r.json());
+    allRegions.value = Array.isArray(data) ? data : [];
+  } catch {
+    allRegions.value = [];
+  }
+}
+
+function regionNameOf(code: string): string {
+  const walk = (nodes: any[]): string => {
+    for (const n of nodes || []) {
+      if (String(n?.code ?? '') === String(code)) return String(n?.name ?? '');
+      const child = walk(n?.children || []);
+      if (child) return child;
+    }
+    return '';
+  };
+  return walk(allRegions.value) || String(code);
+}
+
 const photoRequireText = computed(() => {
   const parts: string[] = [];
   if (Number(p.value?.need_idcard_photos) === 1) parts.push('身份证三照');
@@ -178,18 +209,40 @@ const regionText = computed(() => {
   if (typeof raw === 'string' && raw) {
     try { list = JSON.parse(raw); } catch { list = null; }
   }
-  if (!list || (Array.isArray(list) && !list.length)) return '全国可发';
-  const provinces = new Set<string>();
+  if (!list) return '全国可发';
   if (Array.isArray(list)) {
+    if (!list.length) return '全国可发';
+    const provinces = new Set<string>();
     list.forEach((it: any) => {
       if (typeof it === 'string') provinces.add(it);
       else if (it?.province) provinces.add(it.province);
     });
+    const arr = [...provinces];
+    if (!arr.length) return '全国可发';
+    if (arr.length <= 3) return `仅发 ${arr.join('、')}`;
+    return `可发 ${arr.length} 个省份`;
   }
-  const arr = [...provinces];
-  if (!arr.length) return '全国可发';
-  if (arr.length <= 3) return `仅发 ${arr.join('、')}`;
-  return `可发 ${arr.length} 个省份`;
+  if (typeof list === 'object') {
+    const entries = Object.entries(list as Record<string, any[]>);
+    if (!entries.length) return '全国可发';
+    const provCodes = allRegions.value.map((r) => String(r.code)).filter(Boolean);
+    const allowed = new Set(entries.map(([code]) => String(code)));
+    if (provCodes.length && provCodes.every((code) => allowed.has(code))) return '全国可发';
+    const names = entries.map(([code, cities]) => {
+      const prov = regionNameOf(code);
+      const cityList = Array.isArray(cities) ? cities : [];
+      if (!cityList.length) return prov;
+      return `${prov}（${cityList.slice(0, 5).map((c) => regionNameOf(String(c))).join('、')}${cityList.length > 5 ? '等' : ''}）`;
+    });
+    if (names.length === 1) return `仅发 ${names[0]}`;
+    if (names.length <= 3) return `仅发 ${names.join('、')}`;
+    const excluded = provCodes.filter((code) => !allowed.has(code));
+    if (excluded.length && excluded.length <= 6) {
+      return `全国大部分地区可发（${excluded.map(regionNameOf).join('、')}除外）`;
+    }
+    return `可发 ${names.length} 个省份`;
+  }
+  return '全国可发';
 });
 
 const promoteVisible = ref(false);
@@ -211,7 +264,11 @@ async function load() {
   loading.value = true;
   coverBroken.value = false;
   try {
-    p.value = await get('/admin/product/detail', { id: props.productId });
+    const [product] = await Promise.all([
+      get('/admin/product/detail', { id: props.productId }),
+      ensureRegions(),
+    ]);
+    p.value = product;
     await user.fetchShop();
   } catch {
     p.value = null;

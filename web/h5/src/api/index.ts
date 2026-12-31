@@ -143,6 +143,8 @@ export interface ProductCard {
   id: number;
   /** 1=上架 2=下架（下架仅可查看详情，不能下单） */
   status?: number;
+  /** 店铺隐藏：1 仅通过分享链接访问（不参与列表/搜索/SEO） */
+  hide_in_shop?: number;
   product_type: string;
   title: string;
   subtitle: string;
@@ -174,6 +176,8 @@ export interface ProductCard {
   verify_mode: number;
   /** 启用中的套餐规格数（>0 表示多规格商品） */
   spec_count?: number;
+  /** 启用中的套餐规格列表（列表页展示套餐信息） */
+  specs?: Array<{ id: number; spec_name: string; spec_desc?: string | null }>;
   /** 办理方式：0 系统内下单 / 1 直接跳转外链 / 2 下单后跳转外链 */
   service_mode?: number;
   /** 跳转链接（办理方式为 1/2 时使用） */

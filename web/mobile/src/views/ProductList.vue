@@ -151,10 +151,10 @@ function pointsOf(p: any): string[] {
 }
 
 function rebateLabel(t?: any) {
-  // 接口 rebate_type 是数字：1 秒返 / 2 月返（老数据可能是字符串）
+  // 本地枚举：1 月返 / 2 秒返（兼容旧字符串 month/second）
   const v = String(t ?? '');
-  if (v === '1' || v === 'second') return '秒返';
-  if (v === '2' || v === 'month') return '月返';
+  if (v === '1' || v === 'month') return '月返';
+  if (v === '2' || v === 'second') return '秒返';
   return '';
 }
 function statusLabel(s: any) {

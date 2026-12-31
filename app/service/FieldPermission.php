@@ -27,6 +27,8 @@ class FieldPermission
     private const UPSTREAM_KEYS = [
         'channelName', 'channel_name',
         'channelProductCode', 'channel_product_code', 'channelNote', 'channel_note',
+        'channel_order_no', 'channelOrderNo',
+        'upstream_status_text', 'upstreamStatusText',
         'select_number_code', 'upstream_raw', 'upstreamRaw',
         'spec_upstream_code', 'product_code',
     ];
@@ -41,8 +43,10 @@ class FieldPermission
 
     /** 订单财务金额/支付/充值/结算字段 */
     private const ORDER_FINANCE_KEYS = [
+        'pay_status', 'payText', 'pay_status_text', 'payStatus',
         'pay_amount', 'pay_amount_today', 'pay_amount_total', 'pay_method', 'payMethodText',
-        'pay_transaction_id', 'pay_time', 'recharge_amount', 'financial_status',
+        'pay_transaction_id', 'pay_time', 'charge_status', 'chargeText', 'chargeStatus',
+        'recharge_amount', 'financial_status',
         'financialText', 'financial_reason', 'financial_status_text',
         'refund_amount', 'balance_refunded', 'sale_price', 'avg_amount',
         'order_amount', 'amount', 'todayPay', 'yestPay', 'payRate',

@@ -407,12 +407,17 @@ class Admin extends BaseController
         if ($isSuper !== (int) $row['is_super'] && empty($request->isSuper)) {
             return json_fail(403, '只有超级管理员可以变更超管标记');
         }
-
+        // 非超管不能编辑拥有更高（或不可比较）权限的账号，防止通过改密/禁用接管高权限账号
+        if (!$isSelf && !$this->canManageAccount($request, $id)) {
+            return json_fail(403, '无权管理权限高于自己的账户');
+        }
         // 非超管修改自己时，不允许改自己的权限集合（防止自我提权）
+        // 前端提交的是 admin_permissions 原始权限，这里也必须按原始集合比较，不能用 Rbac::of 展开后的集合
         if ($isSelf && empty($request->isSuper) && !$isSuper) {
-            $before = Rbac::of($id);
+            $before = Db::name('admin_permissions')->where('admin_id', $id)->column('permission');
+            $before = array_values(array_unique(array_map('strval', $before)));
             sort($before);
-            $after = array_values(array_intersect($perms, array_keys(Rbac::PERMISSIONS)));
+            $after = array_values(array_intersect(array_map('strval', $perms), array_keys(Rbac::PERMISSIONS)));
             sort($after);
             if ($before !== $after) {
                 return json_fail(403, '不能修改自己的权限，请联系超级管理员');
@@ -546,6 +551,9 @@ class Admin extends BaseController
         if ((int) $row['is_super'] === 1 && empty($request->isSuper)) {
             return json_fail(403, '只有超级管理员可以启用/禁用超级管理员账号');
         }
+        if (!$this->canManageAccount($request, $id)) {
+            return json_fail(403, '无权管理权限高于自己的账户');
+        }
         if ((int) $row['is_super'] === 1 && $status === 0) {
             if (Db::name('admins')->where('is_super', 1)->where('status', 1)->count() <= 1) {
                 return json_fail(422, '系统必须保留至少一个启用的超级管理员');
@@ -572,9 +580,12 @@ class Admin extends BaseController
             return $deny;
         }
         $id = (int) $request->post('id', 0);
-        $row = Db::name('admins')->where('id', $id)->field('id, username, last_login_ip')->find();
+        $row = Db::name('admins')->where('id', $id)->field('id, username, is_super, last_login_ip')->find();
         if (!$row) {
             return json_fail(404, '账户不存在');
+        }
+        if (!$this->canManageAccount($request, $id)) {
+            return json_fail(403, '无权管理权限高于自己的账户');
         }
 
         $guard = new LoginGuard();
@@ -608,6 +619,9 @@ class Admin extends BaseController
         if ((int) $row['is_super'] === 1 && empty($request->isSuper)) {
             return json_fail(403, '只有超级管理员可以重置超级管理员密码');
         }
+        if ($id !== (int) $request->adminId && !$this->canManageAccount($request, $id)) {
+            return json_fail(403, '无权管理权限高于自己的账户');
+        }
 
         Db::name('admins')->where('id', $id)->update([
             'password_hash' => password_hash($pwd, PASSWORD_DEFAULT),
@@ -637,6 +651,9 @@ class Admin extends BaseController
         }
         if ((int) $row['is_super'] === 1 && empty($request->isSuper)) {
             return json_fail(403, '只有超级管理员可以删除超级管理员账号');
+        }
+        if (!$this->canManageAccount($request, $id)) {
+            return json_fail(403, '无权管理权限高于自己的账户');
         }
         // 有历史推广订单的账户保留归属快照，只能禁用，不能删除
         if (Db::name('orders')->where('promo_user_id', $id)->count() > 0) {
@@ -675,6 +692,9 @@ class Admin extends BaseController
         if ((int) $row['is_super'] === 1) {
             return json_fail(422, '超级管理员拥有全部权限，无需单独配置');
         }
+        if (!$this->canManageAccount($request, $id)) {
+            return json_fail(403, '无权管理权限高于自己的账户');
+        }
         if (!$this->canGrantPermissions($request, $perms, Rbac::of($id))) {
             return json_fail(403, '不能授予自己未拥有的权限');
         }
@@ -691,6 +711,29 @@ class Admin extends BaseController
         ], ['category' => 'admin', 'target_type' => 'admin', 'target_id' => $id]);
 
         return json_ok();
+    }
+
+    /**
+     * 当前操作者能否管理目标账号（编辑/禁用/重置密码/删除/调整权限）。
+     *
+     * 规则：超管放行；否则目标不能是超管，且目标账号当前权限必须是操作者权限的子集，
+     * 防止仅有 admin.write 的普通管理员接管更高权限的非超管账号。
+     */
+    private function canManageAccount(Request $request, int $targetId): bool
+    {
+        if (!empty($request->isSuper)) {
+            return true;
+        }
+        $target = Db::name('admins')->where('id', $targetId)->field('id, is_super')->find();
+        if (!$target) {
+            return false;
+        }
+        if ((int) $target['is_super'] === 1) {
+            return false;
+        }
+        $targetPerms = Rbac::of($targetId);
+        $ownPerms = Rbac::of((int) $request->adminId);
+        return array_diff($targetPerms, $ownPerms) === [];
     }
 
     /**

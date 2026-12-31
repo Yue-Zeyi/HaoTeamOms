@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/Vue-3.x-42B883?logo=vue.js&logoColor=white" alt="Vue 3" />
     <img src="https://img.shields.io/badge/Vant-4.x-1989FA" alt="Vant 4" />
     <img src="https://img.shields.io/badge/Vite-5%20%2F%206-646CFF?logo=vite&logoColor=white" alt="Vite" />
-    <img src="https://img.shields.io/badge/Version-v1.3.24-blue" alt="Version" />
+    <img src="https://img.shields.io/badge/Version-v1.3.38-blue" alt="Version" />
     <img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="Apache-2.0 License" />
   </p>
 </div>
@@ -32,7 +32,7 @@
 
 - **开箱即用**：安装向导、建表脚本、权限点、定时任务、支付 / 存储 / 通知 / 上游渠道配置全部内置。
 - **全流程闭环**：商品展示 → 下单 → 支付 → 上游推送 → 回调查单 → 履约结算 → 客服跟进 → 数据统计 / 导出。
-- **多上游适配器**：内置 10 家上游渠道，支持一个适配器配置多个上游账户；新增渠道只需实现适配器接口并注册。
+- **多上游适配器**：内置 11 家上游渠道（含同系统互连），支持一个适配器配置多个上游账户；新增渠道只需实现适配器接口并注册。
 - **可作上游**：内置开放 API（Open API），可向同行 / 下游系统提供商品、选号、下单、查单、补照片与回调能力，并支持与另一套 HaoTeam OMS 直接对接。
 - **私有化部署**：数据与文件完全保存在自己的服务器，默认使用 MySQL + ThinkPHP 命令行任务，不强制依赖 Redis / 消息队列。
 - **安全与审计**：权限点细粒度控制、行级数据范围、身份证加密存储、材料照片签名访问、登录防爆破、操作日志与审计日志。
@@ -88,7 +88,8 @@
 - 三类产品统一管理：**号卡（sim）**、**宽带（broadband）**、**设备（device）**
 - 支持产品标题、副标题、卖点、运营商、月租、通用 / 定向流量、宽带速率、通话、合约期、年龄限制、佣金 / 结算模式、销售价、归属地说明、配送方式、可发地区 / 禁发区域、材料要求、激活 / 首充 / 发货说明、富文本详情、资费说明、弹窗提示等完整字段
 - 产品状态：草稿 / 上架 / 下架，支持定时下架
-- **从上游导入**：先拉取上游商品列表，支持关键词与运营商筛选、单条 / 批量导入、导入后状态选择；自动转存图片与富文本图片；多规格商品自动跳过
+- **从上游导入**：先拉取上游商品列表，支持关键词与运营商筛选、单条 / 批量导入、导入后状态选择；自动转存图片与富文本图片
+- **多规格 / 套餐规格**：一个产品可配置多个套餐规格，C 端列表显示可选套餐数量并弹窗查看，详情页选择套餐后下单；规格可单独设置名称、说明、佣金与跳转链接
 - 商品克隆、拖拽 / 排序管理、置顶、批量上下架、批量删除
 - 商品主图与详情长图按模板自动生成，支持手动替换
 - 产品可标记「开放给同行 API」，配置产品级 API 价格 / 佣金，并在开放 API 应用中按渠道单独定价
@@ -109,7 +110,7 @@
 ### 3. C 端 H5 店铺
 
 - **路径化店铺入口**：`/site/s/{店铺码}` 与渠道入口 `/site/s/{店铺码}/c/{渠道码}`；支持每个推广员独立店铺装修，未配置项自动回落主系统
-- 商品列表与详情：运营商 / 类型筛选、排序、可发地区判断、材料要求展示、分享海报生成
+- 商品列表与详情：运营商 / 类型筛选、排序、可发地区判断、材料要求展示、分享海报生成；多规格商品展示套餐数量并可弹窗查看可选套餐
 - **智能填写**：粘贴姓名、手机、身份证、省市区、详细地址自动拆分；本地规则优先，支持百度 NLP 兜底
 - **AI 选卡助手**：按用户需求多轮对话推荐产品（后台可开启 / 关闭）
 - **在线选号**、三照 / 自定义第四照上传、身份证格式与年龄校验
@@ -201,6 +202,7 @@
 - **材料照片安全**：本地照片只经 `/media/photo?p=&e=&sig=` 签名网关访问，Nginx 禁止直读 `storage/photos*`；上游取图使用 30 天签名 URL
 - **风控**：黑名单（手机 / 身份证 / IP）、限购规则引擎（手机号 / 身份证 / IP / 设备 / 时间段等维度）、命中记录、拦截 / 人机验证动作
 - **审计日志**：登录、订单操作、权限变更、设置修改、导出、图片清理、渠道操作等关键动作留痕
+- **渠道日志受控调试**：可按渠道临时开启 10–120 分钟调试会话查看加密原始报文，图片 base64 摘要化，查看行为写入审计日志
 - **内容安全**：富文本白名单清洗、CSV 公式注入防护、全站 PDO 参数绑定
 - **图片清理**：孤儿图片回收，删前查全库引用；仅自动删除本地无引用文件，云端对象不自动删除
 
@@ -244,7 +246,7 @@ flowchart LR
     API["ThinkPHP 8 JSON API<br/>/admin /h5 /callback /openapi /media"]
     DB[("MySQL 8.0")]
     STORE["文件存储<br/>本地 / OSS / COS / 七牛"]
-    UP["上游渠道适配器<br/>10 家平台 + 同系统"]
+    UP["上游渠道适配器<br/>11 家上游平台"]
     PAY["支付通道<br/>支付宝 / 微信 / 易支付"]
     WX["企业微信 / 通知 / AI / 物流"]
     OA["开放 API<br/>面向同行 / 下游系统"]
@@ -299,6 +301,7 @@ sequenceDiagram
 | `yunhaoka` | 云号卡 | — | — | ✅ | ✅ 单次 | ✅ | ✅ | — |
 | `tianhaocheng` | 天号城 | — | ✅ | ✅ | — | — | ✅ | — |
 | `haokeyun` | 号氪云 | ✅ | ✅ | ✅ | — | ✅ | ✅ | 主动同步 |
+| `haomazhijia` | 号码之家（宽带） | ✅ | — | ✅ | — | — | ✅ | 商品回调 |
 | `haoteam` | 同系统（HaoTeam OMS） | ✅ | ✅ | ✅ | ✅ 批量 50 | ✅ | ✅ | 商品回调 + 主动同步 |
 
 **扩展新上游**：实现 `app/service/channel/ChannelInterface.php` 中的统一契约（商品目录 / 选号 / 提单 / 查单 / 补照片 / 回调解析、能力声明 `capabilities()`、凭证 schema `credentialsSchema()`），在 `app/service/channel/ChannelManager.php` 注册即可，业务层无需改动；适配器内部注释包含各渠道请求签名、字段映射与回调应答约定。
@@ -453,7 +456,7 @@ location / {
 
 ### 3. 上传并解压 Releases 包
 
-1. 打开本仓库的 [Releases](https://github.com/Yue-Zeyi/HaoTeamOms/releases/latest) 页面，下载最新版本的 `HaoTeamOMS_update_v*.zip`（例如 `HaoTeamOMS_update_v1.3.24_20261219.zip`）
+1. 打开本仓库的 [Releases](https://github.com/Yue-Zeyi/HaoTeamOms/releases/latest) 页面，下载最新版本的 `HaoTeamOMS_update_v*.zip`（例如 `HaoTeamOMS_update_v1.3.38_20261231.zip`）
 2. 进入宝塔「文件」→ 站点根目录（不是 `public` 目录），上传压缩包并解压
 3. 解压后站点根目录应能看到 `app/`、`config/`、`database/`、`install/`、`public/`、`vendor/`、`think`、`version.json`、`composer.json` 等文件；不要多套一层文件夹
 4. 目录权限：将站点根目录所有者设为 `www`，确保 `runtime/`、`public/storage/`、`install/` 与站点根目录可写（安装向导需要写 `.env` 与 `install/install.lock`）

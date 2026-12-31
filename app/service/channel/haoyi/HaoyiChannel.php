@@ -586,18 +586,44 @@ class HaoyiChannel extends AbstractChannel
         if (!is_array($data)) {
             return [];
         }
-        if (isset($data['numbers'])) {
+        $globalExt = $res['ext'] ?? null;
+        if (isset($data['list']) && is_array($data['list'])) {
+            if (array_key_exists('ext', $data)) {
+                $globalExt = $data['ext'];
+            }
+            $data = $data['list'];
+        }
+        if (isset($data['numbers']) || isset($data['number']) || isset($data['mobile'])) {
             $data = [$data]; // 兼容单条对象
         }
         $numbers = [];
         foreach ($data as $row) {
-            if (is_array($row) && !empty($row['numbers'])) {
-                $numbers[] = (string) $row['numbers'];
-            } elseif (is_string($row)) {
-                $numbers[] = $row;
+            $number = '';
+            $ext = $globalExt;
+            if (is_array($row)) {
+                $number = trim((string) ($row['numbers'] ?? $row['number'] ?? $row['mobile'] ?? ''));
+                if (array_key_exists('ext', $row)) {
+                    $ext = $row['ext'];
+                }
+            } elseif (is_scalar($row)) {
+                $number = trim((string) $row);
+            }
+            if ($number === '') {
+                continue;
+            }
+            $numbers[] = $number;
+            // 选号接口返回的 ext（若有）缓存 24h，提单时随 user_card 回传
+            if ($ext !== null && $ext !== '' && $ext !== []) {
+                Cache::store('file')->set($this->numberExtCacheKey($productCode, $number), $ext, 86400);
             }
         }
         return $numbers;
+    }
+
+    private function numberExtCacheKey(string $productCode, string $number): string
+    {
+        $scope = $this->channelId > 0 ? (string) $this->channelId : md5((string) $this->cred('agent_id'));
+        return 'haoyi:ext:' . $scope . ':' . md5($productCode . '|' . $number);
     }
 
     // ------------------------------------------------------------------
@@ -645,9 +671,17 @@ class HaoyiChannel extends AbstractChannel
             // select_type=1 且 is_belonging_place=1 时上游要求号码归属省份
             $body['ownership'] = (string) $order['receiver_province'];
 
-            // 选号接口返回的 ext（若有）必须随提单带回
+            // 选号接口返回的 ext（若有）必须随提单带回；优先取订单快照，其次读选号缓存
             $meta = is_array($order['number_meta'] ?? null) ? $order['number_meta'] : [];
             $ext = $meta['ext'] ?? null;
+            if ($ext === null || $ext === '' || $ext === []) {
+                $cached = Cache::store('file')->get(
+                    $this->numberExtCacheKey((string) $order['product_code'], (string) $order['select_number'])
+                );
+                if ($cached !== null && $cached !== '' && $cached !== []) {
+                    $ext = $cached;
+                }
+            }
             if (is_array($ext)) {
                 $ext = json_encode($ext, JSON_UNESCAPED_UNICODE);
             }

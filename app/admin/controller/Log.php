@@ -4,6 +4,8 @@ declare(strict_types=1);
 namespace app\admin\controller;
 
 use app\BaseController;
+use app\service\AuditLog;
+use app\service\ChannelLogDebug;
 use app\service\Rbac;
 use think\facade\Db;
 use think\Request;
@@ -49,16 +51,25 @@ class Log extends BaseController
         )->select();
 
         $channelNames = Db::name('channels')->column('name', 'id');
+        $logIds = array_values(array_filter(array_map(static fn ($r) => (int) ($r['id'] ?? 0), $list->toArray())));
+        $debugIds = $logIds
+            ? Db::name('channel_log_debug')->whereIn('log_id', $logIds)
+                ->where('expires_at', '>', date('Y-m-d H:i:s'))->column('log_id')
+            : [];
+        $debugSet = array_fill_keys(array_map('intval', $debugIds), true);
+        $canSensitive = !empty($request->isSuper) || Rbac::can((int) $request->adminId, 'channel.log_sensitive');
 
         return json_ok([
-            'list'  => $list->each(function (&$row) use ($channelNames) {
+            'list'  => $list->each(function (&$row) use ($channelNames, $debugSet) {
                 $row['channelName'] = $channelNames[$row['channel_id']] ?? '-';
                 $row['directionText'] = (int) $row['direction'] === 1 ? '出站请求' : '入站回调';
+                $row['hasDebug'] = isset($debugSet[(int) $row['id']]);
                 return $row;
             }),
             'total' => $total,
             'page'  => $page,
             'pageSize' => $pageSize,
+            'can_view_sensitive' => $canSensitive,
         ]);
     }
 
@@ -74,7 +85,78 @@ class Log extends BaseController
         }
         $row['channelName'] = (string) (Db::name('channels')->where('id', $row['channel_id'])->value('name') ?? '-');
         $row['directionText'] = (int) $row['direction'] === 1 ? '出站请求' : '入站回调';
+        $row['hasDebug'] = (bool) Db::name('channel_log_debug')
+            ->where('log_id', (int) $row['id'])
+            ->where('expires_at', '>', date('Y-m-d H:i:s'))
+            ->count();
+        $row['can_view_sensitive'] = !empty($request->isSuper)
+            || Rbac::can((int) $request->adminId, 'channel.log_sensitive');
         return json_ok($row);
+    }
+
+    /** GET /admin/log/debugStatus 调试模式状态 */
+    public function debugStatus(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'log.channel')) {
+            return $deny;
+        }
+        return json_ok(ChannelLogDebug::status($request));
+    }
+
+    /** POST /admin/log/debugStart 开启调试模式 */
+    public function debugStart(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'channel.log_sensitive')) {
+            return $deny;
+        }
+        try {
+            $data = ChannelLogDebug::start(
+                (int) $request->post('channel_id', 0),
+                (int) $request->post('minutes', 30),
+                (string) $request->post('reason', ''),
+                $request
+            );
+            return json_ok($data, '调试模式已开启');
+        } catch (\RuntimeException $e) {
+            return json_fail(422, $e->getMessage());
+        }
+    }
+
+    /** POST /admin/log/debugStop 关闭调试模式 */
+    public function debugStop(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'channel.log_sensitive')) {
+            return $deny;
+        }
+        return json_ok(ChannelLogDebug::stop($request), '调试模式已关闭');
+    }
+
+    /** GET /admin/log/debugPayload?id= 查看调试原文（需 channel.log_sensitive + 审计） */
+    public function debugPayload(Request $request)
+    {
+        if ($deny = Rbac::guard($request, 'channel.log_sensitive')) {
+            return $deny;
+        }
+        $id = (int) $request->get('id', 0);
+        $log = Db::name('channel_logs')->where('id', $id)->field('id, channel_id, api_path')->find();
+        if (!$log) {
+            return json_fail(404, '日志不存在');
+        }
+        $payload = ChannelLogDebug::payload($id);
+        if ($payload === null) {
+            return json_fail(404, '调试原文不存在或已过期');
+        }
+        $session = ChannelLogDebug::activeSession();
+        AuditLog::write($request, 'log.channel_debug_view', '查看渠道日志原始报文', [
+            'log_id'     => $id,
+            'channel_id' => (int) ($log['channel_id'] ?? 0),
+            'api_path'   => (string) ($log['api_path'] ?? ''),
+            'reason'     => (string) ($session['reason'] ?? ''),
+        ], [
+            'category' => 'channel', 'target_type' => 'channel_log', 'target_id' => $id, 'level' => 2,
+        ]);
+        $payload['log_id'] = $id;
+        return json_ok($payload);
     }
 
     // ==================================================================

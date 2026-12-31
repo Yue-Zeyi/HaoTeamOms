@@ -31,9 +31,7 @@ final class OpenApiHelper
             $raw = is_array($decoded) ? $decoded : [];
         }
         $scopes = is_array($raw) ? array_values(array_map('strval', $raw)) : [];
-        if ($scopes === []) {
-            return ['product', 'number', 'order', 'photo', 'query', 'balance'];
-        }
+        // 空 scope 不再默认授予全部权限；历史客户端由一次性迁移显式回填
         return array_values(array_intersect($scopes, self::ALL_SCOPES));
     }
 

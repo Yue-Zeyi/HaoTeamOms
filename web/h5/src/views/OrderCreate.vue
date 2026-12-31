@@ -27,9 +27,6 @@
       <div class="recap-main">
         <h1 class="recap-title">{{ p.title }}</h1>
         <p v-if="p.subtitle" class="recap-sub">{{ p.subtitle }}</p>
-        <p v-if="selectedSpec" class="recap-spec">
-          套餐规格：{{ selectedSpec.spec_name }}<span v-if="selectedSpec.spec_desc"> · {{ selectedSpec.spec_desc }}</span>
-        </p>
       </div>
     </section>
 
@@ -1165,12 +1162,6 @@
 .recap-title {
   margin: 0; font-size: 16px; font-weight: 600; line-height: 22px; color: #1a1a1a;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.recap-spec {
-  margin: 4px 0 0;
-  color: #e8542a;
-  font-size: 11.5px;
-  line-height: 17px;
 }
 .recap-sub {
   margin: 3px 0 0; font-size: 12.5px; color: #969799;

@@ -623,7 +623,6 @@
       total.value = Number(res?.data?.total ?? 0);
       loadStats();
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '客户列表加载失败');
       list.value = [];
       total.value = 0;
     } finally {
@@ -752,7 +751,6 @@
       detail.value = res?.data ?? null;
       timelineItems.value = tl?.data?.list ?? [];
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '客户详情加载失败');
     } finally {
       detailLoading.value = false;
     }
@@ -788,7 +786,6 @@
       load();
       return true;
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '保存失败');
       return false;
     } finally {
       editSaving.value = false;
@@ -832,7 +829,6 @@
       newTag.value = '';
       tagSyncTip(sync, '已添加');
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '添加失败');
     }
   };
   const removeTag = async (tag: string) => {
@@ -840,7 +836,6 @@
       const sync = await saveTags(manualTags.value.filter((t: string) => t !== tag));
       tagSyncTip(sync, '已删除');
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '删除失败');
     }
   };
 
@@ -854,7 +849,6 @@
       else if (sync?.skipped) Message.warning(sync.msg || '未开启企微标签同步');
       else Message.error(sync?.msg || '同步失败');
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '同步失败');
     } finally {
       wecomTagPushing.value = false;
     }
@@ -871,7 +865,6 @@
       await openDetail({ id: detail.value.customer.id });
       Message.success('备注已添加');
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '备注失败');
     } finally {
       noteSaving.value = false;
     }
@@ -906,7 +899,6 @@
       load();
       return true;
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '转交失败');
       return false;
     } finally {
       transferSaving.value = false;
@@ -937,7 +929,6 @@
       load();
       return true;
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '合并失败');
       return false;
     } finally {
       mergeSaving.value = false;
@@ -958,7 +949,6 @@
       await openDetail({ id: c.id });
       load();
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '操作失败');
     }
   };
 
@@ -973,7 +963,6 @@
       await openDetail({ id: detail.value.customer.id });
       load();
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '解绑失败');
     }
   };
 
@@ -986,7 +975,6 @@
       linkInfo.value = res?.data ?? null;
       linkVisible.value = true;
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '生成链接失败');
     }
   };
   const copyLink = async () => {
@@ -1013,7 +1001,6 @@
       const res: any = await axios.get('/admin/customer/matchPreview', { params: { id: row.id } });
       bindRows.value = res?.data?.list ?? [];
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '匹配订单失败');
     } finally {
       bindLoading.value = false;
     }
@@ -1037,7 +1024,6 @@
       load();
       return true;
     } catch (e: any) {
-      Message.error(e?.msg || e?.message || '绑定失败');
       return false;
     } finally {
       bindSaving.value = false;
@@ -1092,7 +1078,13 @@
 <style scoped lang="less">
   .container { padding: 0 20px 20px; }
   .stat-row { margin-bottom: 16px; }
-  .stat-card { border-radius: 8px; }
+  .stat-card {
+    border-radius: 8px;
+
+    :deep(.arco-card-body) {
+      padding: 16px 18px !important;
+    }
+  }
   .stat-value { font-size: 24px; line-height: 32px; font-weight: 600; color: var(--color-text-1); }
   .stat-value.danger { color: rgb(var(--red-6)); }
   .stat-label { margin-top: 2px; color: var(--color-text-3); font-size: 12px; }

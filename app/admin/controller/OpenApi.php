@@ -409,9 +409,13 @@ class OpenApi extends BaseController
         if ($deny = Rbac::guard($request, 'openapi.view')) return $deny;
         $root = rtrim((string) (SettingService::get('site_url', '') ?: $request->domain()), '/');
         $root = SettingService::siteRoot($root);
+        $password = (string) SettingService::get('openapi_doc_password', 'HaoTeam2026');
+        $canManage = !empty($request->isSuper) || Rbac::can((int) $request->adminId, 'openapi.manage');
         return json_ok([
             'doc_url'  => $root . '/openapi/doc',
-            'password' => (string) SettingService::get('openapi_doc_password', 'HaoTeam2026'),
+            // 自定义文档密码仅开放 API 管理权限可见；默认密码本身不变
+            'password' => $canManage ? $password : '',
+            'password_set' => $password !== '',
         ]);
     }
 

@@ -28,6 +28,9 @@ export interface ExportMeta {
   can_view_channel: boolean;
   can_view_product: boolean;
   can_view_openapi: boolean;
+  can_view_finance: boolean;
+  can_view_commission: boolean;
+  can_view_upstream: boolean;
   options: {
     statuses: ExportOption[];
     pushStatuses: ExportOption[];

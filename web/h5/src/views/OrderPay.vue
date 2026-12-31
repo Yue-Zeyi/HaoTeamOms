@@ -141,6 +141,12 @@
           </div>
         </div>
       </template>
+      <iframe
+        v-if="htmlPay"
+        :srcdoc="htmlPay"
+        sandbox="allow-scripts allow-forms allow-top-navigation"
+        class="pay-html-frame"
+      ></iframe>
     </div>
   </div>
 </template>
@@ -186,6 +192,7 @@
 
   const qrContent = ref('');
   const qrChannel = ref('');
+  const htmlPay = ref('');
   const qrCanvas = ref<HTMLCanvasElement | null>(null);
 
   let pollTimer: number | undefined;
@@ -237,7 +244,10 @@
     }
   };
   watch(paid, (v) => {
-    if (v) void autoRedirectAfterPaid();
+    if (v) {
+      htmlPay.value = '';
+      void autoRedirectAfterPaid();
+    }
   });
 
   const startPoll = () => {
@@ -249,19 +259,20 @@
       }
       try {
         const res = await payStatus(orderNo, token.value);
-        if (res.data.pay_status === 1 || res.data.paid) {
+        const payStatus = Number(res.data.pay_status);
+        if (payStatus === 1 || res.data.paid) {
           paid.value = true;
+          expired.value = false;
           stopPoll();
-        }
-        if (res.data.pay_status === 2) {
+        } else if (payStatus === 2) {
           refunded.value = true;
+          expired.value = false;
           stopPoll();
-        }
-        if (res.data.pay_status === 3) {
+        } else if (payStatus === 3) {
           payFailed.value = true;
+          expired.value = false;
           stopPoll();
-        }
-        if (res.data.pay_expired) {
+        } else if (res.data.pay_expired) {
           expired.value = true;
           stopPoll();
         }
@@ -299,6 +310,12 @@
   };
 
   const tick = () => {
+    // 已支付/已退款/支付失败订单不再按倒计时判定超时
+    if (paid.value || refunded.value || payFailed.value) {
+      expired.value = false;
+      countdownText.value = '';
+      return;
+    }
     if (!expireAt.value) {
       countdownText.value = '';
       return;
@@ -355,10 +372,12 @@
   };
 
   const doPay = async () => {
+    if (paying.value) return;
     if (!method.value) {
       showToast('请选择支付方式');
       return;
     }
+    paying.value = true;
     const selected = methods.value.find((m) => m.code === method.value);
     // 官方微信 JSAPI 必须先在公众号网页授权中拿 openid
     if (env.value === 'wechat' && selected?.provider === 'wxpay' && selected.scene === 'jsapi') {
@@ -366,6 +385,7 @@
         const st = await wechatOauthStatus();
         if (!st.data.authorized) {
           if (!st.data.oauth_ready) {
+            paying.value = false;
             showToast('当前微信支付暂不可用，请改用支付宝');
             return;
           }
@@ -377,11 +397,11 @@
           return;
         }
       } catch {
+        paying.value = false;
         showToast('微信授权检查失败，请稍后重试');
         return;
       }
     }
-    paying.value = true;
     showLoadingToast({ message: '正在创建支付…', forbidClick: true });
     try {
       const res = await payCreate(orderNo, method.value, token.value, env.value);
@@ -446,9 +466,8 @@
             break;
           }
           startPoll();
-          document.open();
-          document.write(html);
-          document.close();
+          // 第三方网关 HTML 放到无同源权限的 sandbox iframe，避免直接执行脚本读取本地 token
+          htmlPay.value = html;
           break;
         }
 
@@ -778,5 +797,15 @@
 .qr-hint {
   color: var(--muted);
   font-size: 11px;
+}
+
+.pay-html-frame {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #fff;
 }
 </style>

@@ -94,23 +94,45 @@ class ScheduleRun extends Command
         // 每 5 分钟
         if ($minute % 5 === 0) {
             $tasks['order:close'] = [];
+            $tasks['wecom:retry-events'] = [];
         }
-        // 每天固定时间
-        if ($hm === '03:00') {
-            $tasks['data:clean'] = [];
-        }
-        if ($hm === '02:30') {
+        // 每天固定时间：按「当日是否已执行」判断，被长任务占用锁错过整点也会在后续分钟补跑
+        if ($this->dailyDue('wecom:sync-contacts', '02:30')) {
             $tasks['wecom:sync-contacts'] = [];
         }
-        if ($hm === '04:00') {
+        if ($this->dailyDue('data:clean', '03:00')) {
+            $tasks['data:clean'] = [];
+        }
+        if ($this->dailyDue('product:sync', '04:00')) {
             $tasks['product:sync'] = [];
         }
-        if ($hm === '05:00') {
+        if ($this->dailyDue('license:heartbeat', '05:00')) {
             $tasks['license:heartbeat'] = [];
         }
-        if ($hm === '09:00') {
+        if ($this->dailyDue('notify:report', '09:00')) {
             $tasks['notify:report'] = [];
         }
         return $tasks;
+    }
+
+    /** 每日任务到期判断：今天过了计划时间且今天尚未执行过（错过整点可补跑一次） */
+    private function dailyDue(string $task, string $hm): bool
+    {
+        $scheduled = strtotime(date('Y-m-d') . ' ' . $hm . ':00');
+        if ($scheduled === false || time() < $scheduled) {
+            return false;
+        }
+        $dir = root_path() . 'runtime' . DIRECTORY_SEPARATOR . 'cron' . DIRECTORY_SEPARATOR . 'daily';
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0755, true);
+        }
+        $file = $dir . DIRECTORY_SEPARATOR . preg_replace('/[^a-z0-9]+/i', '_', $task) . '.date';
+        $today = date('Y-m-d');
+        $last = is_file($file) ? trim((string) file_get_contents($file)) : '';
+        if ($last === $today) {
+            return false;
+        }
+        @file_put_contents($file, $today, LOCK_EX);
+        return true;
     }
 }

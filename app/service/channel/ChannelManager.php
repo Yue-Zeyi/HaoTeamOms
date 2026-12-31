@@ -228,9 +228,10 @@ class ChannelManager
         if ($token === '') {
             return null;
         }
+        // 回调定位账户不要求启用：渠道停用期间已有订单仍可能收到上游回调，
+        // 允许更新历史订单；新下单/新推送仍由 makeById 的 status=1 校验拦截
         $channel = Db::name('channels')
             ->where('callback_token', $token)
-            ->where('status', 1)
             ->find();
         if (!$channel || !self::isSupported((string) $channel['code'])) {
             return null;

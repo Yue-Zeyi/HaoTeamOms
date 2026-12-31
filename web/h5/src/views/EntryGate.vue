@@ -5,6 +5,7 @@
       <div class="gate-icon">!</div>
       <h1>页面访问错误</h1>
       <p class="gate-desc">请确认访问链接是否完整，或使用有效的专属链接重新访问。</p>
+      <van-button class="gate-retry" size="small" round type="danger" @click="$router.go(0)">重新加载</van-button>
     </div>
   </div>
 </template>
@@ -39,6 +40,10 @@
   color: #1b2436;
   font-size: 18px;
   font-weight: 600;
+}
+.gate-retry {
+  margin-top: 18px;
+  min-width: 140px;
 }
 .gate-desc {
   margin: 14px 0 0;

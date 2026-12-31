@@ -254,12 +254,13 @@ class GantanhaoChannel extends AbstractChannel
             51601 => '解密失败',
             52000 => '数据异常（外部单号重复？）',
         ];
-        $msg = (string) ($errMap[$status] ?? '');
+        // 错误码通常在 msg.code；兼容少数把错误码放在 data.status 的响应
+        $msg = (string) ($errMap[$msgCode] ?? $errMap[$status] ?? '');
         if ($msg === '') {
             $msg = $msgInfo;
         }
         if ($msg === '') {
-            $msg = (string) ($res['message'] ?? ('未知错误 ' . $status));
+            $msg = (string) ($res['message'] ?? ('未知错误 ' . ($msgCode !== 0 && $msgCode !== -1 ? $msgCode : $status)));
         }
         return ['ok' => false, 'upstream_order_no' => null, 'error' => $msg, 'raw' => $res];
     }

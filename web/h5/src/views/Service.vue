@@ -548,23 +548,37 @@
   }
 
   .faq-collapse :deep(.van-collapse-item) {
-    border-bottom: 1px solid var(--line);
+    position: relative;
+    border-bottom: 1px solid #edf0f4;
   }
 
   .faq-collapse :deep(.van-collapse-item:last-child) {
     border-bottom: 0;
   }
 
+  /* 去掉 Vant 展开时标题底部自带的生硬横线，统一用条目底部细分隔线 */
   .faq-collapse :deep(.van-collapse-item__title) {
-    padding: 11px 0;
+    padding: 13px 0;
     color: var(--ink);
     font-size: 12.5px;
     font-weight: 500;
     line-height: 19px;
   }
 
+  .faq-collapse :deep(.van-collapse-item__title::after) {
+    display: none !important;
+  }
+
+  .faq-collapse :deep(.van-collapse-item__title--expanded) {
+    padding-bottom: 8px;
+  }
+
+  .faq-collapse :deep(.van-collapse-item__title--expanded .van-cell__right-icon) {
+    color: var(--brand);
+  }
+
   .faq-collapse :deep(.van-collapse-item__content) {
-    padding: 0 0 11px;
+    padding: 0 0 13px;
     background: transparent;
     color: var(--muted);
     font-size: 11.5px;
@@ -573,7 +587,11 @@
 
   .faq-answer {
     margin: 0;
-    padding-right: 8px;
+    padding: 9px 11px;
+    border-radius: 8px;
+    background: #f7f8fa;
+    color: #667085;
+    line-height: 19px;
   }
 
   .svc-footer-tip {

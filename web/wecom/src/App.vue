@@ -67,11 +67,11 @@
             <b>{{ data?.customer?.order_count ?? 0 }}</b>
             <span>订单</span>
           </div>
-          <div class="hs-item">
+          <div v-if="can.finance" class="hs-item">
             <b>¥{{ money(data?.customer?.order_amount) }}</b>
             <span>累计消费</span>
           </div>
-          <div v-if="can.commission" class="hs-item">
+          <div v-if="can.order_commission" class="hs-item">
             <b>¥{{ money(data?.customer?.order_commission) }}</b>
             <span>预估佣金</span>
           </div>
@@ -185,7 +185,7 @@
                     <div class="oi-sub copyable" @click="copyText(o.order_no)">{{ o.order_no }} · {{ shortTime(o.created_at) }}</div>
                   </div>
                   <div class="oi-right">
-                    <div class="oi-money">¥{{ money(o.pay_amount) }}</div>
+                    <div v-if="can.finance" class="oi-money">¥{{ money(o.pay_amount) }}</div>
                     <van-tag size="small" :type="orderTagType(o.status)">{{ o.status_text }}</van-tag>
                     <van-button
                       v-if="can.link"

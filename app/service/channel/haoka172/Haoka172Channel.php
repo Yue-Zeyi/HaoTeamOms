@@ -7,6 +7,7 @@ use app\service\channel\AbstractChannel;
 use app\service\http\ChannelHttpException;
 use app\service\http\HttpFactory;
 use GuzzleHttp\Exception\GuzzleException;
+use think\facade\Cache;
 
 /**
  * 172 号卡（lot-ml.com）适配器
@@ -354,14 +355,27 @@ class Haoka172Channel extends AbstractChannel
             if (!is_array($row) || empty($row['number'])) {
                 continue;
             }
-            $out[] = [
+            $item = [
                 'number'       => (string) $row['number'],
                 'numberId'     => (string) ($row['numberId'] ?? ''),
                 'numberPoolId' => (string) ($row['numberPoolId'] ?? ''),
                 'type'         => (string) ($row['type'] ?? ''),
             ];
+            $out[] = $item;
+            // 提单必须带 numberId / numberPoolId；缓存 24h，支付后再推送也能取回
+            Cache::store('file')->set(
+                $this->numberMetaCacheKey($productCode, $item['number']),
+                $item,
+                86400
+            );
         }
         return $out;
+    }
+
+    private function numberMetaCacheKey(string $productCode, string $number): string
+    {
+        $scope = $this->channelId > 0 ? (string) $this->channelId : md5((string) $this->cred('user_id'));
+        return 'haoka172:num:' . $scope . ':' . md5($productCode . '|' . $number);
     }
 
     // ------------------------------------------------------------------
@@ -382,15 +396,32 @@ class Haoka172Channel extends AbstractChannel
         $params['DownOrderID'] = (string) $order['api_order_id'];
         // ThirdPhone 必须传，空也要传空字符串
         $params['ThirdPhone']  = (string) ($order['select_number'] ?? '');
-        // 不参与签名的可选字段
-        if (!empty($order['number_id'])) {
-            $params['NumberId'] = (string) $order['number_id'];
+        // 不参与签名的可选字段：优先取订单/快照，其次从选号缓存反查
+        $meta = is_array($order['number_meta'] ?? null) ? $order['number_meta'] : [];
+        $numberId = trim((string) ($order['number_id'] ?? $meta['numberId'] ?? $meta['number_id'] ?? ''));
+        $numberPoolId = trim((string) ($order['number_pool_id'] ?? $meta['numberPoolId'] ?? $meta['number_pool_id'] ?? ''));
+        $skuId = trim((string) ($order['sku_id'] ?? $meta['skuId'] ?? $meta['sku_id'] ?? ''));
+        if (!empty($order['select_number']) && ($numberId === '' || $numberPoolId === '')) {
+            $cached = Cache::store('file')->get(
+                $this->numberMetaCacheKey((string) $order['product_code'], (string) $order['select_number'])
+            );
+            if (is_array($cached)) {
+                if ($numberId === '') {
+                    $numberId = trim((string) ($cached['numberId'] ?? ''));
+                }
+                if ($numberPoolId === '') {
+                    $numberPoolId = trim((string) ($cached['numberPoolId'] ?? ''));
+                }
+            }
         }
-        if (!empty($order['number_pool_id'])) {
-            $params['NumberPoolId'] = (string) $order['number_pool_id'];
+        if ($numberId !== '') {
+            $params['NumberId'] = $numberId;
         }
-        if (!empty($order['sku_id'])) {
-            $params['SkuID'] = (string) $order['sku_id'];
+        if ($numberPoolId !== '') {
+            $params['NumberPoolId'] = $numberPoolId;
+        }
+        if ($skuId !== '') {
+            $params['SkuID'] = $skuId;
         }
 
         // 签名：固定字段顺序（自然排序后正好与文档一致）
@@ -501,7 +532,7 @@ class Haoka172Channel extends AbstractChannel
         $numberStatus = null;
         if ($firstCharge === 1) {
             $numberStatus = 3;
-        } elseif ($cardStatus === '已激活') {
+        } elseif ($cardStatus === '已激活' || $statusText === '已激活') {
             $numberStatus = 2;
         }
 

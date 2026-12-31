@@ -48,7 +48,7 @@ class Logistics extends BaseController
     private function log(Request $request, array $payload): void
     {
         try {
-            Db::name('channel_logs')->insert([
+            $logId = (int) Db::name('channel_logs')->insertGetId([
                 'channel_id' => null,
                 'direction'  => 2,
                 'api_path'   => '/callback/logistics/jumdata',
@@ -56,6 +56,7 @@ class Logistics extends BaseController
                 'source_ip'  => $request->ip(),
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
+            \app\service\ChannelLogDebug::capture($logId, null, '/callback/logistics/jumdata', $payload, null);
         } catch (\Throwable) {
             // 日志失败不影响回调
         }

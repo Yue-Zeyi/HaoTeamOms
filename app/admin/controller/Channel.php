@@ -19,8 +19,22 @@ class Channel extends BaseController
     /** GET /admin/channel/list */
     public function list(Request $request)
     {
-        if ($deny = Rbac::guard($request, 'channel.view')) {
-            return $deny;
+        $adminId = (int) $request->adminId;
+        $canViewChannel = !empty($request->isSuper) || Rbac::can($adminId, 'channel.view');
+        if (!$canViewChannel) {
+            // 只有产品导入权限的账号：仅返回导入弹窗所需的精简渠道列表，不暴露凭证/回调/统计
+            if (empty($request->isSuper) && !Rbac::can($adminId, 'product.import')) {
+                return json_fail(403, '没有查看上游渠道的权限');
+            }
+            $rows = Db::name('channels')->order('id', 'asc')
+                ->field('id, name, code, status')->select()->toArray();
+            foreach ($rows as &$r) {
+                $r['id'] = (int) $r['id'];
+                $r['status'] = (int) $r['status'];
+                $r['capabilities'] = ChannelManager::capabilitiesOfChannel((int) $r['id']);
+            }
+            unset($r);
+            return json_ok(['list' => $rows, 'total' => count($rows)]);
         }
         // 回调 token 视为凭证：只有能编辑渠道的人才能看到完整地址
         $canManageCallback = !empty($request->isSuper)

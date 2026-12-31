@@ -778,7 +778,6 @@
       return;
     }
     vfDetailVisible.value = false;
-    tab.value = 'apizes';
     const day = String(row.created_at || '').slice(0, 10);
     Object.assign(azQuery, {
       api: undefined,
@@ -788,7 +787,13 @@
       dateRange: day ? [day, day] : [],
     });
     azPagination.current = 1;
-    azLoad();
+    if (tab.value === 'apizes') {
+      azLoad();
+    } else {
+      // 清空列表让 watch(tab) 统一触发一次加载，避免切 Tab + 手动调用发出两次请求
+      azList.value = [];
+      tab.value = 'apizes';
+    }
   };
   const formatJson = (v: any) => {
     if (!v) return '（无）';

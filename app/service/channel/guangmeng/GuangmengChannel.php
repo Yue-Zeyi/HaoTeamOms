@@ -229,6 +229,8 @@ class GuangmengChannel extends AbstractChannel
     private function logCall(string $path, array $request, array $result): void
     {
         try {
+            $rawRequest = $request;
+            $rawResponse = $result['body'] ?? '';
             $request = self::maskSensitive($request);
 
             // 响应里有证件姓名/号码（查询/回调会返回 base64），日志同样脱敏
@@ -238,7 +240,7 @@ class GuangmengChannel extends AbstractChannel
                 $response = json_encode(self::maskSensitive($decoded), JSON_UNESCAPED_UNICODE);
             }
 
-            \think\facade\Db::name('channel_logs')->insert([
+            $logId = (int) \think\facade\Db::name('channel_logs')->insertGetId([
                 'channel_id' => $this->channelId() ?: null,
                 'direction'  => 1,
                 'api_path'   => $path,
@@ -250,6 +252,13 @@ class GuangmengChannel extends AbstractChannel
                 'cost_ms'    => $result['cost_ms'] ?? 0,
                 'created_at' => date('Y-m-d H:i:s'),
             ]);
+            \app\service\ChannelLogDebug::capture(
+                $logId,
+                $this->channelId() ?: null,
+                $path,
+                $rawRequest,
+                ['http_code' => $result['http_code'] ?? 0, 'body' => $rawResponse]
+            );
         } catch (\Throwable $e) {
             // 日志失败不影响主流程，但要能排查（字段/编码问题容易被静默吞掉）
             \think\facade\Log::error('[guangmeng log] ' . $e->getMessage());
@@ -469,7 +478,8 @@ class GuangmengChannel extends AbstractChannel
         $term = trim((string) ($d['favourTerm'] ?? ''));
         if ($term === '') {
             $term = trim((string) ($d['contractTerm'] ?? ''));
-        } elseif (is_numeric($term)) {
+        }
+        if ($term !== '' && is_numeric($term)) {
             $term .= '个月';
         }
 
@@ -738,7 +748,20 @@ class GuangmengChannel extends AbstractChannel
             return [];
         }
         $numbers = $data['numbers'] ?? [];
-        return is_array($numbers) ? array_values(array_filter($numbers)) : [];
+        if (!is_array($numbers)) {
+            return [];
+        }
+        $out = [];
+        foreach ($numbers as $row) {
+            $number = is_array($row)
+                ? (string) ($row['selectPhone'] ?? $row['number'] ?? $row['mobile'] ?? $row['phone'] ?? '')
+                : (is_scalar($row) ? (string) $row : '');
+            $number = trim($number);
+            if ($number !== '') {
+                $out[] = $number;
+            }
+        }
+        return array_values(array_unique($out));
     }
 
     public function resendPhotos(string $orderNumber, array $photos): bool
@@ -911,7 +934,7 @@ class GuangmengChannel extends AbstractChannel
             'express'               => (string) ($row['expressName'] ?? '') ?: null,
             'express_no'            => (string) ($row['expressNo'] ?? '') ?: null,
             'select_number'         => (string) ($row['selectPhone'] ?? '') ?: null,
-            'iccid'                 => null, // 广梦云查单不返回 ICCID
+            'iccid'                 => (string) ($row['iccid'] ?? '') ?: null,
             'activation_time'       => $this->parseDatetime($row['activateAt'] ?? null),
             'recharge_amount'       => $recharge,
             'reject_reason'         => in_array($status, [3, 15, 16, 17, 9998], true)
@@ -936,10 +959,15 @@ class GuangmengChannel extends AbstractChannel
         if (!$this->verifyCallbackSignature($params)) {
             return null;
         }
-        if (empty($params['customNo'])) {
+        // 正常回调正文就是订单对象；兼容部分网关包了一层 data
+        $payload = $params;
+        if (empty($payload['customNo']) && is_array($params['data'] ?? null)) {
+            $payload = $params['data'];
+        }
+        if (empty($payload['customNo'])) {
             return null;
         }
-        return $this->normalizeOrderRow($params);
+        return $this->normalizeOrderRow($payload);
     }
 
     public function parseProductCallback(array $params): ?array

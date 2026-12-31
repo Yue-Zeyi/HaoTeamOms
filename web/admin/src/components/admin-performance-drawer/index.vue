@@ -306,9 +306,10 @@
     }
   }
 
+  // 父组件会同时修改 adminId 和 visible，合并为一个 watch 避免打开时重复请求
   watch(
-    () => props.visible,
-    (v) => {
+    [() => props.visible, () => props.adminId],
+    ([v]) => {
       if (!v) return;
       tab.value = 'overview';
       if (!report.value || report.value.account.id !== props.adminId) {
@@ -316,13 +317,6 @@
         range.value = [monthStart(), today()];
       }
       void load();
-    },
-  );
-
-  watch(
-    () => props.adminId,
-    () => {
-      if (props.visible) void load();
     },
   );
 
@@ -334,32 +328,43 @@
     const r = report.value;
     if (!r) return [];
     const s = r.summary;
-    return [
+    const list = [
       {
+        key: 'orders',
         label: '订单量', value: s.orders, tone: '', growth: r.growth.orders,
-        sub: `已支付 ${s.paid} · 支付率 ${s.paid_rate}%`,
+        sub: canFinance.value ? `已支付 ${s.paid} · 支付率 ${s.paid_rate}%` : '',
       },
       {
+        key: 'pay',
         label: '收款金额', value: money(s.pay_amount), tone: 'price', growth: r.growth.pay_amount,
         sub: `客单价 ${money(s.avg_amount)}`,
       },
       {
+        key: 'commission',
         label: '预计佣金', value: money(s.commission), tone: 'price', growth: r.growth.commission,
         sub: '已支付，排除失败/异常',
       },
       {
+        key: 'customers',
         label: '客户数', value: s.customers, tone: '', growth: r.growth.customers,
         sub: '按不同手机号统计',
       },
       {
+        key: 'active',
         label: '已激活', value: s.active, tone: 'green',
         sub: `激活率 ${s.active_rate}%`,
       },
       {
+        key: 'follow',
         label: '跟进待处理', value: r.follow.pending, tone: r.follow.overdue > 0 ? 'danger' : '',
         sub: r.follow.overdue > 0 ? `其中逾期 ${r.follow.overdue}` : '暂无逾期',
       },
     ];
+    return list.filter((k) => {
+      if (k.key === 'pay' && !canFinance.value) return false;
+      if (k.key === 'commission' && !canCommission.value) return false;
+      return true;
+    });
   });
 
   function growthText(v: number): string {

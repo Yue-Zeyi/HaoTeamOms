@@ -46,8 +46,8 @@ final class OrderApiService
         if ((int) $product['status'] !== 1) {
             throw new RuntimeException('该产品已下架');
         }
-        if ((int) ($product['service_mode'] ?? 0) === 1) {
-            throw new RuntimeException('该产品为外链办理产品，不支持通过开放 API 下单');
+        if ((int) ($product['service_mode'] ?? 0) !== 0) {
+            throw new RuntimeException('该产品为跳转办理产品，不支持通过开放 API 下单');
         }
 
         // 多规格商品：商品配置了规格时必须传有效的 spec_id
@@ -154,6 +154,8 @@ final class OrderApiService
         $now = date('Y-m-d H:i:s');
         $snapshot = [
             'product_type' => (string) ($product['product_type'] ?? 'sim'),
+            'channel_id' => $upstreamChannelId,
+            'channel_product_code' => (string) ($product['channel_product_code'] ?? ''),
             'title' => $product['title'],
             'subtitle' => $product['subtitle'],
             'cover_img' => $product['cover_img'],
@@ -178,6 +180,8 @@ final class OrderApiService
             'spec_name' => $specName !== '' ? $specName : null,
             'spec_desc' => $specDesc !== '' ? $specDesc : null,
             'spec_upstream_code' => $specUpstreamCode !== '' ? $specUpstreamCode : null,
+            'service_mode' => 0,
+            'redirect_url' => null,
             'need_idcard_photos' => (int) ($product['need_idcard_photos'] ?? 0),
             'need_photo4' => (int) ($product['need_photo4'] ?? 0),
             'photo4_title' => (string) ($product['photo4_title'] ?? ''),

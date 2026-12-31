@@ -47,10 +47,6 @@ class ProductSync extends Command
         $dryRun      = (bool) $input->getOption('dry-run');
         $allowEmpty  = (bool) $input->getOption('allow-empty');
         $limit       = max(1, (int) $input->getOption('limit'));
-        if (!$dryRun) {
-            CronHeartbeat::touch('product:sync');
-        }
-
         $query = Db::name('channels')->where('status', 1);
         if ($onlyChannel > 0) {
             $query->where('id', $onlyChannel);
@@ -74,20 +70,6 @@ class ProductSync extends Command
                 continue;
             }
 
-            $products = Db::name('products')
-                ->where('channel_id', $channelId)
-                ->where('source_type', 2)
-                ->where('status', 1)
-                ->field('id, title, channel_product_code')
-                ->limit($limit)
-                ->select()
-                ->toArray();
-
-            if ($products === []) {
-                $output->writeln("{$label} 没有已上架的上游产品");
-                continue;
-            }
-
             try {
                 $channel = ChannelManager::makeById($channelId);
                 $onSaleCodes = $channel->productCodesOnSale();
@@ -106,16 +88,44 @@ class ProductSync extends Command
 
             $onSale = array_fill_keys($onSaleCodes, true);
             $down   = [];
-            foreach ($products as $product) {
-                $code = (string) $product['channel_product_code'];
-                if ($code === '' || isset($onSale[$code])) {
-                    continue;
+            $checked = 0;
+            $lastId = 0;
+            $batchSize = max(1, min(1000, $limit));
+            // 按主键游标分批遍历全部已上架产品，避免 limit=500 时后面的产品永远漏检
+            while (true) {
+                $products = Db::name('products')
+                    ->where('channel_id', $channelId)
+                    ->where('source_type', 2)
+                    ->where('status', 1)
+                    ->where('id', '>', $lastId)
+                    ->field('id, title, channel_product_code')
+                    ->order('id', 'asc')
+                    ->limit($batchSize)
+                    ->select()
+                    ->toArray();
+                if ($products === []) {
+                    break;
                 }
-                $down[] = $product;
+                $lastId = (int) end($products)['id'];
+                $checked += count($products);
+                foreach ($products as $product) {
+                    $code = (string) $product['channel_product_code'];
+                    if ($code === '' || isset($onSale[$code])) {
+                        continue;
+                    }
+                    $down[] = $product;
+                }
+                if (count($products) < $batchSize) {
+                    break;
+                }
             }
 
+            if ($checked === 0) {
+                $output->writeln("{$label} 没有已上架的上游产品");
+                continue;
+            }
             if ($down === []) {
-                $output->writeln("{$label} 无需同步（检查 " . count($products) . ' 个产品）');
+                $output->writeln("{$label} 无需同步（检查 {$checked} 个产品）");
                 continue;
             }
 
@@ -156,6 +166,9 @@ class ProductSync extends Command
             $output->writeln("{$label} 同步完成：下架 " . count($downCodes) . ' 个');
         }
 
+        if (!$dryRun) {
+            CronHeartbeat::touch('product:sync');
+        }
         $output->writeln(sprintf('%s 商品状态同步结束：共下架 %d 个%s',
             date('Y-m-d H:i:s'), $totalDown, $dryRun ? '（dry-run，未执行）' : ''));
     }

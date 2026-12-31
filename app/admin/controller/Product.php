@@ -323,14 +323,20 @@ class Product extends BaseController
         $row['sold_count'] = 0;
         $row['is_top'] = 0;
         $row['take_down_time'] = null;
+        // 克隆为草稿不自动开放 API，避免复制时直接把商品暴露给下游
+        $row['openapi_enabled'] = 0;
         $row['created_at'] = date('Y-m-d H:i:s');
         $row['updated_at'] = $row['created_at'];
 
-        $newId = (int) Db::name('products')->insertGetId($row);
+        Db::startTrans();
         try {
+            $newId = (int) Db::name('products')->insertGetId($row);
             ProductSpecService::cloneForProduct($id, $newId);
+            Db::commit();
         } catch (\Throwable $e) {
-            \think\facade\Log::error('[product.clone] specs copy failed: ' . $e->getMessage());
+            Db::rollback();
+            \think\facade\Log::error('[product.clone] failed: ' . $e->getMessage());
+            return json_fail(500, '克隆失败：' . $e->getMessage());
         }
         \app\service\AuditLog::write($request, 'product.clone', '克隆产品', [
             'source_id' => $id,
@@ -766,6 +772,16 @@ class Product extends BaseController
         if (!$canApiPricing) {
             unset($data['openapi_price'], $data['openapi_commission']);
         }
+        // 开放 API 开关属于开放 API 管理权限，不能仅凭 product.write 自行开启/关闭
+        if (array_key_exists('openapi_enabled', $data) && !Rbac::can($adminId, 'openapi.manage')) {
+            $oldOpen = $id > 0
+                ? (int) Db::name('products')->where('id', $id)->value('openapi_enabled')
+                : 0;
+            if ((int) $data['openapi_enabled'] !== $oldOpen) {
+                return json_fail(403, '修改开放 API 开关需要开放 API 管理权限');
+            }
+            unset($data['openapi_enabled']);
+        }
         if (!$canUpstream) {
             unset($data['channel_id'], $data['channel_product_code'], $data['channel_note'], $data['select_number_code']);
         }
@@ -878,6 +894,24 @@ class Product extends BaseController
         if (array_key_exists('status', $row) && !in_array((int) $row['status'], [0, 1, 2], true)) {
             return json_fail(422, '产品状态仅支持 0草稿 / 1上架 / 2下架');
         }
+        foreach (['sale_price', 'monthly_fee', 'upstream_commission', 'openapi_price', 'openapi_commission', 'broadband_install_cost'] as $moneyField) {
+            if (array_key_exists($moneyField, $row) && $row[$moneyField] !== null && (float) $row[$moneyField] < 0) {
+                return json_fail(422, '价格、佣金和安装费不能为负数');
+            }
+        }
+        if (array_key_exists('take_down_time', $row) && !empty($row['take_down_time'])) {
+            $ts = strtotime((string) $row['take_down_time']);
+            if ($ts === false || $ts <= time()) {
+                return json_fail(422, '定时下架时间必须晚于当前时间');
+            }
+            $row['take_down_time'] = date('Y-m-d H:i:s', $ts);
+        }
+        $existingForAge = $id > 0 ? Db::name('products')->where('id', $id)->field('age_min,age_max')->find() : null;
+        $effAgeMin = array_key_exists('age_min', $row) ? $row['age_min'] : ($existingForAge['age_min'] ?? null);
+        $effAgeMax = array_key_exists('age_max', $row) ? $row['age_max'] : ($existingForAge['age_max'] ?? null);
+        if ($effAgeMin !== null && $effAgeMax !== null && (int) $effAgeMin > (int) $effAgeMax) {
+            return json_fail(422, '年龄下限不能大于上限');
+        }
 
         $effType = array_key_exists('product_type', $row)
             ? (string) $row['product_type']
@@ -966,6 +1000,12 @@ class Product extends BaseController
         if (array_key_exists('redirect_url', $row)) {
             $row['redirect_url'] = $effRedirect;
         }
+        $effOpenApi = array_key_exists('openapi_enabled', $row)
+            ? (int) $row['openapi_enabled']
+            : (int) ($oldProduct['openapi_enabled'] ?? 0);
+        if ($effMode !== 0 && $effOpenApi === 1) {
+            return json_fail(422, '跳转办理产品不支持开放 API，请先关闭开放 API 或改回系统内下单');
+        }
 
         $effChannelId = array_key_exists('channel_id', $row)
             ? (int) ($row['channel_id'] ?? 0)
@@ -983,25 +1023,14 @@ class Product extends BaseController
         }
 
         $wasOpenApi = false;
+        $oldProductForGc = null;
         if ($id > 0) {
             $oldProduct = Db::name('products')->where('id', $id)->find();
             if (!$oldProduct) {
                 return json_fail(404, '产品不存在');
             }
             $wasOpenApi = (int) ($oldProduct['openapi_enabled'] ?? 0) === 1;
-            if ($row !== []) {
-                Db::name('products')->where('id', $id)->update($row);
-            }
-
-            /**
-             * 换图后清理不再被引用的旧文件，避免存储里堆孤儿文件。
-             *
-             * 注意：必须在 update 之后调用 —— ImageGc::referenced() 会查 products 表，
-             * 更新前的数据还在库里时会命中自己，导致永远删不掉。
-             */
-            if ($row !== []) {
-                \app\service\ImageGc::gcProductImages($oldProduct, $row);
-            }
+            $oldProductForGc = $oldProduct;
         } else {
             // 新建必填项
             if (!isset($row['product_type']) || !in_array($row['product_type'], [ProductType::SIM, ProductType::BROADBAND, ProductType::DEVICE], true)) {
@@ -1009,15 +1038,37 @@ class Product extends BaseController
             }
             $row['source_type'] = $row['source_type'] ?? 1;
             $row['status']      = $row['status'] ?? 0;
-            $id = (int) Db::name('products')->insertGetId($row);
         }
 
-        if ($hasSpecs) {
-            try {
-                ProductSpecService::sync($id, $data['specs']);
-            } catch (RuntimeException $e) {
-                return json_fail(422, $e->getMessage());
+        // 商品字段与规格同步放在同一事务：规格保存失败时完整回滚，避免留下半更新商品
+        Db::startTrans();
+        try {
+            if ($id > 0) {
+                if ($row !== []) {
+                    Db::name('products')->where('id', $id)->update($row);
+                }
+            } else {
+                $id = (int) Db::name('products')->insertGetId($row);
             }
+            if ($hasSpecs) {
+                ProductSpecService::sync($id, $data['specs']);
+            }
+            Db::commit();
+        } catch (RuntimeException $e) {
+            Db::rollback();
+            return json_fail(422, $e->getMessage());
+        } catch (\Throwable $e) {
+            Db::rollback();
+            \think\facade\Log::error('[product.save] failed: ' . $e->getMessage());
+            return json_fail(500, '保存产品失败：' . $e->getMessage());
+        }
+
+        /**
+         * 换图后清理不再被引用的旧文件，避免存储里堆孤儿文件。
+         * 必须在事务提交之后执行：referenced() 会查 products 表，旧数据未落库提交时会命中自己。
+         */
+        if ($id > 0 && $row !== [] && $oldProductForGc !== null) {
+            \app\service\ImageGc::gcProductImages($oldProductForGc, $row);
         }
 
         $freshProduct = Db::name('products')->where('id', $id)->find();
@@ -1080,7 +1131,15 @@ class Product extends BaseController
         if (!Db::name('products')->where('id', $id)->count()) {
             return json_fail(404, '产品不存在');
         }
-        Db::name('products')->where('id', $id)->update(['status' => $status]);
+        $updateStatus = ['status' => $status];
+        if ($status === 1) {
+            // 过期定时下架时间在手动上架时清掉，避免下一分钟立刻又被自动下架
+            $td = Db::name('products')->where('id', $id)->value('take_down_time');
+            if (!empty($td) && strtotime((string) $td) <= time()) {
+                $updateStatus['take_down_time'] = null;
+            }
+        }
+        Db::name('products')->where('id', $id)->update($updateStatus);
         try { \app\service\openapi\CallbackService::enqueueProduct($id); } catch (\Throwable) {}
         \app\service\AuditLog::write($request, 'product.status', '变更产品上下架状态', [
             'status'     => $status,
@@ -1101,6 +1160,11 @@ class Product extends BaseController
             return json_fail(422, 'status 仅支持 1上架 2下架');
         }
 
+        if ($status === 1) {
+            Db::name('products')->whereIn('id', $ids)->whereNotNull('take_down_time')
+                ->where('take_down_time', '<=', date('Y-m-d H:i:s'))
+                ->update(['take_down_time' => null]);
+        }
         $count = Db::name('products')->whereIn('id', $ids)->update(['status' => $status]);
         foreach (Db::name('products')->whereIn('id', $ids)->where('openapi_enabled', 1)->column('id') as $pid) {
             try { \app\service\openapi\CallbackService::enqueueProduct((int) $pid); } catch (\Throwable) {}

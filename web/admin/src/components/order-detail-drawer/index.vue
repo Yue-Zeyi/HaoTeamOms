@@ -42,13 +42,13 @@
                 {{ detail.activeText || activeTextOf(detail) || '未激活' }}
               </a-tag>
             </div>
-            <div v-if="!detailIsDevice" class="od-status-item">
+            <div v-if="!detailIsDevice && perm.has('order.finance_view')" class="od-status-item">
               <span class="od-label">充值</span>
               <a-tag size="small" :color="detail.charge_status === 2 ? 'green' : 'gray'">
                 {{ CHARGE_STATUS_TEXT[Number(detail.charge_status)] || detail.chargeText || '未充值' }}
               </a-tag>
             </div>
-            <div class="od-status-item">
+            <div v-if="perm.has('order.finance_view')" class="od-status-item">
               <span class="od-label">支付</span>
               <a-tag size="small" :color="detail.pay_status === 1 ? 'green' : detail.pay_status === 2 ? 'orange' : detail.pay_status === 3 ? 'red' : 'gray'">
                 {{ detail.payText || '待支付' }}
@@ -336,7 +336,7 @@
                     <span class="od-label">上游产品编码</span>
                     <span class="od-value mono">{{ detail.channelProductCode || '—' }}</span>
                   </div>
-                  <div class="od-cell">
+                  <div v-if="perm.has('product.upstream_info_view')" class="od-cell">
                     <span class="od-label">上游单号</span>
                     <span
                       class="od-value mono"

@@ -202,7 +202,7 @@ class OrderExportService
         }
         $options = self::filterOptions();
         if (!FieldPermission::canOrderFinance($adminId)) {
-            unset($options['payKinds'], $options['payMethods'], $options['financialStatuses']);
+            unset($options['payKinds'], $options['payMethods'], $options['financialStatuses'], $options['payStatuses'], $options['chargeStatuses']);
         }
         $canViewOpenApi = Rbac::can($adminId, 'openapi.view');
         $options['openApiClients'] = $canViewOpenApi
@@ -228,6 +228,9 @@ class OrderExportService
             'can_view_sales' => Rbac::canAny($adminId, ['sales.view', 'sales.view.all']),
             'can_view_channel' => Rbac::can($adminId, 'channel.view'),
             'can_view_product' => Rbac::can($adminId, 'product.view'),
+            'can_view_finance' => FieldPermission::canOrderFinance($adminId),
+            'can_view_commission' => FieldPermission::canOrderCommission($adminId),
+            'can_view_upstream' => FieldPermission::canUpstreamInfo($adminId),
             'can_view_openapi' => $canViewOpenApi,
             'options'       => $options,
         ];
@@ -535,7 +538,7 @@ class OrderExportService
             $out['promoUserId'] = $adminId;
         }
         if (!FieldPermission::canOrderFinance($adminId)
-            && array_intersect(['payKind', 'payMethod', 'payTxnId', 'financialStatus'], array_keys($out)) !== []) {
+            && array_intersect(['payKind', 'payMethod', 'payTxnId', 'financialStatus', 'payStatus', 'chargeStatus'], array_keys($out)) !== []) {
             throw new InvalidArgumentException('当前账号没有使用订单财务筛选的权限');
         }
         if (!FieldPermission::canUpstreamInfo($adminId)
