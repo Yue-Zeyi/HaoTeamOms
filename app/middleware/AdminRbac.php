@@ -123,6 +123,9 @@ class AdminRbac
         // 上游渠道
         'channel/save'          => 'channel.write',
         'channel/status'        => 'channel.write',
+        'channel/syncconfig'    => 'channel.write',
+        'channel/syncoffline'   => 'product.sync',
+        'channel/synctaskcancel' => 'product.sync',
         'channel/test'          => 'channel.test',
         'channel/del'           => 'channel.del',
         'channel/rotatetoken'   => 'channel.write',

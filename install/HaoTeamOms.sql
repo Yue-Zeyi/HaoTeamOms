@@ -183,6 +183,7 @@ CREATE TABLE `products` (
   `source_type`          TINYINT         NOT NULL DEFAULT 1     COMMENT '1纯本地 2上游导入',
   `channel_id`           INT UNSIGNED    NULL                   COMMENT '来源渠道',
   `channel_product_code` VARCHAR(50)     NULL                   COMMENT '上游产品编码',
+  `upstream_contract_id` VARCHAR(64)     NULL                   COMMENT '上游附加/合同ID（号码之家 contractId）',
   `service_mode`         TINYINT         NOT NULL DEFAULT 0     COMMENT '办理方式：0系统内下单 1直接跳转外链 2下单后跳转外链',
   `redirect_url`         VARCHAR(1000)   NULL                   COMMENT '跳转链接（service_mode=1/2 使用）',
   `upstream_raw`         JSON            NULL                   COMMENT '上游原始返回快照',
@@ -205,6 +206,7 @@ CREATE TABLE `products` (
   `popup_content`        MEDIUMTEXT      NULL                   COMMENT '进入详情页弹窗提示（富文本 HTML）',
   `delivery_method`      VARCHAR(50)     NULL                   COMMENT '配送方式',
   `status`               TINYINT         NOT NULL DEFAULT 0     COMMENT '0草稿 1上架 2下架',
+  `auto_down`            TINYINT         NOT NULL DEFAULT 0     COMMENT '上游自动下架标记：1是 0否/人工',
   `openapi_enabled`      TINYINT         NOT NULL DEFAULT 0     COMMENT '是否对开放 API 暴露',
   `openapi_price`        DECIMAL(10,2)   NULL                   COMMENT '产品级 API 价格',
   `openapi_commission`   DECIMAL(10,2)   NULL                   COMMENT '产品级 API 佣金',
@@ -216,7 +218,8 @@ CREATE TABLE `products` (
   KEY `idx_status_top_sort` (`status`, `is_top`, `sort`),
   KEY `idx_type_status` (`product_type`, `status`),
   KEY `idx_channel_status` (`channel_id`, `status`),
-  KEY `idx_channel_product_code` (`channel_product_code`)
+  KEY `idx_channel_product_code` (`channel_product_code`),
+  KEY `idx_channel_contract` (`channel_id`, `upstream_contract_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '产品';
 
 -- ------------------------------------------------------------------
@@ -267,6 +270,40 @@ CREATE TABLE `product_import_tasks` (
   KEY `idx_status_id` (`status`, `id`),
   KEY `idx_admin_id` (`admin_id`, `id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '上游产品全量导入任务';
+
+-- ------------------------------------------------------------------
+-- 2.6 product_sync_tasks 上游商品同步任务（自动上架 / 手动同步下架）
+-- ------------------------------------------------------------------
+CREATE TABLE `product_sync_tasks` (
+  `id`              BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `channel_id`      INT UNSIGNED    NOT NULL                COMMENT '渠道账户 ID',
+  `admin_id`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '触发人 admin_id（定时任务为 0）',
+  `trigger_type`    VARCHAR(20)     NOT NULL DEFAULT 'auto' COMMENT 'auto定时 manual_offline手动同步下架 manual_full手动完整同步 callback回调触发',
+  `mode`            VARCHAR(20)     NOT NULL DEFAULT 'full' COMMENT 'full按渠道开关完整同步 offline仅比对下架',
+  `status`          TINYINT         NOT NULL DEFAULT 0      COMMENT '0排队 1处理中 2已完成 3失败 4已取消',
+  `auto_publish`    TINYINT         NOT NULL DEFAULT 0      COMMENT '任务创建时自动上架开关快照',
+  `auto_restore`    TINYINT         NOT NULL DEFAULT 0      COMMENT '任务创建时恢复上架开关快照',
+  `page_cursor`     INT UNSIGNED    NOT NULL DEFAULT 1      COMMENT '下一页待拉取页码',
+  `total_pages`     INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '上游总页数',
+  `total_upstream`  INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '上游在售产品总数',
+  `scanned`         INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '已扫描产品数',
+  `imported`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '自动导入并上架数',
+  `restored`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '自动恢复上架数',
+  `offlined`        INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '同步下架数',
+  `skipped`         INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '跳过数',
+  `failed`          INT UNSIGNED    NOT NULL DEFAULT 0      COMMENT '失败数',
+  `result`          MEDIUMTEXT      NULL                    COMMENT '结果明细 JSON（导入/恢复/下架列表，最多保留部分）',
+  `last_error`      VARCHAR(500)    NULL                    COMMENT '最近一次错误说明',
+  `message`         VARCHAR(500)    NULL                    COMMENT '当前状态说明',
+  `started_at`      DATETIME        NULL,
+  `finished_at`     DATETIME        NULL,
+  `created_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at`      DATETIME        NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_channel_status` (`channel_id`, `status`),
+  KEY `idx_status_id` (`status`, `id`),
+  KEY `idx_channel_created` (`channel_id`, `created_at`)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci COMMENT = '上游商品自动同步任务';
 
 -- ------------------------------------------------------------------
 -- 3. orders 订单
@@ -642,6 +679,8 @@ CREATE TABLE `channels` (
   `name`           VARCHAR(50)  NOT NULL                COMMENT '账户名称，如「卡业联盟-主账户」',
   `credentials`    JSON         NULL                    COMMENT '对接凭证（按适配器 schema 存，如 app_id/api_key/base_url）',
   `status`         TINYINT      NOT NULL DEFAULT 1,
+  `auto_publish`   TINYINT      NOT NULL DEFAULT 0     COMMENT '自动上架：1开启 0关闭',
+  `auto_restore`   TINYINT      NOT NULL DEFAULT 0     COMMENT '自动恢复上架：1开启 0关闭（需 auto_publish=1）',
   `created_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updated_at`     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),

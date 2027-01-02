@@ -320,6 +320,7 @@ class Product extends BaseController
         unset($row['id'], $row['created_at'], $row['updated_at']);
         $row['title'] = mb_substr($originalTitle, 0, 96) . '（副本）';
         $row['status'] = 0;
+        $row['auto_down'] = 0;
         $row['sold_count'] = 0;
         $row['is_top'] = 0;
         $row['take_down_time'] = null;
@@ -872,6 +873,13 @@ class Product extends BaseController
             }
             $row[$field] = $this->cast($data[$field], $type);
         }
+        // 人工编辑实际修改了上下架状态时，清除「上游自动下架」标记，避免后续被自动恢复
+        if (array_key_exists('status', $row)) {
+            $oldStatus = $id > 0 ? (int) (Db::name('products')->where('id', $id)->value('status') ?? -1) : -1;
+            if ((int) $row['status'] !== $oldStatus) {
+                $row['auto_down'] = 0;
+            }
+        }
         // 富文本白名单净化：运营/上游 HTML 不能带 script、on* 或 javascript:
         foreach (['activation_desc', 'first_charge_desc', 'delivery_desc', 'detail_content', 'popup_content'] as $richField) {
             if (array_key_exists($richField, $row) && $row[$richField] !== null) {
@@ -1131,7 +1139,7 @@ class Product extends BaseController
         if (!Db::name('products')->where('id', $id)->count()) {
             return json_fail(404, '产品不存在');
         }
-        $updateStatus = ['status' => $status];
+        $updateStatus = ['status' => $status, 'auto_down' => 0];
         if ($status === 1) {
             // 过期定时下架时间在手动上架时清掉，避免下一分钟立刻又被自动下架
             $td = Db::name('products')->where('id', $id)->value('take_down_time');
@@ -1165,7 +1173,7 @@ class Product extends BaseController
                 ->where('take_down_time', '<=', date('Y-m-d H:i:s'))
                 ->update(['take_down_time' => null]);
         }
-        $count = Db::name('products')->whereIn('id', $ids)->update(['status' => $status]);
+        $count = Db::name('products')->whereIn('id', $ids)->update(['status' => $status, 'auto_down' => 0]);
         foreach (Db::name('products')->whereIn('id', $ids)->where('openapi_enabled', 1)->column('id') as $pid) {
             try { \app\service\openapi\CallbackService::enqueueProduct((int) $pid); } catch (\Throwable) {}
         }
@@ -1336,6 +1344,8 @@ class Product extends BaseController
         if ($deny = Rbac::guard($request, 'product.import')) {
             return $deny;
         }
+        // 先恢复处理中断（进程崩溃/超时）的任务，避免状态永远停在处理中
+        ProductImportService::resetStaleTasks();
         $id = (int) $request->get('id', 0);
         if ($id > 0) {
             $task = ProductImportService::findTask($id);
@@ -1344,6 +1354,13 @@ class Product extends BaseController
             }
         } else {
             $task = ProductImportService::findActiveTask((int) $request->get('channel_id', 0));
+        }
+        // 自愈：定时任务未配置/未执行时，页面轮询期间由后台异步补跑一小段，避免任务停在「等待下一轮继续」
+        if ($task && (int) ($task['status'] ?? -1) === ProductImportService::TASK_QUEUED) {
+            $updatedAt = strtotime((string) ($task['updated_at'] ?? '')) ?: 0;
+            if ($updatedAt <= 0 || time() - $updatedAt >= 20) {
+                ProductImportService::dispatchAsync((int) $task['id'], 20);
+            }
         }
         return json_ok(['task' => $task ? ProductImportService::formatTask($task) : null]);
     }

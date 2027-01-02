@@ -19,6 +19,7 @@ class KayeChannel extends AbstractChannel
         $caps = parent::capabilities();
         return array_replace($caps, [
             self::CAP_CATALOG            => true,
+            self::CAP_PRODUCT_SYNC       => true,
             self::CAP_NUMBERS            => true,
             self::CAP_SUBMIT             => true,
             self::CAP_CALLBACK_ORDER     => true,
@@ -102,6 +103,37 @@ class KayeChannel extends AbstractChannel
             'list'  => (array) ($res['result']['data'] ?? []),
             'total' => (int) ($res['result']['total'] ?? 0),
         ];
+    }
+
+    /** 主动查询上游在售商品编码（商品目录对账） */
+    public function productCodesOnSale(): array
+    {
+        $codes = [];
+        $pageSize = 20;
+        $page = 1;
+        $pages = 1;
+        do {
+            $res = $this->queryProducts($page, $pageSize, ['isOnSale' => 1]);
+            $list = is_array($res['list'] ?? null) ? $res['list'] : [];
+            if ($page === 1) {
+                $total = max(0, (int) ($res['total'] ?? 0));
+                $pages = $list !== [] ? max(1, (int) ceil($total / count($list))) : 1;
+            }
+            foreach ($list as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $code = trim((string) ($row['codeNumber'] ?? ''));
+                if ($code !== '') {
+                    $codes[$code] = true;
+                }
+            }
+            if ($list === [] || $page >= $pages || $page >= 1000) {
+                break;
+            }
+            $page++;
+        } while (true);
+        return array_keys($codes);
     }
 
     /** 卡业产品列表（仅导入筛选用），缓存 5 分钟，避免每次搜索都翻页 */

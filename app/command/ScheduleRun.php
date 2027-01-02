@@ -88,6 +88,7 @@ class ScheduleRun extends Command
             'follow:tick' => [],
             'export:run' => [],
             'product:import-run' => [],
+            'product:sync-run' => [],
             'openapi:push' => [],
             'openapi:dispatch' => [],
         ];

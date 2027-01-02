@@ -41,6 +41,7 @@ class Rbac
         'product.write'         => ['group' => '产品管理', 'label' => '新增/编辑产品、上下架', 'high' => false],
         'product.del'           => ['group' => '产品管理', 'label' => '删除产品', 'high' => true],
         'product.import'        => ['group' => '产品管理', 'label' => '从上游导入产品', 'high' => false],
+        'product.sync'          => ['group' => '产品管理', 'label' => '手动同步上游商品（同步下架/立即同步）', 'high' => true],
         'product.commission_view' => ['group' => '产品管理', 'label' => '查看商品佣金与结算规则（列表/详情/规格/导入/排序/筛选/侧边栏）', 'high' => true, 'field' => true],
         'product.api_pricing_view' => ['group' => '产品管理', 'label' => '查看开放 API 价格与佣金', 'high' => true, 'field' => true],
         'product.upstream_info_view' => ['group' => '产品管理', 'label' => '查看上游渠道/编码/备注/原始数据', 'high' => false, 'field' => true],

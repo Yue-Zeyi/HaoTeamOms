@@ -41,6 +41,10 @@ export interface ChannelRow {
   credentials_masked?: Record<string, any>;
   status: number;
   product_count: number;
+  /** 渠道下上架 / 下架 / 草稿产品数 */
+  on_sale_count?: number;
+  off_sale_count?: number;
+  draft_count?: number;
   /** 关联订单数 */
   order_count?: number;
   /** 适配器展示名 */
@@ -56,6 +60,48 @@ export interface ChannelRow {
   last_call_direction?: number | null;
   /** 近 7 天调用次数 */
   calls_7d?: number;
+  /** 是否有商品列表能力（可参与自动同步/同步下架） */
+  has_catalog?: boolean;
+  /** 渠道级自动上架开关 */
+  auto_publish?: number;
+  /** 渠道级恢复上架开关（需自动上架开启） */
+  auto_restore?: number;
+  /** 最近一次商品同步任务 */
+  last_sync_task?: ProductSyncTask | null;
+}
+
+export interface ProductSyncTask {
+  id: number;
+  channel_id: number;
+  channel_name?: string;
+  trigger_type: string;
+  trigger_text: string;
+  mode: string;
+  status: number;
+  status_text: string;
+  auto_publish: boolean;
+  auto_restore: boolean;
+  page_cursor: number;
+  total_pages: number;
+  total_upstream: number;
+  scanned: number;
+  imported: number;
+  restored: number;
+  offlined: number;
+  skipped: number;
+  failed: number;
+  progress: number;
+  message: string;
+  last_error: string;
+  result?: {
+    imported?: Array<{ id: number; title: string; code: string }>;
+    restored?: Array<{ id: number; title: string; code: string }>;
+    offlined?: Array<{ id: number; title: string; code: string }>;
+  };
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
 export interface ChannelStats {
@@ -101,6 +147,32 @@ export function rotateChannelToken(id: number) {
 
 export function testChannel(id: number) {
   return axios.post<{ ok: boolean; cost_ms: number; msg: string }>('/admin/channel/test', { id });
+}
+
+/** 保存渠道级商品同步开关（自动上架 / 恢复上架） */
+export function saveChannelSyncConfig(id: number, autoPublish: boolean, autoRestore: boolean) {
+  return axios.post<{ id: number; auto_publish: number; auto_restore: number }>(
+    '/admin/channel/syncConfig',
+    { id, auto_publish: autoPublish ? 1 : 0, auto_restore: autoRestore ? 1 : 0 }
+  );
+}
+
+/** 手动同步下架：拉取上游在售目录并下架本地多余商品（仅下架，不导入/不恢复） */
+export function startChannelOfflineSync(id: number) {
+  return axios.post<{ task: ProductSyncTask }>('/admin/channel/syncOffline', { id });
+}
+
+export function getChannelSyncTask(params: { id?: number; channelId?: number }) {
+  return axios.get<{ task: ProductSyncTask | null }>('/admin/channel/syncTask', {
+    params: {
+      id: params.id || undefined,
+      channel_id: params.channelId || undefined,
+    },
+  });
+}
+
+export function cancelChannelSyncTask(id: number) {
+  return axios.post<{ task: ProductSyncTask }>('/admin/channel/syncTaskCancel', { id });
 }
 
 // ---------- 产品 ----------

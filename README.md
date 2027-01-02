@@ -10,7 +10,7 @@
     <img src="https://img.shields.io/badge/Vue-3.x-42B883?logo=vue.js&logoColor=white" alt="Vue 3" />
     <img src="https://img.shields.io/badge/Vant-4.x-1989FA" alt="Vant 4" />
     <img src="https://img.shields.io/badge/Vite-5%20%2F%206-646CFF?logo=vite&logoColor=white" alt="Vite" />
-    <img src="https://img.shields.io/badge/Version-v1.3.38-blue" alt="Version" />
+    <img src="https://img.shields.io/badge/Version-v1.3.39-blue" alt="Version" />
     <img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="Apache-2.0 License" />
   </p>
 </div>
@@ -89,6 +89,7 @@
 - 支持产品标题、副标题、卖点、运营商、月租、通用 / 定向流量、宽带速率、通话、合约期、年龄限制、佣金 / 结算模式、销售价、归属地说明、配送方式、可发地区 / 禁发区域、材料要求、激活 / 首充 / 发货说明、富文本详情、资费说明、弹窗提示等完整字段
 - 产品状态：草稿 / 上架 / 下架，支持定时下架
 - **从上游导入**：先拉取上游商品列表，支持关键词与运营商筛选、单条 / 批量导入、导入后状态选择；自动转存图片与富文本图片
+- **渠道级商品自动同步**：每个上游渠道账户可独立开启「自动上架」「恢复上架」；支持手动「同步下架」，定时任务按上游在售列表分页限频续跑，空列表或扫描异常时不误下架
 - **多规格 / 套餐规格**：一个产品可配置多个套餐规格，C 端列表显示可选套餐数量并弹窗查看，详情页选择套餐后下单；规格可单独设置名称、说明、佣金与跳转链接
 - 商品克隆、拖拽 / 排序管理、置顶、批量上下架、批量删除
 - 商品主图与详情长图按模板自动生成，支持手动替换
@@ -292,7 +293,7 @@ sequenceDiagram
 
 | 适配器 code | 上游平台 | 商品列表 | 选号 | 提单 | 查单 | 补照片 | 订单回调 | 商品回调 / 同步 |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|:-:|
-| `kaye` | 卡业联盟 | ✅ | ✅ | ✅ | ✅ 批量 50 | ✅ | ✅ | 商品回调 |
+| `kaye` | 卡业联盟 | ✅ | ✅ | ✅ | ✅ 批量 50 | ✅ | ✅ | 商品回调 + 主动同步 |
 | `guangmeng` | 广梦云 V2.0 | ✅ | ✅ | ✅ | ✅ 批量 10 | ✅ | ✅ | 主动同步 |
 | `haoyi` | 号易 | ✅ | ✅ | ✅ | — | ✅ | ✅ | 主动同步 |
 | `gantanhao` | 敢探号 | — | — | ✅ | — | — | ✅ | 商品回调 |
@@ -301,7 +302,7 @@ sequenceDiagram
 | `yunhaoka` | 云号卡 | — | — | ✅ | ✅ 单次 | ✅ | ✅ | — |
 | `tianhaocheng` | 天号城 | — | ✅ | ✅ | — | — | ✅ | — |
 | `haokeyun` | 号氪云 | ✅ | ✅ | ✅ | — | ✅ | ✅ | 主动同步 |
-| `haomazhijia` | 号码之家（宽带） | ✅ | — | ✅ | — | — | ✅ | 商品回调 |
+| `haomazhijia` | 号码之家（宽带） | ✅ | — | ✅ | — | — | ✅ | 商品回调 + 主动同步 |
 | `haoteam` | 同系统（HaoTeam OMS） | ✅ | ✅ | ✅ | ✅ 批量 50 | ✅ | ✅ | 商品回调 + 主动同步 |
 
 **扩展新上游**：实现 `app/service/channel/ChannelInterface.php` 中的统一契约（商品目录 / 选号 / 提单 / 查单 / 补照片 / 回调解析、能力声明 `capabilities()`、凭证 schema `credentialsSchema()`），在 `app/service/channel/ChannelManager.php` 注册即可，业务层无需改动；适配器内部注释包含各渠道请求签名、字段映射与回调应答约定。
@@ -456,7 +457,7 @@ location / {
 
 ### 3. 上传并解压 Releases 包
 
-1. 打开本仓库的 [Releases](https://github.com/Yue-Zeyi/HaoTeamOms/releases/latest) 页面，下载最新版本的 `HaoTeamOMS_update_v*.zip`（例如 `HaoTeamOMS_update_v1.3.38_20261231.zip`）
+1. 打开本仓库的 [Releases](https://github.com/Yue-Zeyi/HaoTeamOms/releases/latest) 页面，下载最新版本的 `HaoTeamOMS_update_v*.zip`（例如 `HaoTeamOMS_update_v1.3.39_20270102.zip`）
 2. 进入宝塔「文件」→ 站点根目录（不是 `public` 目录），上传压缩包并解压
 3. 解压后站点根目录应能看到 `app/`、`config/`、`database/`、`install/`、`public/`、`vendor/`、`think`、`version.json`、`composer.json` 等文件；不要多套一层文件夹
 4. 目录权限：将站点根目录所有者设为 `www`，确保 `runtime/`、`public/storage/`、`install/` 与站点根目录可写（安装向导需要写 `.env` 与 `install/install.lock`）
@@ -493,6 +494,8 @@ location ^~ /install/ {
 ```bash
 * * * * * cd /www/wwwroot/您的站点目录 && php think schedule:run >> runtime/schedule.log 2>&1
 ```
+
+> 宝塔计划任务默认以 `root` 执行，而 Web 请求以 `www` 执行；请把计划任务改为 `www` 用户（如 `su -s /bin/sh www -c 'cd /www/wwwroot/您的站点目录 && php think schedule:run >> /www/wwwlogs/oms-schedule.log 2>&1'`），并确保 `runtime/` 属主为 `www`，避免 `runtime/cache` 权限混用。
 
 所有定时任务（订单超时关闭、商品同步、定时下架、通知投递、客服跟进、导出执行、开放 API 推送 / 回调、数据清理等）由 `schedule:run` 统一调度。可在宝塔计划任务日志或 `runtime/schedule.log` 查看执行情况。
 

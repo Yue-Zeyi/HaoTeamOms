@@ -188,12 +188,28 @@ class HaoyiChannel extends AbstractChannel
         $slice   = array_slice($all, ($page - 1) * $pageSize, $pageSize);
 
         // 只给当前页拉商品配置（发货区域/照片要求/选号类型），避免一次请求 150 次配置
-        foreach ($slice as &$item) {
-            $item['_config'] = $this->productConfig((int) ($item['id'] ?? 0));
+        // 同步任务只比对目录时传 light=1，跳过逐商品配置请求，发现新商品再单独 enrich
+        if (empty($filters['light'])) {
+            foreach ($slice as &$item) {
+                $item['_config'] = $this->productConfig((int) ($item['id'] ?? 0));
+            }
+            unset($item);
         }
-        unset($item);
 
         return ['list' => $slice, 'total' => $total];
+    }
+
+    /** 同步发现新商品需要导入时，再补拉该商品配置 */
+    public function enrichProductForImport(array $raw): array
+    {
+        if (is_array($raw['_config'] ?? null) && $raw['_config'] !== []) {
+            return $raw;
+        }
+        $id = (int) ($raw['id'] ?? 0);
+        if ($id > 0) {
+            $raw['_config'] = $this->productConfig($id);
+        }
+        return $raw;
     }
 
     /**
@@ -223,7 +239,7 @@ class HaoyiChannel extends AbstractChannel
             }
             $last = max(1, (int) ($res['last_page'] ?? $page));
             $page++;
-        } while ($page <= $last && $page <= 50); // 兜底：最多 50 页
+        } while ($page <= $last && $page <= 500); // 兜底：最多 500 页（每页 15 条）
 
         $all = array_values($all);
         Cache::store('file')->set($key, $all, 300);

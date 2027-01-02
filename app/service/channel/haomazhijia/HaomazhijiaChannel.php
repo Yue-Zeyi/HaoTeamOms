@@ -10,6 +10,7 @@ use app\service\http\HttpFactory;
 use app\service\Region;
 use GuzzleHttp\Exception\GuzzleException;
 use think\facade\Cache;
+use think\facade\Db;
 
 /**
  * 号码之家（api.haoma.cn）宽带适配器
@@ -29,7 +30,7 @@ class HaomazhijiaChannel extends AbstractChannel
     private const API_ORDER    = '/order/api/public/lan/order/v2';
 
     private const CACHE_TTL = 300;
-    private const RAW_CACHE_TTL = 3600;
+    private const RAW_CACHE_TTL = 86400;
 
     private const OPERATOR_MAP = [
         'yd' => 'mobile',
@@ -59,6 +60,7 @@ class HaomazhijiaChannel extends AbstractChannel
         $caps = parent::capabilities();
         return array_replace($caps, [
             self::CAP_CATALOG          => true,
+            self::CAP_PRODUCT_SYNC     => true,
             self::CAP_SUBMIT           => true,
             self::CAP_CALLBACK_ORDER   => true,
             self::CAP_CALLBACK_PRODUCT => true,
@@ -265,7 +267,7 @@ class HaomazhijiaChannel extends AbstractChannel
             if (!is_array($row)) {
                 continue;
             }
-            // 最近浏览过的商品原始行缓存 1 小时：点击导入时直接命中，不再为单个编码重新翻页
+            // 最近拉取过的商品原始行缓存 24 小时：点击导入/同步任务后续查找时直接命中，不再为单个编码重新翻页
             foreach (['itemCode', 'contractId'] as $key) {
                 $code = trim((string) ($row[$key] ?? ''));
                 if ($code !== '') {
@@ -343,21 +345,37 @@ class HaomazhijiaChannel extends AbstractChannel
                         return $row;
                     }
                 }
-            } catch (ChannelHttpException) {
-                return null;
+            } catch (ChannelHttpException $e) {
+                // 精确查询失败时继续走原始行缓存/翻页兜底，不让整个导入直接失败
             }
         }
 
+        // 本地已有该编码的商品：用已保存的 upstream_contract_id 精确查单条，避免翻全量页
+        try {
+            $contractId = Db::name('products')
+                ->where('channel_id', $this->channelId)
+                ->where('channel_product_code', $productNumber)
+                ->value('upstream_contract_id');
+            $contractId = trim((string) ($contractId ?? ''));
+            if ($contractId !== '' && ctype_digit($contractId)) {
+                $res = $this->apiListPage(['index' => 1, 'pageSize' => 20, 'contractId' => (int) $contractId]);
+                foreach ($res['list'] as $row) {
+                    if (is_array($row) && (string) ($row['itemCode'] ?? '') === $productNumber) {
+                        return $row;
+                    }
+                }
+            }
+        } catch (\Throwable) {
+            // 继续兜底翻页
+        }
+
         // 非数字编码无法按 contractId 查询时逐页查找；已看过的页走缓存
+        // 不再硬截断前 10 页：由限频异常向调用方抛出，等待下一次请求继续（已看页有缓存）
         $pageSize = 20;
         $page = 1;
         $pages = 1;
         do {
-            try {
-                $res = $this->apiListPage(['index' => $page, 'pageSize' => $pageSize]);
-            } catch (ChannelHttpException) {
-                return null;
-            }
+            $res = $this->apiListPage(['index' => $page, 'pageSize' => $pageSize]);
             if ($page === 1) {
                 $pages = max(1, (int) ceil($res['total'] / $pageSize));
             }
@@ -371,7 +389,7 @@ class HaomazhijiaChannel extends AbstractChannel
                 }
             }
             $page++;
-        } while ($page <= $pages && $page <= 10);
+        } while ($page <= $pages && $page <= 1000);
 
         return null;
     }
@@ -413,6 +431,34 @@ class HaomazhijiaChannel extends AbstractChannel
             'list'  => array_slice($rows, $offset, $pageSize),
             'total' => $total,
         ];
+    }
+
+    /** 主动查询在售商品编码（商品目录对账） */
+    public function productCodesOnSale(): array
+    {
+        $codes = [];
+        $page = 1;
+        $pages = 1;
+        do {
+            $res = $this->apiListPage(['index' => $page, 'pageSize' => 20]);
+            if ($page === 1) {
+                $pages = max(1, (int) ceil($res['total'] / 20));
+            }
+            foreach ($res['list'] as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $code = trim((string) ($row['itemCode'] ?? ''));
+                if ($code !== '') {
+                    $codes[$code] = true;
+                }
+            }
+            if ($res['list'] === [] || $page >= $pages || $page >= 1000) {
+                break;
+            }
+            $page++;
+        } while (true);
+        return array_keys($codes);
     }
 
     public function normalizeProduct(array $raw): array
@@ -489,6 +535,8 @@ class HaomazhijiaChannel extends AbstractChannel
 
         return [
             'channel_product_code' => $itemCode,
+            'upstream_contract_id' => isset($raw['contractId']) && $raw['contractId'] !== ''
+                ? (string) $raw['contractId'] : null,
             'product_type'         => 'broadband',
             'title'                => $title,
             'subtitle'             => mb_substr(implode(' · ', $subtitleParts), 0, 200),

@@ -20,6 +20,7 @@ export default defineConfig({
       { text: '管理端', link: '/admin/dashboard', activeMatch: '/admin/' },
       { text: '系统设置', link: '/settings/', activeMatch: '/settings/' },
       { text: '客户端 H5', link: '/h5/shop', activeMatch: '/h5/' },
+      { text: '移动端', link: '/mobile/', activeMatch: '/mobile/' },
       { text: '企业微信', link: '/wecom/', activeMatch: '/wecom/' },
       { text: '常见问题', link: '/faq' },
       { text: '附录', link: '/appendix/permissions', activeMatch: '/appendix/' },
@@ -48,6 +49,8 @@ export default defineConfig({
             { text: '企微客户', link: '/admin/customer' },
             { text: '销售渠道', link: '/admin/sales' },
             { text: '渠道管理（上游对接）', link: '/admin/channel' },
+            { text: '开放 API', link: '/admin/openapi' },
+            { text: '数据导出中心', link: '/admin/export' },
             { text: '风控管理', link: '/admin/risk' },
             { text: '系统日志', link: '/admin/log' },
           ],
@@ -81,6 +84,14 @@ export default defineConfig({
             { text: '订单查询', link: '/h5/query' },
             { text: '材料照片补传', link: '/h5/photo-link' },
             { text: '分享海报', link: '/h5/poster' },
+          ],
+        },
+      ],
+      '/mobile/': [
+        {
+          text: '移动端管理',
+          items: [
+            { text: '移动端总览', link: '/mobile/' },
           ],
         },
       ],

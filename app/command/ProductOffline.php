@@ -70,6 +70,7 @@ class ProductOffline extends Command
                 ->where('status', 1)
                 ->update([
                     'status'         => 2,
+                    'auto_down'      => 0,
                     'take_down_time' => null,
                     'updated_at'     => $now,
                 ]);

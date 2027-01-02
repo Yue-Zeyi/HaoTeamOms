@@ -80,7 +80,16 @@ abstract class AbstractChannel implements ChannelInterface
         return 'api_order_id';
     }
 
-    /** 主动查询在售商品编码，默认不支持（有商品下架回调的渠道不需要） */
+    /**
+     * 同步任务轻量列表模式不拉逐商品详情；默认原样返回即可
+     * 需要额外详情/配置的适配器（广梦云/号易）覆盖本方法。
+     */
+    public function enrichProductForImport(array $raw): array
+    {
+        return $raw;
+    }
+
+    /** 主动查询在售商品编码，默认不支持 */
     public function productCodesOnSale(): array
     {
         throw new ChannelHttpException('该渠道不支持商品状态同步');

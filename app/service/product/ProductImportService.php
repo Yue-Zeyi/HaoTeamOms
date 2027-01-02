@@ -58,6 +58,15 @@ final class ProductImportService
         if ($active) {
             throw new InvalidArgumentException('该渠道已有全量导入任务正在进行，请等待完成或先取消');
         }
+        try {
+            if (ProductSyncService::findActiveTask($channelId)) {
+                throw new InvalidArgumentException('该渠道正在执行商品同步任务，请等待完成或先取消同步任务');
+            }
+        } catch (InvalidArgumentException $e) {
+            throw $e;
+        } catch (\Throwable) {
+            // 老版本尚未执行升级脚本时，不阻塞原有导入功能
+        }
 
         $now = date('Y-m-d H:i:s');
         $id = (int) Db::name('product_import_tasks')->insertGetId([
@@ -388,13 +397,8 @@ final class ProductImportService
                     if (self::isCancelled($taskId)) {
                         return;
                     }
-                    if (microtime(true) >= $deadline) {
-                        self::saveProgress($taskId, [
-                            'status'  => self::TASK_QUEUED,
-                            'message' => '等待下一轮继续（已扫描 ' . $scanned . ' / ' . ($totalUpstream ?: '?') . '）',
-                        ], $page, $totalPages, $totalUpstream, $scanned, $imported, $skipped, $failed, $lastError);
-                        return;
-                    }
+                    // 页面内不再因时间片中断：整页处理完再让出，避免下一轮从同一页头部重复扫描；
+                    // 时间片检查放在每页开始前（while 顶部）。
 
                     $scanned++;
                     if (!is_array($raw)) {
@@ -674,6 +678,9 @@ final class ProductImportService
             'source_type'         => 2,
             'channel_id'          => $channelId,
             'channel_product_code' => $draft['channel_product_code'],
+            'upstream_contract_id' => ($draft['upstream_contract_id'] ?? null) !== null
+                && trim((string) $draft['upstream_contract_id']) !== ''
+                ? trim((string) $draft['upstream_contract_id']) : null,
             'upstream_raw'        => json_encode($draft['upstream_raw'], JSON_UNESCAPED_UNICODE),
             'location_desc'       => $draft['location_desc'],
             'forbidden_regions'   => $draft['forbidden_regions'],
@@ -780,6 +787,7 @@ final class ProductImportService
             'channel_note'         => null,
             'upstream_commission'  => null,
             'channel_product_code' => '',
+            'upstream_contract_id' => null,
             'is_sku'               => false,
             'upstream_raw'         => [],
             'location_desc'        => null,

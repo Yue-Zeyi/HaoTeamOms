@@ -51,7 +51,7 @@
         row-key="id"
         :pagination="false"
         :bordered="false"
-        :scroll="{ x: 1325 }"
+        :scroll="{ x: 1605 }"
       >
         <template #columns>
           <!-- 1. 账户（名称） -->
@@ -62,7 +62,60 @@
             </template>
           </a-table-column>
 
-          <!-- 2. 上游适配器 -->
+          <!-- 2. 商品同步（渠道级开关 / 手动同步下架） -->
+          <a-table-column title="商品同步" :width="190" align="center">
+            <template #cell="{ record }">
+              <div v-if="record.has_catalog" class="sync-cell">
+                <div class="sync-line">
+                  <span class="sync-label">自动上架</span>
+                  <a-tooltip :content="!record.credentials_ready ? '请先补全渠道凭证' : (record.auto_publish === 1 ? (record.status === 1 ? '已开启：定时拉取上游在售商品，本地没有的自动导入并上架' : '已开启但渠道已停用，启用后生效') : (record.status === 1 ? '关闭中：定时任务仅做下架对账，不自动导入/上架新商品' : '渠道已停用，启用后生效'))">
+                    <a-switch
+                      :model-value="record.auto_publish === 1"
+                      :loading="syncSaving === record.id"
+                      :disabled="!perm.has('channel.write') || !record.credentials_ready"
+                      size="small"
+                      @change="(v: any) => toggleSyncSwitch(record, 'auto_publish', v)"
+                    />
+                  </a-tooltip>
+                </div>
+                <div class="sync-line">
+                  <span class="sync-label">恢复上架</span>
+                  <a-tooltip :content="!record.credentials_ready ? '请先补全渠道凭证' : (record.auto_publish === 1 ? '已开启：上游重新在售后自动恢复系统自动下架的商品（人工下架不恢复）' : '需先开启自动上架')">
+                    <a-switch
+                      :model-value="record.auto_restore === 1"
+                      :loading="syncSaving === record.id"
+                      :disabled="!perm.has('channel.write') || !record.credentials_ready || record.auto_publish !== 1"
+                      size="small"
+                      @change="(v: any) => toggleSyncSwitch(record, 'auto_restore', v)"
+                    />
+                  </a-tooltip>
+                </div>
+                <div class="sync-stats" :title="syncStatsTitle(record)">
+                  <span>总 {{ record.product_count }}</span>
+                  <span class="sync-dot">·</span>
+                  <span class="is-on">上架 {{ record.on_sale_count ?? 0 }}</span>
+                  <span class="sync-dot">·</span>
+                  <span class="is-off">下架 {{ record.off_sale_count ?? 0 }}</span>
+                  <template v-if="(record.draft_count ?? 0) > 0">
+                    <span class="sync-dot">·</span>
+                    <span>草稿 {{ record.draft_count }}</span>
+                  </template>
+                </div>
+                <div v-if="record.last_sync_task && (isSyncActive(record.last_sync_task) || Number(record.last_sync_task.status) === 3)" class="sync-actions">
+                  <span
+                    class="sync-last"
+                    :class="{ 'is-error': Number(record.last_sync_task.status) === 3 }"
+                    :title="syncLastTitle(record.last_sync_task)"
+                  >{{ syncLastLabel(record.last_sync_task) }}</span>
+                </div>
+              </div>
+              <a-tooltip v-else content="该适配器没有上游商品列表接口，无法自动同步或同步下架">
+                <span class="cell-dim">不支持</span>
+              </a-tooltip>
+            </template>
+          </a-table-column>
+
+          <!-- 3. 上游适配器 -->
           <a-table-column title="上游" :width="100" align="center">
             <template #cell="{ record }">
               <a-tag :color="adapterColor(record.code)">{{ record.adapter_name }}</a-tag>
@@ -154,7 +207,7 @@
           </a-table-column>
 
           <!-- 10. 操作 -->
-          <a-table-column title="操作" :width="200" fixed="right" align="center">
+          <a-table-column title="操作" :width="260" fixed="right" align="center">
             <template #cell="{ record }">
               <a-space :size="6">
                 <a-button
@@ -165,6 +218,17 @@
                   @click="test(record)"
                 >测试</a-button>
                 <a-button v-if="perm.has('channel.write')" size="mini" class="op-btn" @click="openEdit(record)">编辑</a-button>
+                <a-button
+                  v-if="perm.has('product.sync') && record.has_catalog"
+                  size="mini"
+                  class="op-btn op-green sync-offline-btn"
+                  :loading="syncingId === record.id"
+                  :disabled="record.status !== 1 || !record.credentials_ready"
+                  :title="record.status !== 1 ? '请先启用渠道账户' : (!record.credentials_ready ? '请先补全渠道凭证' : (isSyncActive(record.last_sync_task) ? '查看进行中的同步任务进度' : '拉取上游在售商品，下架本地不在在售列表中的商品'))"
+                  @click="openOfflineSync(record)"
+                >
+                  {{ isSyncActive(record.last_sync_task) ? '同步中' : '同步下架' }}
+                </a-button>
                 <a-popconfirm v-if="perm.has('channel.del')" content="确认删除该渠道账户？" @ok="remove(record)">
                   <a-button size="mini" class="op-btn op-danger-btn">删除</a-button>
                 </a-popconfirm>
@@ -342,6 +406,37 @@
           </div>
         </a-form-item>
 
+        <a-form-item v-if="currentAdapter" label="商品自动同步">
+          <div v-if="!currentAdapterHasCatalog" class="sync-hint">
+            <icon-info-circle />
+            <span>该适配器没有上游商品列表接口，不支持商品自动同步与同步下架</span>
+          </div>
+          <div v-else class="sync-form-block">
+            <div class="sync-form-row">
+              <a-switch
+                v-model="form.auto_publish"
+                :disabled="!perm.has('channel.write')"
+                @change="onFormAutoPublishChange"
+              />
+              <div>
+                <div class="sync-form-title">自动上架</div>
+                <div class="cell-sub">每天定时拉取上游在售商品，本地没有的自动导入并上架；关闭时只做下架对账</div>
+              </div>
+            </div>
+            <div class="sync-form-row">
+              <a-switch
+                v-model="form.auto_restore"
+                :disabled="!perm.has('channel.write') || !form.auto_publish"
+              />
+              <div>
+                <div class="sync-form-title">是否恢复上架</div>
+                <div class="cell-sub">上游重新在售后，自动恢复之前被系统自动下架的商品；人工下架的商品不会恢复</div>
+              </div>
+            </div>
+            <div class="cell-sub sync-form-tip">自动下架对账始终执行，不受以上开关影响。</div>
+          </div>
+        </a-form-item>
+
         <a-form-item label="状态" field="status">
           <a-radio-group v-model="form.status">
             <a-radio :value="1">启用</a-radio>
@@ -349,6 +444,82 @@
           </a-radio-group>
         </a-form-item>
       </a-form>
+    </a-modal>
+
+    <!-- 同步下架进度弹窗 -->
+    <a-modal
+      v-model:visible="syncModalVisible"
+      :title="syncModalTitle"
+      :width="640"
+      :footer="false"
+      :mask-closable="false"
+    >
+      <template v-if="syncTask">
+        <a-alert type="info" class="mb12">
+          <template v-if="syncIsOfflineMode">
+            将从上游拉取当前在售商品列表，并下架本地不在在售列表中的上架商品。不会自动导入或上架商品；上游返回空列表或扫描不完整时会中止，不会下架任何商品。
+          </template>
+          <template v-else>
+            按该渠道「自动上架 / 恢复上架」开关同步上游商品目录：自动导入并上架在售新商品，按恢复开关恢复系统自动下架的商品，并下架上游已不在售的本地商品；上游返回空列表或扫描不完整时自动中止，不会下架任何商品。
+          </template>
+        </a-alert>
+        <div class="sync-modal-head">
+          <a-tag :color="syncTaskTagColor(syncTask.status)">{{ syncTask.status_text }}</a-tag>
+          <span class="cell-sub">{{ syncTask.trigger_text }} · 任务 #{{ syncTask.id }}</span>
+        </div>
+        <a-progress
+          :percent="syncTask.progress"
+          :show-text="false"
+          :color="syncTaskProgressColor(syncTask.status)"
+        />
+        <div class="sync-modal-stats">
+          <span>已扫描 {{ syncTask.scanned }}<template v-if="syncTask.total_upstream"> / {{ syncTask.total_upstream }}</template></span>
+          <span v-if="!syncIsOfflineMode">导入上架 {{ syncTask.imported }}</span>
+          <span v-if="!syncIsOfflineMode">恢复上架 {{ syncTask.restored }}</span>
+          <span>下架 {{ syncTask.offlined }}</span>
+          <span>跳过 {{ syncTask.skipped }}</span>
+          <span v-if="syncTask.failed">失败 {{ syncTask.failed }}</span>
+        </div>
+        <div v-if="syncTask.message" class="sync-modal-msg">{{ syncTask.message }}</div>
+        <div v-if="syncTask.last_error" class="sync-modal-error">{{ syncTask.last_error }}</div>
+        <div v-if="!syncIsOfflineMode && syncTask.result?.imported?.length" class="sync-modal-list">
+          <div class="sync-modal-list-title">导入上架商品（{{ syncTask.imported }}）</div>
+          <div class="sync-modal-list-body">
+            <div v-for="item in syncTask.result.imported" :key="'i' + item.id" class="sync-modal-list-row">
+              <span class="cell-mono">{{ item.code }}</span>
+              <span class="sync-modal-item-title">{{ item.title }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="!syncIsOfflineMode && syncTask.result?.restored?.length" class="sync-modal-list">
+          <div class="sync-modal-list-title">恢复上架商品（{{ syncTask.restored }}）</div>
+          <div class="sync-modal-list-body">
+            <div v-for="item in syncTask.result.restored" :key="'r' + item.id" class="sync-modal-list-row">
+              <span class="cell-mono">{{ item.code }}</span>
+              <span class="sync-modal-item-title">{{ item.title }}</span>
+            </div>
+          </div>
+        </div>
+        <div v-if="syncTask.result?.offlined?.length" class="sync-modal-list">
+          <div class="sync-modal-list-title">已下架商品（{{ syncTask.offlined }}）</div>
+          <div class="sync-modal-list-body">
+            <div v-for="item in syncTask.result.offlined" :key="'o' + item.id" class="sync-modal-list-row">
+              <span class="cell-mono">{{ item.code }}</span>
+              <span class="sync-modal-item-title">{{ item.title }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="sync-modal-footer">
+          <a-button
+            v-if="isSyncActive(syncTask)"
+            status="danger"
+            :loading="syncCanceling"
+            @click="cancelSyncTask"
+          >取消任务</a-button>
+          <a-button type="primary" @click="syncModalVisible = false">关闭</a-button>
+        </div>
+      </template>
+      <a-empty v-else description="暂无同步任务" />
     </a-modal>
   </div>
 </template>
@@ -364,8 +535,9 @@
   } from '@arco-design/web-vue/es/icon';
   import {
     getChannels, saveChannel, deleteChannel, testChannel, setChannelStatus,
-    rotateChannelToken,
-    ChannelRow, ChannelAdapter, CredentialField,
+    rotateChannelToken, saveChannelSyncConfig, startChannelOfflineSync,
+    getChannelSyncTask, cancelChannelSyncTask,
+    ChannelRow, ChannelAdapter, CredentialField, ProductSyncTask,
   } from '@/api/channel';
 
   const perm = usePermission();
@@ -383,7 +555,16 @@
   const siteBase = ref('');
   const domain = () => siteBase.value || window.location.origin;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const form = ref<any>({ status: 1, code: undefined, credentials: {} });
+  const form = ref<any>({ status: 1, code: undefined, credentials: {}, auto_publish: false, auto_restore: false });
+
+  // 商品同步：渠道级开关 + 手动同步下架
+  const syncSaving = ref(0);
+  const syncingId = ref(0);
+  const syncModalVisible = ref(false);
+  const syncModalChannel = ref<ChannelRow | null>(null);
+  const syncTask = ref<ProductSyncTask | null>(null);
+  const syncCanceling = ref(false);
+  let syncPollTimer: ReturnType<typeof setTimeout> | null = null;
 
   // 筛选
   const query = reactive<Record<string, any>>({
@@ -419,6 +600,7 @@
   );
   const currentSchema = computed<CredentialField[]>(() => currentAdapter.value?.credentials ?? []);
   const adapterDesc = computed(() => currentAdapter.value?.description ?? '');
+  const currentAdapterHasCatalog = computed(() => !!currentAdapter.value?.capabilities?.catalog);
 
   /** 接入说明弹窗：凭证/能力摘要 */
   const capabilityLabels: Record<string, string> = {
@@ -562,6 +744,14 @@
       creds[f.key] = f.default ?? '';
     });
     (form.value as any).credentials = creds;
+    if (!currentAdapterHasCatalog.value) {
+      form.value.auto_publish = false;
+      form.value.auto_restore = false;
+    }
+  };
+
+  const onFormAutoPublishChange = (v: any) => {
+    if (!v) form.value.auto_restore = false;
   };
 
   const load = async () => {
@@ -589,7 +779,12 @@
           creds[`${f.key}_set`] = true;
         }
       });
-      form.value = { ...row, credentials: creds };
+      form.value = {
+        ...row,
+        credentials: creds,
+        auto_publish: row.auto_publish === 1,
+        auto_restore: row.auto_restore === 1,
+      };
     } else {
       const first = adapters.value[0];
       const creds: Record<string, any> = {};
@@ -597,6 +792,8 @@
       form.value = {
         status: 1, code: first?.code, name: '',
         credentials: creds,
+        auto_publish: false,
+        auto_restore: false,
       };
     }
     editVisible.value = true;
@@ -654,6 +851,178 @@
       statusChanging.value = 0;
     }
   };
+
+  // ----- 商品同步 -----
+  const isSyncActive = (task?: ProductSyncTask | null) =>
+    !!task && [0, 1].includes(Number(task.status));
+  const syncTaskTagColor = (status: number) =>
+    ({ 0: 'arcoblue', 1: 'arcoblue', 2: 'green', 3: 'red', 4: 'gray' } as Record<number, string>)[status] ?? 'gray';
+  const syncTaskProgressColor = (status: number) => {
+    if (status === 2) return 'rgb(var(--green-6))';
+    if (status === 3) return 'rgb(var(--red-6))';
+    if (status === 4) return 'var(--color-text-3)';
+    return 'rgb(var(--arcoblue-6))';
+  };
+  const syncLastLabel = (task: ProductSyncTask) => {
+    if (isSyncActive(task)) return `同步中 ${task.progress}%`;
+    if (Number(task.status) === 2) {
+      const parts: string[] = [];
+      if (task.imported > 0) parts.push(`导入 ${task.imported}`);
+      if (task.restored > 0) parts.push(`恢复 ${task.restored}`);
+      if (task.offlined > 0) parts.push(`下架 ${task.offlined}`);
+      if (parts.length) return parts.join(' · ');
+      return task.mode === 'offline' ? '无可下架' : '无变化';
+    }
+    if (Number(task.status) === 3) return '失败';
+    return '已取消';
+  };
+  const syncLastTitle = (task: ProductSyncTask) =>
+    `${task.status_text} · ${task.trigger_text} · ${task.message || task.last_error || ''}`;
+  const syncStatsTitle = (record: ChannelRow) => {
+    const task = record.last_sync_task;
+    const base = `本地产品：总 ${record.product_count}，上架 ${record.on_sale_count ?? 0}，下架 ${record.off_sale_count ?? 0}${(record.draft_count ?? 0) > 0 ? `，草稿 ${record.draft_count}` : ''}`;
+    return task ? `${base}\n最近同步（${task.trigger_text}）：${task.status_text}${task.message ? '，' + task.message : ''}` : base;
+  };
+  const syncIsOfflineMode = computed(() => (syncTask.value?.mode ?? 'offline') === 'offline');
+  const syncModalTitle = computed(() => {
+    const name = syncModalChannel.value?.name ? ` · ${syncModalChannel.value.name}` : '';
+    return syncIsOfflineMode.value ? `同步下架${name}` : `商品同步${name}`;
+  });
+
+  const toggleSyncSwitch = async (row: ChannelRow, field: 'auto_publish' | 'auto_restore', on: any) => {
+    if (!perm.has('channel.write')) return;
+    let nextPublish = field === 'auto_publish' ? (on ? 1 : 0) : (row.auto_publish === 1 ? 1 : 0);
+    let nextRestore = field === 'auto_restore' ? (on ? 1 : 0) : (row.auto_restore === 1 ? 1 : 0);
+    if (field === 'auto_restore' && nextPublish !== 1) {
+      Message.warning('请先开启自动上架');
+      return;
+    }
+    if (nextPublish !== 1) nextRestore = 0;
+    syncSaving.value = row.id;
+    try {
+      await saveChannelSyncConfig(row.id, nextPublish === 1, nextRestore === 1);
+      if (field === 'auto_publish') {
+        Message.success(nextPublish === 1
+          ? (nextRestore === 1 ? '已开启自动上架与恢复上架' : '已开启自动上架')
+          : '已关闭自动上架');
+      } else {
+        Message.success(nextRestore === 1 ? '已开启恢复上架' : '已关闭恢复上架');
+      }
+      await load();
+    } catch {
+      /* interceptor 已提示 */
+    } finally {
+      syncSaving.value = 0;
+    }
+  };
+
+  const stopSyncPolling = () => {
+    if (syncPollTimer !== null) {
+      clearTimeout(syncPollTimer);
+      syncPollTimer = null;
+    }
+  };
+
+  const startSyncPolling = () => {
+    stopSyncPolling();
+    const taskId = syncTask.value?.id;
+    if (!taskId) return;
+    const tick = async () => {
+      if (!syncModalVisible.value || !syncTask.value || syncTask.value.id !== taskId) return;
+      try {
+        const res = await getChannelSyncTask({ id: taskId });
+        const t = res.data.task;
+        if (t) {
+          syncTask.value = t;
+          const row = list.value.find((r) => r.id === t.channel_id);
+          if (row) row.last_sync_task = t;
+        }
+        if (syncTask.value && isSyncActive(syncTask.value)) {
+          syncPollTimer = setTimeout(tick, 2000);
+        } else {
+          await load();
+        }
+      } catch {
+        syncPollTimer = setTimeout(tick, 4000);
+      }
+    };
+    syncPollTimer = setTimeout(tick, 800);
+  };
+
+  const openSyncModal = (row: ChannelRow, task: ProductSyncTask) => {
+    syncModalChannel.value = row;
+    syncTask.value = { ...task };
+    syncModalVisible.value = true;
+    stopSyncPolling();
+    if (isSyncActive(task)) startSyncPolling();
+  };
+
+  const openOfflineSync = (row: ChannelRow) => {
+    if (row.status !== 1) {
+      Message.warning('请先启用渠道账户');
+      return;
+    }
+    if (!row.credentials_ready) {
+      Message.warning('请先补全渠道凭证');
+      return;
+    }
+    if (isSyncActive(row.last_sync_task) && row.last_sync_task) {
+      openSyncModal(row, row.last_sync_task);
+      return;
+    }
+    Modal.confirm({
+      title: `同步下架 · ${row.name}`,
+      content: '将从上游拉取当前在售商品列表，并下架本地不在在售列表中的上架商品。不会自动导入或上架商品；上游返回空列表或扫描不完整时会中止，不会下架任何商品。',
+      okText: '开始同步',
+      cancelText: '取消',
+      onOk: async () => {
+        syncingId.value = row.id;
+        try {
+          const res = await startChannelOfflineSync(row.id);
+          const task = res.data.task;
+          row.last_sync_task = task;
+          Message.success('同步下架任务已开始');
+          openSyncModal(row, task);
+          return true;
+        } catch {
+          return false;
+        } finally {
+          syncingId.value = 0;
+        }
+      },
+    });
+  };
+
+  const cancelSyncTask = () => {
+    if (!syncTask.value || !isSyncActive(syncTask.value)) return;
+    const taskId = syncTask.value.id;
+    Modal.confirm({
+      title: '取消同步任务',
+      content: '取消后任务会停止，且不会执行任何下架操作。确定取消？',
+      okText: '确定取消',
+      cancelText: '继续等待',
+      onOk: async () => {
+        syncCanceling.value = true;
+        try {
+          const res = await cancelChannelSyncTask(taskId);
+          const t = res.data.task;
+          syncTask.value = t;
+          const row = list.value.find((r) => r.id === t.channel_id);
+          if (row) row.last_sync_task = t;
+          stopSyncPolling();
+          Message.success('已取消同步任务');
+        } catch {
+          /* interceptor 已提示 */
+        } finally {
+          syncCanceling.value = false;
+        }
+      },
+    });
+  };
+
+  watch(syncModalVisible, (visible) => {
+    if (!visible) stopSyncPolling();
+  });
 
   const test = async (row: ChannelRow) => {
     testingId.value = row.id;
@@ -1067,6 +1436,204 @@
   }
 
   .mt16 {
+    margin-top: 16px;
+  }
+
+  // ===== 商品同步 =====
+  .sync-cell {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    align-items: center;
+  }
+
+  .sync-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    max-width: 150px;
+    gap: 8px;
+  }
+
+  .sync-label {
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+
+  .sync-actions {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 2px;
+    flex-wrap: wrap;
+  }
+
+  .sync-offline-btn {
+    padding: 0 8px;
+  }
+
+  .sync-last {
+    display: inline-block;
+    max-width: 170px;
+    overflow: hidden;
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 18px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    cursor: help;
+
+    &.is-error {
+      color: rgb(var(--red-6));
+    }
+  }
+
+  .sync-stats {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    padding: 0 2px;
+    color: var(--color-text-3);
+    font-size: 11px;
+    line-height: 17px;
+    white-space: nowrap;
+    cursor: help;
+
+    .is-on {
+      color: rgb(var(--green-6));
+    }
+
+    .is-off {
+      color: rgb(var(--orange-6));
+    }
+  }
+
+  .sync-dot {
+    color: var(--color-text-4);
+  }
+
+  .sync-hint {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--color-text-3);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .sync-form-block {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 10px 12px;
+    background: var(--color-fill-1);
+    border-radius: 6px;
+  }
+
+  .sync-form-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+
+    > :first-child {
+      flex: 0 0 auto;
+      margin-top: 2px;
+    }
+  }
+
+  .sync-form-title {
+    color: var(--color-text-1);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 20px;
+  }
+
+  .sync-form-tip {
+    padding-top: 2px;
+  }
+
+  .sync-modal-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .sync-modal-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 10px;
+    color: var(--color-text-2);
+    font-size: 12px;
+  }
+
+  .sync-modal-msg {
+    margin-top: 8px;
+    color: var(--color-text-2);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .sync-modal-error {
+    margin-top: 6px;
+    color: rgb(var(--red-6));
+    font-size: 12px;
+    line-height: 1.6;
+    word-break: break-all;
+  }
+
+  .sync-modal-list {
+    margin-top: 12px;
+    border: 1px solid var(--color-border-2);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+
+  .sync-modal-list-title {
+    padding: 8px 12px;
+    color: var(--color-text-1);
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--color-fill-1);
+  }
+
+  .sync-modal-list-body {
+    max-height: 120px;
+    overflow-y: auto;
+    padding: 4px 12px;
+  }
+
+  .sync-modal-list-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 0;
+    font-size: 12px;
+    border-bottom: 1px solid var(--color-border-1);
+
+    &:last-child {
+      border-bottom: none;
+    }
+  }
+
+  .sync-modal-item-title {
+    color: var(--color-text-2);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .sync-modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
     margin-top: 16px;
   }
 </style>

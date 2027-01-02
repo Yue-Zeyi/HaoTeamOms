@@ -18,7 +18,7 @@ interface ChannelInterface
     /** 核心能力标识（capabilities() 的键） */
     public const CAP_CATALOG             = 'catalog';              // 产品拉取
     public const CAP_CATALOG_SKU         = 'catalog_sku';          // 产品多规格
-    public const CAP_PRODUCT_SYNC        = 'product_sync';         // 无下架回调时的主动同步
+    public const CAP_PRODUCT_SYNC        = 'product_sync';         // 商品目录同步（定时/手动对账）
     public const CAP_NUMBERS             = 'numbers';              // 选号
     public const CAP_NUMBERS_META        = 'numbers_meta';         // 选号附加信息（numberId/checkCode 等）
     public const CAP_SUBMIT              = 'submit';               // 下单
@@ -52,9 +52,17 @@ interface ChannelInterface
      * 出参键：product_type/title/subtitle/operator/contract_period/age_min/age_max/rebate_type/
      *         upstream_commission/settlement_note/location_desc/delivery_method/
      *         need_select_number/need_sms_code/need_idcard_photos/need_photo4/photo4_title/photo4_prompt/
-     *         channel_product_code/is_sku/cover_img/upstream_raw
+     *         channel_product_code/is_sku/cover_img/upstream_raw/upstream_contract_id
      */
     public function normalizeProduct(array $raw): array;
+
+    /**
+     * 为导入补齐商品详情
+     *
+     * 同步任务会用轻量列表拉取在售目录（不带逐商品详情），只有发现本地不存在、
+     * 需要新建导入的商品时才调用本方法补齐详情/配置字段。
+     */
+    public function enrichProductForImport(array $raw): array;
 
     /**
      * 获取产品多规格列表
@@ -107,10 +115,9 @@ interface ChannelInterface
     public function parseOrderCallback(array $params): ?array;
 
     /**
-     * 主动查询上游在售商品编码（无商品下架回调的渠道，由定时任务调用）
+     * 主动查询上游在售商品编码（商品目录对账/兼容旧逻辑）
      *
      * 返回「上游当前在售」的商品编码数组；本地有、返回里没有 → 视为已下架。
-     * 不返回完整商品结构，避免把同步逻辑散落到适配器外部。
      *
      * @return string[]
      */

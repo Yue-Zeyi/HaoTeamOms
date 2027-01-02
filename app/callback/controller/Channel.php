@@ -7,6 +7,7 @@ use app\BaseController;
 use app\service\OrderService;
 use app\service\channel\ChannelInterface;
 use app\service\channel\ChannelManager;
+use app\service\product\ProductSyncService;
 use think\facade\Db;
 use think\Request;
 
@@ -126,30 +127,88 @@ class Channel extends BaseController
             return $this->replyOk($channel);
         }
         try {
+            $channelId = $channel->channelId();
+            $channelRow = Db::name('channels')
+                ->where('id', $channelId)
+                ->field('id,status,auto_publish,auto_restore')
+                ->find();
+            // 渠道级开关：只处理启用账户；自动上架/恢复上架均按该渠道账户独立配置
+            $autoPublish = $channelRow
+                && (int) $channelRow['status'] === 1
+                && (int) ($channelRow['auto_publish'] ?? 0) === 1;
+            $autoRestore = $autoPublish && (int) ($channelRow['auto_restore'] ?? 0) === 1;
+
             // 只更新本账户下的产品，避免多账户同编码互相覆盖
             $product = Db::name('products')
-                ->where('channel_id', $channel->channelId())
+                ->where('channel_id', $channelId)
                 ->where('channel_product_code', $normalized['channel_product_code'])
                 ->find();
 
-            if ($product) {
-                $newStatus = (int) $normalized['upstream_status'];
+            $newStatus = (int) $normalized['upstream_status'];
 
-                /**
-                 * 上游下架 → 直接同步下架我方产品
-                 *
-                 * 系统不单独保存「上游在售标记」（products.upstream_status 已移除）：
-                 * 上游下架后提单必然失败，产品若仍停留在「上架」会让 C 端继续接单、
-                 * 推送时成批失败。本地 status 就是唯一事实来源。
-                 *
-                 * 反向不自动上架：上游恢复在售时由运营手动上架，
-                 * 避免「运营主动下架的产品被回调悄悄重新上架」。
-                 */
+            if ($product) {
                 if ($newStatus === 2) {
-                    Db::name('products')->where('id', (int) $product['id'])->update([
-                        'status'     => 2,
-                        'updated_at' => date('Y-m-d H:i:s'),
-                    ]);
+                    // 上游下架 → 同步下架我方产品；标记为系统自动下架，便于上游重新在售时按开关恢复
+                    if ((int) $product['status'] === 1) {
+                        $affected = Db::name('products')
+                            ->where('id', (int) $product['id'])
+                            ->where('status', 1)
+                            ->update([
+                                'status'     => 2,
+                                'auto_down'  => 1,
+                                'updated_at' => date('Y-m-d H:i:s'),
+                            ]);
+                        if ($affected > 0) {
+                            try { \app\service\openapi\CallbackService::enqueueProduct((int) $product['id']); } catch (\Throwable) {}
+                            \app\service\AuditLog::system(
+                                'product.callback_down',
+                                '上游下架回调自动下架',
+                                [
+                                    'product_id' => (int) $product['id'],
+                                    'code' => (string) $normalized['channel_product_code'],
+                                    'channel_id' => $channelId,
+                                ],
+                                ['category' => 'product', 'target_type' => 'product', 'target_id' => (int) $product['id']]
+                            );
+                        }
+                    }
+                } elseif ($newStatus === 1) {
+                    // 上游恢复在售：只有该渠道开启自动上架+恢复上架，且商品是系统自动下架时才恢复
+                    // 人工下架（auto_down=0）不自动恢复，草稿也不处理
+                    if ((int) $product['status'] === 2
+                        && (int) ($product['auto_down'] ?? 0) === 1
+                        && $autoRestore) {
+                        $restoreUpdate = ['status' => 1, 'auto_down' => 0, 'updated_at' => date('Y-m-d H:i:s')];
+                        $td = trim((string) ($product['take_down_time'] ?? ''));
+                        if ($td !== '' && ($ts = strtotime($td)) !== false && $ts <= time()) {
+                            $restoreUpdate['take_down_time'] = null;
+                        }
+                        $affected = Db::name('products')
+                            ->where('id', (int) $product['id'])
+                            ->where('status', 2)
+                            ->where('auto_down', 1)
+                            ->update($restoreUpdate);
+                        if ($affected > 0) {
+                            try { \app\service\openapi\CallbackService::enqueueProduct((int) $product['id']); } catch (\Throwable) {}
+                            \app\service\AuditLog::system(
+                                'product.callback_restore',
+                                '上游上架回调自动恢复上架',
+                                [
+                                    'product_id' => (int) $product['id'],
+                                    'code' => (string) $normalized['channel_product_code'],
+                                    'channel_id' => $channelId,
+                                ],
+                                ['category' => 'product', 'target_type' => 'product', 'target_id' => (int) $product['id']]
+                            );
+                        }
+                    }
+                }
+            } elseif ($newStatus === 1 && $autoPublish) {
+                // 本地没有该商品且渠道开启自动上架：创建异步目录同步任务（不在回调里同步翻页拉取）
+                try {
+                    ProductSyncService::createTask($channelId, 'callback', null, 0);
+                } catch (\Throwable) {
+                    // 已有进行中的同步任务/导入任务时直接忽略，由正在运行或下一轮任务处理
                 }
             }
         } catch (\Throwable $e) {

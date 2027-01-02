@@ -367,12 +367,28 @@ class GuangmengChannel extends AbstractChannel
         $slice    = array_slice($all, ($page - 1) * $pageSize, $pageSize);
 
         // 列表接口没有佣金/年龄/发货区域/照片要求，当前页逐个补商品详情（缓存 10 分钟）
-        foreach ($slice as &$item) {
-            $item['_detail'] = $this->productDetail((int) ($item['id'] ?? 0));
+        // 同步任务只比对目录时传 light=1，跳过逐商品详情请求，发现新商品再单独 enrich
+        if (empty($filters['light'])) {
+            foreach ($slice as &$item) {
+                $item['_detail'] = $this->productDetail((int) ($item['id'] ?? 0));
+            }
+            unset($item);
         }
-        unset($item);
 
         return ['list' => $slice, 'total' => $total];
+    }
+
+    /** 同步发现新商品需要导入时，再补拉该商品详情 */
+    public function enrichProductForImport(array $raw): array
+    {
+        if (is_array($raw['_detail'] ?? null) && $raw['_detail'] !== []) {
+            return $raw;
+        }
+        $id = (int) ($raw['id'] ?? 0);
+        if ($id > 0) {
+            $raw['_detail'] = $this->productDetail($id);
+        }
+        return $raw;
     }
 
     /** 上游在售商品（列表接口无分页，一次全量；缓存 5 分钟） */
@@ -424,7 +440,7 @@ class GuangmengChannel extends AbstractChannel
         return $data;
     }
 
-    /** 主动查询在售商品编码（无商品下架回调，靠 product:sync） */
+    /** 主动查询在售商品编码（商品目录对账） */
     public function productCodesOnSale(): array
     {
         $codes = [];
